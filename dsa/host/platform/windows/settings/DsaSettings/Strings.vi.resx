@@ -114,6 +114,9 @@ Các cửa sổ ứng dụng của nó sẽ đóng. Hãy mở lại ứng dụng
   <data name="LastReason_Host" xml:space="preserve">
     <value>Máy tính này không chạy được Android. Đây là sự cố của máy tính, không phải của Android; phiên bản Android đang dùng được giữ nguyên. Xem lý do trong phần chi tiết.</value>
   </data>
+  <data name="LastReason_NotVerified" xml:space="preserve">
+    <value>Ảnh hệ thống Android không vượt qua khởi động xác minh nên DSA đã không khởi động. Xem chi tiết để biết lý do.</value>
+  </data>
   <data name="LastReasonDetails.Header" xml:space="preserve">
     <value>Chi tiết</value>
   </data>
@@ -236,7 +239,7 @@ DSA sẽ tải xuống ảnh khác nếu có. Để thử lại ảnh này, hãy
     <value>Đang dùng trên PC này</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>RAM mà máy ảo, trình quản lý cửa sổ và các cửa sổ ứng dụng đang chiếm giữ.</value>
+    <value>RAM mà máy ảo, trình quản lý cửa sổ, trình kết xuất đồ họa, các cửa sổ ứng dụng và dịch vụ đang chiếm giữ.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android không chạy, nên không chiếm bộ nhớ trên PC này.</value>
@@ -271,8 +274,17 @@ DSA sẽ tải xuống ảnh khác nếu có. Để thử lại ảnh này, hãy
   <data name="Role_AppWindow" xml:space="preserve">
     <value>Cửa sổ ứng dụng</value>
   </data>
+  <data name="Role_Service" xml:space="preserve">
+    <value>Dịch vụ</value>
+  </data>
+  <data name="Role_Other" xml:space="preserve">
+    <value>Tiến trình khác</value>
+  </data>
   <data name="Memory_ProcessDetail" xml:space="preserve">
     <value>Tiến trình {0}, {1} riêng</value>
+  </data>
+  <data name="Memory_ServiceDetail" xml:space="preserve">
+    <value>Tiến trình {0}, {1} riêng. Dùng chung cho mọi người dùng của PC này.</value>
   </data>
   <data name="Memory_ReportAge" xml:space="preserve">
     <value>Đã báo cáo {0} giây trước</value>
@@ -779,11 +791,21 @@ DSA không phân phối chúng. DSA chỉ tải gói LiteGapps công khai khi b�
     <value>Đã gỡ bỏ: ứng dụng của Google sẽ rời Android ở lần khởi động tiếp theo.</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>LiteGapps Core {0} cho Android {1} ({2}), từ DSA cũ hơn, không còn được dùng, nên Android khởi động mà không có ứng dụng Google.
-Hãy cài đặt lại Google Play.</value>
+    <value>Cần tạo lại ảnh của LiteGapps Core {0} cho Android {1} ({2}), nên Android khởi động mà không có ứng dụng Google.
+DSA không tải lại được các gói để tạo ảnh và sẽ thử lại sau.
+Hãy cài lại Google Play để làm việc này ngay.</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>Tải từ LiteGapps: {0}</value>
+  </data>
+  <data name="Gapps_ServicesSource" xml:space="preserve">
+    <value>Dịch vụ Google Play {0} từ gói LiteGapps cho Android {1}: {2}</value>
+  </data>
+  <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
+    <value>Dịch vụ Google Play trong gói này không hoạt động trên Android này nên đăng nhập Google thất bại.
+Lần tới khi Android khởi động, DSA tải lại các gói cho Android này và cho phiên bản Android tiếp theo, rồi lấy dịch vụ từ gói sau. Hãy cài lại Google Play để làm việc này ngay.
+Trong lúc đó ảnh hiện tại vẫn được dùng, và nếu DSA không tải được, nó sẽ thử lại sau.
+DSA không giữ gói nào đã tải: nó xóa chúng ngay khi tạo xong ảnh.</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android ID: {0}</value>
@@ -998,6 +1020,12 @@ Các cài đặt này áp dụng cho mọi người dùng của PC này, nên ch
   <data name="AboutLicenseCard.Description" xml:space="preserve">
     <value>DSA được cấp phép theo Apache License 2.0. Mở giấy phép của mọi thành phần đi kèm.</value>
   </data>
+  <data name="AboutBootAnimationCard.Header" xml:space="preserve">
+    <value>Xem hoạt ảnh khởi động</value>
+  </data>
+  <data name="AboutBootAnimationCard.Description" xml:space="preserve">
+    <value>Phát hoạt ảnh hiện khi Android khởi động, cho đến khi bạn đóng nó. Android không khởi động.</value>
+  </data>
   <data name="AboutSourceCard.Header" xml:space="preserve">
     <value>Mã nguồn</value>
   </data>
@@ -1118,6 +1146,18 @@ DSA không liên kết với Microsoft hay Google, và không được hai công
   </data>
   <data name="Widgets_Removed" xml:space="preserve">
     <value>Đã gỡ {0} khỏi màn hình nền.</value>
+  </data>
+  <data name="WidgetsStackBar.Title" xml:space="preserve">
+    <value>Tạo ngăn xếp tiện ích</value>
+  </data>
+  <data name="WidgetsStackBar.Message" xml:space="preserve">
+    <value>Chọn một tiện ích để thêm vào ngăn xếp. Tiện ích sẽ có kích thước của ngăn xếp.</value>
+  </data>
+  <data name="WidgetsStackCancel.Content" xml:space="preserve">
+    <value>Hủy</value>
+  </data>
+  <data name="Widgets_AddedToStack" xml:space="preserve">
+    <value>Đã thêm {0} vào ngăn xếp tiện ích.</value>
   </data>
   <data name="Widgets_Count" xml:space="preserve">
     <value>{0} widget</value>
@@ -1848,7 +1888,7 @@ Chưa khả dụng: cần một thay đổi trong framework Android mà bản d�
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
     <value>Nơi yêu cầu toàn màn hình của ứng dụng hiển thị, như nút toàn màn hình của video.
-Khi trên toàn màn hình, thanh tiêu đề hiện ở mép trên.
+Khi trên toàn màn hình, nhấn Alt để hiện thanh tiêu đề.
 Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
@@ -1856,6 +1896,32 @@ Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu ti�
   </data>
   <data name="AppImmersiveCard.Description" xml:space="preserve">
     <value>Nơi ứng dụng hiển thị khi chỉ ẩn các thanh của mình, như một luồng video ngắn.</value>
+  </data>
+  <data name="AppTopEdgeRevealCard.Header" xml:space="preserve">
+    <value>Thanh tiêu đề ở mép trên</value>
+  </data>
+  <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
+    <value>Ở chế độ toàn màn hình, hiện thanh tiêu đề khi con trỏ chạm mép trên màn hình.
+Mặc định tắt để không che trò chơi. Alt luôn hiện thanh tiêu đề, còn Esc ẩn nó.
+Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
+  </data>
+  <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
+    <value>Thanh tiêu đề ở mép trên</value>
+  </data>
+  <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
+    <value>Có hiện thanh tiêu đề của ứng dụng này ở chế độ toàn màn hình khi con trỏ chạm mép trên màn hình hay không. Alt luôn hiện nó, còn Esc ẩn nó.</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
+    <value>Theo mặc định (Bật)</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_DefaultOff" xml:space="preserve">
+    <value>Theo mặc định (Tắt)</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_On" xml:space="preserve">
+    <value>Bật</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_Off" xml:space="preserve">
+    <value>Tắt</value>
   </data>
   <data name="Display_FullScreen_Screen" xml:space="preserve">
     <value>Trên toàn màn hình</value>
@@ -2723,16 +2789,125 @@ Hãy lấy bản dựng x86_64 hoặc arm64-v8a của ứng dụng.</value>
     <value>Giữ tiêu điểm trò chơi</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>Ứng dụng được bật bên dưới vẫn chạy khi bạn nhấp vào cửa sổ khác, kể cả trò chơi tự dừng khi mất tiêu điểm.
+    <value>Danh sách hiện trò chơi của bạn và các ứng dụng bạn thêm bằng Thêm ứng dụng.
+Ứng dụng được bật bên dưới vẫn chạy khi bạn nhấp vào cửa sổ khác, kể cả trò chơi tự dừng khi mất tiêu điểm.
 Phím và văn bản vẫn chỉ được gửi tới cửa sổ bạn đang dùng.</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>Chọn tất cả</value>
   </data>
   <data name="GamesNone.Text" xml:space="preserve">
-    <value>Chưa có ứng dụng nào được cài trong Android.</value>
+    <value>Chưa có trò chơi nào được cài trong Android. Dùng Thêm ứng dụng để đưa ứng dụng khác vào danh sách.</value>
   </data>
   <data name="Games_GameDetail" xml:space="preserve">
     <value>Trò chơi · {0}</value>
+  </data>
+  <data name="GamesAddAppButton.Content" xml:space="preserve">
+    <value>Thêm ứng dụng</value>
+  </data>
+  <data name="GamesPickerHeader.Text" xml:space="preserve">
+    <value>Chọn ứng dụng cần thêm</value>
+  </data>
+  <data name="GamesPickerSearch.PlaceholderText" xml:space="preserve">
+    <value>Tìm ứng dụng</value>
+  </data>
+  <data name="GamesPickerAddButton.Content" xml:space="preserve">
+    <value>Thêm</value>
+  </data>
+  <data name="GamesPickerCancelButton.Content" xml:space="preserve">
+    <value>Hủy</value>
+  </data>
+  <data name="GamesPickerNone.Text" xml:space="preserve">
+    <value>Mọi ứng dụng đã cài đều đã có trong danh sách.</value>
+  </data>
+  <data name="GamesPickerNoMatch.Text" xml:space="preserve">
+    <value>Không có ứng dụng nào khớp với tìm kiếm.</value>
+  </data>
+  <data name="GamesRemoveButton.Content" xml:space="preserve">
+    <value>Gỡ</value>
+  </data>
+  <data name="Games_AddedDetail" xml:space="preserve">
+    <value>Đã thêm · {0}</value>
+  </data>
+  <data name="GamesControllersHeader.Text" xml:space="preserve">
+    <value>Tay cầm chơi game</value>
+  </data>
+  <data name="GamesControllersIntro.Text" xml:space="preserve">
+    <value>Các tay cầm Windows nhận ra. Tay cầm đã kết nối với Android sẽ gửi tới ứng dụng của cửa sổ bạn đang dùng.</value>
+  </data>
+  <data name="GamesControllersNone.Text" xml:space="preserve">
+    <value>Chưa có tay cầm nào được kết nối.</value>
+  </data>
+  <data name="GamesControllersUnwatched.Text" xml:space="preserve">
+    <value>Tay cầm được đọc khi bạn đăng nhập vào màn hình nền.</value>
+  </data>
+  <data name="GamesController_Detail" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="GamesController_Battery" xml:space="preserve">
+    <value>Pin khoảng {0}%</value>
+  </data>
+  <data name="GamesControllerLink_Wired" xml:space="preserve">
+    <value>Có dây</value>
+  </data>
+  <data name="GamesControllerLink_Wireless" xml:space="preserve">
+    <value>Không dây</value>
+  </data>
+  <data name="GamesControllerLink_Bluetooth" xml:space="preserve">
+    <value>Bluetooth</value>
+  </data>
+  <data name="GamesControllerLink_Unknown" xml:space="preserve">
+    <value>Không rõ kiểu kết nối</value>
+  </data>
+  <data name="GamesControllerAndroid.Text" xml:space="preserve">
+    <value>Kết nối với Android</value>
+  </data>
+  <data name="GamesControllerTestHeader.Text" xml:space="preserve">
+    <value>Kiểm tra đầu vào</value>
+  </data>
+  <data name="GamesControllerTest_Values" xml:space="preserve">
+    <value>Nút: {0}
+Cần trái {1}, {2} · Cần phải {3}, {4}
+Cò {5}, {6}</value>
+  </data>
+  <data name="GamesControllerTest_NoButtons" xml:space="preserve">
+    <value>không có</value>
+  </data>
+  <data name="GamesControllerRumbleButton.Content" xml:space="preserve">
+    <value>Rung</value>
+  </data>
+  <data name="GamesKeyMapHeader.Text" xml:space="preserve">
+    <value>Gán phím bàn phím thành chạm</value>
+  </data>
+  <data name="GamesKeyMapCard.Header" xml:space="preserve">
+    <value>Gán phím</value>
+  </data>
+  <data name="GamesKeyMapCard.Description" xml:space="preserve">
+    <value>Chơi game chỉ nhận cảm ứng bằng bàn phím và chuột. Mở game rồi nhấn Ctrl+Shift+E, hoặc chọn Gán phím trong menu cửa sổ.
+Khi chơi, Ctrl+Shift+K bật hoặc tắt gán phím và Ctrl+Shift+H hiện hoặc ẩn gợi ý phím.</value>
+  </data>
+  <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
+    <value>Nhập</value>
+  </data>
+  <data name="GamesKeyMapExportButton.Content" xml:space="preserve">
+    <value>Xuất</value>
+  </data>
+  <data name="GamesKeyMapDeleteButton.Content" xml:space="preserve">
+    <value>Xóa</value>
+  </data>
+  <data name="GamesKeyMapNone.Text" xml:space="preserve">
+    <value>Chưa có game nào được gán phím.</value>
+  </data>
+  <data name="GamesKeyMap_Detail" xml:space="preserve">
+    <value>{0} điều khiển: {1}</value>
+  </data>
+  <data name="GamesKeyMap_ExportTitle" xml:space="preserve">
+    <value>Xuất gán phím</value>
+  </data>
+  <data name="GamesKeyMap_ImportTitle" xml:space="preserve">
+    <value>Nhập gán phím</value>
+  </data>
+  <data name="GamesKeyMap_FileFilter" xml:space="preserve">
+    <value>Gán phím DSA (*.json)</value>
   </data>
 </root>

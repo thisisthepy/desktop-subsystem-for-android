@@ -9,7 +9,6 @@
 
 use std::collections::BTreeMap;
 use std::fmt;
-use std::sync::mpsc::Receiver;
 
 use crate::native_abi::NativeLibraries;
 
@@ -251,7 +250,8 @@ pub struct AppInfo {
     /// an app with a user ID of its own, and for an app that only has a task.
     pub shared_user_id: String,
     /// Whether the app says it is a game (Android's `ApplicationInfo.category` is
-    /// `CATEGORY_GAME`), in the list of installed apps. The Games page lists games first.
+    /// `CATEGORY_GAME`, or the older `android:isGame`), in the list of installed apps. The
+    /// Games page always lists games, first.
     /// False for an app that only has a task.
     pub game: bool,
 }
@@ -421,7 +421,7 @@ pub struct TaskWatch {
     /// The events that bring an empty list of tasks to the current one.
     pub current: Vec<TaskEvent>,
     /// The changes after `current`, in order.
-    pub events: Receiver<TaskEvent>,
+    pub events: crate::queue::Receiver<TaskEvent>,
 }
 
 /// What the host asks of the guest about its tasks.

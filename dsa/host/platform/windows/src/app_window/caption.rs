@@ -78,12 +78,12 @@ use std::cell::{Cell, RefCell};
 use std::sync::mpsc::Sender;
 
 use dsa_host_core::compositor::caption::{
-    below_title_bar_sample, paint_title_bar, scaled, shown_band_fill, shown_tone, title_bar_hit,
-    tone_reason, BackButton, BandSample, CaptionBand, CaptionButton, CaptionHit, CaptionLayout,
-    CaptionPalette, CaptionState, CaptionTone, TitleBarContent, TitleBarHit, TitleBarMode,
-    TITLE_TEXT_AT_100,
+    below_title_bar_sample, scaled, shown_band_fill, shown_tone, title_bar_hit, tone_reason,
+    BackButton, BandSample, CaptionBand, CaptionButton, CaptionHit, CaptionLayout, CaptionPalette,
+    CaptionState, CaptionTone, TitleBarContent, TitleBarHit, TitleBarMode, TITLE_TEXT_AT_100,
 };
 use dsa_host_core::compositor::caption_icon::{self, IconLook};
+use dsa_host_core::compositor::caption_pieces::{buttons_slot, paint_caption_image};
 use dsa_host_core::compositor::window_hosts::FromHost;
 use dsa_host_core::compositor::window_sizing::{maximize_command, MaximizeCommand};
 use dsa_host_core::input::InputEvent;
@@ -178,7 +178,7 @@ unsafe fn system_color(index: SYS_COLOR_INDEX) -> u32 {
 
 /// The colors the buttons are drawn in: the theme's under high contrast, otherwise those of
 /// Windows' own caption buttons for glyphs of `tone`.
-unsafe fn palette(tone: CaptionTone) -> CaptionPalette {
+pub(super) unsafe fn palette(tone: CaptionTone) -> CaptionPalette {
     if !high_contrast() {
         return CaptionPalette::of(tone);
     }
@@ -251,7 +251,7 @@ fn hit_code(layout: &CaptionLayout, x: i32, y: i32, mode: &TitleBarMode) -> u32 
 /// what `WM_GETTITLEBARINFOEX` answers. Windows works them out from a standard caption, which
 /// this window's client area has taken over, and so reported buttons one pixel high at the
 /// window's top edge to UI Automation and a title bar below the real one.
-fn title_bar_rects(layout: &CaptionLayout, x: i32, y: i32) -> (RECT, [RECT; 3]) {
+pub(super) fn title_bar_rects(layout: &CaptionLayout, x: i32, y: i32) -> (RECT, [RECT; 3]) {
     let rect = |(left, top, width, height): (i32, i32, u32, u32)| RECT {
         left: x + left,
         top: y + top,
@@ -463,7 +463,7 @@ unsafe fn smooth_title(dc: HDC, text: &[u16], size: (u32, u32), px: u32) -> bool
 /// `title` laid out in the caption font at `dpi` in a box of `size` pixels, vertically
 /// centred and cut with an ellipsis where it would run past the box, as one coverage byte
 /// per pixel. `None` when there is nothing to draw or GDI cannot draw it.
-unsafe fn title_mask(title: &str, size: (u32, u32), dpi: u32) -> Option<Vec<u8>> {
+pub(super) unsafe fn title_mask(title: &str, size: (u32, u32), dpi: u32) -> Option<Vec<u8>> {
     if title.trim().is_empty() || size.0 == 0 || size.1 == 0 {
         return None;
     }
@@ -556,6 +556,27 @@ type Drawn = (
     Option<IconLook>,
 );
 
+/// The app's logo and whole icon `side` pixels square, as a title bar draws them: the ones
+/// the window manager sent since the program started, else the adaptive icon's foreground the
+/// program carries and the program's own icon `icon_id`.
+pub(super) fn title_icon(icon_id: usize, side: u32) -> (Option<Vec<u8>>, Option<Vec<u8>>) {
+    if let Some(live) = super::live_icon::current() {
+        let whole = super::live_icon::premultiplied(&live.icon_png, side);
+        let logo = (!live.caption_icon_png.is_empty())
+            .then(|| super::live_icon::caption_logo(&live.caption_icon_png, side))
+            .flatten();
+        if logo.is_some() || whole.is_some() {
+            return (logo, whole);
+        }
+    }
+    (
+        super::splash::caption_icon_pixels(side),
+        super::splash::icon_pixels(icon_id, side)
+            .filter(|(_, size)| *size == (side, side))
+            .map(|(pixels, _)| pixels),
+    )
+}
+
 /// The title bar's icon at one side, read once for each side: the adaptive icon's logo alone
 /// (`None` for an app without one), and the whole icon with its background.
 #[derive(Default)]
@@ -629,8 +650,18 @@ pub struct CaptionWindow {
     /// is at the top edge: it then has no resize edges, and its middle button leaves full
     /// screen, drawn as Restore.
     full_screen: Cell<bool>,
+    /// Whether the title bar may be drawn now, as the window says from its mode and reveal
+    /// (`caption_on_screen` in the core): off while a window that fills its monitor hides it,
+    /// so a new title, tone, band colour or activation does not bring it back.
+    on_screen: Cell<bool>,
     /// Where the window says which tone its glyphs take and why, once per change.
     log: RefCell<Option<CaptionLog>>,
+    /// The highest scale of the desktop's monitors, read at the first paint and again after a
+    /// change of the system's settings.
+    highest_dpi: Cell<Option<u32>>,
+    /// The width of the slot the buttons are drawn in, 0 before the first paint; it never
+    /// narrows ([`buttons_slot`]).
+    slot: Cell<u32>,
 }
 
 impl CaptionWindow {
@@ -670,7 +701,10 @@ impl CaptionWindow {
             tracking: Cell::new(false),
             drawn: RefCell::new(None),
             full_screen: Cell::new(false),
+            on_screen: Cell::new(true),
             log: RefCell::new(None),
+            highest_dpi: Cell::new(None),
+            slot: Cell::new(0),
         }
     }
 
@@ -724,6 +758,15 @@ impl CaptionWindow {
     pub fn set_full_screen(&self, full_screen: bool) {
         self.full_screen.set(full_screen);
         self.drawn.replace(None);
+    }
+
+    /// Whether the title bar may be drawn now (`true`), or waits while the window hides it
+    /// (`false`): every paint asked for meanwhile draws nothing, and the next one after it
+    /// comes back draws it whole.
+    pub fn set_on_screen(&self, on_screen: bool) {
+        if self.on_screen.replace(on_screen) != on_screen {
+            self.drawn.replace(None);
+        }
     }
 
     /// Takes the title bar away, as a full screen window does once the pointer leaves it. The
@@ -988,22 +1031,8 @@ impl CaptionWindow {
     /// since the program started, else the adaptive icon's foreground the program carries and
     /// the program's own icon.
     fn read_icon(&self, side: u32) -> IconPixels {
-        if let Some(live) = super::live_icon::current() {
-            let whole = super::live_icon::premultiplied(&live.icon_png, side);
-            let logo = (!live.caption_icon_png.is_empty())
-                .then(|| super::live_icon::caption_logo(&live.caption_icon_png, side))
-                .flatten();
-            if logo.is_some() || whole.is_some() {
-                return IconPixels { side, logo, whole };
-            }
-        }
-        IconPixels {
-            side,
-            logo: super::splash::caption_icon_pixels(side),
-            whole: super::splash::icon_pixels(self.icon_id, side)
-                .filter(|(_, size)| *size == (side, side))
-                .map(|(pixels, _)| pixels),
-        }
+        let (logo, whole) = title_icon(self.icon_id, side);
+        IconPixels { side, logo, whole }
     }
 
     /// The app's name laid out for a box of `size` at `dpi`, laid out again only when one of
@@ -1085,6 +1114,10 @@ impl CaptionWindow {
         // app's own colour is not known yet.
         let opaque_rest = (palette.rest >> 24 != 0).then_some(palette.rest);
         presenter.set_title_bar_colour(self.fill().or(opaque_rest));
+        // A full screen window that hides its title bar draws nothing until it comes out.
+        if !self.on_screen.get() {
+            return;
+        }
         // The icon is chosen again each time the band may have changed under it.
         let icon = self.icon_pixels(layout.icon, &palette);
         let now = Some((
@@ -1111,9 +1144,28 @@ impl CaptionWindow {
             app_drawn: self.app_drawn.get(),
             back: self.back_button(),
         };
-        let pixels = paint_title_bar(&layout, dpi, &palette, &state, &content);
+        // The buttons go in a slot of their own, as wide as they are at the highest scale of
+        // the monitors, so the window moves them with its content in a resize and they stay at
+        // its right edge when it moves to a monitor of another scale. They are drawn with
+        // Maximize and with Restore in the middle, and the window shows the one its state calls
+        // for from the commit that takes a maximise or a restore.
+        let highest = match self.highest_dpi.get() {
+            Some(highest) => highest,
+            None => {
+                let highest = crate::window_monitors::desktop_monitors()
+                    .iter()
+                    .map(|monitor| monitor.dpi)
+                    .max()
+                    .unwrap_or(dpi);
+                self.highest_dpi.set(Some(highest));
+                highest
+            }
+        };
+        let slot = buttons_slot(&layout, highest.max(dpi), self.slot.get());
+        self.slot.set(slot);
+        let image = paint_caption_image(&layout, dpi, &palette, &state, &content, slot);
         if presenter
-            .show_caption(0, (layout.width, layout.height), &pixels)
+            .show_caption(image, layout.width, self.full_screen.get())
             .is_ok()
         {
             *self.drawn.borrow_mut() = now;
@@ -1130,6 +1182,8 @@ impl CaptionWindow {
         self.drawn.replace(None);
         self.text.replace(None);
         self.icon.replace(None);
+        // A change of the system's settings may have changed a monitor's scale.
+        self.highest_dpi.set(None);
         self.paint(hwnd, presenter);
     }
 

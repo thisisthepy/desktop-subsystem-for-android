@@ -938,20 +938,20 @@ fn developer(ctx: &Shared, page: &Rc<Page>) -> adw::PreferencesGroup {
         let show = show.clone();
         request(ctx, |c| c.settings(), move |r| show(r));
     }
-    // Where auto-connect stands changes by itself, so it is read again every few seconds
-    // while the page is shown and developer mode is on. Only the state row follows it, so a
-    // port being typed is kept.
+    // Where auto-connect stands is read again when the service's watch says the settings
+    // changed, which a move of auto-connect is, while developer mode is on. Only the state row
+    // follows it, so a port being typed is kept.
     {
         let (ctx, settings) = (ctx.clone(), settings.clone());
-        let row = auto_connect_state.downgrade();
+        let weak = auto_connect_state.downgrade();
         let asking = Rc::new(Cell::new(false));
-        gtk::glib::timeout_add_seconds_local(3, move || {
-            let Some(row) = row.upgrade() else {
-                return gtk::glib::ControlFlow::Break;
+        follow_status(&auto_connect_state, move |news| {
+            let Some(row) = weak.upgrade() else {
+                return;
             };
             let developer_mode = settings.borrow().as_ref().is_some_and(|s| s.developer_mode);
-            if !row.is_mapped() || !developer_mode || asking.get() {
-                return gtk::glib::ControlFlow::Continue;
+            if !matches!(news, News::Settings) || !developer_mode || asking.get() {
+                return;
             }
             asking.set(true);
             let (settings, asking) = (settings.clone(), asking.clone());
@@ -968,7 +968,6 @@ fn developer(ctx: &Shared, page: &Rc<Page>) -> adw::PreferencesGroup {
                     }
                 },
             );
-            gtk::glib::ControlFlow::Continue
         });
     }
     developer_group
@@ -1196,7 +1195,7 @@ fn google_play(ctx: &Shared, page: &Rc<Page>) {
 fn alt_stores(ctx: &Shared, page: &Rc<Page>) {
     let stores_group = group(
         &tr("Alternative stores"),
-        Some(&tr("DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there.")),
+        Some(&tr("DSA downloads a store from its official site, checks who signed it, and installs it like any other app.\nDSA does not ship these stores, and each name is a trademark of its owner.\nInstalled stores appear in the app list like any other app, and you uninstall them there.")),
     );
     page.add(&stores_group);
     type Row = (adw::ActionRow, gtk::Button, gtk::Button);

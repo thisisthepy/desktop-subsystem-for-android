@@ -89,6 +89,16 @@ impl GuestArch {
         self == GuestArch::Arm64
     }
 
+    /// When the VM reads its boot's files: x86_64's direct kernel boot reads them while HCS
+    /// starts the VM, and ARM64's firmware reads the folder from inside the guest once it runs.
+    pub fn boot_file_reads(self) -> dsa_host_core::boot_files::BootFileReads {
+        use dsa_host_core::boot_files::BootFileReads;
+        match self {
+            GuestArch::X86_64 => BootFileReads::AtStart,
+            GuestArch::Arm64 => BootFileReads::WhileRunning,
+        }
+    }
+
     /// The same architecture as the host core names it.
     pub fn core(self) -> dsa_host_core::image_files::GuestArch {
         match self {
@@ -96,6 +106,25 @@ impl GuestArch {
             GuestArch::Arm64 => dsa_host_core::image_files::GuestArch::Arm64,
         }
     }
+}
+
+/// The ARM64 kernel's view of its memory, for a VM HCS starts with `memory_mb` MiB.
+///
+/// HCS places the shared memory regions (decoded pictures, graphics memory and its grants
+/// table) right after the VM's RAM. On x86_64 the guest's memory map marks them reserved. The
+/// ARM64 guest's kernel took them for usable RAM: it allocated its first page tables at the top
+/// of them, and its first write to the grants table, which the guest may not write, ended the
+/// boot with an asynchronous SError in `paging_init` before the console was up.
+///
+/// `mem=` tells the kernel how much RAM it has, which is all of it: the kernel keeps the first
+/// `memory_mb` MiB of what the firmware described and leaves everything above, so the regions
+/// stay outside its RAM, as on x86_64 and as the guest's shared memory driver requires. Nothing
+/// is lost: ARM64's balloon driver has no memory hot-add, so the VM's RAM never grows past it.
+///
+/// `efi=debug` prints the firmware's memory map on the console at each boot. It is the only
+/// record of how the firmware describes the regions, which the console shows when a boot fails.
+pub fn arm64_ram_cmdline(memory_mb: u32) -> String {
+    format!("mem={memory_mb}M efi=debug")
 }
 
 const PIPE_PREFIX: &str = r"\\.\pipe\";
@@ -175,6 +204,10 @@ pub struct AndroidVmConfig {
     /// shared memory regions (see `crate::graphics_region`). `None` attaches neither, and every
     /// host-visible byte goes through the graphics stream.
     pub graphics_region: Option<crate::graphics_region::GraphicsRegion>,
+    /// The section the VM shares with the window manager for the PDFs apps print, attached as a
+    /// shared memory region the guest writes (see `crate::print_section`). `None` attaches none,
+    /// and every document goes through the control channel in pieces.
+    pub print_region: Option<crate::print_section::PrintRegion>,
     /// Give the guest Hyper-V's paravirtualized GPU (GPU-PV, the guest kernel's `/dev/dxg`),
     /// as WSL does: room in the high MMIO window for the host GPU memory the guest maps, the
     /// boot arguments that tell the image to pick its dxg drivers, and, once the VM runs,
@@ -311,6 +344,34 @@ pub fn sparse_files_setting_supported(build: u32) -> bool {
     build >= COBALT_BUILD
 }
 
+/// `OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS` (virtdisk.h): `OpenVirtualDisk` opens a
+/// disk file even when it is an NTFS sparse file. Without it the host's own virtual disk calls
+/// refuse a sparse file ("Virtual hard disk files must be uncompressed and unencrypted and must
+/// not be sparse"), although HCS attaches the same file to the VM.
+pub const OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS: i32 = 0x0000_0400;
+
+/// Whether the user's disk file may be an NTFS sparse file on Windows build `build` (`None`
+/// when the build could not be read). Both sides of the disk must accept a sparse file: HCS,
+/// which attaches it to the VM ([`sparse_files_setting_supported`]), and the host's own
+/// virtual disk calls, which grow, fit, update, reset and compact it and need
+/// [`OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS`]. Both are the virtual disk driver's
+/// one permission to mount a sparse file, so the one build test decides both. On a build
+/// that does not pass the flag the disk is never made sparse, so the host can always open it.
+pub fn sparse_disk_files_supported(build: Option<u32>) -> bool {
+    build.is_some_and(sparse_files_setting_supported)
+}
+
+/// The flags every host-side `OpenVirtualDisk` of the user's disk passes on Windows build
+/// `build`: the sparse file support where the build knows it ([`sparse_disk_files_supported`]),
+/// none otherwise, since an older `virtdisk.dll` refuses a flag it does not know.
+pub fn user_disk_open_flags(build: Option<u32>) -> i32 {
+    if sparse_disk_files_supported(build) {
+        OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS
+    } else {
+        0
+    }
+}
+
 /// Whether the VM may be given shared memory regions (`Devices.SharedMemory`) on this Windows
 /// build. On Windows 10 (19044, 21H2) the VM worker process ends as the VM starts with them
 /// ("The process terminated unexpectedly"), so builds before Windows Server 2022 (20348) start
@@ -324,7 +385,8 @@ pub fn shared_memory_regions_supported(build: u32) -> bool {
 pub enum StartAttempt {
     /// The VM as configured.
     AsConfigured,
-    /// Without the memory shared for graphics.
+    /// Without the memory shared for graphics, and for print documents: the regions the guest
+    /// writes.
     WithoutGraphicsMemory,
     /// Without the memory shared for decoded video pictures as well.
     WithoutPictureMemory,
@@ -500,7 +562,7 @@ impl AndroidVmConfig {
                 }
             }
         }
-        let memory_mb = self.memory_mb - self.memory_mb % MEMORY_GRANULARITY_MB;
+        let memory_mb = self.hcs_memory_mb();
         if memory_mb < 512 {
             return Err(ConfigError(format!(
                 "{} MiB of memory is too little for Android (at least 512)",
@@ -529,6 +591,12 @@ impl AndroidVmConfig {
             }
         }
         Ok(memory_mb)
+    }
+
+    /// The memory HCS gives the VM at start, in MiB: the configured size rounded down to HCS's
+    /// granularity.
+    fn hcs_memory_mb(&self) -> u32 {
+        self.memory_mb - self.memory_mb % MEMORY_GRANULARITY_MB
     }
 
     /// The SDDL string that lets SYSTEM and [`socket_sids`](Self::socket_sids) use the VM's
@@ -565,6 +633,10 @@ impl AndroidVmConfig {
         cmdline.push_str(&dsa_host_core::memory::guest_boot_memory_cmdline(
             arch.core(),
         ));
+        if arch == GuestArch::Arm64 {
+            cmdline.push(' ');
+            cmdline.push_str(&arm64_ram_cmdline(self.hcs_memory_mb()));
+        }
         if self.pstore_disk.is_some() {
             cmdline.push(' ');
             cmdline.push_str(dsa_host_core::disk::pstore::KERNEL_CMDLINE);
@@ -633,12 +705,15 @@ impl AndroidVmConfig {
             hosting_process_name_suffix_supported(build, update_revision)
                 .then(|| HOSTING_PROCESS_NAME_SUFFIX.to_string());
         self.always_allow_sparse_files = sparse_files_setting_supported(build);
-        let had_regions = self.graphics_region.is_some() || self.picture_region.is_some();
+        let had_regions = self.graphics_region.is_some()
+            || self.picture_region.is_some()
+            || self.print_region.is_some();
         if shared_memory_regions_supported(build) {
             return false;
         }
         self.graphics_region = None;
         self.picture_region = None;
+        self.print_region = None;
         had_regions
     }
 
@@ -771,6 +846,7 @@ impl AndroidVmConfig {
         if let Some(shared) = crate::graphics_region::shared_memory_device(
             self.picture_region.as_ref(),
             self.graphics_region.as_ref(),
+            self.print_region.as_ref(),
         ) {
             devices["SharedMemory"] = shared;
         }

@@ -512,13 +512,9 @@ impl CaptionButton {
         CaptionButton::Close,
     ];
 
-    fn index(self) -> u32 {
-        match self {
-            CaptionButton::Minimize => 0,
-            CaptionButton::Maximize => 1,
-            CaptionButton::Close => 2,
-        }
-    }
+    /// The buttons of a window that cannot be maximized, left to right.
+    pub const WITHOUT_MAXIMIZE: [CaptionButton; 2] =
+        [CaptionButton::Minimize, CaptionButton::Close];
 }
 
 /// What a point of a task window belongs to.
@@ -932,6 +928,10 @@ pub struct CaptionLayout {
     pub padding: u32,
     /// The space between the end of the name and the buttons.
     pub title_end: u32,
+    /// Whether the title bar has a maximize button. A window that cannot be maximized (the
+    /// window shown while Android starts) has only minimize and close, and they keep the
+    /// right end of the band.
+    pub maximize: bool,
 }
 
 impl CaptionLayout {
@@ -946,7 +946,31 @@ impl CaptionLayout {
             icon: scaled(ICON_AT_100, dpi),
             padding: scaled(TITLE_PADDING_AT_100, dpi),
             title_end: scaled(TITLE_END_AT_100, dpi),
+            maximize: true,
         }
+    }
+
+    /// The same layout without a maximize button: minimize and close stand at the right end,
+    /// and the name may run on to the minimize button.
+    pub fn without_maximize(self) -> CaptionLayout {
+        CaptionLayout {
+            maximize: false,
+            ..self
+        }
+    }
+
+    /// The buttons the title bar has, left to right.
+    pub fn buttons(&self) -> &'static [CaptionButton] {
+        if self.maximize {
+            &CaptionButton::ALL
+        } else {
+            &CaptionButton::WITHOUT_MAXIMIZE
+        }
+    }
+
+    /// How wide the buttons are together.
+    pub fn buttons_width(&self) -> u32 {
+        self.buttons().len() as u32 * self.button_width
     }
 
     /// Where the app's icon is: left, top, width and height, in client pixels. It stands
@@ -1006,22 +1030,28 @@ impl CaptionLayout {
         CaptionBand {
             height: self.height,
             start_width: (self.padding - half) + self.icon + 2 * half,
-            end_width: 3 * self.button_width,
+            end_width: self.buttons_width(),
         }
     }
 
     /// Where `button` is: its left edge, top edge, width and height, in client pixels. The
     /// buttons stand at the right end of the title bar, close rightmost. A window too narrow
-    /// for all three keeps them in place and lets the left ones run off its left edge.
+    /// for all of them keeps them in place and lets the left ones run off its left edge. A
+    /// button the title bar does not have takes no room: it is zero wide, at the buttons'
+    /// left edge, so no point is ever on it.
     pub fn button_rect(&self, button: CaptionButton) -> (i32, i32, u32, u32) {
-        let from_right = 3 - button.index();
+        let buttons = self.buttons();
+        let Some(position) = buttons.iter().position(|shown| *shown == button) else {
+            return (self.buttons_left(), 0, 0, self.height);
+        };
+        let from_right = (buttons.len() - position) as u32;
         let left = self.width as i64 - i64::from(from_right * self.button_width);
         (left as i32, 0, self.button_width, self.height)
     }
 
     /// The left edge of the buttons, in client pixels; may be negative in a narrow window.
     pub fn buttons_left(&self) -> i32 {
-        self.button_rect(CaptionButton::Minimize).0
+        (self.width as i64 - i64::from(self.buttons_width())) as i32
     }
 
     /// What the client point (`x`, `y`) belongs to. The top resize edge comes first, so the
@@ -1051,7 +1081,7 @@ impl CaptionLayout {
                 CaptionHit::Top
             };
         }
-        for button in CaptionButton::ALL {
+        for &button in self.buttons() {
             let (left, _, width, _) = self.button_rect(button);
             if x >= left && x < left + width as i32 {
                 return CaptionHit::Button(button);
@@ -1136,8 +1166,8 @@ pub struct CaptionState {
     pub active: bool,
 }
 
-/// The three caption buttons side by side, as rows of premultiplied BGRA pixels,
-/// `3 * layout.button_width` wide and `layout.height` high. Where a button has no
+/// The caption buttons the layout has, side by side, as rows of premultiplied BGRA pixels,
+/// `layout.buttons_width()` wide and `layout.height` high. Where a button has no
 /// background the pixels are transparent, so the app shows through.
 pub fn paint_buttons(
     layout: &CaptionLayout,
@@ -1145,13 +1175,13 @@ pub fn paint_buttons(
     palette: &CaptionPalette,
     state: &CaptionState,
 ) -> Vec<u8> {
-    let width = 3 * layout.button_width as usize;
+    let width = layout.buttons_width() as usize;
     let height = layout.height as usize;
     let mut pixels = vec![0u8; width * height * 4];
     let scale = f64::from(if dpi == 0 { 96 } else { dpi }) / 96.0;
     let stroke = scale.round().max(1.0);
-    for button in CaptionButton::ALL {
-        let left = (button.index() * layout.button_width) as usize;
+    for (slot, &button) in layout.buttons().iter().enumerate() {
+        let left = slot * layout.button_width as usize;
         let close = button == CaptionButton::Close;
         let pressed = state.pressed == Some(button);
         let highlighted = pressed || (state.hovered == Some(button) && state.pressed.is_none());
@@ -1230,10 +1260,23 @@ pub fn paint_title_bar(
     state: &CaptionState,
     content: &TitleBarContent,
 ) -> Vec<u8> {
-    let width = layout.width as usize;
-    let height = layout.height as usize;
-    // A high contrast theme gives the band its own background, as it does the buttons. An
-    // app that draws its own title bar keeps the band as it drew it.
+    let mut pixels = paint_band(layout, dpi, palette, state, content);
+    let buttons = paint_buttons(layout, dpi, palette, state);
+    blend_strip(
+        &mut pixels,
+        layout.width as usize,
+        layout.height as usize,
+        &buttons,
+        layout.buttons_width() as usize,
+        layout.buttons_left(),
+    );
+    pixels
+}
+
+/// The pixel the band is filled with, premultiplied BGRA: the fill, if any, else transparent.
+/// A high contrast theme gives the band its own background, as it does the buttons. An app
+/// that draws its own title bar keeps the band as it drew it.
+pub fn band_base(palette: &CaptionPalette, content: &TitleBarContent) -> [u8; 4] {
     let fill = if content.app_drawn {
         None
     } else if palette.rest >> 24 != 0 {
@@ -1242,7 +1285,81 @@ pub fn paint_title_bar(
         content.fill
     };
     let base = fill.map_or([0.0; 4], |color| premultiply(color, 1.0));
-    let base = over([0.0; 4], base);
+    over([0.0; 4], base)
+}
+
+/// Blends `strip` (rows of premultiplied BGRA pixels, `strip_width` wide) over `pixels`
+/// (`width` by `height`), its left edge at column `left`; the columns outside `pixels` are cut.
+fn blend_strip(
+    pixels: &mut [u8],
+    width: usize,
+    height: usize,
+    strip: &[u8],
+    strip_width: usize,
+    left: i32,
+) {
+    for y in 0..height {
+        for column in 0..strip_width {
+            let x = left + column as i32;
+            if x < 0 || x as usize >= width {
+                continue;
+            }
+            let at = (y * strip_width + column) * 4;
+            let source = [
+                f64::from(strip[at]) / 255.0,
+                f64::from(strip[at + 1]) / 255.0,
+                f64::from(strip[at + 2]) / 255.0,
+                f64::from(strip[at + 3]) / 255.0,
+            ];
+            let to = (y * width + x as usize) * 4;
+            let bottom = [
+                f64::from(pixels[to]) / 255.0,
+                f64::from(pixels[to + 1]) / 255.0,
+                f64::from(pixels[to + 2]) / 255.0,
+                f64::from(pixels[to + 3]) / 255.0,
+            ];
+            pixels[to..to + 4].copy_from_slice(&over(bottom, source));
+        }
+    }
+}
+
+/// The caption buttons over the band's fill, as rows of premultiplied BGRA pixels,
+/// `layout.buttons_width()` wide and `layout.height` high: the right end of
+/// [`paint_title_bar`]'s image, the same pixels, drawn on their own so a window can place them
+/// apart from the rest of the band ([`paint_band`]).
+pub fn paint_buttons_on_band(
+    layout: &CaptionLayout,
+    dpi: u32,
+    palette: &CaptionPalette,
+    state: &CaptionState,
+    content: &TitleBarContent,
+) -> Vec<u8> {
+    let width = layout.buttons_width() as usize;
+    let height = layout.height as usize;
+    let base = band_base(palette, content);
+    let mut pixels = Vec::with_capacity(width * height * 4);
+    for _ in 0..width * height {
+        pixels.extend_from_slice(&base);
+    }
+    let buttons = paint_buttons(layout, dpi, palette, state);
+    blend_strip(&mut pixels, width, height, &buttons, width, 0);
+    pixels
+}
+
+/// The title bar without its buttons, as rows of premultiplied BGRA pixels, `layout.width`
+/// wide and `layout.height` high: the fill, if any, and the app's icon (or the back arrow) and
+/// name at the left, which end before the buttons. Where the buttons stand it has only the
+/// fill. [`paint_title_bar`] is this with [`paint_buttons`] over its right end.
+pub fn paint_band(
+    layout: &CaptionLayout,
+    dpi: u32,
+    palette: &CaptionPalette,
+    state: &CaptionState,
+    content: &TitleBarContent,
+) -> Vec<u8> {
+    let width = layout.width as usize;
+    let height = layout.height as usize;
+    let base = band_base(palette, content);
     let mut pixels = Vec::with_capacity(width * height * 4);
     for _ in 0..width * height {
         pixels.extend_from_slice(&base);
@@ -1306,25 +1423,6 @@ pub fn paint_title_bar(
                     blend(&mut pixels, x, row, source);
                 }
             }
-        }
-    }
-    let buttons = paint_buttons(layout, dpi, palette, state);
-    let strip = 3 * layout.button_width as usize;
-    let buttons_left = layout.buttons_left();
-    for y in 0..height {
-        for column in 0..strip {
-            let x = buttons_left + column as i32;
-            if x < 0 || x as usize >= width {
-                continue;
-            }
-            let at = (y * strip + column) * 4;
-            let source = [
-                f64::from(buttons[at]) / 255.0,
-                f64::from(buttons[at + 1]) / 255.0,
-                f64::from(buttons[at + 2]) / 255.0,
-                f64::from(buttons[at + 3]) / 255.0,
-            ];
-            blend(&mut pixels, x as usize, y, source);
         }
     }
     pixels

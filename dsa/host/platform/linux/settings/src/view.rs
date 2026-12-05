@@ -7,9 +7,10 @@ use crate::api::{Failure, Problem};
 use crate::i18n::{tr, trf};
 use crate::model::{
     AdbAutoConnectState, AltStore, AndroidVersion, App, AppWindow, ArmTranslation, Backup,
-    BackupJob, DnsResolver, DpiScaling, FullScreenPlace, Gapps, GappsState, GuestMemory, HostRole,
-    ImportedCertificate, KeyProtection, KeyProtectionShown, Memory, MemoryShare, Network,
-    NetworkMode, Outcome, ProgramUpdateAnswer, ProgramUpdatePhase, State, Status, ALL_FOLDERS,
+    BackupJob, DnsResolver, DpiScaling, FullScreenPlace, GameApp, Gamepad, GamepadList, Gapps,
+    GappsState, GuestMemory, HostRole, ImportedCertificate, KeyMapEntry, KeyProtection,
+    KeyProtectionShown, Memory, MemoryShare, Network, NetworkMode, Outcome, ProgramUpdateAnswer,
+    ProgramUpdatePhase, State, Status, ALL_FOLDERS,
 };
 
 /// The dsa commands the Advanced page's command line group shows, each on its own row with a
@@ -162,19 +163,29 @@ fn row(label: String, detail: String, kb: u64) -> MemoryRow {
     }
 }
 
+/// A row for every process the report puts on the page, so the rows add up to
+/// [`page_total_kb`].
 pub fn host_rows(memory: &Memory) -> Vec<MemoryRow> {
     memory
         .host
         .iter()
         .map(|p| {
             let label = tr(match p.role {
-                HostRole::Vm => "Virtual machine (crosvm)",
-                HostRole::WindowManager => "Window manager",
-                HostRole::Renderer => "Graphics renderer",
-                HostRole::AppWindow => "App window",
+                Some(HostRole::Vm) => "Virtual machine (crosvm)",
+                Some(HostRole::WindowManager) => "Window manager",
+                Some(HostRole::Renderer) => "Graphics renderer",
+                Some(HostRole::AppWindow) => "App window",
+                Some(HostRole::Service) => "Service",
+                // The service never puts the settings app on the page; a role this app does
+                // not know still gets its row.
+                Some(HostRole::Settings) | None => "Other process",
             });
             let detail = trf(
-                "Process {0}, {1} private",
+                if p.role == Some(HostRole::Service) {
+                    "Process {0}, {1} private. Shared by every user of this computer."
+                } else {
+                    "Process {0}, {1} private"
+                },
                 &[&p.pid.to_string(), &size_kb(p.private_kb)],
             );
             row(label, detail, p.own_kb())
@@ -182,15 +193,20 @@ pub fn host_rows(memory: &Memory) -> Vec<MemoryRow> {
         .collect()
 }
 
-/// What the user's Android holds on the host for itself: every process's working set without
-/// the pages of the disk files the VM maps directly, which the host drops without writing.
-pub fn host_own_kb(memory: &Memory) -> u64 {
-    let mapped: u64 = memory
+/// The page's total: the processes it shows as rows, each as its row shows it (its working set
+/// without the pages of the disk files the VM maps directly, which the host drops without
+/// writing). The service adds it up from the same processes.
+pub fn page_total_kb(memory: &Memory) -> u64 {
+    memory.page_total_kb
+}
+
+/// Whether a process of the user's Android runs: the service, which runs for the whole
+/// computer, does not count.
+pub fn android_running(memory: &Memory) -> bool {
+    memory
         .host
         .iter()
-        .map(|p| p.mapped_kb.min(p.working_set_kb))
-        .sum();
-    memory.host_total_kb.saturating_sub(mapped)
+        .any(|p| p.role != Some(HostRole::Service))
 }
 
 /// Android's breakdown: the apps and the system, the caches, the kernel's reclaimable caches,
@@ -214,7 +230,7 @@ pub fn guest_rows(guest: &GuestMemory) -> Vec<MemoryRow> {
             tr("Kernel caches the kernel can free on demand."),
             guest.slab_reclaimable_kb,
         ),
-        row(tr("Shared memory"), tr("Memory that several processes use together, such as window images and graphics buffers. It is freed when the apps using it close."), guest.shmem_kb),
+        row(tr("Shared memory"), tr("Memory that several processes use together, such as window images and graphics buffers.\nIt is freed when the apps using it close."), guest.shmem_kb),
         row(
             tr("Compressed memory"),
             trf(
@@ -314,7 +330,7 @@ pub fn vm_size_kb(memory: &Memory) -> Option<u64> {
     let vm: Vec<_> = memory
         .host
         .iter()
-        .filter(|p| p.role == HostRole::Vm)
+        .filter(|p| p.role == Some(HostRole::Vm))
         .collect();
     (!vm.is_empty()).then(|| vm.iter().map(|p| p.own_kb()).sum())
 }
@@ -522,6 +538,152 @@ pub fn filter_apps<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
         (first, a.shared_user_id.clone(), a.label.to_lowercase())
     });
     shown
+}
+
+/// What the Games page calls an app: its name, or its package when it has none.
+pub fn game_label(app: &GameApp) -> String {
+    if app.label.is_empty() {
+        app.package.clone()
+    } else {
+        app.label.clone()
+    }
+}
+
+/// The line under an app of the Games page's list: a game, or an app the user added, then its
+/// package.
+pub fn game_detail(app: &GameApp) -> String {
+    if app.game {
+        trf("Game · {0}", &[&app.package])
+    } else {
+        trf("Added · {0}", &[&app.package])
+    }
+}
+
+/// The note over the Games page's controllers: that they are read only once the user is
+/// signed in to the desktop, or that none is connected; `None` when there are controllers
+/// to list.
+pub fn gamepads_note(list: &GamepadList) -> Option<String> {
+    if !list.watched {
+        Some(tr(
+            "Controllers are read once you are signed in to your desktop.",
+        ))
+    } else if list.controllers.is_empty() {
+        Some(tr("No game controller is connected."))
+    } else {
+        None
+    }
+}
+
+/// What the Games page calls a controller: its name, or its key when it has none.
+pub fn gamepad_label(pad: &Gamepad) -> String {
+    if pad.name.is_empty() {
+        pad.key.clone()
+    } else {
+        pad.name.clone()
+    }
+}
+
+/// How a controller is connected, in words.
+pub fn gamepad_link(pad: &Gamepad) -> String {
+    match pad.link.as_str() {
+        "wired" => tr("Wired"),
+        "wireless" => tr("Wireless"),
+        "bluetooth" => tr("Bluetooth"),
+        _ => tr("Connection unknown"),
+    }
+}
+
+/// The line under a controller's name: how the host reads it, then how it is connected.
+pub fn gamepad_detail(pad: &Gamepad) -> String {
+    let link = gamepad_link(pad);
+    if pad.interface.is_empty() {
+        link
+    } else {
+        trf("{0} · {1}", &[&pad.interface, &link])
+    }
+}
+
+/// A controller's battery, or `None` when it does not say.
+pub fn gamepad_battery(pad: &Gamepad) -> Option<String> {
+    pad.battery_percent
+        .map(|percent| trf("Battery about {0}%", &[&percent.to_string()]))
+}
+
+/// What a controller's row says under its name: its detail, and its battery on a line of its
+/// own when it says.
+pub fn gamepad_subtitle(pad: &Gamepad) -> String {
+    match gamepad_battery(pad) {
+        Some(battery) => format!("{}\n{battery}", gamepad_detail(pad)),
+        None => gamepad_detail(pad),
+    }
+}
+
+/// The input test's values: the buttons held, the sticks and the triggers now.
+pub fn gamepad_values(pad: &Gamepad) -> String {
+    let input = &pad.input;
+    let held = if input.held.is_empty() {
+        tr("none")
+    } else {
+        input.held.join(" ")
+    };
+    let numbers = [
+        input.left_x,
+        input.left_y,
+        input.right_x,
+        input.right_y,
+        input.left_trigger,
+        input.right_trigger,
+    ]
+    .map(|n| n.to_string());
+    trf(
+        "Buttons: {0}\nLeft stick {1}, {2} · Right stick {3}, {4}\nTriggers {5}, {6}",
+        &[
+            &held,
+            &numbers[0],
+            &numbers[1],
+            &numbers[2],
+            &numbers[3],
+            &numbers[4],
+            &numbers[5],
+        ],
+    )
+}
+
+/// What the Games page calls an app's key map: the app's name, or its package when it has
+/// none.
+pub fn key_map_label(map: &KeyMapEntry) -> String {
+    if map.label.is_empty() {
+        map.package.clone()
+    } else {
+        map.label.clone()
+    }
+}
+
+/// The line under a key map: how many controls it has and the keys of each.
+pub fn key_map_detail(map: &KeyMapEntry) -> String {
+    let labels: Vec<&str> = map.controls.iter().map(|c| c.label.as_str()).collect();
+    trf(
+        "{0} controls: {1}",
+        &[&map.controls.len().to_string(), &labels.join(", ")],
+    )
+}
+
+/// The name a key map file gets when it is exported: the app's package.
+pub fn key_map_file_name(package: &str) -> String {
+    format!("{package}.keymap.json")
+}
+
+/// The apps of the Games page's Add app picker that match `query` by name or package, in the
+/// order the service gave them.
+pub fn filter_games<'a>(apps: &'a [GameApp], query: &str) -> Vec<&'a GameApp> {
+    let query = query.trim().to_lowercase();
+    apps.iter()
+        .filter(|a| {
+            query.is_empty()
+                || a.label.to_lowercase().contains(&query)
+                || a.package.to_lowercase().contains(&query)
+        })
+        .collect()
 }
 
 /// The other apps that share `app`'s user ID among `apps`, by name.
@@ -1000,24 +1162,37 @@ pub fn gapps_status(gapps: &Gapps) -> String {
         ),
         None => String::new(),
     };
+    let status = gapps_state_text(gapps, &package);
+    if gapps.services_update_needed() {
+        format!(
+            "{status}\n{}",
+            tr("The Google Play services in this package do not work on this Android, so Google sign-in fails.\nThe next time Android starts,\nDSA downloads the packages for this Android and the next Android version again and takes the services from the latter.\nInstall Google Play again to do it now.\nUntil then the image stays in use, and if DSA cannot download, it tries again later.\nDSA keeps no downloaded package: it deletes them once the image is made.")
+        )
+    } else {
+        status
+    }
+}
+
+fn gapps_state_text(gapps: &Gapps, package: &str) -> String {
     match gapps.state() {
         GappsState::RestartPending if gapps.package.is_some() => trf(
             "Installed: {0}. Restart Android to start using it.",
-            &[&package],
+            &[package],
         ),
         GappsState::RestartPending => {
             tr("Removed. The Google apps stay in Android until it restarts.")
         }
         GappsState::ReinstallNeeded => trf(
-            "{0} was installed by an older DSA and is no longer used, so Android starts without Google's apps. Install Google Play again.",
-            &[&package],
+            "{0} needs its image made again, so Android starts without Google's apps.\nDSA could not download the packages again to make it, and tries again later.\nInstall Google Play again to do it now.",
+            &[package],
         ),
-        GappsState::Installed if gapps.package.is_some() => trf("Installed: {0}.", &[&package]),
+        GappsState::Installed if gapps.package.is_some() => trf("Installed: {0}.", &[package]),
         _ => tr("Not installed."),
     }
 }
 
-/// Where the installed package came from; empty without one.
+/// Where the installed package came from, and, on a line of its own, where Google Play
+/// services came from when they are not that package's own; empty without a package.
 pub fn gapps_source(gapps: &Gapps) -> String {
     match &gapps.package {
         Some(p) => {
@@ -1026,7 +1201,31 @@ pub fn gapps_source(gapps: &Gapps) -> String {
             } else {
                 &p.file
             };
-            trf("Downloaded from the LiteGapps project: {0}", &[file])
+            let mut text = trf("Downloaded from the LiteGapps project: {0}", &[file]);
+            if let Some(s) = &p.services {
+                let unknown = "?".to_string();
+                let version = if s.services_version.is_empty() {
+                    &unknown
+                } else {
+                    &s.services_version
+                };
+                let android = if s.android_version.is_empty() {
+                    &unknown
+                } else {
+                    &s.android_version
+                };
+                let file = if s.file.is_empty() {
+                    &s.source
+                } else {
+                    &s.file
+                };
+                text.push('\n');
+                text.push_str(&trf(
+                    "Google Play services {0} from the LiteGapps package for Android {1}: {2}",
+                    &[version, android, file],
+                ));
+            }
+            text
         }
         None => String::new(),
     }
@@ -1600,6 +1799,19 @@ pub const LICENSE_FOLDER: &str = "/usr/share/doc/desktop-subsystem-for-android";
 /// Where the source code is.
 pub const SOURCE_URL: &str = "https://github.com/thisisthepy/desktop-subsystem-for-android";
 
+/// The compositor the packages install, as its user unit starts it.
+pub const COMPOSITOR_PROGRAM: &str = "/usr/lib/dsa/bin/dsa-compositor";
+
+/// The command that plays the boot animation on its own, for the About page: the compositor
+/// shows the waiting window's animation until the user closes it, without starting Android,
+/// and ends with it.
+pub fn boot_animation_command() -> [&'static str; 2] {
+    [
+        COMPOSITOR_PROGRAM,
+        dsa_host_core::compositor::boot_splash::PREVIEW_ARGUMENT,
+    ]
+}
+
 /// The program that starts the user's window manager again: the compositor's user unit.
 pub fn restart_window_manager_command() -> Vec<&'static str> {
     vec!["systemctl", "--user", "restart", "dsa-compositor.service"]
@@ -1824,4 +2036,45 @@ pub fn last_reason_text(reason: &str, lang: dsa_host_core::ui_language::UiLangua
 /// The language this app's session shows messages in, as gettext picks it.
 pub fn session_language() -> dsa_host_core::ui_language::UiLanguage {
     dsa_host_core::ui_language::UiLanguage::from_posix_env(|name| std::env::var(name).ok())
+}
+
+/// What a live page's watch does after one of the page's own events: it is mapped or
+/// unmapped, or its window is suspended (minimised, hidden or fully covered) or comes back.
+/// The Memory page follows one `dsa memory --watch` while it is seen, and none while not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveStep {
+    /// Start the watch.
+    Start,
+    /// End the watch.
+    Stop,
+    /// Leave the watch as it is.
+    Keep,
+}
+
+/// Whether a live page's watch runs, and what each of its events does to it.
+#[derive(Debug, Default)]
+pub struct LiveRefresh {
+    running: bool,
+}
+
+impl LiveRefresh {
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// The page is `mapped` (shown, with every parent shown) and its window `suspended` or not.
+    pub fn seen(&mut self, mapped: bool, window_suspended: bool) -> LiveStep {
+        let wanted = mapped && !window_suspended;
+        match (wanted, self.running) {
+            (true, false) => {
+                self.running = true;
+                LiveStep::Start
+            }
+            (false, true) => {
+                self.running = false;
+                LiveStep::Stop
+            }
+            _ => LiveStep::Keep,
+        }
+    }
 }

@@ -47,6 +47,7 @@ use dsa_host_core::update::service::{
 use dsa_host_core::window_manager::WindowManagerKeeper;
 use dsa_host_unix::paths::{Layout, UnixHostPaths};
 use dsa_host_unix::socket::UnixLocalListener;
+use dsa_transport::Stop;
 
 use crate::config::HostConfig;
 use crate::crosvm::guest_cid;
@@ -352,6 +353,7 @@ pub fn create_user_android(
             run_dir: files.run_dir.clone(),
             console_log: files.console_log.clone(),
             grow_memory: config.grow_memory,
+            print_shared_memory_mb: config.print_shared_memory_mb,
         },
         plan,
     )
@@ -363,12 +365,14 @@ pub fn create_user_android(
         let (store, user) = (Arc::clone(&store), user.to_string());
         let addons = files.addon_disk.clone();
         let apps_memory = Arc::clone(&apps_memory_mb);
+        let home = account.home.clone();
         Box::new(move |image: &ImageFiles| {
             use dsa_host_core::addon_disk::{AddonDisk, Format};
             let dir = image.initrd.as_deref().and_then(Path::parent);
             let attached = AddonDisk::new(&addons, Format::Raw).attached();
             // The memory the VM may grow to, which apps see as the device's memory; set by
-            // this start's plan.
+            // this start's plan. The user's adb public key, so developer mode's adb connects
+            // without a prompt the guest cannot show.
             dsa_host_core::bootconfig::for_boot(
                 &*store,
                 &user,
@@ -376,8 +380,22 @@ pub fn create_user_android(
                 &attached,
                 &ProcFacts,
                 *apps_memory.lock().unwrap_or_else(|e| e.into_inner()),
-            )
+            ) + &dsa_host_core::adb_keys::bootconfig(&dsa_host_core::adb_keys::key_files(
+                &home, None,
+            ))
         })
+    })
+    .with_verified_boot({
+        // The hashes of the image's files, kept in the machine's folder, which only the
+        // service writes, so each is made once per file.
+        let verifier = dsa_host_core::verified_boot::Verifier::built_in(Some(
+            config
+                .machine_dir
+                .join("verified-boot")
+                .join(format!("{uid}.json")),
+        ));
+        eprintln!("{}", verifier.describe_key());
+        Arc::new(verifier)
     })
     .with_boot_properties({
         // The user's device identity on this computer, which Android reads once while it
@@ -591,7 +609,10 @@ fn network_of(networks: &Networks, user: &str) -> SharedNetworkStatus {
 }
 
 /// Serves the local API until `stop` is set, then stops every user's VM.
-pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(), String> {
+pub fn serve(config: HostConfig, build: &str, stop_signal: Stop) -> Result<(), String> {
+    // The workers below read the flag between pieces of work; the local API's accept is
+    // ended by `stop_signal` itself, at once.
+    let stop = stop_signal.shared_flag();
     if let Some(folder) = config.socket.parent() {
         std::fs::create_dir_all(folder)
             .map_err(|e| format!("creating {}: {e}", folder.display()))?;
@@ -603,6 +624,14 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         "{build}: serving the local API on {}",
         config.socket.display()
     );
+    // The IIO sensors' buffers, which only root may set up, lent to each user's device lender.
+    let sensor_socket = crate::sensor_buffers::socket_beside(&config.socket);
+    if let Err(why) = crate::sensor_buffers::serve(&sensor_socket, build) {
+        eprintln!(
+            "{build}: {why}; the sensors the guest shares are read at the rate an app asks \
+             for, and a hinge is not shared"
+        );
+    }
     if !crate::users::is_root() {
         eprintln!(
             "{build}: running without root: only this user's Android can run, and advanced \
@@ -878,7 +907,7 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         }
     }
     let service = Arc::new(service);
-    service.serve(Box::new(listener), stop);
+    service.serve(Box::new(listener), stop_signal);
     eprintln!("{build}: stopping every user's Android");
     let not_stopped = androids.stop_all(grace);
     if not_stopped.is_empty() {

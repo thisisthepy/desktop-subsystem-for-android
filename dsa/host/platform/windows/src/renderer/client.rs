@@ -50,6 +50,7 @@ use crate::compositor::log::{note, renderer_line, CompositorLogger};
 use crate::guid::Guid;
 use crate::pipe::{current_user_only_sddl, NamedPipeListener, SameUserPipeConnector};
 use crate::render_gpu::{describe_outcome, GpuRequest};
+use crate::stop_event::CloseOnSignal;
 use crate::vm_listener::VmIdSlot;
 use crate::vulkan_driver::VulkanDriverSetting;
 
@@ -373,28 +374,36 @@ impl RendererLauncher for ProgramLauncher {
             .map_err(|e| format!("{} did not start: {e}", self.program.display()))?;
         let mut child = ProcessChild(child);
         let handle = ProcessHandle::of(&child.0)?;
-        let deadline = Instant::now() + HELLO_TIMEOUT;
-        let connection = loop {
-            match listener.accept(Duration::from_millis(200)) {
-                Ok((connection, _)) => break connection,
-                Err(TransportError::Timeout) => {
-                    if let Some(reason) = child.exited() {
-                        return Err(format!("it ended before it connected: {reason}"));
-                    }
-                    if Instant::now() >= deadline {
-                        child.kill();
-                        return Err(format!(
-                            "it did not connect within {} s",
-                            HELLO_TIMEOUT.as_secs()
-                        ));
-                    }
-                }
-                Err(error) => {
-                    child.kill();
-                    return Err(format!("its connection could not be taken: {error}"));
-                }
+        // The accept sleeps until the renderer connects, the time is up or the renderer ends:
+        // its end closes the listener, through a wait the system keeps on its handle.
+        let ended = CloseOnSignal::new(child.0.as_raw_handle() as _, listener.closer())
+            .map_err(|e| format!("its end cannot be followed: {e}"));
+        let ended = match ended {
+            Ok(ended) => ended,
+            Err(why) => {
+                child.kill();
+                return Err(why);
             }
         };
+        let connection = match listener.accept(Some(HELLO_TIMEOUT)) {
+            Ok((connection, _)) => connection,
+            Err(TransportError::Timeout) => {
+                child.kill();
+                return Err(format!(
+                    "it did not connect within {} s",
+                    HELLO_TIMEOUT.as_secs()
+                ));
+            }
+            Err(TransportError::Closed) if child.exited().is_some() => {
+                let reason = child.exited().unwrap_or_default();
+                return Err(format!("it ended before it connected: {reason}"));
+            }
+            Err(error) => {
+                child.kill();
+                return Err(format!("its connection could not be taken: {error}"));
+            }
+        };
+        drop(ended);
         *self.process.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         Ok(Launched {
             process: Box::new(child),
@@ -436,6 +445,8 @@ pub struct RendererClient {
     /// How many times a renderer said its device was lost or made again: each DeviceState
     /// is a change. Kept across renderer restarts, whose counts start from zero again.
     device_changes: AtomicU64,
+    /// Told of each DeviceState as it arrives.
+    device_told: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl RendererClient {
@@ -478,6 +489,7 @@ impl RendererClient {
             process,
             logger,
             device_changes: AtomicU64::new(0),
+            device_told: Mutex::new(Vec::new()),
         })
     }
 
@@ -535,7 +547,7 @@ impl RendererClient {
             .name("dsa-wm-renderer-vm".into())
             .spawn(move || {
                 while !stop.load(Ordering::Relaxed) {
-                    let current = *vm.lock().unwrap_or_else(|e| e.into_inner());
+                    let current = vm.get();
                     client.tell_vm(current);
                     thread::sleep(VM_POLL);
                 }
@@ -706,10 +718,18 @@ impl RendererHandler for RendererClient {
             }
             Body::MemoryReport(report) => self.memory.complete(report.request, report),
             Body::DeviceState(state) => {
-                // The window manager's thread looks at this within half a second and takes
-                // the change as a GPU reset, without waiting for its own device to fail.
+                // The window manager's thread is told, looks at this and takes the change as a
+                // GPU reset, without waiting for its own device to fail.
                 self.device_changes.fetch_add(1, Ordering::SeqCst);
                 self.log_line(&describe_device_state(&state));
+                let told = self
+                    .device_told
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                for changed in told {
+                    changed();
+                }
             }
             Body::RendererLog(line) => {
                 let severity = u8::try_from(line.severity).unwrap_or(b'E');
@@ -769,6 +789,13 @@ impl DisplayPresenter for RendererClient {
 
     fn device_generation(&self) -> u64 {
         self.device_changes.load(Ordering::SeqCst)
+    }
+
+    fn on_device_change(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        self.device_told
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(changed);
     }
 
     fn give_back(&self) -> Option<RendererProcessMemory> {

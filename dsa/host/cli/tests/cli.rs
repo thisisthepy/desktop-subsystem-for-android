@@ -778,7 +778,7 @@ impl UserAndroid for Updated {
     }
     fn share_clipboard(&self, _: bool) {}
     fn host_clipboard(&self, _: String) {}
-    fn watch_clipboard(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<dsa_host_core::queue::Receiver<String>> {
         None
     }
 }
@@ -2060,6 +2060,18 @@ fn fr15_dsa_status_no_start_asks_a_running_service_only() {
 }
 
 #[test]
+fn nfr3_dsa_status_watch_is_one_process_that_follows_the_status() {
+    let invocation = parse(&args("status --watch")).unwrap();
+    assert_eq!(invocation.command, Cmd::Status);
+    assert!(invocation.watch);
+    assert!(!parse(&args("status")).unwrap().watch);
+    assert!(
+        parse(&args("start --watch")).is_err(),
+        "only the status is watched"
+    );
+}
+
+#[test]
 fn fr17_dsa_settings_reads_and_changes_the_settings_through_the_service() {
     let ((listener, _, _), endpoint) = local_pair();
     let _service = settings_service(listener);
@@ -2124,6 +2136,39 @@ fn fr17_dsa_settings_reports_why_a_value_was_refused() {
         "{}",
         stderr(&output)
     );
+}
+
+#[test]
+fn nfr3_dsa_memory_watch_is_one_process_that_the_memory_page_follows() {
+    let invocation = parse(&args("memory --watch")).unwrap();
+    assert_eq!(invocation.command, Cmd::Memory);
+    assert!(invocation.watch);
+    assert!(!parse(&args("memory")).unwrap().watch);
+    assert_eq!(dsa_cli::MEMORY_SAMPLE_EVERY, Duration::from_secs(1));
+}
+
+#[test]
+fn nfr3_dsa_memory_watch_samples_only_the_working_sets_and_says_only_what_changed() {
+    let ((listener, mut connector, _), endpoint) = local_pair();
+    let _service = settings_service(listener);
+    let stop = dsa_transport::Stop::new();
+    let stopper = {
+        let stop = stop.clone();
+        std::thread::spawn(move || {
+            // Long enough for two samples of the working sets.
+            std::thread::sleep(dsa_cli::MEMORY_SAMPLE_EVERY * 5 / 2);
+            stop.stop();
+        })
+    };
+    let mut lines = Vec::new();
+    dsa_cli::follow_memory_json(Some(&endpoint), &mut *connector, &stop, |line| {
+        lines.push(line)
+    });
+    stopper.join().unwrap();
+    // The fake service's report stays the same, so it is said once however often it is read.
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert_eq!(lines[0]["event"], "memory");
+    assert!(lines[0]["guest"].is_null(), "{}", lines[0]);
 }
 
 #[test]
@@ -2231,6 +2276,11 @@ fn nfr1_dsa_memory_json_has_private_working_sets_sections_and_the_balloon() {
     assert_eq!(json["host_mapped_kb"], 115 * 1024);
     // The sections and the disk file pages are left out of what the processes hold.
     assert_eq!(json["host_own_kb"], (2278 - 315 + 324 + 31) * 1024);
+    // The settings apps' Memory page shows the VM and the service, not the settings app, and
+    // its total is those rows: each working set without the mapped disk pages.
+    assert_eq!(json["host"][1]["on_memory_page"], false);
+    assert_eq!(json["host"][2]["on_memory_page"], true);
+    assert_eq!(json["memory_page_total_kb"], (2278 - 115 + 31) * 1024);
 }
 
 #[test]
@@ -3061,8 +3111,31 @@ fn fr12_dsa_widgets_is_parsed() {
         parse(&args("widgets add com.example.clock/.ClockWidget"))
             .unwrap()
             .widgets,
-        Some(WidgetAction::Add("com.example.clock/.ClockWidget".into()))
+        Some(WidgetAction::Add(
+            "com.example.clock/.ClockWidget".into(),
+            0
+        ))
     );
+    // Create widget stack: the widget picked joins the stack of widget 12.
+    assert_eq!(
+        parse(&args(
+            "widgets add com.example.clock/.ClockWidget --stack-with 12 --json"
+        ))
+        .unwrap()
+        .widgets,
+        Some(WidgetAction::Add(
+            "com.example.clock/.ClockWidget".into(),
+            12
+        ))
+    );
+    assert!(parse(&args(
+        "widgets add com.example.clock/.ClockWidget --stack-with 0"
+    ))
+    .is_err());
+    assert!(parse(&args(
+        "widgets add com.example.clock/.ClockWidget --stack-with"
+    ))
+    .is_err());
     assert_eq!(
         parse(&args("widgets remove 12")).unwrap().widgets,
         Some(WidgetAction::Remove(12))
@@ -3097,6 +3170,7 @@ fn fr12_widgets_watch_prints_one_json_line_per_change_with_the_app_name() {
             width_dp: 180,
             height_dp: 110,
             resized: false,
+            stack: None,
         },
     };
     let first: serde_json::Value = serde_json::from_str(&dsa_cli::widgets_now_line(
@@ -3845,6 +3919,7 @@ fn fr30_dsa_app_window_is_parsed() {
             immersive: None,
             below_title_bar: None,
             keep_focus: None,
+            top_edge_reveal: None,
         })
     );
     assert_eq!(
@@ -3860,6 +3935,7 @@ fn fr30_dsa_app_window_is_parsed() {
             immersive: None,
             below_title_bar: None,
             keep_focus: None,
+            top_edge_reveal: None,
         })
     );
     assert_eq!(
@@ -3942,6 +4018,7 @@ fn fr4_dsa_app_window_dpi_scaling_is_parsed() {
                 immersive: None,
                 below_title_bar: None,
                 keep_focus: None,
+                top_edge_reveal: None,
             })
         );
     }
@@ -3961,6 +4038,7 @@ fn fr4_dsa_app_window_dpi_scaling_is_parsed() {
             immersive: None,
             below_title_bar: None,
             keep_focus: None,
+            top_edge_reveal: None,
         })
     );
     assert!(parse(&args("app-window com.example.notes --dpi-scaling enhanced")).is_err());
@@ -4028,6 +4106,7 @@ fn fr30_app_window_sets_and_shows_the_below_title_bar_switch() {
             immersive: None,
             below_title_bar: Some(true),
             keep_focus: None,
+            top_edge_reveal: None,
         })
     );
     assert!(parse(&args(
@@ -4086,6 +4165,7 @@ fn fr44_app_window_and_games_parse_the_keep_focus_switch() {
             immersive: None,
             below_title_bar: None,
             keep_focus: Some(true),
+            top_edge_reveal: None,
         })
     );
     assert!(parse(&args("app-window com.example.chess --keep-focus maybe")).is_err());
@@ -4122,6 +4202,87 @@ fn fr44_app_window_and_games_parse_the_keep_focus_switch() {
 }
 
 #[test]
+fn fr44_games_parses_add_remove_addable_and_watch() {
+    use dsa_cli::GamesAction;
+    assert_eq!(
+        parse(&args(
+            "games add com.example.notes com.example.chess --json"
+        ))
+        .unwrap()
+        .games,
+        Some(GamesAction::Add(vec![
+            "com.example.notes".to_string(),
+            "com.example.chess".to_string()
+        ]))
+    );
+    assert_eq!(
+        parse(&args("games remove com.example.notes"))
+            .unwrap()
+            .games,
+        Some(GamesAction::Remove(vec!["com.example.notes".to_string()]))
+    );
+    assert_eq!(
+        parse(&args("games addable --json")).unwrap().games,
+        Some(GamesAction::Addable)
+    );
+    assert_eq!(
+        parse(&args("games watch --json")).unwrap().games,
+        Some(GamesAction::Watch)
+    );
+    assert!(parse(&args("games add")).is_err());
+    assert!(parse(&args("games remove")).is_err());
+    assert!(parse(&args("games add not/a/package")).is_err());
+}
+
+#[test]
+fn fr44_dsa_games_lists_only_games_and_the_apps_added_until_removed() {
+    let ((listener, _, _), endpoint) = local_pair();
+    let _service = settings_service(listener);
+    // No installed app of the fake Android is a game, so the list starts empty, and Add app
+    // offers every installed app.
+    let list = json_of(&dsa(&endpoint, "games --json"));
+    assert_eq!(list["apps"], serde_json::json!([]));
+    let addable = json_of(&dsa(&endpoint, "games addable --json"));
+    let offered: Vec<&str> = addable["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|app| app["package"].as_str().unwrap())
+        .collect();
+    assert!(offered.contains(&"com.example.notes"), "{offered:?}");
+    // Added, the app is listed, kept by the service with the window settings, and no longer
+    // offered.
+    let added = dsa(&endpoint, "games add com.example.notes --json");
+    assert!(added.status.success(), "{}", stderr(&added));
+    let added = json_of(&added);
+    assert_eq!(added["apps"][0]["package"], "com.example.notes");
+    assert_eq!(added["apps"][0]["added"], true);
+    assert_eq!(added["apps"][0]["removable"], true);
+    assert_eq!(added["apps"][0]["keep_focus"], false);
+    let again = json_of(&dsa(&endpoint, "games --json"));
+    assert_eq!(again["apps"][0]["package"], "com.example.notes");
+    let addable = json_of(&dsa(&endpoint, "games addable --json"));
+    assert!(!addable["apps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .any(|app| app["package"] == "com.example.notes"));
+    // Select all covers the list.
+    let all = json_of(&dsa(&endpoint, "games select-all --json"));
+    assert_eq!(all["apps"][0]["keep_focus"], true);
+    // Removed, it leaves the list and its switch is off.
+    let removed = dsa(&endpoint, "games remove com.example.notes --json");
+    assert!(removed.status.success(), "{}", stderr(&removed));
+    assert_eq!(json_of(&removed)["apps"], serde_json::json!([]));
+    let windows = json_of(&dsa(&endpoint, "app-window --json"));
+    assert_eq!(windows["apps"], serde_json::json!([]));
+    // An app that is not installed cannot be added.
+    let gone = dsa(&endpoint, "games add com.example.gone --json");
+    assert!(!gone.status.success());
+    assert!(stderr(&gone).contains("not installed"), "{}", stderr(&gone));
+}
+
+#[test]
 fn fr44_keep_game_focus_is_off_by_default_and_stored_with_the_window_settings() {
     let ((listener, _, _), endpoint) = local_pair();
     let _service = settings_service(listener);
@@ -4147,10 +4308,17 @@ fn fr44_keep_game_focus_is_off_by_default_and_stored_with_the_window_settings() 
         "{}",
         stdout(&output)
     );
-    // dsa games turns it off and on for the apps named.
+    // dsa games turns it off and on for the apps named. Turned off, an app that is not a game
+    // stays on the Games page's list, as an app the user added, until it is removed.
     let games = dsa(&endpoint, "games keep-focus off com.example.chess --json");
     assert!(games.status.success(), "{}", stdout(&games));
     assert!(json_of(&games)["apps"].is_array());
+    let off = json_of(&dsa(&endpoint, "app-window --json"));
+    assert_eq!(off["apps"][0]["package"], "com.example.chess");
+    assert_eq!(off["apps"][0]["keep_focus"], false);
+    assert_eq!(off["apps"][0]["in_games_list"], true);
+    let removed = dsa(&endpoint, "games remove com.example.chess --json");
+    assert!(removed.status.success(), "{}", stderr(&removed));
     let off = json_of(&dsa(&endpoint, "app-window --json"));
     assert_eq!(off["apps"], serde_json::json!([]));
     let games = dsa(
@@ -4231,6 +4399,7 @@ fn fr30_an_apps_full_screen_choice_wins_over_the_default() {
             immersive: Some(FullScreenPlace::Screen),
             below_title_bar: None,
             keep_focus: None,
+            top_edge_reveal: None,
         })
     );
     assert!(parse(&args("app-window com.example.video --fullscreen monitor")).is_err());
@@ -4268,6 +4437,83 @@ fn fr30_an_apps_full_screen_choice_wins_over_the_default() {
         "app-window com.example.video --fullscreen default --json",
     ));
     assert_eq!(back["apps"][0]["fullscreen"], "default");
+    let none = json_of(&dsa(&endpoint, "app-window --json"));
+    assert_eq!(none["apps"], serde_json::json!([]));
+}
+
+#[test]
+fn fr30_the_top_edge_reveal_is_off_by_default_and_each_app_can_override_it() {
+    use dsa_cli::AppWindowAction;
+    assert_eq!(
+        parse(&args("app-window com.example.game --top-edge-reveal ON"))
+            .unwrap()
+            .app_window,
+        Some(AppWindowAction::Set {
+            package: "com.example.game".into(),
+            fixed_size: None,
+            start_size: None,
+            dpi_scaling: None,
+            fullscreen: None,
+            immersive: None,
+            below_title_bar: None,
+            keep_focus: None,
+            top_edge_reveal: Some(Some(true)),
+        })
+    );
+    let parsed = |line: &str| match parse(&args(line)).unwrap().app_window {
+        Some(AppWindowAction::Set {
+            top_edge_reveal, ..
+        }) => top_edge_reveal,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(
+        parsed("app-window com.example.game --top-edge-reveal off"),
+        Some(Some(false))
+    );
+    assert_eq!(
+        parsed("app-window com.example.game --top-edge-reveal default"),
+        Some(None)
+    );
+    assert!(parse(&args(
+        "app-window com.example.game --top-edge-reveal always"
+    ))
+    .is_err());
+    assert!(parse(&args("app-window --top-edge-reveal on")).is_err());
+    let ((listener, _, _), endpoint) = local_pair();
+    let _service = settings_service(listener);
+    // Off for every app until the user turns it on.
+    let none = json_of(&dsa(&endpoint, "app-window --json"));
+    assert_eq!(none["defaults"]["top_edge_reveal"], false);
+    // An app's own choice is stored and read back.
+    let on = json_of(&dsa(
+        &endpoint,
+        "app-window com.example.game --top-edge-reveal on --json",
+    ));
+    assert_eq!(on["apps"][0]["top_edge_reveal"], "on");
+    let output = dsa(&endpoint, "app-window com.example.game");
+    assert!(
+        stdout(&output).contains("full screen title bar at the top edge"),
+        "{}",
+        stdout(&output)
+    );
+    // The choice for every app is a setting of its own, which leaves the app's choice alone.
+    let changed = json_of(&dsa(
+        &endpoint,
+        "settings set app-top-edge-reveal on --json",
+    ));
+    assert_eq!(changed["app_top_edge_reveal"], true);
+    let listed = json_of(&dsa(&endpoint, "app-window --json"));
+    assert_eq!(listed["defaults"]["top_edge_reveal"], true);
+    assert_eq!(listed["apps"][0]["top_edge_reveal"], "on");
+    assert!(!dsa(&endpoint, "settings set app-top-edge-reveal maybe")
+        .status
+        .success());
+    // Following the default again is the defaults: the entry goes.
+    let back = json_of(&dsa(
+        &endpoint,
+        "app-window com.example.game --top-edge-reveal default --json",
+    ));
+    assert_eq!(back["apps"][0]["top_edge_reveal"], "default");
     let none = json_of(&dsa(&endpoint, "app-window --json"));
     assert_eq!(none["apps"], serde_json::json!([]));
 }
@@ -4808,23 +5054,28 @@ fn gapps_service(listener: Box<dyn dsa_transport::local::LocalListener>) -> Runn
     use dsa_host_core::host_api::{HostApiService, ServiceFacts};
     use dsa_host_core::settings::MemorySettings;
     let project = "https://litegapps.test/projects/litegapps";
-    let path =
-        "/litegapps/x86_64/36/core/2026-10-01/LiteGapps-core-x86_64-16.0-20261001-official.zip";
-    let zip = package::fixture::sample();
-    let mut digest = md5::Md5::new();
-    digest.update(&zip);
-    let feed = listing::fixture::feed(&[listing::fixture::item(
-        path,
-        zip.len() as u64,
-        &md5::hex(&digest.finish()),
-    )]);
-    let host = FakeLiteGapps(std::collections::HashMap::from([
-        (
-            format!("{project}/rss?path=/litegapps/x86_64/36/core"),
+    // The Android 16 build, and the Android 17 build Google Play services come from there.
+    let mut served = std::collections::HashMap::new();
+    for (sdk, android) in [(36, "16.0"), (37, "17.0")] {
+        let path = format!(
+            "/litegapps/x86_64/{sdk}/core/2026-10-01/\
+             LiteGapps-core-x86_64-{android}-20261001-official.zip"
+        );
+        let zip = package::fixture::sample_for("x86_64", sdk);
+        let mut digest = md5::Md5::new();
+        digest.update(&zip);
+        let feed = listing::fixture::feed(&[listing::fixture::item(
+            &path,
+            zip.len() as u64,
+            &md5::hex(&digest.finish()),
+        )]);
+        served.insert(
+            format!("{project}/rss?path=/litegapps/x86_64/{sdk}/core"),
             feed.into_bytes(),
-        ),
-        (format!("{project}/files{path}/download"), zip),
-    ]));
+        );
+        served.insert(format!("{project}/files{path}/download"), zip);
+    }
+    let host = FakeLiteGapps(served);
     let work = std::env::temp_dir().join(format!("dsa-cli-gapps-{}", std::process::id()));
     let service = HostApiService::new(Arc::new(FakeAndroids::default()), "test service")
         .with_settings(Arc::new(MemorySettings::default()), ServiceFacts::default())
@@ -4851,6 +5102,18 @@ fn fr32_dsa_installs_reports_and_removes_google_play() {
     assert_eq!(installed["package"]["version"], "20261001");
     assert_eq!(installed["package"]["android_version"], "16.0");
     assert_eq!(installed["package"]["arch"], "x86_64");
+    // Both sources: Google Play services from the Android 17 build.
+    assert_eq!(installed["package"]["services"]["android_version"], "17.0");
+    assert_eq!(installed["package"]["services"]["sdk"], 37);
+    assert_eq!(
+        installed["package"]["services"]["services_version"],
+        "26.26.34"
+    );
+    assert_eq!(
+        installed["package"]["services"]["file"],
+        "LiteGapps-core-x86_64-17.0-20261001-official.zip"
+    );
+    assert_eq!(installed["services_update_needed"], false);
     assert_eq!(installed["installed"], true);
     assert_eq!(installed["android"]["installed"], true);
     assert_eq!(installed["android"]["active"], false);
@@ -4858,6 +5121,17 @@ fn fr32_dsa_installs_reports_and_removes_google_play() {
     let text = stdout(&dsa(&endpoint, "gapps status"));
     assert!(
         text.contains("Google Play: LiteGapps core 20261001 for Android 16.0 (x86_64)"),
+        "{text}"
+    );
+    assert!(
+        text.contains(
+            "Google Play services: 26.26.34 from LiteGapps core 20261001 for Android 17.0"
+        ),
+        "{text}"
+    );
+    // No package is kept once the image is made, and the status says so.
+    assert!(
+        text.contains("DSA keeps no downloaded package: each is deleted once the image is made"),
         "{text}"
     );
     assert!(text.contains("Restart Android"), "{text}");
@@ -4888,6 +5162,7 @@ fn fr32_dsa_gapps_remove_works_while_android_is_stopped_and_starts_nothing() {
         source: "https://example.com/x.zip".into(),
         md5: "ea9945a6d63849fa9e51782edfe613a4".into(),
         image_format: 0,
+        services: None,
     };
     store.set_gapps(&user, Some(&old)).unwrap();
     let androids = Arc::new(FakeAndroids::default());
@@ -4900,11 +5175,17 @@ fn fr32_dsa_gapps_remove_works_while_android_is_stopped_and_starts_nothing() {
         ));
     let _service = RunningService::start_service(listener, service);
 
+    // Nothing is kept to make the image again from: the packages are downloaded again at
+    // Android's next start, so the user need not install again yet.
     let status = json_of(&dsa(&endpoint, "gapps --json"));
-    assert_eq!(status["reinstall_needed"], true);
+    assert_eq!(status["reinstall_needed"], false);
     assert_eq!(status["package"]["image_format"], 0);
     let text = stdout(&dsa(&endpoint, "gapps status"));
-    assert!(text.contains("Install Google Play again"), "{text}");
+    assert!(
+        text.contains("DSA downloads the packages again and makes the image again"),
+        "{text}"
+    );
+    assert!(!text.contains("Install Google Play again"), "{text}");
     assert!(!text.contains("Restart Android"), "{text}");
 
     let removed = json_of(&dsa(&endpoint, "gapps remove --json"));

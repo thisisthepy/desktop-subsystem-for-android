@@ -42,6 +42,8 @@ import io.github.thisisthepy.dsa.agent.files.GuestDrag
 import io.github.thisisthepy.dsa.agent.geocode.GeocodeAnswer
 import io.github.thisisthepy.dsa.agent.geocode.GeocodeLookup
 import io.github.thisisthepy.dsa.agent.geocode.HostGeocoder
+import io.github.thisisthepy.dsa.agent.bluetooth.BluetoothPort
+import io.github.thisisthepy.dsa.agent.bluetooth.BluetoothUse
 import io.github.thisisthepy.dsa.agent.location.NetworkLocation
 import io.github.thisisthepy.dsa.agent.location.NetworkLocationSink
 import io.github.thisisthepy.dsa.agent.files.FileOpener
@@ -74,7 +76,7 @@ import io.github.thisisthepy.dsa.agent.background.MediaSource
 import io.github.thisisthepy.dsa.agent.notifications.NotificationForwarder
 import io.github.thisisthepy.dsa.agent.notifications.NotificationSource
 import io.github.thisisthepy.dsa.agent.print.HostPrinter
-import io.github.thisisthepy.dsa.agent.print.QueuedPrintJob
+import io.github.thisisthepy.dsa.agent.print.AppPrintDocument
 import io.github.thisisthepy.dsa.agent.requests.HostRequests
 import io.github.thisisthepy.dsa.agent.requests.RequestResult
 import io.github.thisisthepy.dsa.agent.requests.TaskActions
@@ -87,7 +89,9 @@ import io.github.thisisthepy.dsa.agent.tasks.BackStacks
 import io.github.thisisthepy.dsa.agent.tasks.FullScreenHolds
 import io.github.thisisthepy.dsa.agent.tasks.WindowingChange
 import io.github.thisisthepy.dsa.agent.tasks.InstalledAppReporter
+import io.github.thisisthepy.dsa.agent.tasks.LauncherApp
 import io.github.thisisthepy.dsa.agent.tasks.LauncherApps
+import io.github.thisisthepy.dsa.agent.tasks.LauncherShortcut
 import io.github.thisisthepy.dsa.agent.tasks.PinRequest
 import io.github.thisisthepy.dsa.agent.tasks.PinRequests
 import io.github.thisisthepy.dsa.agent.tasks.ShortcutReporter
@@ -153,8 +157,9 @@ import io.github.thisisthepy.dsa.control.v1.PointerAction
  * ([AccessibilityExport]); otherwise the service is off. The widgets the user placed on the
  * host's desktop are hosted and drawn here, and their images go to the host ([WidgetManager]).
  * When the host gathers diagnostics, the agent sends its part: the system services' state and
- * the dropbox ([DiagnosticsCollector]). Documents apps print to the agent's print service go
- * to the host, which prints them on its printers ([HostPrinter]). Android's app data backups go
+ * the dropbox ([DiagnosticsCollector]). When an app prints, the host's print dialog opens in
+ * place of Android's, and the app lays its document out for the choices made there
+ * ([HostPrinter]). Android's app data backups go
  * to the host's backup folder through the agent's backup transport, and come back from it
  * ([HostBackup], [BackupRuns]), and passkeys are made and used by the host's authenticator
  * ([HostPasskeys]). The host's time zone, display
@@ -253,6 +258,15 @@ class Agent(
     /** The default display's windows, among them the apps' overlay windows the host shows. */
     private val overlayWindows: io.github.thisisthepy.dsa.agent.overlays.OverlaySource =
         io.github.thisisthepy.dsa.agent.overlays.OverlaySource.NONE,
+    /** Android's Bluetooth adapter, which is on only while an app uses it. */
+    bluetooth: BluetoothPort = BluetoothPort.NONE,
+    /**
+     * Runs a slow read off the scheduler's thread: the guest's memory and the launcher's apps
+     * with their icons and shortcuts. Each took most of a second on a test runner with two
+     * processors, and every window size and request from the host waits for that thread.
+     * The fakes' default runs the read at once.
+     */
+    private val reads: (() -> Unit) -> Unit = { work -> work() },
 ) {
     private val network = NetworkSetup(wifi, log, privateDns)
     private val channel = ChannelClient(
@@ -298,7 +312,21 @@ class Agent(
     /** Whether Back in each task lands on a screen the user saw, for the title bar's back arrow. */
     private val backStacks = BackStacks()
     private val backClock = clock
-    private val pointer = PointerInput(injector, { taskId -> taskBounds[taskId] }, log) { taskId, keyCode, down ->
+    /**
+     * The control daemon's key map touchscreen, a device of its own for the host's key map:
+     * its contacts go as fractions of the display, which the device spans.
+     */
+    private val keyMapTouchscreen = io.github.thisisthepy.dsa.agent.input.KeyMapTouchscreen { pointerId, action, x, y ->
+        val display = windowing.displaySize()
+        display.width > 0 && display.height > 0 &&
+            channel.touch(pointerId, action, x / display.width, y / display.height)
+    }
+    private val pointer = PointerInput(
+        injector,
+        { taskId -> taskBounds[taskId] },
+        log,
+        keyMapTouchscreen,
+    ) { taskId, keyCode, down ->
         // Keys belong to the scheduler's thread.
         scheduler.post {
             try {
@@ -361,7 +389,14 @@ class Agent(
     )
     private val lifecycle = Lifecycle(power, { frame -> channel.send(frame) }, log, { reporter.reported.isNotEmpty() })
     private val memoryReporter = memory?.let {
-        MemoryReporter(it, scheduler, log, isConnected = { channel.connected }, send = { frame -> channel.send(frame) })
+        MemoryReporter(
+            it,
+            scheduler,
+            log,
+            isConnected = { channel.connected },
+            send = { frame -> channel.send(frame) },
+            background = reads,
+        )
     }
     private val clipboardSync = ClipboardSync(clipboard, { frame -> channel.send(frame) }, log, isConnected = { channel.connected })
     private val settingsSync = SystemSettingsSync(systemSettings, log)
@@ -571,6 +606,14 @@ class Agent(
     )
     private val usedAppsCompile = UsedAppsCompile(appMemory, scheduler, log, clock, ownPackage)
     private val networkLocation = NetworkLocation({ frame -> channel.send(frame) }, log, isConnected = { channel.connected })
+    private val bluetoothUse = BluetoothUse(
+        send = { frame -> channel.send(frame) },
+        port = bluetooth,
+        log = log,
+        isConnected = { channel.connected },
+        schedule = { delay, work -> scheduler.postDelayed(delay, work) },
+        clock = clock,
+    )
     private val geocoder = HostGeocoder({ frame -> channel.send(frame) }, log, isConnected = { channel.connected }, scheduler)
     private val accessibilityExport = AccessibilityExport(
         accessibility,
@@ -592,6 +635,10 @@ class Agent(
     private var pastFirstScreen: Set<Int> = emptySet()
     private var refreshPending = false
     private var appsPending = false
+
+    /** Whether [refreshApps] is reading the apps off the scheduler's thread now, and whether another refresh was asked for meanwhile. */
+    private var appsReading = false
+    private var appsAgain = false
     private var appsForced = false
     private var checkPending = false
 
@@ -603,6 +650,11 @@ class Agent(
         scheduler.post {
             agentThread = Thread.currentThread()
             backupRuns.start()
+            try {
+                bluetoothUse.start()
+            } catch (e: Exception) {
+                log.warn("could not take charge of Bluetooth; Android's adapter is left as it is", e)
+            }
             freeform.start()
             closedApps.configure()
             cachedProcesses?.start()
@@ -800,12 +852,6 @@ class Agent(
         }
     }
 
-    /** Tells the host the shortcuts of each listed app that changed, after the list itself. */
-    private fun refreshShortcuts() {
-        if (!channel.connected) return
-        shortcutReporter.update(listedPackages, ::readShortcuts)
-    }
-
     private fun readShortcuts(packageName: String): List<io.github.thisisthepy.dsa.agent.tasks.LauncherShortcut>? = try {
         shortcuts.shortcuts(packageName)
     } catch (e: Exception) {
@@ -829,6 +875,10 @@ class Agent(
 
     private fun requestAppsRefresh(force: Boolean = false) {
         if (force) appsForced = true
+        if (appsReading) {
+            appsAgain = true
+            return
+        }
         if (appsPending) return
         appsPending = true
         scheduler.post {
@@ -842,18 +892,56 @@ class Agent(
     /**
      * Tells the host which apps a launcher lists, when that changed; when [force]d, sends the
      * list even when nothing changed, since the host waits for it.
+     *
+     * The apps, their icons and their shortcuts are read through [reads], off the scheduler's
+     * thread: drawing every app's icon and reading its sizes and shortcuts took most of a
+     * second, which a window's new size waited behind. What was read goes to the host from
+     * the scheduler's thread. A refresh asked for while a read runs follows it.
      */
     private fun refreshApps(force: Boolean) {
         if (!channel.connected) return
-        val apps = try {
-            launcherApps.list()
+        appsReading = true
+        val started = try {
+            reads {
+                val read: Pair<List<LauncherApp>?, Map<String, List<LauncherShortcut>?>> =
+                    try {
+                        val apps = launcherApps.list()
+                        val shortcutsOf = apps.orEmpty()
+                            .map { it.packageName }
+                            .filter { it.isNotEmpty() && it != ownPackage }
+                            .distinct()
+                            .associateWith { packageName -> readShortcuts(packageName) }
+                        apps to shortcutsOf
+                    } catch (e: Throwable) {
+                        log.warn("reading the installed apps failed", e)
+                        null to emptyMap()
+                    }
+                scheduler.post { appsRead(read.first, read.second, force) }
+            }
+            true
         } catch (e: Exception) {
-            log.warn("reading the installed apps failed", e)
-            return
-        } ?: return
-        installed.update(apps, force)
-        listedPackages = apps.map { it.packageName }
-        refreshShortcuts()
+            log.warn("could not start reading the installed apps", e)
+            false
+        }
+        if (!started) appsReading = false
+    }
+
+    /** The apps and shortcuts [refreshApps] read, on the scheduler's thread. */
+    private fun appsRead(
+        apps: List<LauncherApp>?,
+        shortcutsOf: Map<String, List<LauncherShortcut>?>,
+        force: Boolean,
+    ) {
+        appsReading = false
+        if (apps != null && channel.connected) {
+            installed.update(apps, force)
+            listedPackages = apps.map { it.packageName }
+            shortcutReporter.update(listedPackages) { packageName -> shortcutsOf[packageName] }
+        }
+        if (appsAgain) {
+            appsAgain = false
+            requestAppsRefresh()
+        }
     }
 
     private fun listen() {
@@ -912,6 +1000,7 @@ class Agent(
         hostCalls.connected()
         language.connected()
         networkLocation.connected()
+        bluetoothUse.connected()
         installed.resend()
         shortcutReporter.resend()
         pinRequests.disconnected()
@@ -1127,6 +1216,7 @@ class Agent(
         if (printer.handle(envelope)) return true
         if (language.handle(envelope)) return true
         if (networkLocation.handle(envelope)) return true
+        if (bluetoothUse.handle(envelope)) return true
         if (geocoder.handle(envelope)) return true
         if (appUninstaller.handle(envelope)) return true
         if (appReinstaller.handle(envelope)) return true
@@ -1206,11 +1296,11 @@ class Agent(
     }
 
     /**
-     * The print service was given [job]: it goes to the host, which prints it. Called from any
-     * thread.
+     * An app started printing [document]: the host opens its print dialog for it. Called from
+     * any thread.
      */
-    fun print(job: QueuedPrintJob) {
-        scheduler.post { printer.queued(job) }
+    fun startPrint(document: AppPrintDocument) {
+        scheduler.post { printer.started(document) }
     }
 
     /**
@@ -1244,11 +1334,6 @@ class Agent(
      */
     fun share(drag: GuestDrag, title: String, packageName: String, appLabel: String) {
         dragOut.share(drag, title, packageName, appLabel) { channel.connected }
-    }
-
-    /** Android canceled a job the print service was given. Called from any thread. */
-    fun cancelPrint(job: QueuedPrintJob) {
-        scheduler.post { printer.cancelRequested(job) }
     }
 
     /**
@@ -1364,6 +1449,13 @@ class Agent(
         // A task whose app left freeform goes back to its window when the host says so, and is
         // reported at its window's bounds from the start.
         val (running, windowing) = fullScreenHolds.apply(stacked)
+        // Bluetooth is on while an app that uses it has a window (or works without one, which
+        // BluetoothUse follows itself), connected or not.
+        try {
+            bluetoothUse.tasks(running.mapNotNull { it.packageName }.toSet())
+        } catch (e: Exception) {
+            log.warn("following which open apps use Bluetooth failed", e)
+        }
         for (change in windowing) {
             val done = when (change) {
                 is WindowingChange.ToFreeform -> actions.setWindowingMode(change.taskId, change.bounds)

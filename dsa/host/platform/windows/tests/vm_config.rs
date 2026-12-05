@@ -76,6 +76,7 @@ fn config() -> AndroidVmConfig {
         direct_mapped: None,
         picture_region: None,
         graphics_region: None,
+        print_region: None,
         gpu_paravirtualization: false,
     }
 }
@@ -269,6 +270,56 @@ fn fr27_the_host_architecture_picks_the_guest_architecture() {
     assert_eq!(
         config.full_kernel_cmdline(),
         config.full_kernel_cmdline_for(GuestArch::HOST)
+    );
+}
+
+#[test]
+fn fr27_an_arm64_boot_folder_stays_while_the_vm_runs() {
+    use dsa_host_core::boot_files::BootFileReads;
+    // ARM64's firmware reads the kernel and the initrd from the folder once the VM runs; an
+    // empty folder left the VM running without a kernel.
+    assert_eq!(
+        GuestArch::Arm64.boot_file_reads(),
+        BootFileReads::WhileRunning
+    );
+    // x86_64's direct kernel boot has read its files by the time the VM runs.
+    assert_eq!(GuestArch::X86_64.boot_file_reads(), BootFileReads::AtStart);
+}
+
+#[test]
+fn fr27_an_arm64_kernel_keeps_to_its_ram_and_off_the_shared_memory() {
+    // HCS places the shared memory right after the VM's RAM. The ARM64 kernel took it for
+    // RAM and faulted writing its page tables into the grants table; told its RAM (the size
+    // HCS gives, rounded down to 2 MiB), it leaves everything above alone.
+    let mut shared = arm64_config();
+    shared.graphics_region =
+        dsa_host_windows::graphics_region::graphics_region(Some("S-1-5-21-1-2-3-1001"), None);
+    let doc = arm64_document(&shared);
+    assert_eq!(
+        doc["VirtualMachine"]["ComputeTopology"]["Memory"]["SizeInMB"],
+        4096
+    );
+    let options = doc["VirtualMachine"]["Chipset"]["Uefi"]["BootThis"]["OptionalData"]
+        .as_str()
+        .unwrap();
+    let words: Vec<&str> = options.split_whitespace().collect();
+    let mem: Vec<&&str> = words.iter().filter(|w| w.starts_with("mem=")).collect();
+    assert_eq!(mem, [&"mem=4096M"], "{options}");
+    // The firmware's memory map goes to the console, the record of how it described the
+    // regions.
+    assert!(words.contains(&"efi=debug"), "{options}");
+    // The same with no shared memory, so the console's header, written before the regions
+    // are made or dropped, records the command line every attempt boots with.
+    assert_eq!(
+        arm64_config().full_kernel_cmdline_for(GuestArch::Arm64),
+        shared.full_kernel_cmdline_for(GuestArch::Arm64)
+    );
+    // x86_64's firmware marks the regions reserved, and its RAM is not capped.
+    let x86 = config().full_kernel_cmdline_for(GuestArch::X86_64);
+    assert!(
+        !x86.split_whitespace()
+            .any(|w| w.starts_with("mem=") || w == "efi=debug"),
+        "{x86}"
     );
 }
 
@@ -1137,6 +1188,55 @@ fn fr2_the_sparse_disk_setting_and_shared_memory_follow_the_build() {
 }
 
 #[test]
+fn nfr9_a_host_side_attach_of_the_users_disk_passes_the_sparse_flag_on_builds_that_know_it() {
+    use dsa_host_windows::vm::{
+        user_disk_open_flags, OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS,
+    };
+    // virtdisk.h: "Open the backing store even if it is a sparse file, on any file system."
+    assert_eq!(OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS, 0x400);
+    for build in [22000, 22621, 26100, 26300] {
+        assert_eq!(
+            user_disk_open_flags(Some(build)),
+            OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS,
+            "build {build} opens the disk with the sparse file support"
+        );
+    }
+    // An older virtdisk refuses a flag it does not know, so nothing is passed there.
+    for build in [Some(19041), Some(19045), Some(20348), None] {
+        assert_eq!(user_disk_open_flags(build), 0, "build {build:?}");
+    }
+}
+
+#[test]
+fn nfr9_a_build_that_does_not_know_the_sparse_flag_never_makes_the_disk_sparse() {
+    use dsa_host_windows::vm::{sparse_disk_files_supported, user_disk_open_flags};
+    for build in [Some(19041), Some(19045), Some(20348), None] {
+        assert!(
+            !sparse_disk_files_supported(build),
+            "build {build:?} keeps the disk a plain file"
+        );
+    }
+    // Wherever the disk is made sparse, HCS attaches it sparse and every host-side open passes
+    // the flag: the three always agree.
+    for build in [19045, 20348, 21999, 22000, 22631, 26100, 26300] {
+        let sparse = sparse_disk_files_supported(Some(build));
+        assert_eq!(
+            sparse,
+            sparse_files_setting_supported(build),
+            "build {build}"
+        );
+        assert_eq!(
+            sparse,
+            user_disk_open_flags(Some(build)) != 0,
+            "build {build}"
+        );
+        let mut vm = config();
+        vm.fit_to_build(build, 0);
+        assert_eq!(vm.always_allow_sparse_files, sparse, "build {build}");
+    }
+}
+
+#[test]
 fn pr3_the_gpu_assignment_request_gives_the_vm_every_host_gpu() {
     use dsa_host_windows::vm::{gpu_assignment_request, GPU_RESOURCE_PATH};
     let request: Value = serde_json::from_str(&gpu_assignment_request()).unwrap();
@@ -1255,4 +1355,41 @@ fn fr14_a_vm_the_host_refuses_on_every_attempt_is_logged_and_keeps_its_first_and
     assert_eq!(attempts, [StartAttempt::AsConfigured]);
     assert_eq!(log.len(), 1);
     assert_eq!(result.unwrap_err(), HYPER_V_NOT_INSTALLED);
+}
+
+#[test]
+fn fr26_the_hcs_document_shares_the_print_documents_section_for_the_guest_to_write() {
+    use dsa_host_windows::print_section::{print_region, section_name};
+    let mut vm = config();
+    vm.print_region = print_region(Some(USER_SID), None);
+    let region = vm.print_region.clone().expect("on by default");
+    assert_eq!(region.section_name, section_name(USER_SID));
+    assert!(region.section_name.starts_with(r"Global\"));
+    assert_eq!(region.length, 64 << 20);
+    let doc = document(&vm);
+    let regions = &doc["VirtualMachine"]["Devices"]["SharedMemory"]["Regions"];
+    assert_eq!(regions.as_array().map(Vec::len), Some(1));
+    assert_eq!(
+        regions[0]["SectionName"],
+        format!(r"\BaseNamedObjects\DSA-PrintDocuments-{USER_SID}")
+    );
+    assert_eq!(regions[0]["Length"], 64u64 << 20);
+    // The agent writes each document there.
+    assert_eq!(regions[0]["AllowGuestWrite"], true);
+    // The user's setting: 0 is none, another size is rounded up to whole 2 MiB.
+    assert_eq!(print_region(Some(USER_SID), Some(0)), None);
+    assert_eq!(
+        print_region(Some(USER_SID), Some(33)).map(|r| r.length),
+        Some(34 << 20)
+    );
+    assert_eq!(print_region(Some(USER_SID), Some(1)), None, "too small");
+    assert_eq!(print_region(None, None), None);
+}
+
+#[test]
+fn fr26_a_windows_build_without_shared_memory_regions_starts_without_the_print_documents_one() {
+    let mut vm = config();
+    vm.print_region = dsa_host_windows::print_section::print_region(Some(USER_SID), None);
+    assert!(vm.fit_to_build(19044, 0));
+    assert_eq!(vm.print_region, None);
 }

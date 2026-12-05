@@ -448,19 +448,15 @@ impl Settings {
     }
 }
 
-/// What a host process does for the user's Android.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum HostRole {
-    Vm,
-    WindowManager,
-    /// The graphics renderer (`dsa-gfx`), which the window manager starts.
-    Renderer,
-    AppWindow,
-}
+/// What a host process does for the user's Android, as the service names it.
+pub use dsa_host_core::memory::HostRole;
 
+/// One host process the Memory page shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HostProcess {
-    pub role: HostRole,
+    /// `None` for a role this app does not know: the page still shows the process, under a
+    /// general label, because the page's total counts it.
+    pub role: Option<HostRole>,
     pub pid: u64,
     pub working_set_kb: u64,
     pub private_kb: u64,
@@ -554,30 +550,39 @@ pub struct GuestMemory {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Memory {
     pub guest: Option<GuestMemory>,
+    /// The processes the Memory page shows, as the service decides them.
     pub host: Vec<HostProcess>,
-    pub host_total_kb: u64,
+    /// The page's total, which the service adds up from exactly those processes.
+    pub page_total_kb: u64,
     pub vm_beyond_guest_kb: Option<u64>,
 }
 
 impl Memory {
+    /// What one line of `dsa memory --watch` says: the report, or why there is none. `None`
+    /// for a line of another kind.
+    pub fn from_watch_line(line: &str) -> Option<Result<Memory, Failure>> {
+        let value: Value = serde_json::from_str(line).ok()?;
+        match value["event"].as_str()? {
+            "memory" => Some(Ok(Memory::read(&value))),
+            "error" | "unreachable" => Some(Err(Failure::from_client(
+                value["reason"].as_str().unwrap_or_default(),
+            ))),
+            _ => None,
+        }
+    }
+
     pub fn read(json: &Value) -> Memory {
         let host = items(json, "host")
             .iter()
-            .filter_map(|p| {
-                let role = match p["role"].as_str()? {
-                    "vm" => HostRole::Vm,
-                    "window manager" => HostRole::WindowManager,
-                    "graphics renderer" => HostRole::Renderer,
-                    "app window" => HostRole::AppWindow,
-                    _ => return None,
-                };
-                Some(HostProcess {
-                    role,
-                    pid: number(p, "pid"),
-                    working_set_kb: number(p, "working_set_kb"),
-                    private_kb: number(p, "private_kb"),
-                    mapped_kb: number(p, "mapped_kb"),
-                })
+            // The service says which processes the page shows and adds exactly those into
+            // memory_page_total_kb, so every one gets a row and no other does.
+            .filter(|p| p["on_memory_page"].as_bool() == Some(true))
+            .map(|p| HostProcess {
+                role: p["role"].as_str().and_then(HostRole::from_name),
+                pid: number(p, "pid"),
+                working_set_kb: number(p, "working_set_kb"),
+                private_kb: number(p, "private_kb"),
+                mapped_kb: number(p, "mapped_kb"),
             })
             .collect();
         let guest = json.get("guest").filter(|g| g.is_object()).map(|g| {
@@ -633,7 +638,7 @@ impl Memory {
         Memory {
             guest,
             host,
-            host_total_kb: number(json, "host_total_kb"),
+            page_total_kb: number(json, "memory_page_total_kb"),
             vm_beyond_guest_kb: json["vm_beyond_guest_kb"].as_u64(),
         }
     }
@@ -1009,6 +1014,181 @@ pub fn app_icon_name(package: &str) -> String {
 /// The arguments of the watch of the placed widgets.
 pub const WIDGETS_WATCH: [&str; 3] = ["widgets", "watch", "--json"];
 
+/// The arguments of the watch of the Games page's list, which prints the list again each time
+/// an app installed or uninstalled changes it.
+pub const GAMES_WATCH: [&str; 3] = ["games", "watch", "--json"];
+
+/// One app of the Games page's keep game focus list, or of what Add app offers, as
+/// `dsa games` prints it. What the list holds (the installed games and the apps the user
+/// added) is the service's.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct GameApp {
+    pub package: String,
+    pub label: String,
+    /// Whether Android calls the app a game; a game is always listed.
+    pub game: bool,
+    /// Whether the user added the app.
+    pub added: bool,
+    /// Whether the user may take the app off the list: every app but a game.
+    pub removable: bool,
+    pub keep_focus: bool,
+    pub icon_png: Vec<u8>,
+}
+
+impl GameApp {
+    /// The apps of what `dsa games ... --json` printed.
+    pub fn read_list(json: &Value) -> Vec<GameApp> {
+        items(json, "apps")
+            .iter()
+            .map(|a| GameApp {
+                package: text(a, "package"),
+                label: text(a, "label"),
+                game: flag(a, "game", false),
+                added: flag(a, "added", false),
+                removable: flag(a, "removable", false),
+                keep_focus: flag(a, "keep_focus", false),
+                icon_png: base64_decode(a["icon_png"].as_str().unwrap_or_default()),
+            })
+            .filter(|a| !a.package.is_empty())
+            .collect()
+    }
+
+    /// The list a line of `dsa games watch --json` carries; `None` for a line that is not one.
+    pub fn read_watch_line(line: &str) -> Option<Vec<GameApp>> {
+        let json: Value = serde_json::from_str(line).ok()?;
+        json.get("apps")?;
+        Some(GameApp::read_list(&json))
+    }
+}
+
+/// The arguments of the watch of the game controllers, which prints the list again each time
+/// a controller comes, goes or reports other values.
+pub const GAMEPADS_WATCH: [&str; 3] = ["gamepads", "watch", "--json"];
+
+/// A controller's buttons, sticks and triggers at one moment, as `dsa gamepads` reports them:
+/// the names of the buttons held, the sticks from -32768 to 32767 and the triggers from 0 to
+/// 255.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GamepadInput {
+    pub held: Vec<String>,
+    pub left_x: i64,
+    pub left_y: i64,
+    pub right_x: i64,
+    pub right_y: i64,
+    pub left_trigger: i64,
+    pub right_trigger: i64,
+}
+
+/// One controller the host sees, whether Android has it or not.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Gamepad {
+    /// What names the controller to `dsa gamepads android` and `rumble`.
+    pub key: String,
+    pub name: String,
+    /// How the host reads it, such as evdev.
+    pub interface: String,
+    /// `wired`, `wireless`, `bluetooth`, or anything else for a link not known.
+    pub link: String,
+    /// The charge in percent, or `None` when the controller does not say.
+    pub battery_percent: Option<u64>,
+    /// Whether it can vibrate.
+    pub rumble: bool,
+    /// Whether the user gives it to Android.
+    pub android: bool,
+    pub input: GamepadInput,
+}
+
+/// The controllers, and whether DSA's window manager reads them now.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub struct GamepadList {
+    pub watched: bool,
+    pub controllers: Vec<Gamepad>,
+}
+
+impl GamepadList {
+    /// What `dsa gamepads ... --json` printed: `watched` and `controllers`.
+    pub fn read(json: &Value) -> GamepadList {
+        GamepadList {
+            watched: flag(json, "watched", false),
+            controllers: items(json, "controllers")
+                .iter()
+                .map(|c| {
+                    let state = &c["state"];
+                    Gamepad {
+                        key: text(c, "key"),
+                        name: text(c, "name"),
+                        interface: text(c, "interface"),
+                        link: text(c, "link"),
+                        battery_percent: c["battery_percent"].as_u64(),
+                        rumble: flag(c, "rumble", false),
+                        android: flag(c, "android", false),
+                        input: GamepadInput {
+                            held: texts(state, "held"),
+                            left_x: signed(state, "left_x"),
+                            left_y: signed(state, "left_y"),
+                            right_x: signed(state, "right_x"),
+                            right_y: signed(state, "right_y"),
+                            left_trigger: signed(state, "left_trigger"),
+                            right_trigger: signed(state, "right_trigger"),
+                        },
+                    }
+                })
+                .filter(|c| !c.key.is_empty())
+                .collect(),
+        }
+    }
+
+    /// The list a line of `dsa gamepads watch --json` carries; `None` for a line that is not
+    /// one.
+    pub fn read_watch_line(line: &str) -> Option<GamepadList> {
+        let json: Value = serde_json::from_str(line).ok()?;
+        json.get("controllers")?;
+        Some(GamepadList::read(&json))
+    }
+}
+
+/// One control of a key map, as the Games page names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyMapControl {
+    /// What it does on the screen, such as `tap` or `joystick`.
+    pub kind: String,
+    /// The keys it takes, as the map's hints show them.
+    pub label: String,
+}
+
+/// One app's keyboard to touch map, as `dsa keymap` prints it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct KeyMapEntry {
+    pub package: String,
+    pub label: String,
+    pub icon_png: Vec<u8>,
+    pub on: bool,
+    pub controls: Vec<KeyMapControl>,
+}
+
+impl KeyMapEntry {
+    /// The maps of what `dsa keymap ... --json` printed.
+    pub fn read_list(json: &Value) -> Vec<KeyMapEntry> {
+        items(json, "maps")
+            .iter()
+            .map(|m| KeyMapEntry {
+                package: text(m, "package"),
+                label: text(m, "label"),
+                icon_png: base64_decode(m["icon_png"].as_str().unwrap_or_default()),
+                on: flag(m, "on", false),
+                controls: items(m, "controls")
+                    .iter()
+                    .map(|c| KeyMapControl {
+                        kind: text(c, "kind"),
+                        label: text(c, "label"),
+                    })
+                    .collect(),
+            })
+            .filter(|m| !m.package.is_empty())
+            .collect()
+    }
+}
+
 /// An app that keeps running in the background, with the notification it keeps shown.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct BackgroundApp {
@@ -1298,6 +1478,24 @@ pub struct GappsPackage {
     /// The file it came in, and where it was downloaded from.
     pub file: String,
     pub source: String,
+    /// The package of another Android version Google Play services were taken from, when
+    /// they are not this package's own: on Android 16, the one for Android 17.
+    pub services: Option<GappsServices>,
+}
+
+/// The LiteGapps package of another Android version that Google Play services were taken
+/// from.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct GappsServices {
+    /// LiteGapps' build, such as `20261001`.
+    pub version: String,
+    /// The Android version that package is for, such as `17.0`.
+    pub android_version: String,
+    pub sdk: u64,
+    pub file: String,
+    pub source: String,
+    /// Google Play services' own version, such as `26.26.34`; empty when they name none.
+    pub services_version: String,
 }
 
 /// What the Google Play item shows.
@@ -1310,8 +1508,9 @@ pub enum GappsState {
     /// What is installed differs from what the running Android booted with: a new package
     /// waits for a restart, or a removed one is still in use until then.
     RestartPending,
-    /// The installed package's image was made by an older DSA, which this one no longer
-    /// uses: Android starts without Google's apps until Google Play is installed again.
+    /// The installed package's image was made by an older DSA or is lost, so Android starts
+    /// without Google's apps, and the service could not download the packages again to make it
+    /// again (it tries again later). Installing Google Play does it at once.
     ReinstallNeeded,
 }
 
@@ -1328,6 +1527,10 @@ pub struct Gapps {
     pub restart_needed: bool,
     /// The package must be installed again: see [`GappsState::ReinstallNeeded`].
     pub reinstall_needed: bool,
+    /// The package's own Google Play services are in use on an Android where they do not
+    /// work, so Google sign-in fails until the image is made again: by an install, or by the
+    /// service at Android's next start, which downloads the packages again since none is kept.
+    pub services_update_needed: bool,
     pub terms_url: String,
     pub registration_url: String,
 }
@@ -1345,6 +1548,17 @@ impl Gapps {
                 arch: text(p, "arch"),
                 file: text(p, "file"),
                 source: text(p, "source"),
+                services: p
+                    .get("services")
+                    .filter(|s| s.is_object())
+                    .map(|s| GappsServices {
+                        version: text(s, "version"),
+                        android_version: text(s, "android_version"),
+                        sdk: number(s, "sdk"),
+                        file: text(s, "file"),
+                        source: text(s, "source"),
+                        services_version: text(s, "services_version"),
+                    }),
             });
         let android = json.get("android").filter(|a| a.is_object());
         Gapps {
@@ -1353,6 +1567,7 @@ impl Gapps {
             device_id: android.and_then(|a| optional_text(a, "device_id")),
             restart_needed: flag(json, "restart_needed", false),
             reinstall_needed: flag(json, "reinstall_needed", false),
+            services_update_needed: flag(json, "services_update_needed", false),
             terms_url: optional_text(json, "terms_url")
                 .unwrap_or_else(|| GAPPS_TERMS_URL.to_string()),
             registration_url: optional_text(json, "registration_url")
@@ -1372,10 +1587,19 @@ impl Gapps {
         }
     }
 
-    /// Whether the install button may be pressed: without a package, or with one that must
-    /// be installed again, and not while a request is under way.
+    /// Whether the install button may be pressed: without a package, with one that must be
+    /// installed again, or with one whose Google Play services do not work on this Android,
+    /// and not while a request is under way.
     pub fn can_install(&self, busy: bool) -> bool {
-        !busy && (self.package.is_none() || self.state() == GappsState::ReinstallNeeded)
+        !busy
+            && (self.package.is_none()
+                || self.state() == GappsState::ReinstallNeeded
+                || self.services_update_needed())
+    }
+
+    /// Whether the installed package's own Google Play services do not work on this Android.
+    pub fn services_update_needed(&self) -> bool {
+        self.services_update_needed && self.package.is_some()
     }
 
     /// Whether the remove button may be pressed: only with a package, and not while a
@@ -2463,6 +2687,24 @@ impl Client {
         ))
     }
 
+    /// Places a widget as [`Client::add_widget`] does, in the widget stack of `stack_with`: it
+    /// takes the stack's size and is the one the stack shows. A widget that cannot take that
+    /// size is not kept, and the failure says why.
+    pub fn add_widget_to_stack(
+        &self,
+        provider: &str,
+        stack_with: i32,
+    ) -> Result<PlacedWidget, Failure> {
+        let id = stack_with.to_string();
+        Ok(PlacedWidget::read(&self.json(&[
+            "widgets",
+            "add",
+            provider,
+            "--stack-with",
+            &id,
+        ])?))
+    }
+
     pub fn remove_widget(&self, id: i64) -> Result<(), Failure> {
         self.json(&["widgets", "remove", &id.to_string()])
             .map(|_| ())
@@ -2527,5 +2769,104 @@ impl Client {
     /// Saves the diagnostics of Android and of DSA to `path`, as one zip archive.
     pub fn collect_diagnostics(&self, path: &str) -> Result<String, Failure> {
         self.raw(&["logs", "collect", "-o", path])
+    }
+}
+
+/// The Games page's requests: `dsa games`, which never starts Android.
+impl Client {
+    /// The installed games and the apps the user added, games first.
+    pub fn games(&self) -> Result<Vec<GameApp>, Failure> {
+        Ok(GameApp::read_list(&self.json(&["games", "list"])?))
+    }
+
+    /// Turns keep game focus on or off for `package`, and gives the list then.
+    pub fn games_keep_focus(&self, package: &str, on: bool) -> Result<Vec<GameApp>, Failure> {
+        let value = if on { "on" } else { "off" };
+        Ok(GameApp::read_list(&self.json(&[
+            "games",
+            "keep-focus",
+            value,
+            package,
+        ])?))
+    }
+
+    /// Select all: every app of the list on, or every one off when every one is on already.
+    pub fn games_select_all(&self) -> Result<Vec<GameApp>, Failure> {
+        Ok(GameApp::read_list(&self.json(&["games", "select-all"])?))
+    }
+
+    /// The installed apps that are not on the list, which Add app offers.
+    pub fn games_addable(&self) -> Result<Vec<GameApp>, Failure> {
+        Ok(GameApp::read_list(&self.json(&["games", "addable"])?))
+    }
+
+    /// Puts `packages` on the list, and gives the list then.
+    pub fn games_add(&self, packages: &[String]) -> Result<Vec<GameApp>, Failure> {
+        let mut args = vec!["games", "add"];
+        args.extend(packages.iter().map(String::as_str));
+        Ok(GameApp::read_list(&self.json(&args)?))
+    }
+
+    /// Takes `package` off the list, and gives the list then. A game cannot be taken off.
+    pub fn games_remove(&self, package: &str) -> Result<Vec<GameApp>, Failure> {
+        Ok(GameApp::read_list(
+            &self.json(&["games", "remove", package])?,
+        ))
+    }
+}
+
+/// The Games page's controllers and key maps: `dsa gamepads` and `dsa keymap`.
+impl Client {
+    /// Every controller the host sees, and whether the window manager reads them now.
+    pub fn gamepads(&self) -> Result<GamepadList, Failure> {
+        Ok(GamepadList::read(&self.json(&["gamepads", "list"])?))
+    }
+
+    /// Gives Android the controller `key`, or keeps it away, and gives the list then.
+    pub fn gamepads_android(&self, key: &str, on: bool) -> Result<GamepadList, Failure> {
+        Ok(GamepadList::read(&self.json(&[
+            "gamepads",
+            "android",
+            key,
+            on_off(on),
+        ])?))
+    }
+
+    /// Runs the motors of the controller `key` for a moment.
+    pub fn gamepads_rumble(&self, key: &str) -> Result<(), Failure> {
+        self.json(&["gamepads", "rumble", key]).map(|_| ())
+    }
+
+    /// Every app's key map.
+    pub fn key_maps(&self) -> Result<Vec<KeyMapEntry>, Failure> {
+        Ok(KeyMapEntry::read_list(&self.json(&["keymap", "list"])?))
+    }
+
+    /// Turns `package`'s key map on or off, and gives the maps then.
+    pub fn key_map_on(&self, package: &str, on: bool) -> Result<Vec<KeyMapEntry>, Failure> {
+        Ok(KeyMapEntry::read_list(&self.json(&[
+            "keymap",
+            on_off(on),
+            package,
+        ])?))
+    }
+
+    /// Deletes `package`'s key map, and gives the maps then.
+    pub fn key_map_delete(&self, package: &str) -> Result<Vec<KeyMapEntry>, Failure> {
+        Ok(KeyMapEntry::read_list(
+            &self.json(&["keymap", "delete", package])?,
+        ))
+    }
+
+    /// Writes `package`'s key map to `file`.
+    pub fn key_map_export(&self, package: &str, file: &str) -> Result<(), Failure> {
+        self.json(&["keymap", "export", package, file]).map(|_| ())
+    }
+
+    /// Reads a key map from `file` for the app it names, and gives the maps then.
+    pub fn key_map_import(&self, file: &str) -> Result<Vec<KeyMapEntry>, Failure> {
+        Ok(KeyMapEntry::read_list(
+            &self.json(&["keymap", "import", file])?,
+        ))
     }
 }

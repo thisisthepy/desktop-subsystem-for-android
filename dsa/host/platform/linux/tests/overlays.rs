@@ -257,6 +257,11 @@ const PROBE_PACKAGE: &str = "io.github.thisisthepy.dsa.armprobe";
 const PROBE_ACTIVITY: &str = "io.github.thisisthepy.dsa.armprobe/android.app.NativeActivity";
 const PROBE_TAG: &str = "DsaArmProbe";
 const PROBE_LINE: &str = "DSA ARM probe ran as arm64";
+/// What the probe logs, before [PROBE_LINE], once SHA-1, SHA-256, SHA-512, HMAC-SHA512,
+/// PBKDF2-HMAC-SHA512 and AES-256-CBC through the ARMv8 crypto instructions all gave their
+/// known answers, and what it logs for each one that did not.
+const PROBE_CRYPTO_OK: &str = "DSA ARM probe crypto ok";
+const PROBE_CRYPTO_WRONG: &str = "DSA ARM probe crypto wrong:";
 /// How long the probe may take from its start to its line: a first translation is slow.
 const PROBE_WAIT: Duration = Duration::from_secs(60);
 /// How long the probe keeps running after its line before the log is read, so a crash just
@@ -1271,7 +1276,8 @@ fn crash_lines(log: &str) -> Vec<&str> {
 
 /// What is wrong with an ARM app's start, given what `dumpsys package` says of the probe and
 /// the log from its start on: it must be installed for arm64-v8a, its ARM64 code must have
-/// logged [PROBE_LINE], and no process may have crashed.
+/// logged [PROBE_LINE] and [PROBE_CRYPTO_OK] with no [PROBE_CRYPTO_WRONG] line, and no process
+/// may have crashed.
 fn arm_app_problems(dump: &str, log: &str) -> Vec<String> {
     let mut problems = Vec::new();
     match primary_abi(dump) {
@@ -1287,6 +1293,20 @@ fn arm_app_problems(dump: &str, log: &str) -> Vec<String> {
             line.trim()
         ));
     }
+    let wrong: Vec<&str> = log
+        .lines()
+        .filter(|line| line.contains(PROBE_CRYPTO_WRONG))
+        .collect();
+    for line in &wrong {
+        let what = line
+            .split_once(PROBE_CRYPTO_WRONG)
+            .map_or(*line, |(_, what)| what)
+            .trim();
+        problems.push(format!(
+            "the translator computed a cryptographic function wrongly for an ARM app, so every \
+             app that bundles OpenSSL (SQLCipher databases among them) gets wrong digests or keys: {what}"
+        ));
+    }
     if !log.contains(PROBE_LINE) {
         problems.push(format!(
             "the ARM probe's ARM64 code never ran: its line ({PROBE_LINE:?}) is not in the log{}",
@@ -1296,6 +1316,10 @@ fn arm_app_problems(dump: &str, log: &str) -> Vec<String> {
                 ", and a process crashed"
             }
         ));
+    } else if wrong.is_empty() && !log.contains(PROBE_CRYPTO_OK) {
+        problems.push(format!(
+            "the ARM probe ran but never said its crypto checks passed ({PROBE_CRYPTO_OK:?} is not in the log)"
+        ));
     }
     problems
 }
@@ -1304,7 +1328,8 @@ fn arm_app_problems(dump: &str, log: &str) -> Vec<String> {
 fn fr25_an_arm_app_the_translator_aborts_as_it_starts_is_found() {
     let dump = "Packages:\n  Package [io.github.thisisthepy.dsa.armprobe] (1a2b3c):\n    primaryCpuAbi=arm64-v8a\n    secondaryCpuAbi=null\n";
     assert_eq!(primary_abi(dump), Some("arm64-v8a"));
-    let ran = "11-10 10:00:01.000  2001  2001 I DsaArmProbe: DSA ARM probe ran as arm64 in process 2001 (333328333350000)\n";
+    let ran = "11-10 10:00:00.900  2001  2001 I DsaArmProbe: DSA ARM probe crypto ok (12 checks)\n\
+               11-10 10:00:01.000  2001  2001 I DsaArmProbe: DSA ARM probe ran as arm64 in process 2001 (333328333350000)\n";
     assert_eq!(arm_app_problems(dump, ran), Vec::<String>::new());
 
     // What v0.2.1 did to every ARM app, APKPure's here: the exec region library was not at
@@ -1325,6 +1350,35 @@ fn fr25_an_arm_app_the_translator_aborts_as_it_starts_is_found() {
     let x86 = dump.replace("primaryCpuAbi=arm64-v8a", "primaryCpuAbi=x86_64");
     assert_eq!(arm_app_problems(&x86, ran).len(), 1);
     assert_eq!(arm_app_problems("", ran).len(), 1);
+}
+
+#[test]
+fn fr25_an_arm_app_s_crypto_the_translator_computes_wrongly_is_found() {
+    let dump = "Packages:\n  Package [io.github.thisisthepy.dsa.armprobe] (1a2b3c):\n    primaryCpuAbi=arm64-v8a\n";
+    let ran = "11-10 10:00:01.000  2001  2001 I DsaArmProbe: DSA ARM probe ran as arm64 in process 2001 (333328333350000)\n";
+    // Issue #1076 on the pinned translator: SHA512H and SHA512H2 were wrong, so everything
+    // built on SHA-512 was.
+    let wrong = "11-10 10:00:00.800  2001  2001 E DsaArmProbe: DSA ARM probe crypto wrong: SHA-512 (SHA512H/SHA512H2/SHA512SU0/SHA512SU1) of \"abc\" gave 1234, expected ddaf\n\
+                 11-10 10:00:00.850  2001  2001 E DsaArmProbe: DSA ARM probe crypto wrong: PBKDF2-HMAC-SHA512 (instructions, 4096 rounds) gave 5678, expected d197\n\
+                 11-10 10:00:00.900  2001  2001 E DsaArmProbe: DSA ARM probe crypto: 2 of 12 checks wrong\n";
+    let problems = arm_app_problems(dump, &format!("{wrong}{ran}"));
+    assert_eq!(problems.len(), 2, "{problems:?}");
+    assert!(
+        problems[0].contains("SHA-512 (SHA512H/SHA512H2/SHA512SU0/SHA512SU1) of \"abc\" gave 1234")
+    );
+    assert!(problems[1].contains("PBKDF2-HMAC-SHA512"));
+    assert!(problems.iter().all(|p| !p.contains("DsaArmProbe")));
+    // A probe that ran without saying its checks passed (an older probe, or one cut short)
+    // is not taken as a pass.
+    let problems = arm_app_problems(dump, ran);
+    assert_eq!(problems.len(), 1, "{problems:?}");
+    assert!(problems[0].contains(PROBE_CRYPTO_OK));
+    // All right: nothing.
+    let ok = "11-10 10:00:00.900  2001  2001 I DsaArmProbe: DSA ARM probe crypto ok (12 checks)\n";
+    assert_eq!(
+        arm_app_problems(dump, &format!("{ok}{ran}")),
+        Vec::<String>::new()
+    );
 }
 
 #[test]
@@ -2212,9 +2266,13 @@ fn fr25_fr32_the_translation_and_google_apps_images_are_laid_over_the_booted_sys
     read_log(&socket, &log);
     // Each boot may take a third of what is left, so the second one still has its turn.
     let boot = (deadline.saturating_duration_since(Instant::now())) / 3;
-    if let Err(why) = api.ensure_running(boot, Duration::from_secs(2), |state| {
-        eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-    }) {
+    if let Err(why) = api.ensure_running(
+        boot,
+        || client(&socket, Duration::from_secs(10)).watch_status(),
+        |state| {
+            eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
+        },
+    ) {
         fail(
             format!("Android did not become ready: {why}"),
             &service,
@@ -2359,9 +2417,13 @@ fn fr25_fr32_the_translation_and_google_apps_images_are_laid_over_the_booted_sys
     let boot = deadline
         .saturating_duration_since(Instant::now())
         .saturating_sub(Duration::from_secs(180));
-    if let Err(why) = api.ensure_running(boot, Duration::from_secs(2), |state| {
-        eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-    }) {
+    if let Err(why) = api.ensure_running(
+        boot,
+        || client(&socket, Duration::from_secs(10)).watch_status(),
+        |state| {
+            eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
+        },
+    ) {
         fail(
             format!("Android did not become ready again with the Google apps: {why}"),
             &service,
@@ -2669,9 +2731,13 @@ fn boot_with_google_play(
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     read_log(&socket, &log);
     let boot = (deadline.saturating_duration_since(Instant::now())) / 4;
-    if let Err(why) = api.ensure_running(boot, Duration::from_secs(2), |state| {
-        eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-    }) {
+    if let Err(why) = api.ensure_running(
+        boot,
+        || client(&socket, Duration::from_secs(10)).watch_status(),
+        |state| {
+            eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
+        },
+    ) {
         fail(
             format!("Android did not become ready: {why}"),
             &service,
@@ -2777,9 +2843,13 @@ fn boot_with_google_play(
     let boot = deadline
         .saturating_duration_since(Instant::now())
         .saturating_sub(after);
-    if let Err(why) = api.ensure_running(boot, Duration::from_secs(2), |state| {
-        eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-    }) {
+    if let Err(why) = api.ensure_running(
+        boot,
+        || client(&socket, Duration::from_secs(10)).watch_status(),
+        |state| {
+            eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
+        },
+    ) {
         fail(
             format!("Android did not become ready again with the Google apps: {why}"),
             &service,
@@ -3201,12 +3271,13 @@ fn restart_android(boot: &mut GooglePlayBoot, within: Duration, why: &str) {
         }
     }
     let started = boot.started;
-    if let Err(error) = boot
-        .api
-        .ensure_running(within, Duration::from_secs(2), |state| {
+    if let Err(error) = boot.api.ensure_running(
+        within,
+        || client(&boot.socket, Duration::from_secs(10)).watch_status(),
+        |state| {
             eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-        })
-    {
+        },
+    ) {
         boot.fail(format!("Android did not become ready {why}: {error}"));
     }
     if let Err(error) = boot.adb.connect(Duration::from_secs(120)) {
@@ -3248,8 +3319,9 @@ fn nfr1_nfr2_the_direct_mapped_disks_are_measured_against_the_cached_ones_on_the
     let one_window =
         MEMORY_APP_WAIT + MEMORY_SETTLE + MEMORY_EVERY * MEMORY_READINGS + Duration::from_secs(60);
     // The making of the disk and a boot, the mapped measurement, then a boot and the cached
-    // measurement.
-    let after = DIRECT_MAPPED_DISK_WAIT + one_window * 2 + Duration::from_secs(720);
+    // measurement, and the guest's report of its disks' read-only flags.
+    let after =
+        DIRECT_MAPPED_DISK_WAIT + one_window * 2 + KERNEL_REPORT_WAIT + Duration::from_secs(720);
     let Some(mut boot) =
         boot_with_google_play(deadline, after, IDLE_MEMORY_MB, IDLE_PROCESSORS, "", true)
     else {
@@ -3366,11 +3438,25 @@ fn nfr1_nfr2_the_direct_mapped_disks_are_measured_against_the_cached_ones_on_the
         );
     }
     // The persistent memory disks are read only in the guest, and a write to one does not
-    // reach the host's file.
-    let read_only = boot
-        .adb
-        .shell("for d in /sys/block/pmem*; do echo \"$d $(cat $d/ro)\"; done")
-        .unwrap_or_default();
+    // reach the host's file. SELinux does not let the shell read a disk's ro flag in sysfs, so
+    // the guest's kernel memory report, which runs as root, reads the flags.
+    let (read_only, problems) = match kernel_memory_report(&boot.adb, &boot.dir) {
+        Ok(lines) => (
+            lines
+                .iter()
+                .filter(|l| l.contains("block-read-only"))
+                .cloned()
+                .collect::<Vec<_>>()
+                .join("\n"),
+            memory_check::persistent_memory_problems(&lines),
+        ),
+        Err(why) => (
+            String::new(),
+            vec![format!(
+                "the guest's kernel memory report did not come: {why}"
+            )],
+        ),
+    };
     let write = boot
         .adb
         .shell("dd if=/dev/zero of=/dev/block/pmem0 bs=4096 count=1 seek=1 2>&1; echo status $?")
@@ -3379,10 +3465,11 @@ fn nfr1_nfr2_the_direct_mapped_disks_are_measured_against_the_cached_ones_on_the
         boot.dir.join("direct-mapped-read-only.txt"),
         format!("{read_only}\n---\n{write}"),
     );
-    let flags: Vec<&str> = read_only.lines().filter(|l| !l.trim().is_empty()).collect();
-    if flags.is_empty() || flags.iter().any(|l| !l.trim_end().ends_with(" 1")) {
+    if !problems.is_empty() {
         boot.fail(format!(
-            "the guest's persistent memory disks are not all read only:\n{read_only}"
+            "the guest's persistent memory disks are not all read only:\n{}\n\
+             the guest's report:\n{read_only}",
+            problems.join("\n")
         ));
     }
     let mapped = one_window_readings(&mut boot, "direct-mapped");
@@ -3431,12 +3518,13 @@ fn nfr1_nfr2_the_direct_mapped_disks_are_measured_against_the_cached_ones_on_the
         .saturating_duration_since(Instant::now())
         .saturating_sub(one_window + Duration::from_secs(60));
     let started = boot.started;
-    if let Err(why) = boot
-        .api
-        .ensure_running(rest, Duration::from_secs(2), |state| {
+    if let Err(why) = boot.api.ensure_running(
+        rest,
+        || client(&boot.socket, Duration::from_secs(10)).watch_status(),
+        |state| {
             eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-        })
-    {
+        },
+    ) {
         boot.fail(format!(
             "Android did not become ready with its disks cached: {why}"
         ));

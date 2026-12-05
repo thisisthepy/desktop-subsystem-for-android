@@ -133,11 +133,13 @@ pub enum ToHost {
         task_id: i32,
         tone: Option<CaptionTone>,
     },
-    /// How the window is shown, and whether the user may resize it.
+    /// How the window is shown, whether the user may resize it, and whether the pointer at
+    /// the top edge brings out its title bar while it fills its monitor.
     Mode {
         task_id: i32,
         mode: WindowMode,
         resizable: bool,
+        top_edge_reveal: bool,
     },
     /// Whether the app draws its own title bar, and where its controls are in the band, in
     /// client pixels; or (`below`) that the app starts below the title bar, so the window
@@ -315,6 +317,11 @@ pub enum FromHost {
     Dragging { task_id: i32, dragging: bool },
     /// The window was minimized (`shown` false), or shown again after it was.
     Shown { task_id: i32, shown: bool },
+    /// The window keeps the size the desktop gave it (`held`: it is maximised, snapped or full
+    /// screen) whatever size the guest gives its task, and ignores the sizes the window manager
+    /// gives it; or it takes its frames' size again. A window that opens does not keep its size
+    /// until it says so.
+    Held { task_id: i32, held: bool },
     /// The window draws its title bar over its top `band.height` client pixels, with its
     /// icon's cell and its caption buttons reaching `band.start_width` and `band.end_width`
     /// in from the ends.
@@ -335,6 +342,7 @@ impl FromHost {
             | FromHost::Focus { task_id, .. }
             | FromHost::Dragging { task_id, .. }
             | FromHost::Shown { task_id, .. }
+            | FromHost::Held { task_id, .. }
             | FromHost::Caption { task_id, .. }
             | FromHost::MenuChosen { task_id, .. } => *task_id,
         }
@@ -709,10 +717,12 @@ impl WindowHosts {
                 task_id,
                 mode,
                 resizable,
+                top_edge_reveal,
             } => self.forward(ToHost::Mode {
                 task_id: *task_id,
                 mode: *mode,
                 resizable: *resizable,
+                top_edge_reveal: *top_edge_reveal,
             }),
             WindowChange::CaptionMode {
                 task_id,
@@ -1044,6 +1054,32 @@ impl WindowHosts {
         (failed, actions)
     }
 
+    /// When [`tick`](Self::tick) has something to do next if no window host connects or
+    /// shows a window first: the earliest of a start waiting [`APP_INFO_WAIT`] for its app's
+    /// name, a started window host given [`START_TIMEOUT`] to connect, and a window host the
+    /// user started given [`LAUNCH_TIMEOUT`] to show a window. `None` while none of those
+    /// waits.
+    pub fn next_due(&self) -> Option<Instant> {
+        self.hosts
+            .values()
+            .filter_map(|app| match app.link {
+                Link::Starting {
+                    since,
+                    named: false,
+                    ..
+                } => Some(since + APP_INFO_WAIT),
+                Link::Starting {
+                    since, named: true, ..
+                } => Some(since + START_TIMEOUT),
+                Link::Attached {
+                    waiting_since: Some(since),
+                    ..
+                } if app.tasks.is_empty() => Some(since + LAUNCH_TIMEOUT),
+                Link::Attached { .. } => None,
+            })
+            .min()
+    }
+
     /// Checks a report from the window host on `host`: it is passed on only when that window
     /// host shows the task it names.
     pub fn from_host(&self, host: HostId, report: FromHost) -> Option<FromHost> {
@@ -1159,6 +1195,7 @@ pub fn to_wire(message: &ToHost) -> Body {
             task_id,
             mode,
             resizable,
+            top_edge_reveal,
         } => {
             use dsa_protocol::window_host::types::{SetWindowMode, WindowMode as WireMode};
             let mode = match mode {
@@ -1171,6 +1208,7 @@ pub fn to_wire(message: &ToHost) -> Body {
                 task_id,
                 mode: mode as i32,
                 resizable,
+                top_edge_reveal,
             })
         }
         ToHost::CaptionMode {
@@ -1328,6 +1366,7 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
                     WireMode::Normal => WindowMode::Normal,
                 },
                 resizable: set.resizable,
+                top_edge_reveal: set.top_edge_reveal,
             }
         }
         Body::SetCaptionMode(set) => ToHost::CaptionMode {
@@ -1391,7 +1430,8 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
 /// The frame body that carries `report`.
 pub fn report_to_wire(report: &FromHost) -> Body {
     use dsa_protocol::window_host::types::{
-        WindowClosed, WindowDpi, WindowDragging, WindowFocus, WindowResized, WindowShown,
+        WindowClosed, WindowDpi, WindowDragging, WindowFocus, WindowHeld, WindowResized,
+        WindowShown,
     };
     match *report {
         FromHost::Closed { task_id } => Body::WindowClosed(WindowClosed { task_id }),
@@ -1410,6 +1450,7 @@ pub fn report_to_wire(report: &FromHost) -> Body {
             Body::WindowDragging(WindowDragging { task_id, dragging })
         }
         FromHost::Shown { task_id, shown } => Body::WindowShown(WindowShown { task_id, shown }),
+        FromHost::Held { task_id, held } => Body::WindowHeld(WindowHeld { task_id, held }),
         FromHost::Caption { task_id, band } => {
             Body::WindowCaption(dsa_protocol::window_host::types::WindowCaption {
                 task_id,
@@ -1473,6 +1514,10 @@ pub fn report_from_wire(body: &Body) -> Option<FromHost> {
         Body::WindowShown(ref shown) => FromHost::Shown {
             task_id: shown.task_id,
             shown: shown.shown,
+        },
+        Body::WindowHeld(ref held) => FromHost::Held {
+            task_id: held.task_id,
+            held: held.held,
         },
         Body::WindowCaption(ref caption) => FromHost::Caption {
             task_id: caption.task_id,
@@ -1729,6 +1774,19 @@ mod tests {
         assert!(failed.is_empty());
         let (failed, _) = hosts.tick(now + APP_INFO_WAIT + START_TIMEOUT);
         assert_eq!(failed, vec![(MAPS.to_string(), vec![1])]);
+    }
+
+    #[test]
+    fn nfr3_a_window_host_on_its_way_is_due_once_per_wait_and_never_after() {
+        let now = Instant::now();
+        let mut hosts = WindowHosts::new();
+        assert_eq!(hosts.next_due(), None, "no window host, nothing waits");
+        hosts.change(&open(1, MAPS), now);
+        assert_eq!(hosts.next_due(), Some(now + APP_INFO_WAIT));
+        hosts.tick(now + APP_INFO_WAIT);
+        assert_eq!(hosts.next_due(), Some(now + APP_INFO_WAIT + START_TIMEOUT));
+        hosts.tick(now + APP_INFO_WAIT + START_TIMEOUT);
+        assert_eq!(hosts.next_due(), None, "given up, nothing waits");
     }
 
     #[test]
@@ -2086,6 +2144,13 @@ mod tests {
                 task_id: 0x4000_0001,
                 mode: WindowMode::Overlay,
                 resizable: false,
+                top_edge_reveal: false,
+            },
+            ToHost::Mode {
+                task_id: 5,
+                mode: WindowMode::Fullscreen,
+                resizable: true,
+                top_edge_reveal: true,
             },
             ToHost::Overlay {
                 task_id: 0x4000_0001,
@@ -2213,6 +2278,14 @@ mod tests {
                 task_id: 8,
                 shown: false,
             },
+            FromHost::Held {
+                task_id: 8,
+                held: true,
+            },
+            FromHost::Held {
+                task_id: 8,
+                held: false,
+            },
             FromHost::Caption {
                 task_id: 9,
                 band: CaptionBand {
@@ -2247,7 +2320,7 @@ mod tests {
         use dsa_transport::{memory, Connector, Listener};
         let (mut listener, mut connector) = memory::pair();
         let mut host_end = connector.connect(Duration::from_secs(5)).unwrap();
-        let mut manager_end = listener.accept(Duration::from_secs(5)).unwrap();
+        let mut manager_end = listener.accept(Some(Duration::from_secs(5))).unwrap();
         let manager = std::thread::spawn(move || {
             let attach =
                 accept_window_host(&mut *manager_end, "wm", Duration::from_secs(5)).unwrap();

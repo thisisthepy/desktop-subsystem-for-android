@@ -39,7 +39,6 @@ use crate::session::{BootProblem, Session, SessionState, StopReason};
 use crate::settings::SettingsStore;
 use crate::tasks::{AppSettingsPage, TaskRequest, TaskRequestError, TaskWatch};
 use crate::widgets::{WidgetError, WidgetGallery, WidgetPreview, WidgetProvider, WidgetSize};
-use std::sync::mpsc::Receiver;
 
 /// The latest news about the image, shared by every user's Android: in words for `dsa status`
 /// and the settings app, and as the alerts each user's desktop shows.
@@ -442,10 +441,17 @@ impl Boot for SessionBoot {
     /// the guest and then stalled or ran out of time is the image's even when the start before
     /// it was refused by the host.
     fn image_to_blame(&self) -> bool {
-        !matches!(
+        if matches!(
             self.session.problem(),
             Some(BootProblem::DiskFromOtherKeys { .. })
-        ) && !matches!(self.stopped, Some(StopReason::HostFailed { .. }))
+        ) {
+            return false;
+        }
+        match &self.stopped {
+            // The boot stalled or ran out of time while the guest ran.
+            None => true,
+            Some(reason) => guest_failed(reason),
+        }
     }
 
     fn boot(
@@ -518,13 +524,36 @@ impl Boot for SessionBoot {
     }
 }
 
+/// Whether a boot that stopped for `reason` failed in the guest: Android ran and did not
+/// finish starting, or the host's verified boot refused the image. Everything else (the host
+/// could not run Android, a stop someone asked for, a host that could not listen or stop)
+/// says nothing about the image.
+fn guest_failed(reason: &StopReason) -> bool {
+    match reason {
+        StopReason::GuestExited { .. }
+        | StopReason::GuestCrashed { .. }
+        | StopReason::AgentDidNotConnect { .. }
+        | StopReason::HandshakeRejected(_)
+        | StopReason::GuestFromOtherRelease(_)
+        | StopReason::ChannelLost(_) => true,
+        // Only the guest's side of a refused start: the session reports a start the host
+        // could not make as HostFailed.
+        StopReason::GuestFailedToStart(_) => true,
+        StopReason::Requested
+        | StopReason::HostFailed { .. }
+        | StopReason::ListenerFailed(_)
+        | StopReason::StopFailed(_)
+        | StopReason::PrerequisiteLost(_) => false,
+    }
+}
+
 /// A user's rollback while it runs. The guest belongs to it until the previous image has
 /// booted or failed to: a stop asked for meanwhile (`dsa stop`, a restart from the tray) is
 /// remembered and made once the rollback is over. Stopping in the middle used to cancel the
 /// previous image's boot, which left the user with no Android and a rollback reported as
 /// failed although nothing was wrong with the previous image.
 #[derive(Default)]
-pub struct Rollback(Mutex<RollbackState>);
+pub struct Rollback(Mutex<RollbackState>, crate::queue::Bells);
 
 #[derive(Default)]
 struct RollbackState {
@@ -547,13 +576,22 @@ impl Rollback {
             running: true,
             stop_asked: false,
         };
+        self.1.ring();
     }
 
     /// Ends the rollback. Returns whether a stop was asked for while it ran.
     fn end(&self) -> bool {
         let mut state = self.lock();
         state.running = false;
-        std::mem::take(&mut state.stop_asked)
+        let asked = std::mem::take(&mut state.stop_asked);
+        drop(state);
+        self.1.ring();
+        asked
+    }
+
+    /// Rings `bell` each time a rollback begins or ends.
+    pub fn ring_on(&self, bell: &crate::queue::Bell) {
+        self.1.add(bell.clone());
     }
 
     /// Remembers a stop while a rollback runs. Returns whether it was put off.
@@ -632,6 +670,18 @@ fn alert_of(outcome: &Outcome) -> Option<UpdateAlert> {
             Subject::Android,
             failed.version.clone(),
             format!("it did not start ({reason}), and no other image is installed"),
+        )),
+        Outcome::KeptNoWayBack {
+            image,
+            reason,
+            no_way_back,
+        } => Some(UpdateAlert::failed(
+            Subject::Android,
+            image.version.clone(),
+            format!(
+                "it did not start ({reason}), and it stays in use because the Android before \
+                 it cannot be gone back to: {no_way_back}"
+            ),
         )),
     }
 }
@@ -808,6 +858,16 @@ impl UpdatingAndroid {
         let Some(booted) = self.image_restart.booted() else {
             return;
         };
+        // Its agent passed the handshake, so this host can go back to it later.
+        if let Err(error) = self
+            .store
+            .record_schema(&booted, dsa_protocol::SCHEMA_HASH_HEX)
+        {
+            eprintln!(
+                "update: Android {booted} started, but that it talks to this DSA is not \
+                 recorded: {error}"
+            );
+        }
         let Ok(state) = self.store.state() else {
             return;
         };
@@ -1012,6 +1072,14 @@ impl UserAndroid for UpdatingAndroid {
         self.notices.alerts().told(user, alert);
         self.image_restart.told(alert);
     }
+    /// What `untold_update_alerts` reads: the alerts raised, the restart's question and news,
+    /// a rollback, and whether Android runs.
+    fn ring_on_update_alerts(&self, bell: &crate::queue::Bell) {
+        self.notices.alerts().ring_on(bell);
+        self.image_restart.ring_on(bell);
+        self.rollback.ring_on(bell);
+        self.session.ring_on_change(bell);
+    }
     fn image_auto_restart(&self, on: bool) {
         self.image_restart.set_auto(on)
     }
@@ -1043,6 +1111,15 @@ impl UserAndroid for UpdatingAndroid {
     }
     fn vm_id(&self) -> Option<String> {
         UserAndroid::vm_id(&*self.session)
+    }
+    /// What `state` and `last_reason` read besides the session: a rollback, which shows as a
+    /// start, and the images (an image put in place raises an alert, and so does the boot
+    /// that tried it, which also records it with the restart).
+    fn ring_on_status_change(&self, bell: &crate::queue::Bell) {
+        self.session.ring_on_change(bell);
+        self.rollback.ring_on(bell);
+        self.image_restart.ring_on(bell);
+        self.notices.alerts().ring_on(bell);
     }
     fn watch_tasks(&self) -> Option<TaskWatch> {
         UserAndroid::watch_tasks(&*self.session)
@@ -1114,7 +1191,7 @@ impl UserAndroid for UpdatingAndroid {
     fn dns_answered_by_host(&self) -> Option<bool> {
         UserAndroid::dns_answered_by_host(&*self.session)
     }
-    fn watch_links(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_links(&self) -> Option<crate::queue::Receiver<String>> {
         UserAndroid::watch_links(&*self.session)
     }
     fn open_file(&self, file: &crate::files::FileTransfer) -> Result<(), TaskRequestError> {
@@ -1162,21 +1239,21 @@ impl UserAndroid for UpdatingAndroid {
     fn host_clipboard(&self, text: String) {
         UserAndroid::host_clipboard(&*self.session, text)
     }
-    fn watch_clipboard(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<crate::queue::Receiver<String>> {
         UserAndroid::watch_clipboard(&*self.session)
     }
     fn host_clipboard_image(&self, png: Vec<u8>) {
         UserAndroid::host_clipboard_image(&*self.session, png)
     }
-    fn watch_clips(&self) -> Option<std::sync::mpsc::Receiver<crate::clipboard::Clip>> {
+    fn watch_clips(&self) -> Option<crate::queue::Receiver<crate::clipboard::Clip>> {
         UserAndroid::watch_clips(&*self.session)
     }
     fn watch_notifications(
         &self,
-    ) -> Option<std::sync::mpsc::Receiver<crate::notifications::NotificationEvent>> {
+    ) -> Option<crate::queue::Receiver<crate::notifications::NotificationEvent>> {
         UserAndroid::watch_notifications(&*self.session)
     }
-    fn watch_location(&self) -> Option<std::sync::mpsc::Receiver<crate::location::Wanted>> {
+    fn watch_location(&self) -> Option<crate::queue::Receiver<crate::location::Wanted>> {
         UserAndroid::watch_location(&*self.session)
     }
     fn host_location(&self, event: crate::location::LocationEvent) {
@@ -1190,7 +1267,7 @@ impl UserAndroid for UpdatingAndroid {
     }
     fn watch_gamepad_rumble(
         &self,
-    ) -> Option<std::sync::mpsc::Receiver<crate::gamepads::GamepadRumble>> {
+    ) -> Option<crate::queue::Receiver<crate::gamepads::GamepadRumble>> {
         UserAndroid::watch_gamepad_rumble(&*self.session)
     }
     fn notification_action(
@@ -1246,7 +1323,7 @@ impl UserAndroid for UpdatingAndroid {
                     | Outcome::RolledBackNotReady { image, .. },
                 ) => image_restart.set_booted(Some(image.version.clone())),
                 Ok(Outcome::GaveUp { .. }) => image_restart.set_booted(None),
-                Ok(Outcome::Undecided { .. }) | Err(_) => {}
+                Ok(Outcome::Undecided { .. } | Outcome::KeptNoWayBack { .. }) | Err(_) => {}
             }
             if let Some(alert) = outcome.as_ref().ok().and_then(alert_of) {
                 notices.raise(alert);
@@ -1292,6 +1369,16 @@ impl UserAndroid for UpdatingAndroid {
                     "Android {} is kept on trial and is not to blame: {reason}",
                     image.version
                 ),
+                Ok(Outcome::KeptNoWayBack {
+                    image,
+                    reason,
+                    no_way_back,
+                }) => format!(
+                    "Android {} did not start ({reason}). It stays in use, and the next start \
+                     tries it again, because the Android before it cannot be gone back to: \
+                     {no_way_back}",
+                    image.version
+                ),
                 Err(error) => error.to_string(),
             });
             running.store(false, Ordering::SeqCst);
@@ -1299,7 +1386,7 @@ impl UserAndroid for UpdatingAndroid {
         // Answer once the session has moved on, as a plain start does.
         let _ = events.recv_timeout(Duration::from_secs(5));
     }
-    fn watch_print_jobs(&self) -> Option<Receiver<PrintEvent>> {
+    fn watch_print_jobs(&self) -> Option<crate::queue::Receiver<PrintEvent>> {
         UserAndroid::watch_print_jobs(&*self.session)
     }
     fn print_result(&self, job_id: u32, outcome: &PrintOutcome) -> Result<(), TaskRequestError> {
@@ -1314,7 +1401,7 @@ impl UserAndroid for UpdatingAndroid {
     fn restore_backup(&self) -> Result<crate::session::RestoreOutcome, TaskRequestError> {
         UserAndroid::restore_backup(&*self.session)
     }
-    fn watch_passkeys(&self) -> Option<Receiver<crate::passkeys::PasskeyEvent>> {
+    fn watch_passkeys(&self) -> Option<crate::queue::Receiver<crate::passkeys::PasskeyEvent>> {
         UserAndroid::watch_passkeys(&*self.session)
     }
     fn passkey_result(
@@ -1324,7 +1411,7 @@ impl UserAndroid for UpdatingAndroid {
     ) -> Result<(), TaskRequestError> {
         UserAndroid::passkey_result(&*self.session, id, result)
     }
-    fn watch_geocoding(&self) -> Option<Receiver<crate::geocode::GeocodeQuery>> {
+    fn watch_geocoding(&self) -> Option<crate::queue::Receiver<crate::geocode::GeocodeQuery>> {
         UserAndroid::watch_geocoding(&*self.session)
     }
     fn geocode_result(
@@ -1334,7 +1421,7 @@ impl UserAndroid for UpdatingAndroid {
     ) -> Result<(), TaskRequestError> {
         UserAndroid::geocode_result(&*self.session, query_id, outcome)
     }
-    fn watch_shares(&self) -> Option<Receiver<crate::share::ShareRequest>> {
+    fn watch_shares(&self) -> Option<crate::queue::Receiver<crate::share::ShareRequest>> {
         UserAndroid::watch_shares(&*self.session)
     }
     fn share_result(
@@ -1370,6 +1457,19 @@ impl UserAndroid for UpdatingAndroid {
     fn language_server_gone(&self, server: u64) {
         UserAndroid::language_server_gone(&*self.session, server)
     }
+    fn serve_bluetooth(&self) -> Option<crate::bluetooth::relay::Served> {
+        UserAndroid::serve_bluetooth(&*self.session)
+    }
+    fn bluetooth_answer(
+        &self,
+        server: u64,
+        envelope: dsa_protocol::control::Envelope,
+    ) -> Result<(), String> {
+        UserAndroid::bluetooth_answer(&*self.session, server, envelope)
+    }
+    fn bluetooth_server_gone(&self, server: u64) {
+        UserAndroid::bluetooth_server_gone(&*self.session, server)
+    }
     fn watch_background(&self) -> Option<BackgroundWatch> {
         UserAndroid::watch_background(&*self.session)
     }
@@ -1393,6 +1493,9 @@ impl UserAndroid for UpdatingAndroid {
     }
     fn widgets(&self) -> Vec<(i32, WidgetProvider)> {
         UserAndroid::widgets(&*self.session)
+    }
+    fn announce_widgets(&self, ids: &[i32]) {
+        UserAndroid::announce_widgets(&*self.session, ids)
     }
     fn widget_providers(&self) -> Result<Vec<WidgetProvider>, WidgetError> {
         UserAndroid::widget_providers(&*self.session)
@@ -1808,6 +1911,46 @@ pub fn run_update_checks(check: UpdateCheck, fetch: &dyn Fetch, stop: Arc<Atomic
     while !stop.load(Ordering::Relaxed) {
         if !checker.tick(Instant::now(), fetch) {
             thread::sleep(Duration::from_secs(1));
+        }
+    }
+}
+
+#[cfg(test)]
+mod trial_blame_tests {
+    use super::*;
+
+    #[test]
+    fn fr14_only_the_guests_own_failure_blames_an_image_on_trial() {
+        let diagnostics = None;
+        for reason in [
+            StopReason::GuestExited {
+                why: "the guest ended while booting".into(),
+                diagnostics: diagnostics.clone(),
+            },
+            StopReason::GuestCrashed {
+                why: "kernel panic".into(),
+                diagnostics: diagnostics.clone(),
+            },
+            StopReason::AgentDidNotConnect {
+                waited: Duration::from_secs(120),
+                diagnostics: diagnostics.clone(),
+            },
+            StopReason::GuestFromOtherRelease("another schema".into()),
+            StopReason::GuestFailedToStart(crate::verified_boot::not_verified("x")),
+        ] {
+            assert!(guest_failed(&reason), "{reason}");
+        }
+        for reason in [
+            StopReason::HostFailed {
+                why: "the user's disk could not be attached".into(),
+                diagnostics: diagnostics.clone(),
+            },
+            StopReason::Requested,
+            StopReason::ListenerFailed("the port is taken".into()),
+            StopReason::StopFailed("the VM did not stop".into()),
+            StopReason::PrerequisiteLost("the network service went away".into()),
+        ] {
+            assert!(!guest_failed(&reason), "{reason}");
         }
     }
 }

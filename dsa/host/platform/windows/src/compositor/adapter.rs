@@ -291,6 +291,14 @@ pub trait DisplayPresenter: Send + Sync {
         0
     }
 
+    /// Calls `changed` each time [`device_generation`](Self::device_generation) changes, as
+    /// the renderer says so, so the window manager looks then. A presenter that cannot say
+    /// keeps the default, which calls nothing: its count is read at the window manager's
+    /// looks, which its own device's removal and every event bring.
+    fn on_device_change(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        let _ = changed;
+    }
+
     /// What the renderer's process holds in memory, with the renderer's own count; `None`
     /// when it cannot say.
     fn memory(&self) -> Option<RendererProcessMemory> {
@@ -1713,7 +1721,7 @@ mod tests {
             conn.close();
         });
 
-        let conn = server.accept(Duration::from_secs(1)).expect("accept");
+        let conn = server.accept(Some(Duration::from_secs(1))).expect("accept");
         let result = adapter.serve_stream(GraphicsStreamKind::Command, conn);
         assert!(result.is_ok());
     }
@@ -1735,7 +1743,7 @@ mod tests {
             conn.close();
         });
 
-        let conn = server.accept(Duration::from_secs(1)).expect("accept");
+        let conn = server.accept(Some(Duration::from_secs(1))).expect("accept");
         let result = adapter.serve_stream(GraphicsStreamKind::ProcessPipe, conn);
         assert!(result.is_ok());
 
@@ -1761,7 +1769,7 @@ mod tests {
             conn.close();
         });
 
-        let conn = server.accept(Duration::from_secs(1)).expect("accept");
+        let conn = server.accept(Some(Duration::from_secs(1))).expect("accept");
         let result = adapter.serve_stream(GraphicsStreamKind::ProcessPipe, conn);
         assert!(result.is_ok(), "{result:?}");
         client_thread.join().expect("client thread join");
@@ -1781,7 +1789,7 @@ mod tests {
             conn.close();
         });
 
-        let conn = server.accept(Duration::from_secs(1)).expect("accept");
+        let conn = server.accept(Some(Duration::from_secs(1))).expect("accept");
         let result = adapter.serve_stream(GraphicsStreamKind::Command, conn);
         assert!(result.is_ok());
 

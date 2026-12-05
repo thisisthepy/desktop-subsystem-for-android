@@ -74,7 +74,9 @@ public sealed partial class DsaService
         _ => SessionState.Unknown,
     };
 
-    private static StatusInfo ReadStatus(JsonElement json) => new(
+    /// <summary>The status in <c>dsa status --json</c>'s shape, which each line of
+    /// <c>dsa status --watch</c> has too.</summary>
+    public static StatusInfo ReadStatus(JsonElement json) => new(
         ParseState(OptionalString(json, "state")),
         OptionalString(json, "last_reason"),
         OptionalString(json, "update_notice"),
@@ -189,7 +191,8 @@ public sealed partial class DsaService
         FullScreenPlaces.Parse(OptionalString(json, "app_immersive"), FullScreenPlace.Window),
         OptionalString(json, "vulkan_driver") is { Length: > 0 } vulkan ? vulkan : "auto",
         ReadGraphicsState(OptionalString(json, "graphics_state")),
-        OptionalString(json, "graphics_detail") is { Length: > 0 } detail ? detail : null);
+        OptionalString(json, "graphics_detail") is { Length: > 0 } detail ? detail : null,
+        Bool(json, "app_top_edge_reveal"));
 
     /// <summary>The graphics state a name stands for. An empty or unknown name, as an older
     /// service gives, is unknown.</summary>
@@ -317,6 +320,11 @@ public sealed partial class DsaService
     public Task<SettingsInfo> SetAppImmersiveAsync(FullScreenPlace place) =>
         SetAsync("app-immersive", FullScreenPlaces.Code(place));
 
+    /// <summary>Whether a full screen window shows its title bar when the pointer reaches the
+    /// top edge of the screen, for every app without its own choice.</summary>
+    public Task<SettingsInfo> SetAppTopEdgeRevealAsync(bool on) =>
+        SetAsync("app-top-edge-reveal", on ? "on" : "off");
+
     /// <summary>Whether Android restarts by itself into an Android image the service
     /// downloaded.</summary>
     public Task<SettingsInfo> SetImageAutoRestartAsync(bool on) => SetAsync("image-auto-restart", on ? "on" : "off");
@@ -442,21 +450,28 @@ public sealed partial class DsaService
         "window manager" => HostRole.WindowManager,
         "graphics renderer" => HostRole.Renderer,
         "app window" => HostRole.AppWindow,
+        "service" => HostRole.Service,
         _ => null,
     };
 
-    public async Task<MemoryReport> MemoryAsync()
+    public async Task<MemoryReport> MemoryAsync() => ReadMemory(await RunJsonAsync("memory").ConfigureAwait(true));
+
+    /// <summary>The report in what <c>dsa memory --json</c> prints, or a line of
+    /// <c>dsa memory --watch</c>.</summary>
+    public static MemoryReport ReadMemory(JsonElement json)
     {
-        var json = await RunJsonAsync("memory").ConfigureAwait(true);
         var host = new List<HostProcess>();
         if (json.TryGetProperty("host", out var list) && list.ValueKind == JsonValueKind.Array)
         {
             foreach (var p in list.EnumerateArray())
             {
-                if (ParseRole(OptionalString(p, "role")) is { } role)
+                // dsa decides which processes the page shows and adds exactly those into
+                // memory_page_total_kb, so every one of them gets a row, its role known here
+                // or not, and no other process does.
+                if (Bool(p, "on_memory_page", false))
                 {
-                    host.Add(new HostProcess(role, (uint)Number(p, "pid"), Number(p, "working_set_kb"), Number(p, "private_kb"),
-                        Number(p, "mapped_kb")));
+                    host.Add(new HostProcess(ParseRole(OptionalString(p, "role")), (uint)Number(p, "pid"),
+                        Number(p, "working_set_kb"), Number(p, "private_kb"), Number(p, "mapped_kb")));
                 }
             }
         }
@@ -485,7 +500,7 @@ public sealed partial class DsaService
                     ? new GooglePlayMemory((uint)Number(play, "processes"), ReadShare(play))
                     : null);
         }
-        return new MemoryReport(guest, host, Number(json, "host_total_kb"), OptionalNumber(json, "vm_beyond_guest_kb"));
+        return new MemoryReport(guest, host, Number(json, "memory_page_total_kb"), OptionalNumber(json, "vm_beyond_guest_kb"));
     }
 
     private static ulong? OptionalNumber(JsonElement element, string name) =>
@@ -667,7 +682,17 @@ public sealed partial class DsaService
     /// <summary>Places a widget of <paramref name="provider"/> on the desktop. When its app asks
     /// for a setup, this waits for the user to finish it.</summary>
     public async Task<PlacedWidget> AddWidgetAsync(string provider) =>
-        ReadPlaced(await RunJsonAsync("widgets", "add", provider).ConfigureAwait(true));
+        await AddWidgetAsync(provider, 0).ConfigureAwait(true);
+
+    /// <summary>Places a widget of <paramref name="provider"/> as <see cref="AddWidgetAsync(string)"/>
+    /// does, in the widget stack of <paramref name="stackWith"/> when it is above 0: it takes the
+    /// stack's size and is the one the stack shows. A widget that cannot take that size is not
+    /// kept, and the error says why.</summary>
+    public async Task<PlacedWidget> AddWidgetAsync(string provider, int stackWith) =>
+        ReadPlaced(await (stackWith > 0
+            ? RunJsonAsync("widgets", "add", provider, "--stack-with",
+                stackWith.ToString(System.Globalization.CultureInfo.InvariantCulture))
+            : RunJsonAsync("widgets", "add", provider)).ConfigureAwait(true));
 
     /// <summary>Removes the widget <paramref name="id"/> from the desktop.</summary>
     public async Task RemoveWidgetAsync(int id) =>
