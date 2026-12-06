@@ -4625,3 +4625,34 @@ Google의 가상 환경용 라벨 MEETS_VIRTUAL_INTEGRITY는 지금 Google Play 
 남는 한계: 한 프로세스가 배율이 다른 두 모니터에 창을 띄우면 Chromium은 디스플레이 객체 하나만 가지므로, 웹 콘텐츠는 프로세스가 따르는 액티비티(마지막에 붙은 것)의 밀도를 따른다. 프로세스 구성과 애플리케이션 리소스도 이미 그렇다. 이것을 없애려면 Chromium을 고치거나 모니터마다 안드로이드 디스플레이를 따로 둬야 한다.
 
 확인할 것: Framework build와 Test의 `framework.test.sh`, 그리고 설치한 빌드에서 보조 모니터의 Chrome과 WebView 앱으로 같은 칩(32 CSS px)이 약 33 px로 보이는지 잰다.
+
+## R72. 한 프로세스의 두 창이 배율이 다른 모니터에 있을 때 창마다 웹 콘텐츠 밀도를 줄 수 있는가 (FR-4)
+
+**질문.** R71의 패치 0021 뒤에도 한 프로세스가 배율이 다른 두 모니터에 창을 띄우면(200% 주 모니터의 Chrome 창과 125% 보조 모니터의 Chrome 창) 두 창의 웹 콘텐츠가 한 밀도(프로세스가 따르는 액티비티의 밀도)로 그려진다. 소유자는 이 한계를 FR-4에 적는 것을 받아들이지 않았다. 각 창의 웹 콘텐츠가 자기 창의 밀도(262 dpi와 164 dpi)를 쓰게 하는 길이 있는가, 그리고 그 길이 결정(D3, D19)을 바꾸지 않고 되는가.
+
+**기준.** 소스만 읽었다(2026-12-06). 이 PC에서 빌드하거나 실행하지 않았다. Chromium은 `refs/branch-heads/8127`(Chrome 158)과, 그날의 `refs/heads/main`(가장 새 브랜치 헤드는 8203)이다. 줄 번호는 8127이다. AOSP는 `framework-lock.json`의 Android 17 고정 리비전(`frameworks/base` `94b4c16`, `frameworks/native` `ae266dc`)이다.
+
+### 찾은 것: Chromium은 창의 배율을 디스플레이 id로만 고른다
+
+1. 창이 디스플레이를 고르는 길. `ui/android/java/src/org/chromium/ui/base/WindowAndroid.java`의 생성자(336행, 349행)는 `DisplayAndroid.getNonMultiDisplay(context)`를 받는다. `DisplayAndroid.java` 150행의 이 함수는 `DisplayAndroidManager.getDefaultDisplayForContext`(166행, Android 11 이상은 `context.getDisplay()`)로 얻은 `Display`의 id로 `getDisplayAndroid`(333행)를 부르고, 이것은 id를 열쇠로 하는 `mIdMap`(134행)에서 프로세스에 하나뿐인 `PhysicalDisplayAndroid`를 돌려준다. 창의 구성이 바뀌거나(`kAndroidUpdateDisplayForContext`, 기본으로 켜짐, `ui_android_features.cc` 75행, `WindowAndroid.java` 401행에서 413행) 액티비티가 다시 시작되면(996행) `updateDisplayForContext`(1508행)가 같은 방법으로 다시 고르고, 바뀐 것은 `DisplayAndroid` 객체, 곧 디스플레이 id뿐이다(1512행, 1527행 `onUpdateDisplayId`).
+2. 웹 콘텐츠의 배율. `RenderWidgetHostViewAndroid`는 `view_.GetDipScale()`(예: 967행, 1011행)과 `GetScreenInfo`(3633행)를 쓴다. `ViewAndroid::GetDipScale`(`view_android.cc` 148행)은 `ui::GetScaleFactorForNativeView`이고, `DisplayAndroidManager::GetPreferredScaleFactorForView`(`display_android_manager.cc` 115행)는 `GetDisplayNearestWindow`(78행)가 `FindDisplayById(window->display_id())`로 찾은 디스플레이의 `device_scale_factor()`다. `GetScreenInfo`의 `WindowAndroid::GetDisplayWithWindowColorSpace`(`window_android.cc` 364행)도 같은 함수로 찾는다. 창의 `display_id_`는 `OnUpdateDisplayId`(240행)로만 바뀐다.
+3. 그 디스플레이의 밀도는 `PhysicalDisplayAndroid`가 애플리케이션 컨텍스트로 만든 창 컨텍스트 하나(186행)의 `getResources().getDisplayMetrics().density`(243행)다. 액티비티의 `Resources`나 액티비티의 `onConfigurationChanged`는 디스플레이를 다시 고르게 할 뿐, 배율로 읽히지 않는다(`WindowAndroid.java` 1305행의 액티비티 `DisplayMetrics`는 휠 한 칸의 길이에만 쓴다).
+4. 창마다 다른 배율을 주는 기능 플래그는 없다. `kAndroidUseDisplayTopology`(24행, 기본 꺼짐)는 디스플레이의 전역 좌표를 더할 뿐 여전히 id 하나에 객체 하나다. `kConnectedDisplayDensityDebugLogs`(48행)는 외부 디스플레이로 옮길 때 id와 배율이 바뀌는 것을 기록하는 로그다. `--force-device-scale-factor`와 자동차, XR 확대(`PhysicalDisplayAndroid.java` 246행에서 258행)는 프로세스 전체에 걸린다. main도 같다. 바뀐 것은 `getDisplayAndroid`가 `DisplayManager.getDisplay(id)`가 null인 id를 주 디스플레이로 돌리는 것(main의 `DisplayAndroidManager.java` 342행에서 351행)뿐이다.
+
+그래서 한 프로세스 안에서 두 창의 웹 콘텐츠가 다른 배율을 가지는 유일한 조건은, 두 창의 액티비티 컨텍스트가 서로 다른 디스플레이 id를 돌려주는 것이다. 그 id는 `DisplayManager.getDisplay(id)`가 알아야 하고(`DisplayAndroidManager.java` 404행), 창 관리자가 그 id의 `DisplayContent`를 가져야 한다(`appContext.createWindowContext`, AOSP `WindowManagerService.java` 3241행은 없는 디스플레이에 붙이려는 창 컨텍스트를 거절한다).
+
+### 검토한 길
+
+1. **프레임워크 패치만으로 디스플레이 id를 바꿔 보이기.** 액티비티 컨텍스트의 `Display`가 밀도마다 다른 가짜 id를 돌려주게 한다. 그 id는 `WindowManagerGlobal.addView`를 거쳐 `addToDisplayAsUser`로, 입력(`MotionEvent.getDisplayId`), 입력기, 접근성, `DisplayManager` 리스너로 그대로 흘러간다. 모든 시스템 서비스가 가짜 id를 디스플레이 0으로 바꿔 읽게 하는 것은 디스플레이를 하나 더 새로 만드는 것과 같고, `getDisplayId()`를 `DEFAULT_DISPLAY`와 견주는 앱이 갈라진다. 작동하는 길이 아니다. 프레임워크만으로 바꿀 수 있는 다른 값(창 컨텍스트의 구성, `Display.getMetrics`)은 R71과 0021이 이미 다 주었고, Chromium은 그것을 id 하나에 하나만 읽는다.
+2. **프로세스가 따르는 밀도를 포커스 창의 것으로 바꾸기.** 맨 위에서 다시 시작한 액티비티의 밀도를 프로세스에 준다. 두 창이 동시에 맞는 순간이 없고(포커스가 없는 창이 틀린다), 포커스가 옮길 때마다 두 창의 웹 페이지가 다시 배치된다. 요구를 채우지 못한다.
+3. **호스트가 둘째 창을 늘이거나 줄이기.** 한 프로세스가 배율이 다른 모니터에 창을 띄우면 그 프로세스의 창을 모두 가장 높은 밀도로 그리게 하고, 호스트 합성기가 낮은 배율 모니터의 창을 줄인다(시스템 방식과 같은 처리). 결정은 바꾸지 않지만 FR-4의 앱 방식 정의(그 모니터의 밀도로 다시 그린다)를 바꾸고, 125% 창의 Chromium은 164가 아니라 262를 읽으며, 그 창은 1.6배의 픽셀을 그린다. 요구를 채우지 못한다.
+4. **Chromium을 고치기.** `WindowAndroid`가 자기 액티비티 컨텍스트의 밀도로 디스플레이 객체를 따로 갖게 하면 결정을 바꾸지 않고 된다. 그러나 Chrome과 WebView는 DSA가 만들지 않으므로 DSA 안에서 끝낼 수 없다. 상위 프로젝트에 제안할 일이다.
+5. **모니터 밀도마다 안드로이드 디스플레이를 하나씩 두고, 모두 디스플레이 0의 레이어 스택을 함께 쓰기.** 밀도마다 표면 없는 논리 디스플레이를 만들고 레이어 스택을 0으로 준다(AOSP는 지금 레이어 스택이 곧 디스플레이 id다, `LogicalDisplayMapper.java` 1506행). SurfaceFlinger는 추가 디스플레이를 합성하지 않으므로 화면 버퍼가 늘지 않고, hwcomposer는 지금처럼 디스플레이 0의 레이어를 태스크별로 묶는다. 그러나 SurfaceFlinger가 창의 입력 정보에 다는 디스플레이 id가 레이어 스택이라(`LayerSnapshotBuilder.cpp` 1462행) 창 관리자가 디스플레이 2의 창에 주는 포커스를 입력 디스패처가 찾지 못하고, 두 디스플레이의 창 순서는 디스플레이 루트끼리만 정해져 다른 밀도의 태스크 사이 겹침 순서를 창 관리자가 정하지 못한다. SurfaceFlinger, 입력, 창 관리자 세 곳을 고쳐야 하고, 안드로이드가 지원하지 않는 구성이다.
+6. **모니터 밀도마다 hwcomposer가 디스플레이를 하나씩 알리기.** hwcomposer가 디스플레이 0 말고도 다른 밀도마다 같은 크기의 디스플레이를 알리고(지금은 `kDisplayId = 0` 하나, `composer_client.cpp` 41행), 각 디스플레이의 레이어를 지금처럼 태스크별로 묶어 호스트에 넘긴다. 앱 방식 태스크의 창이 다른 배율의 모니터로 옮기면, 이동이 끝났을 때 한 번 그 밀도의 디스플레이로 태스크를 옮긴다(`WindowContainerTransaction.reparent`). 안드로이드가 지원하는 다중 디스플레이 구성이고 Chromium이 외부 모니터에서 쓰는 길과 같다. 작동하는 길은 이것과 5뿐이다.
+   - 바뀌는 것: hwcomposer(디스플레이마다 vsync와 present, 태스크 묶기), 에이전트(태스크의 디스플레이를 알리고 옮기기, 입력 주입과 입력 장치의 디스플레이 연결, 캡션 인셋과 오버레이의 디스플레이), 호스트 코어(태스크를 고른 디스플레이로 보내는 정책), 프레임워크(새 디스플레이의 freeform, 홈과 시스템 장식을 두지 않기), 0009와 0021(옮긴 태스크의 밀도).
+   - 치르는 것(코드로 본 것이고 재지 않았다): 디스플레이마다 SurfaceFlinger의 `DisplayDevice`와 클라이언트 타깃 버퍼 큐(클라이언트 합성이 있을 때만 디스플레이 크기의 버퍼를 최대 3장, 쉬면 0004가 놓는다), 창 관리자의 `DisplayContent`와 입력 디스패처의 디스플레이 상태. 디스플레이는 그 밀도의 앱 방식 태스크가 있을 때만 두고 마지막 태스크가 떠나면 거둔다. vsync는 SurfaceFlinger가 켠 디스플레이만 돌므로 쉬는 동안과 Doze 중에 깨는 것은 없다. 태스크를 옮길 때 그 태스크에 구성 변경이 한 번 가고(밀도와 디스플레이), 밀도 변화를 처리한다고 밝히지 않은 앱은 지금의 앱 방식처럼 다시 만들어진다.
+   - 위험: 입력(마우스와 터치 장치를 창이 있는 디스플레이로 보내기), 입력기(대상이 디스플레이 0이 아닐 때 입력기 창의 디스플레이), 캡션 인셋(디스플레이마다 정책), `Display.getDisplayId()`가 0이 아닌 것을 외부 화면으로 여기는 앱(보안 화면, DRM). 시스템 방식 태스크(YouTube)는 디스플레이 0에 남아 바뀌는 것이 없다.
+
+### 결정
+
+결정을 바꾸지 않고 작동하는 길은 없다. 작동하는 길(5, 6)은 둘 다 freeform 디스플레이를 하나보다 많이 두므로 D19의 "단일 freeform 디스플레이"를 바꿔야 하고, 4는 DSA가 만들지 않는 Chromium의 일이다. 그래서 구현하지 않고, 6을 권하는 D19와 FR-4의 변경안을 소유자에게 올렸다(2026-12-06). 소유자가 정하기 전까지 R71의 한계가 그대로 남는다.
