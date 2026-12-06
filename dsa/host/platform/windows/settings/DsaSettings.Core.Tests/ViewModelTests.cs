@@ -791,7 +791,7 @@ public class ViewModelTests
         "{\"id\":3,\"provider\":\"com.example.clock/.ClockWidget\",\"label\":\"Clock\",\"app\":\"Clock App\"," +
         "\"placement\":{\"x\":64,\"y\":64,\"width_dp\":180,\"height_dp\":110}}";
 
-    private const string ListByApp = "widgets list --by-app --json";
+    private const string ListByApp = "widgets list --by-app --if-running --json";
 
     private static readonly byte[] Png = { 0x89, (byte)'P', (byte)'N', (byte)'G' };
 
@@ -839,7 +839,7 @@ public class ViewModelTests
     {
         var cli = new FakeCli()
             .Answer(ListByApp, "{\"apps\":[" + ClockApp + "," + NotesApp + "],\"widgets\":[]}")
-            .Answer("widgets previews com.example.notes/.NoteWidget --json", Previews(new[] { "com.example.notes/.NoteWidget" }));
+            .Answer("widgets previews com.example.notes/.NoteWidget --if-running --json", Previews(new[] { "com.example.notes/.NoteWidget" }));
         var vm = new WidgetsViewModel(new DsaService(cli), new KeyText());
         await vm.RefreshAsync();
         await vm.SetExpandedAsync("com.example.notes", true);
@@ -873,7 +873,7 @@ public class ViewModelTests
     {
         var cli = new FakeCli()
             .Answer(ListByApp, "{\"apps\":[" + ClockApp + "],\"widgets\":[]}")
-            .Answer("widgets previews com.example.clock/.ClockWidget --json", "{\"previews\":[]}");
+            .Answer("widgets previews com.example.clock/.ClockWidget --if-running --json", "{\"previews\":[]}");
         var vm = new WidgetsViewModel(new DsaService(cli), new KeyText());
         await vm.RefreshAsync();
         await vm.SetExpandedAsync("com.example.clock", true);
@@ -896,7 +896,7 @@ public class ViewModelTests
         for (var from = 0; from < all.Count; from += WidgetsViewModel.PageSize)
         {
             var batch = all.Skip(from).Take(WidgetsViewModel.PageSize).ToList();
-            cli.Answer("widgets previews " + string.Join(" ", batch) + " --json", Previews(batch));
+            cli.Answer("widgets previews " + string.Join(" ", batch) + " --if-running --json", Previews(batch));
         }
         var vm = new WidgetsViewModel(new DsaService(cli), new KeyText());
         await vm.RefreshAsync();
@@ -1089,5 +1089,47 @@ public class ViewModelTests
         Assert.Null(DsaService.ParseWidgetChange("{\"event\":\"frame\"}"));
         Assert.Null(DsaService.ParseWidgetChange("[]"));
         Assert.Null(DsaService.ParseWidgetChange("{"));
+    }
+
+    [Fact]
+    public async Task Fr12_the_widgets_page_does_not_start_android_when_stopped_and_refreshes_when_it_starts()
+    {
+        var cli = new FakeCli().Answer(ListByApp, "{\"running\":false,\"apps\":[],\"widgets\":[]}");
+        var vm = new WidgetsViewModel(new DsaService(cli), new KeyText());
+        await vm.RefreshAsync();
+        Assert.False(vm.HasError, vm.Error);
+        Assert.True(vm.AndroidNotRunning);
+        Assert.False(vm.Loaded);
+        Assert.False(vm.HasNoOffers);
+        Assert.False(vm.HasNoPlaced);
+        Assert.Empty(vm.Apps);
+        Assert.Empty(vm.Placed);
+        Assert.Equal(new[] { ListByApp }, cli.Calls);
+
+        // An initial empty list from `dsa widgets watch` while stopped keeps the stopped state.
+        vm.Apply(new WidgetChange.All(Array.Empty<PlacedWidget>()));
+        Assert.True(vm.AndroidNotRunning);
+        Assert.False(vm.HasNoOffers);
+        Assert.False(vm.HasNoPlaced);
+
+        Assert.False(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Stopped, null, null))));
+        Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Active, null, null))));
+
+        cli.Answer(ListByApp, "{\"running\":true,\"apps\":[" + ClockApp + "],\"widgets\":[" + PlacedClock + "]}");
+        await vm.RefreshAsync();
+        Assert.False(vm.AndroidNotRunning);
+        Assert.True(vm.Loaded);
+        Assert.Single(vm.Apps);
+        Assert.Single(vm.Placed);
+        Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Stopped, null, null))));
+
+        // Stopping Android later keeps already-placed desktop widgets visible while hiding offers.
+        cli.Answer(ListByApp, "{\"running\":false,\"apps\":[],\"widgets\":[" + PlacedClock + "]}");
+        await vm.RefreshAsync();
+        Assert.True(vm.AndroidNotRunning);
+        Assert.False(vm.HasNoOffers);
+        Assert.False(vm.HasNoPlaced);
+        Assert.Empty(vm.Apps);
+        Assert.Single(vm.Placed);
     }
 }

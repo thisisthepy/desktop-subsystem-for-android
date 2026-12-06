@@ -390,8 +390,8 @@ msgstr "Android ログ"
 msgid "About"
 msgstr "情報"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "このコンピューターの Android アプリです。開く、「アプリ情報」で変更、自分でインストールしたアプリのアンインストールができます。\nこのページを開くと Android が起動します。"
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "このコンピューターの Android アプリです。開く、「アプリ情報」で変更、自分でインストールしたアプリのアンインストールができます。"
 
 msgid "Manage apps"
 msgstr "アプリの管理"
@@ -531,8 +531,8 @@ msgstr "{0} を停止しました。"
 msgid "On your desktop"
 msgstr "デスクトップ上"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Android アプリが提供するウィジェットをデスクトップに置けます。ウィジェットごとに、ほかのウィンドウの下に専用のウィンドウが作られます。\nウィジェットを長押しすると編集できます。ドラッグで移動し、ハンドルをドラッグしてサイズを変えます。\nウィジェットを右クリックすると、設定、サイズ、「削除」が表示されます。このページを開くと Android が起動します。"
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Android アプリが提供するウィジェットをデスクトップに置けます。ウィジェットごとに、ほかのウィンドウの下に専用のウィンドウが作られます。\nウィジェットを長押しすると編集できます。ドラッグで移動し、ハンドルをドラッグしてサイズを変えます。\nウィジェットを右クリックすると、設定、サイズ、「削除」が表示されます。"
 
 msgid "Widgets your apps offer"
 msgstr "アプリが提供するウィジェット"
@@ -2116,3 +2116,9 @@ msgstr "許可リストは変更されませんでした"
 
 msgid "The allowlist is empty."
 msgstr "許可リストは空です。"
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android は実行されていません。\nインストールされているアプリを表示・管理するには、「全般」ページで Android を開始してください。"
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android は実行されていません。\nウィジェットを表示・管理するには、「全般」ページで Android を開始してください。"

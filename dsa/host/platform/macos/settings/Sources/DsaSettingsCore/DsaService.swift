@@ -404,17 +404,18 @@ public final class DsaService {
         }
     }
 
-    /// The widgets the apps in Android offer and the ones placed, starting Android first when
-    /// it is not running.
+    /// The widgets the apps in Android offer and the ones placed when Android is running;
+    /// does not start Android when it is stopped.
     public func widgets() async throws -> WidgetList {
-        let json = try await runJson(["widgets", "list"])
-        let offers = json["providers"].items.map {
+        let json = try await runJson(["widgets", "list", "--if-running"])
+        let running = json.bool("running", missing: true)
+        let offers: [WidgetOffer] = running ? json["providers"].items.map {
             WidgetOffer(provider: $0.string("provider"), package: $0.string("package"), label: $0.string("label"),
                         previewPng: $0.base64("preview_png"), defaultWidthDp: $0.int("default_width_dp"),
                         defaultHeightDp: $0.int("default_height_dp"), needsConfiguration: $0.bool("needs_configuration"),
                         appLabel: $0.string("app"))
-        }
-        return WidgetList(offers: offers, placed: json["widgets"].items.map(DsaService.readPlaced))
+        } : []
+        return WidgetList(offers: offers, placed: json["widgets"].items.map(DsaService.readPlaced), running: running)
     }
 
     /// Places a widget of `provider` on the desktop. When its app asks for a setup, this waits

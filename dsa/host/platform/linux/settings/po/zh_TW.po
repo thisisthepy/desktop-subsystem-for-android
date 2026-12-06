@@ -390,8 +390,8 @@ msgstr "Android 記錄"
 msgid "About"
 msgstr "關於"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "這台電腦上的 Android 應用程式。您可以開啟它們、在「應用程式資訊」中變更設定，或解除安裝您安裝的應用程式。\n開啟此頁面時，Android 會啟動。"
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "這台電腦上的 Android 應用程式。您可以開啟它們、在「應用程式資訊」中變更設定，或解除安裝您安裝的應用程式。"
 
 msgid "Manage apps"
 msgstr "管理應用程式"
@@ -531,8 +531,8 @@ msgstr "已停止 {0}。"
 msgid "On your desktop"
 msgstr "在您的桌面上"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "將 Android 應用程式提供的小工具放到桌面上。每個小工具都有自己的視窗，位於其他視窗下方。\n按住小工具即可編輯：拖曳可移動，拖曳控點可調整大小。\n在小工具上按右鍵，可開啟其設定、大小與「移除」。開啟此頁面時，Android 會啟動。"
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "將 Android 應用程式提供的小工具放到桌面上。每個小工具都有自己的視窗，位於其他視窗下方。\n按住小工具即可編輯：拖曳可移動，拖曳控點可調整大小。\n在小工具上按右鍵，可開啟其設定、大小與「移除」。"
 
 msgid "Widgets your apps offer"
 msgstr "應用程式提供的小工具"
@@ -2116,3 +2116,9 @@ msgstr "允許清單未變更"
 
 msgid "The allowlist is empty."
 msgstr "允許清單是空的。"
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android 未在執行。\n請在「一般」頁面啟動 Android 以檢視及管理已安裝的應用程式。"
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android 未在執行。\n請在「一般」頁面啟動 Android 以檢視及管理小工具。"

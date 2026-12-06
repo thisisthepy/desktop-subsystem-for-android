@@ -390,8 +390,8 @@ msgstr "Journal d'Android"
 msgid "About"
 msgstr "À propos"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Les applications Android de cet ordinateur. Ouvrez-les, modifiez-les dans Infos sur l'application ou désinstallez les vôtres.\nAndroid démarre quand vous ouvrez cette page."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Les applications Android de cet ordinateur. Ouvrez-les, modifiez-les dans Infos sur l'application ou désinstallez les vôtres."
 
 msgid "Manage apps"
 msgstr "Gérer les applications"
@@ -531,8 +531,8 @@ msgstr "{0} a été arrêté."
 msgid "On your desktop"
 msgstr "Sur votre bureau"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Placez sur votre bureau les widgets que proposent vos applications Android. Chaque widget a sa propre fenêtre, sous vos autres fenêtres.\nAppuyez longuement sur un widget pour le modifier : faites-le glisser pour le déplacer, et tirez ses poignées pour le redimensionner.\nFaites un clic droit sur un widget pour ses paramètres, ses tailles et Retirer. Android démarre quand vous ouvrez cette page."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Placez sur votre bureau les widgets que proposent vos applications Android. Chaque widget a sa propre fenêtre, sous vos autres fenêtres.\nAppuyez longuement sur un widget pour le modifier : faites-le glisser pour le déplacer, et tirez ses poignées pour le redimensionner.\nFaites un clic droit sur un widget pour ses paramètres, ses tailles et Retirer."
 
 msgid "Widgets your apps offer"
 msgstr "Widgets proposés par vos applications"
@@ -2116,3 +2116,9 @@ msgstr "La liste d'autorisation n'a pas été modifiée"
 
 msgid "The allowlist is empty."
 msgstr "La liste d'autorisation est vide."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android n'est pas en cours d'exécution.\nDémarrez Android sur la page Général pour afficher et gérer les applications installées."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android n'est pas en cours d'exécution.\nDémarrez Android sur la page Général pour afficher et gérer les widgets."

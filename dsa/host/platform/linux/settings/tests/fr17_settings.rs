@@ -206,7 +206,7 @@ fn fr17_the_windows_settings_app_makes_the_same_requests() {
             line(&["stop", "--wait", "--timeout", "120", "--json"]),
             line(&["reset-data", "--yes", "--json"]),
             line(&["files", "open", "--json"]),
-            line(&["widgets", "list", "--json"]),
+            line(&["widgets", "list", "--if-running", "--json"]),
             line(&["background", "list", "--json"]),
             line(&["app-window", "--json"]),
             line(&[
@@ -1502,4 +1502,17 @@ fn fr17_the_about_page_plays_the_boot_animation_through_the_compositor() {
     }
     let status = std::fs::read_to_string(crate_dir().join("src/ui/status.rs")).unwrap();
     assert!(status.contains("play_boot_animation(&ctx)"));
+}
+
+#[test]
+fn fr23_apps_list_reads_stopped_android_without_starting_it() {
+    let fake = Fake::new(json!({ "running": false, "apps": [] }));
+    let c = client(&fake, &fake);
+    let list = c.apps().unwrap();
+    assert!(!list.running);
+    assert!(list.apps.is_empty());
+    assert_eq!(
+        fake.calls(),
+        vec![line(&["apps", "list", "--if-running", "--json"])]
+    );
 }

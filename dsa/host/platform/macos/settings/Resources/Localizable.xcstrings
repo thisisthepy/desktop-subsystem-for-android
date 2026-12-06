@@ -14606,85 +14606,85 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Android-Apps auf diesem Mac: öffnen, in „App-Info“ Berechtigungen, Speicher und Mitteilungen ändern oder eigene Apps deinstallieren.\nSie sind auch im Launchpad und im Ordner „DSA Apps“ unter „Programme“. Android startet, wenn Sie diese Seite öffnen."
+            "value": "Android-Apps auf diesem Mac: öffnen, in „App-Info“ Berechtigungen, Speicher und Mitteilungen ändern oder eigene Apps deinstallieren.\nSie sind auch im Launchpad und im Ordner „DSA Apps“ unter „Programme“."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "The Android apps on this Mac. Open an app, change its permissions, storage and notifications in App info, or uninstall one you installed.\nThey are also in Launchpad and in the DSA Apps folder in Applications. Android starts when you open this page."
+            "value": "The Android apps on this Mac. Open an app, change its permissions, storage and notifications in App info, or uninstall one you installed.\nThey are also in Launchpad and in the DSA Apps folder in Applications."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Apps de Android en este Mac: ábralas, cambie permisos, almacenamiento y notificaciones en Información de la app o desinstale las suyas.\nTambién están en Launchpad y en la carpeta DSA Apps de Aplicaciones. Android se inicia al abrir esta página."
+            "value": "Apps de Android en este Mac: ábralas, cambie permisos, almacenamiento y notificaciones en Información de la app o desinstale las suyas.\nTambién están en Launchpad y en la carpeta DSA Apps de Aplicaciones."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Les apps Android de ce Mac. Ouvrez-les, gérez autorisations, stockage et notifications dans Infos sur l'app, ou désinstallez les vôtres.\nElles figurent aussi dans Launchpad et dans le dossier DSA Apps d'Applications. Android démarre à l'ouverture de cette page."
+            "value": "Les apps Android de ce Mac. Ouvrez-les, gérez autorisations, stockage et notifications dans Infos sur l'app, ou désinstallez les vôtres.\nElles figurent aussi dans Launchpad et dans le dossier DSA Apps d'Applications."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Aplikasi Android di Mac ini. Buka aplikasi, ubah izin, penyimpanan, dan pemberitahuannya di Info aplikasi, atau copot yang Anda instal.\nAplikasi juga ada di Launchpad dan di folder DSA Apps di Aplikasi. Android dimulai saat Anda membuka halaman ini."
+            "value": "Aplikasi Android di Mac ini. Buka aplikasi, ubah izin, penyimpanan, dan pemberitahuannya di Info aplikasi, atau copot yang Anda instal.\nAplikasi juga ada di Launchpad dan di folder DSA Apps di Aplikasi."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Le app Android di questo Mac. Apri un'app, cambiane autorizzazioni, spazio e notifiche in Info app o rimuovi quelle che hai installato.\nSono anche in Launchpad e nella cartella DSA Apps in Applicazioni. Android si avvia quando apri questa pagina."
+            "value": "Le app Android di questo Mac. Apri un'app, cambiane autorizzazioni, spazio e notifiche in Info app o rimuovi quelle che hai installato.\nSono anche in Launchpad e nella cartella DSA Apps in Applicazioni."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "この Mac の Android アプリです。開いたり、「アプリ情報」で権限、ストレージ、通知を変えたり、自分で入れたアプリを削除したりできます。\nLaunchpad と、「アプリケーション」の DSA Apps フォルダにもあります。このページを開くと Android が起動します。"
+            "value": "この Mac の Android アプリです。開いたり、「アプリ情報」で権限、ストレージ、通知を変えたり、自分で入れたアプリを削除したりできます。\nLaunchpad と、「アプリケーション」の DSA Apps フォルダにもあります。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "이 Mac의 Android 앱입니다. 앱을 열거나, 앱 정보에서 권한, 저장 공간, 알림을 바꾸거나, 직접 설치한 앱을 제거합니다.\nLaunchpad와 응용 프로그램의 DSA Apps 폴더에도 있습니다. 이 페이지를 열면 Android가 시작됩니다."
+            "value": "이 Mac의 Android 앱입니다. 앱을 열거나, 앱 정보에서 권한, 저장 공간, 알림을 바꾸거나, 직접 설치한 앱을 제거합니다.\nLaunchpad와 응용 프로그램의 DSA Apps 폴더에도 있습니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Os apps Android deste Mac. Abra um app, mude permissões, armazenamento e notificações em Informações do app ou desinstale os que instalou.\nEles também estão no Launchpad e na pasta DSA Apps em Aplicativos. O Android inicia quando você abre esta página."
+            "value": "Os apps Android deste Mac. Abra um app, mude permissões, armazenamento e notificações em Informações do app ou desinstale os que instalou.\nEles também estão no Launchpad e na pasta DSA Apps em Aplicativos."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Приложения Android на этом Mac. Открывайте их, меняйте разрешения, хранилище и уведомления в «О приложении», удаляйте установленные вами.\nОни также есть в Launchpad и в папке DSA Apps в «Программах». При открытии этой страницы запускается Android."
+            "value": "Приложения Android на этом Mac. Открывайте их, меняйте разрешения, хранилище и уведомления в «О приложении», удаляйте установленные вами.\nОни также есть в Launchpad и в папке DSA Apps в «Программах»."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Bu Mac'teki Android uygulamaları. Açın, Uygulama bilgisi'nde izin, depolama ve bildirimleri değiştirin ya da yüklediğinizi kaldırın.\nLaunchpad'de ve Uygulamalar'daki DSA Apps klasöründe de bulunurlar. Bu sayfayı açtığınızda Android başlar."
+            "value": "Bu Mac'teki Android uygulamaları. Açın, Uygulama bilgisi'nde izin, depolama ve bildirimleri değiştirin ya da yüklediğinizi kaldırın.\nLaunchpad'de ve Uygulamalar'daki DSA Apps klasöründe de bulunurlar."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Các ứng dụng Android trên máy Mac này. Mở ứng dụng, đổi quyền, bộ nhớ và thông báo trong Thông tin ứng dụng, hoặc gỡ ứng dụng bạn đã cài.\nChúng cũng có trong Launchpad và trong thư mục DSA Apps của Ứng dụng. Android khởi động khi bạn mở trang này."
+            "value": "Các ứng dụng Android trên máy Mac này. Mở ứng dụng, đổi quyền, bộ nhớ và thông báo trong Thông tin ứng dụng, hoặc gỡ ứng dụng bạn đã cài.\nChúng cũng có trong Launchpad và trong thư mục DSA Apps của Ứng dụng."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "这台 Mac 上的 Android 应用。可以打开应用，在“应用信息”中更改权限、存储空间和通知，或卸载您安装的应用。\n它们也位于启动台和“应用程序”中的 DSA Apps 文件夹里。打开此页面时，Android 会启动。"
+            "value": "这台 Mac 上的 Android 应用。可以打开应用，在“应用信息”中更改权限、存储空间和通知，或卸载您安装的应用。\n它们也位于启动台和“应用程序”中的 DSA Apps 文件夹里。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "此 Mac 上的 Android 應用程式。您可以打開應用程式、在「應用程式資訊」中變更其權限、儲存空間與通知，或解除安裝您安裝的應用程式。\n它們也會出現在 Launchpad 及「應用程式」中的 DSA Apps 資料夾。打開此頁面時會啟動 Android。"
+            "value": "此 Mac 上的 Android 應用程式。您可以打開應用程式、在「應用程式資訊」中變更其權限、儲存空間與通知，或解除安裝您安裝的應用程式。\n它們也會出現在 Launchpad 及「應用程式」中的 DSA Apps 資料夾。"
           }
         }
       }
@@ -14952,6 +14952,184 @@
           "stringUnit": {
             "state": "translated",
             "value": "沒有符合搜尋條件的應用程式。"
+          }
+        }
+      }
+    },
+    "AppsNotRunningBar.Message": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starten Sie Android auf der Seite „Allgemein“, um installierte Apps anzuzeigen und zu verwalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Android on the General page to view and manage installed apps."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie Android en la página General para ver y administrar las aplicaciones instaladas."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrez Android sur la page Général pour afficher et gérer les applications installées."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai Android di halaman Umum untuk melihat dan mengelola aplikasi yang terinstal."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia Android nella pagina Generale per visualizzare e gestire le app installate."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "インストールされているアプリを表示・管理するには、「全般」ページで Android を開始してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "설치된 앱을 보고 관리하려면 일반 페이지에서 Android를 시작하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie o Android na página Geral para ver e gerenciar os apps instalados."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустите Android на странице «Общие», чтобы просматривать установленные приложения и управлять ими."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Yüklü uygulamaları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khởi động Android trên trang Chung để xem và quản lý các ứng dụng đã cài đặt."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“常规”页面启动 Android 以查看和管理已安装的应用。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在「一般」頁面啟動 Android 以檢視及管理已安裝的應用程式。"
+          }
+        }
+      }
+    },
+    "AppsNotRunningBar.Title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android wird nicht ausgeführt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android is not running"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android no se está ejecutando"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android n'est pas en cours d'exécution"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android tidak berjalan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android non è in esecuzione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android は実行されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android가 실행 중이 아닙니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Android não está em execução"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android не запущен"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android çalışmıyor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android không chạy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未在執行"
           }
         }
       }
@@ -56098,85 +56276,263 @@
         "de": {
           "stringUnit": {
             "state": "translated",
-            "value": "Legen Sie Widgets Ihrer Android-Apps auf den Schreibtisch, jedes in einem eigenen Fenster unter Ihren anderen Fenstern, in jedem Space.\nZum Bearbeiten ein Widget gedrückt halten oder kräftig klicken: Ziehen verschiebt es, die Griffe ändern die Größe.\nControl-Klick zeigt Einstellungen, Größen und „Entfernen“.\nAndroid startet, wenn Sie diese Seite öffnen."
+            "value": "Legen Sie Widgets Ihrer Android-Apps auf den Schreibtisch, jedes in einem eigenen Fenster unter Ihren anderen Fenstern, in jedem Space.\nZum Bearbeiten ein Widget gedrückt halten oder kräftig klicken: Ziehen verschiebt es, die Griffe ändern die Größe.\nControl-Klick zeigt Einstellungen, Größen und „Entfernen“."
           }
         },
         "en": {
           "stringUnit": {
             "state": "translated",
-            "value": "Place the widgets your Android apps offer on the desktop, each in a window of its own below your other windows, on every Space.\nPress and hold a widget, or force click it, to edit it: drag it to move it, and drag its handles to resize it.\nControl-click it for its settings, its sizes and Remove.\nAndroid starts when you open this page."
+            "value": "Place the widgets your Android apps offer on the desktop, each in a window of its own below your other windows, on every Space.\nPress and hold a widget, or force click it, to edit it: drag it to move it, and drag its handles to resize it.\nControl-click it for its settings, its sizes and Remove."
           }
         },
         "es": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coloque en el escritorio los widgets de sus apps de Android, cada uno en su propia ventana bajo las demás, en todos los espacios.\nPara editar un widget, manténgalo pulsado o haga clic fuerte; arrástrelo o tire de sus bordes.\nControl-clic: ajustes, tamaños, Eliminar.\nAndroid se inicia al abrir esta página."
+            "value": "Coloque en el escritorio los widgets de sus apps de Android, cada uno en su propia ventana bajo las demás, en todos los espacios.\nPara editar un widget, manténgalo pulsado o haga clic fuerte; arrástrelo o tire de sus bordes.\nControl-clic: ajustes, tamaños, Eliminar."
           }
         },
         "fr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Placez sur le bureau les widgets proposés par vos apps Android, chacun dans sa fenêtre sous vos autres fenêtres, sur chaque Space.\nPour modifier un widget, maintenez-le ou cliquez fort : glissez pour déplacer, tirez les poignées pour redimensionner.\nContrôle-clic : réglages, tailles, Supprimer.\nAndroid démarre à l'ouverture de cette page."
+            "value": "Placez sur le bureau les widgets proposés par vos apps Android, chacun dans sa fenêtre sous vos autres fenêtres, sur chaque Space.\nPour modifier un widget, maintenez-le ou cliquez fort : glissez pour déplacer, tirez les poignées pour redimensionner.\nContrôle-clic : réglages, tailles, Supprimer."
           }
         },
         "id": {
           "stringUnit": {
             "state": "translated",
-            "value": "Tempatkan widget dari aplikasi Android Anda di desktop, masing-masing di jendela sendiri di bawah jendela lain, di setiap Space.\nTekan lama atau klik paksa untuk mengeditnya: seret untuk memindah, pegangan untuk ubah ukuran.\nControl-klik: pengaturan, ukuran, Hapus.\nAndroid dimulai saat Anda membuka halaman ini."
+            "value": "Tempatkan widget dari aplikasi Android Anda di desktop, masing-masing di jendela sendiri di bawah jendela lain, di setiap Space.\nTekan lama atau klik paksa untuk mengeditnya: seret untuk memindah, pegangan untuk ubah ukuran.\nControl-klik: pengaturan, ukuran, Hapus."
           }
         },
         "it": {
           "stringUnit": {
             "state": "translated",
-            "value": "Posiziona sulla scrivania i widget delle tue app Android, ognuno in una propria finestra sotto le altre, in tutti gli spazi.\nPer modificare un widget, tienilo premuto o fai clic con forza: trascinalo, usa le maniglie per ridimensionarlo.\nControl-clic: impostazioni, dimensioni, Rimuovi.\nAndroid si avvia quando apri questa pagina."
+            "value": "Posiziona sulla scrivania i widget delle tue app Android, ognuno in una propria finestra sotto le altre, in tutti gli spazi.\nPer modificare un widget, tienilo premuto o fai clic con forza: trascinalo, usa le maniglie per ridimensionarlo.\nControl-clic: impostazioni, dimensioni, Rimuovi."
           }
         },
         "ja": {
           "stringUnit": {
             "state": "translated",
-            "value": "Android アプリのウィジェットをデスクトップに置きます。それぞれ専用のウィンドウで、ほかのウィンドウの下、すべての操作スペースに表示されます。\n長押しか強めのクリックで編集: ドラッグで移動し、ハンドルでサイズを変えます。\nControl キーを押しながらクリックで設定、サイズ、「削除」が出ます。\nこのページを開くと Android が起動します。"
+            "value": "Android アプリのウィジェットをデスクトップに置きます。それぞれ専用のウィンドウで、ほかのウィンドウの下、すべての操作スペースに表示されます。\n長押しか強めのクリックで編集: ドラッグで移動し、ハンドルでサイズを変えます。\nControl キーを押しながらクリックで設定、サイズ、「削除」が出ます。"
           }
         },
         "ko": {
           "stringUnit": {
             "state": "translated",
-            "value": "Android 앱이 제공하는 위젯을 바탕 화면에 놓습니다. 위젯마다 다른 창 아래, 모든 Space에 자기 창이 생깁니다.\n위젯을 길게 누르거나 강하게 클릭하면 편집할 수 있습니다. 끌어서 옮기고, 손잡이를 끌어 크기를 바꿉니다.\nControl-클릭하면 위젯 설정, 크기, 제거가 나옵니다.\n이 페이지를 열면 Android가 시작됩니다."
+            "value": "Android 앱이 제공하는 위젯을 바탕 화면에 놓습니다. 위젯마다 다른 창 아래, 모든 Space에 자기 창이 생깁니다.\n위젯을 길게 누르거나 강하게 클릭하면 편집할 수 있습니다. 끌어서 옮기고, 손잡이를 끌어 크기를 바꿉니다.\nControl-클릭하면 위젯 설정, 크기, 제거가 나옵니다."
           }
         },
         "pt-BR": {
           "stringUnit": {
             "state": "translated",
-            "value": "Coloque na mesa os widgets que seus apps Android oferecem, cada um em uma janela própria abaixo das outras janelas, em todos os Espaços.\nSegure ou clique firme para editar: arraste para mover, puxe as alças para redimensionar.\nControl-clique: ajustes, tamanhos e Remover.\nO Android inicia quando você abre esta página."
+            "value": "Coloque na mesa os widgets que seus apps Android oferecem, cada um em uma janela própria abaixo das outras janelas, em todos os Espaços.\nSegure ou clique firme para editar: arraste para mover, puxe as alças para redimensionar.\nControl-clique: ajustes, tamanhos e Remover."
           }
         },
         "ru": {
           "stringUnit": {
             "state": "translated",
-            "value": "Размещайте виджеты приложений Android на рабочем столе, каждый в своём окне под другими окнами, на всех Spaces.\nУдерживайте виджет или сильно нажмите: тяните его для перемещения, маркеры для размера.\nControl-щелчок: настройки, размеры, удаление.\nПри открытии этой страницы запускается Android."
+            "value": "Размещайте виджеты приложений Android на рабочем столе, каждый в своём окне под другими окнами, на всех Spaces.\nУдерживайте виджет или сильно нажмите: тяните его для перемещения, маркеры для размера.\nControl-щелчок: настройки, размеры, удаление."
           }
         },
         "tr": {
           "stringUnit": {
             "state": "translated",
-            "value": "Android uygulamalarının widget'larını masaüstüne yerleştirin; her biri diğer pencerelerin altında, her Space'te kendi penceresinde durur.\nBasılı tutun veya kuvvetli tıklayıp düzenleyin: sürükleyip taşıyın, tutamaçlarla boyutlandırın.\nControl-tıklama: ayarlar, boyutlar, Kaldır.\nBu sayfayı açtığınızda Android başlar."
+            "value": "Android uygulamalarının widget'larını masaüstüne yerleştirin; her biri diğer pencerelerin altında, her Space'te kendi penceresinde durur.\nBasılı tutun veya kuvvetli tıklayıp düzenleyin: sürükleyip taşıyın, tutamaçlarla boyutlandırın.\nControl-tıklama: ayarlar, boyutlar, Kaldır."
           }
         },
         "vi": {
           "stringUnit": {
             "state": "translated",
-            "value": "Đặt widget của ứng dụng Android lên Màn hình nền, mỗi widget trong một cửa sổ riêng nằm dưới các cửa sổ khác, trên mọi Space.\nNhấn giữ hoặc nhấn mạnh vào widget để sửa: kéo để di chuyển, kéo các tay cầm để đổi kích thước.\nControl-bấm để xem cài đặt, kích thước và Xóa.\nAndroid khởi động khi bạn mở trang này."
+            "value": "Đặt widget của ứng dụng Android lên Màn hình nền, mỗi widget trong một cửa sổ riêng nằm dưới các cửa sổ khác, trên mọi Space.\nNhấn giữ hoặc nhấn mạnh vào widget để sửa: kéo để di chuyển, kéo các tay cầm để đổi kích thước.\nControl-bấm để xem cài đặt, kích thước và Xóa."
           }
         },
         "zh-Hans": {
           "stringUnit": {
             "state": "translated",
-            "value": "把 Android 应用提供的小部件放到桌面上，每个小部件都有自己的窗口，位于其他窗口下方，并出现在每个空间中。\n按住或用力点按小部件即可编辑：拖动以移动它，拖动其控制柄以调整大小。\n按住 Control 键点按它，可打开其设置、尺寸和“移除”。\nAndroid 会在您打开此页面时启动。"
+            "value": "把 Android 应用提供的小部件放到桌面上，每个小部件都有自己的窗口，位于其他窗口下方，并出现在每个空间中。\n按住或用力点按小部件即可编辑：拖动以移动它，拖动其控制柄以调整大小。\n按住 Control 键点按它，可打开其设置、尺寸和“移除”。"
           }
         },
         "zh-Hant": {
           "stringUnit": {
             "state": "translated",
-            "value": "將 Android 應用程式提供的小工具放到桌面上，每個小工具都在自己的視窗中，位於其他視窗下方，並出現在每個空間。\n按住小工具或用力按一下即可編輯：拖移以移動，拖移控點以調整大小。\n按住 Control 鍵並按一下，可使用其設定、大小與「移除」。\n打開此頁面時會啟動 Android。"
+            "value": "將 Android 應用程式提供的小工具放到桌面上，每個小工具都在自己的視窗中，位於其他視窗下方，並出現在每個空間。\n按住小工具或用力按一下即可編輯：拖移以移動，拖移控點以調整大小。\n按住 Control 鍵並按一下，可使用其設定、大小與「移除」。"
+          }
+        }
+      }
+    },
+    "WidgetsNotRunningBar.Message": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starten Sie Android auf der Seite „Allgemein“, um Widgets anzuzeigen und zu verwalten."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Android on the General page to view and manage widgets."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie Android en la página General para ver y administrar los widgets."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrez Android sur la page Général pour afficher et gérer les widgets."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai Android di halaman Umum untuk melihat dan mengelola widget."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia Android nella pagina Generale per visualizzare e gestire i widget."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "ウィジェットを表示・管理するには、「全般」ページで Android を開始してください。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "위젯을 보고 관리하려면 일반 페이지에서 Android를 시작하세요."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicie o Android na página Geral para ver e gerenciar os widgets."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запустите Android на странице «Общие», чтобы просматривать виджеты и управлять ими."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Widget'ları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khởi động Android trên trang Chung để xem và quản lý widget."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "在“常规”页面启动 Android 以查看和管理小部件。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "請在「一般」頁面啟動 Android 以檢視及管理小工具。"
+          }
+        }
+      }
+    },
+    "WidgetsNotRunningBar.Title": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android wird nicht ausgeführt"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android is not running"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android no se está ejecutando"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android n'est pas en cours d'exécution"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android tidak berjalan"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android non è in esecuzione"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android は実行されていません"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android가 실행 중이 아닙니다"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "O Android não está em execução"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android не запущен"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android çalışmıyor"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android không chạy"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未运行"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android 未在執行"
           }
         }
       }
