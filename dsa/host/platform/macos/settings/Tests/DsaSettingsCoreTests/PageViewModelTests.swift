@@ -323,6 +323,54 @@ final class PageViewModelTests: XCTestCase {
         XCTAssertEqual(apps.rows.first?.belowTitleBar, true)
     }
 
+    func test_fr30_the_title_bar_contract_switch_is_read_and_changed() async {
+        let cli = FakeCli()
+        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        // The notes app stands for an app on DSA's built-in list (Firefox, in DSA itself).
+        cli.answer("app-window --json",
+                   #"{"apps":[],"title_bar_contract_by_default":["org.example.notes",""]}"#)
+        cli.answer("app-window org.example.notes --fixed-size on --start-size auto --dpi-scaling auto --fullscreen default --immersive default --json",
+                   #"{"apps":[{"package":"org.example.notes","fixed_size":true,"start_size":null,"title_bar_contract":true}]}"#)
+        cli.answer("app-window org.example.notes --title-bar-contract off --json",
+                   #"{"apps":[{"package":"org.example.notes","fixed_size":true,"start_size":null,"title_bar_contract":false}]}"#)
+        let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
+        await apps.refresh()
+        await apps.loadWindowSettings()
+        XCTAssertNil(apps.error)
+        // An app on DSA's list, with no choice of the user's, shows as on.
+        XCTAssertEqual(apps.titleBarContractByDefault, ["org.example.notes"])
+        XCTAssertEqual(apps.rows.first?.titleBarContract, true)
+
+        // Changing another window setting never sends the switch, so the app keeps following the list.
+        await apps.setResizable("org.example.notes", false)
+        XCTAssertNil(apps.error)
+        XCTAssertFalse(cli.calls.contains { $0.contains("--title-bar-contract") })
+        XCTAssertEqual(apps.rows.first?.titleBarContract, true)
+
+        // The user's choice wins over the list, and the app's other settings stay.
+        await apps.setTitleBarContract("org.example.notes", false)
+        XCTAssertNil(apps.error)
+        XCTAssertTrue(cli.called("app-window org.example.notes --title-bar-contract off --json"))
+        XCTAssertEqual(apps.message, "Apps_WindowChanged")
+        XCTAssertEqual(apps.rows.first?.titleBarContract, false)
+        XCTAssertEqual(apps.rows.first?.resizable, false)
+        // Choosing what the app has already sends nothing.
+        let calls = cli.calls.count
+        await apps.setTitleBarContract("org.example.notes", false)
+        XCTAssertEqual(cli.calls.count, calls)
+    }
+
+    func test_fr30_a_dsa_that_names_no_title_bar_contract_list_lets_no_app_draw_in_the_title_bar() async {
+        let cli = FakeCli()
+        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("app-window --json", #"{"apps":[]}"#)
+        let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
+        await apps.refresh()
+        await apps.loadWindowSettings()
+        XCTAssertNil(apps.error)
+        XCTAssertEqual(apps.rows.first?.titleBarContract, false)
+    }
+
     func test_fr4_dpi_scaling_words_are_the_ones_dsa_takes() {
         XCTAssertEqual(DpiScaling.allCases.map(\.rawValue), ["auto", "app", "system", "system-forced"])
         XCTAssertEqual(DpiScaling.read(nil), .auto)
@@ -347,6 +395,27 @@ final class PageViewModelTests: XCTestCase {
         try? await widgets.watchOnce()
         XCTAssertEqual(widgets.placed.map(\.id), [1])
         XCTAssertEqual(widgets.offers.count, 1)
+    }
+
+    func test_fr12_the_widget_picked_for_a_stack_joins_it_and_a_refused_one_says_why() async {
+        let cli = FakeCli()
+        let clock = #"{"id":7,"provider":"org.example/.Clock","label":"Clock","placement":{"x":10,"y":20,"width_dp":180,"height_dp":110}}"#
+        cli.answer("widgets list --json", #"{"providers":[],"widgets":[]}"#)
+        cli.fail("widgets add org.example/.Note --stack-with 12 --json",
+                 "dsa: the widget was not placed: widget 8 cannot be 180 by 110 dp, the size of the widget stack, so it was not added to it")
+        cli.answer("widgets add org.example/.Clock --stack-with 12 --json", clock)
+        cli.answer("widgets add org.example/.Clock --json", clock)
+        let widgets = WidgetsViewModel(service: DsaService(cli: cli), text: KeyText(), stream: cli)
+        widgets.stackWith = 12
+        XCTAssertTrue(widgets.isPickingForStack)
+        await widgets.add("org.example/.Note")
+        XCTAssertNotNil(widgets.error)
+        XCTAssertTrue(widgets.isPickingForStack, "refused: still the picker")
+        await widgets.add("org.example/.Clock")
+        XCTAssertEqual(widgets.message, "Widgets_AddedToStack")
+        XCTAssertFalse(widgets.isPickingForStack)
+        await widgets.add("org.example/.Clock")
+        XCTAssertEqual(widgets.message, "Widgets_Placed")
     }
 
     func test_fr12_a_widget_without_a_preview_shows_its_apps_icon() async {

@@ -94,6 +94,9 @@ class RecordingLog : Log {
 /** The control daemon's side of one connection. */
 class FakeEndpoint : ChannelEndpoint {
     val sent = mutableListOf<ByteArray>()
+
+    /** The key map's touches given to the daemon's touchscreen: pointer, action, x and y. */
+    val touches = mutableListOf<List<Number>>()
     var subscriber: ((ByteArray) -> Unit)? = null
     private var gone: (() -> Unit)? = null
     var dead = false
@@ -106,6 +109,11 @@ class FakeEndpoint : ChannelEndpoint {
     override fun subscribe(onFrame: (ByteArray) -> Unit) {
         if (dead) throw IllegalStateException("dead object")
         subscriber = onFrame
+    }
+
+    override fun touch(pointerId: Int, action: Int, x: Float, y: Float) {
+        if (dead) throw IllegalStateException("dead object")
+        touches += listOf(pointerId, action, x, y)
     }
 
     override fun onGone(onGone: () -> Unit) {
@@ -204,6 +212,17 @@ class FakePinRequest(
 }
 
 class FakeActions : TaskActions {
+    /** Whether the framework can give a task its turned size, and each size it was given. */
+    var turnSizes: Boolean = false
+    val turned = mutableListOf<Triple<Int, Int, Int>>()
+
+    override fun turnSizeSupported(): Boolean = turnSizes
+
+    override fun setTurnSize(taskId: Int, width: Int, height: Int): Boolean {
+        turned += Triple(taskId, width, height)
+        return true
+    }
+
     /** Each change of windowing mode asked for: the task, and its freeform bounds (null for fullscreen). */
     val windowing = mutableListOf<Pair<Int, TaskBounds?>>()
 
@@ -318,15 +337,20 @@ class FakeActions : TaskActions {
     /** Whether each of [captionInsets] was for an app that starts below the title bar. */
     val captionOpaque = mutableListOf<Boolean>()
 
+    /** Whether each of [captionInsets] was a status bar inset too. */
+    val captionStatusBar = mutableListOf<Boolean>()
+
     override fun setCaptionInset(
         taskId: Int,
         frame: TaskBounds?,
         boundingRects: List<TaskBounds>,
         opaque: Boolean,
+        statusBar: Boolean,
     ): Boolean {
         captionInsets += taskId to frame
         captionBoundingRects += boundingRects
         captionOpaque += opaque
+        captionStatusBar += statusBar
         return insetsTaken
     }
 
@@ -351,6 +375,23 @@ class FakeActions : TaskActions {
     override fun markForcedDensity(taskId: Int, forced: Boolean): Boolean {
         forcedMarks += taskId to forced
         return marksTaken
+    }
+
+    /** Whether the framework tells a task's windows their title bar band. */
+    var captionBand = true
+    var captionBandAsked = 0
+
+    /** Each band given, as the task and its height. */
+    val captionBands = mutableListOf<Pair<Int, Int>>()
+
+    override fun captionBandSupported(): Boolean {
+        captionBandAsked++
+        return captionBand
+    }
+
+    override fun setCaptionBand(taskId: Int, height: Int): Boolean {
+        captionBands += taskId to height
+        return captionBand
     }
 
     /** Whether the framework can keep an app's focus, and how often that was asked. */
@@ -400,8 +441,21 @@ class FakeWindowing(var acceptAfter: Int = 0) : WindowingControl {
     var sets = 0
     var size: Size? = Size(1920, 1080)
 
+    /** The display's user rotation and auto-rotation, as the settings say. */
+    var userRotation = 0
+    var autoRotation = false
+    var keptUnturned = false
+    var unturnFails = false
+
     override fun enableFreeform() {
         freeformEnabled = true
+    }
+
+    override fun keepDisplayUnturned() {
+        if (unturnFails) throw SecurityException("the settings cannot be written")
+        userRotation = 0
+        autoRotation = false
+        keptUnturned = true
     }
 
     override fun displayWindowingMode() = mode
@@ -443,6 +497,16 @@ class FakeInjector : InputInjector {
     var clock = 1000L
     var refuse = false
 
+    /** The guest's mouse's input device ID, as the framework lists it; null for none. */
+    var guestMouse: Int? = null
+
+    override fun mouseDevice(): Int? = guestMouse
+
+    /** The guest's keyboard's input device ID, as the framework lists it; null for none. */
+    var guestKeyboard: Int? = null
+
+    override fun keyboardDevice(): Int? = guestKeyboard
+
     private val hovering = HashMap<Int, MutableSet<Int>>()
     private val touching = HashMap<Int, MutableSet<Int>>()
 
@@ -459,19 +523,31 @@ class FakeInjector : InputInjector {
         return true
     }
 
-    /** Applies [motion] to the device's state; the reason it is refused, or null. */
+    /**
+     * Applies [motion] to the device's state; the reason it is refused, or null. As the
+     * framework's input dispatcher does, every injected event is one device's, the virtual
+     * keyboard's (-1), whatever device ID the event names: the guest's log shows a touch the
+     * agent named 0x44534102 refused for "pointers: {0, 2, 1} for device DeviceId(-1)".
+     */
     private fun verify(motion: InjectedMotion): String? {
-        val device = motion.deviceId
+        // As the framework's input verifier, which skips a source that is not a pointer's, such
+        // as a captured mouse's (SOURCE_MOUSE_RELATIVE).
+        if (motion.source and android.view.InputDevice.SOURCE_CLASS_POINTER == 0) return null
+        val device = INJECTED_DEVICE
         val ids = motion.pointers.map { it.id }.toSet()
         val down = touching[device].orEmpty()
         val index = (motion.action and android.view.MotionEvent.ACTION_POINTER_INDEX_MASK) shr
             android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT
         when (motion.action and android.view.MotionEvent.ACTION_MASK) {
             android.view.MotionEvent.ACTION_HOVER_ENTER -> {
+                if (touching.containsKey(device)) return "Invalid HOVER_ENTER event - pointers are down for device $device"
                 if (hovering.containsKey(device)) return "Invalid HOVER_ENTER event - pointers already hovering for device $device"
                 hovering[device] = ids.toMutableSet()
             }
-            android.view.MotionEvent.ACTION_HOVER_MOVE -> hovering[device] = ids.toMutableSet()
+            android.view.MotionEvent.ACTION_HOVER_MOVE -> {
+                if (touching.containsKey(device)) return "Invalid HOVER_MOVE event - pointers are down for device $device"
+                hovering[device] = ids.toMutableSet()
+            }
             android.view.MotionEvent.ACTION_HOVER_EXIT -> {
                 if (hovering.remove(device) == null) return "Invalid HOVER_EXIT event - no pointers hovering for device $device"
             }
@@ -511,7 +587,13 @@ class FakeInjector : InputInjector {
     private companion object {
         /** MotionEvent.FLAG_CANCELED. */
         const val CANCELED = 0x20
+
+        /** The device the framework counts every injected event as (the virtual keyboard's). */
+        const val INJECTED_DEVICE = -1
     }
+
+    /** Whether the framework holds a pointer down or hovering for the injected events. */
+    val holdsAnything: Boolean get() = touching.isNotEmpty() || hovering.isNotEmpty()
 
     val keys = mutableListOf<InjectedKey>()
 

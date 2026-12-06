@@ -97,6 +97,7 @@ jobs:
       codec2: ${{ steps.find.outputs.codec2 }}
       power: ${{ steps.find.outputs.power }}
       gnss: ${{ steps.find.outputs.gnss }}
+      bluetooth: ${{ steps.find.outputs.bluetooth }}
       sensors: ${{ steps.find.outputs.sensors }}
       camera: ${{ steps.find.outputs.camera }}
     permissions:
@@ -140,7 +141,7 @@ jobs:
           part 'dsa/(Cargo\.(toml|lock)|protocol/|host/(core|platform/unix|platform/linux|cli)/)' unix
           part 'dsa/(Cargo\.(toml|lock)|protocol/|host/(core|platform/(unix|macos)|cli)/|kernel/)' macos
           part 'dsa/(Cargo\.(toml|lock)|protocol/|host/(core|platform/unix|platform/linux)/)' linux
-          part 'dsa/(guest/agent|protocol)/' agent
+          part 'dsa/(guest/agent|protocol)/|\.github/scripts/gradle/' agent
           part 'dsa/(Cargo\.(toml|lock)|host/(core|cli)/)|\.github/scripts/apk/' apk
           part 'dsa/protocol/' protocol
           # The generated protocol code is checked on every push to develop whatever the
@@ -150,11 +151,12 @@ jobs:
           fi
           part 'dsa/host/platform/windows/settings/' settings
           part 'dsa/(guest/hwcomposer|protocol)/' hwcomposer
-          part 'dsa/(guest/codec2|protocol)/' codec2
+          part 'dsa/(guest/(codec2|device_ports)|protocol)/' codec2
           part 'dsa/(guest/power|protocol)/' power
           part 'dsa/(guest/gnss|protocol)/' gnss
-          part 'dsa/(guest/sensors|protocol)/' sensors
-          part 'dsa/(guest/camera|protocol)/' camera
+          part 'dsa/(guest/bluetooth|protocol)/' bluetooth
+          part 'dsa/(guest/(sensors|device_ports)|protocol)/' sensors
+          part 'dsa/(guest/(camera|device_ports)|protocol)/' camera
 
   # The repository rules, and the icons, from the master SVGs in dsa/brand/: they render,
   # every shipped icon file is there, and each holds every size it must, both as committed
@@ -655,7 +657,7 @@ jobs:
         working-directory: .
         run: |
           sudo install -d /usr/lib/dsa/bin
-          sudo install -m 0755 .scratch/vm-programs/crosvm .scratch/vm-programs/passt .scratch/vm-programs/libgfxstream_backend.so /usr/lib/dsa/bin/
+          sudo install -m 0755 .scratch/vm-programs/crosvm .scratch/vm-programs/passt /usr/lib/dsa/bin/
           sudo install -m 0644 dsa/host/platform/linux/packaging/apparmor/dsa-vm /etc/apparmor.d/dsa-vm
           sudo apparmor_parser -r -W /etc/apparmor.d/dsa-vm
           /usr/lib/dsa/bin/crosvm version
@@ -730,12 +732,15 @@ jobs:
           distribution: temurin
           java-version: "17"
 
+      - name: Resolve Maven Central through a mirror
+        run: bash "$GITHUB_WORKSPACE/.github/scripts/gradle/use-maven-mirror.sh"
+
       # The unit tests, and the release build, which compiles the agent against the
       # generated protocol and channel code and packages the APK with the SDK tools.
       - name: Run the tests and build the agent
         run: |
-          ./kotlin test
-          ./kotlin do assembleRelease
+          bash "$GITHUB_WORKSPACE/.github/scripts/gradle/kotlin-cli.sh" test
+          bash "$GITHUB_WORKSPACE/.github/scripts/gradle/kotlin-cli.sh" do assembleRelease
 
   protocol:
     name: Check the generated protocol code (ubuntu-latest)
@@ -793,15 +798,15 @@ jobs:
         run: dsa/protocol/cpp/test.sh
 
   settings-app:
-    name: Test and build the settings app and APK Installer (${{ matrix.os }}, ${{ matrix.rid }})
+    name: Test and build the settings app and APK Installer (${{ matrix.os }}, ${{ matrix.platform }})
     needs: changes
     if: needs.changes.outputs.settings == 'true'
     strategy:
       fail-fast: false
       matrix:
         include:
-          - { os: windows-latest, rid: win-x64 }
-          - { os: windows-11-arm, rid: win-arm64 }
+          - { os: windows-latest, platform: x64 }
+          - { os: windows-11-arm, platform: ARM64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 20
     defaults:
@@ -816,17 +821,23 @@ jobs:
         with:
           dotnet-version: "8.0.x"
 
-      # The view models and the reading of dsa's JSON, against a fake dsa.
+      # The view models and the reading of dsa's JSON, against a fake dsa, on the .NET
+      # Framework in Windows that the apps run on. The SDK only builds; the reference
+      # assemblies come from a package.
       - name: Run the view model tests
         run: dotnet test DsaSettings.Core.Tests/DsaSettings.Core.Tests.csproj -c Release
 
-      # The WPF app itself, as the installer publishes it.
-      - name: Build the app
-        run: dotnet publish DsaSettings/DsaSettings.csproj -c Release -r ${{ matrix.rid }} -o ../../../../target/settings-app
-
-      # The APK Installer, into the same folder, as the installer publishes it.
-      - name: Build the APK Installer
-        run: dotnet publish DsaApkInstaller/DsaApkInstaller.csproj -c Release -r ${{ matrix.rid }} -o ../../../../target/settings-app
+      # The WPF apps themselves, as the installer builds them: each one executable with its
+      # libraries merged in, for the runner's processor.
+      - name: Build the app and the APK Installer
+        run: |
+          foreach ($app in 'DsaSettings', 'DsaApkInstaller') {
+            dotnet build "$app/$app.csproj" -c Release -p:Platform=${{ matrix.platform }}
+            if ($LASTEXITCODE -ne 0) { throw "building $app failed" }
+            $built = "../../../../target/settings/$app/bin/${{ matrix.platform }}/Release/net48"
+            $left = Get-ChildItem $built -File | Where-Object { $_.Name -notin @("$app.exe", "$app.exe.config") }
+            if ($left) { throw "$app left files beside its executable: $($left.Name -join ', ')" }
+          }
 
   # The guest HALs' rules on the build machine, each against the generated protobuf-lite
   # codec built with the 3.21 runtime Ubuntu 24.04 ships, and the host's APK reader against
@@ -842,10 +853,11 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      - name: Install the protobuf runtime
+      # OpenSSL's libcrypto stands in for the guest's BoringSSL in the Bluetooth HAL's tests.
+      - name: Install the protobuf runtime and libcrypto
         run: |
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libprotobuf-dev g++
+          sudo apt-get install -y --no-install-recommends libprotobuf-dev libssl-dev g++
 
       - name: Test the guest hwcomposer's task rules
         if: ${{ !cancelled() && needs.changes.outputs.hwcomposer == 'true' }}
@@ -867,6 +879,10 @@ jobs:
       - name: Test the guest GNSS HAL's rules
         if: ${{ !cancelled() && needs.changes.outputs.gnss == 'true' }}
         run: dsa/guest/gnss/test.sh
+
+      - name: Test the guest Bluetooth HAL's rules
+        if: ${{ !cancelled() && needs.changes.outputs.bluetooth == 'true' }}
+        run: dsa/guest/bluetooth/test.sh
 
       - name: Test the guest sensors HAL's rules
         if: ${{ !cancelled() && needs.changes.outputs.sensors == 'true' }}

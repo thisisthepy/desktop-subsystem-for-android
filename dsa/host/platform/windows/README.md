@@ -24,7 +24,34 @@ quitting stops the VM first.
   `system_image` and `data_disk` are the Android images, which are not built yet.
 
 The settings are described in `src/host_config.rs`; unknown keys are an error. When
-`user_sid` is absent, the user running `dsa-hostd` may use the VM's Hyper-V sockets.
+`user_sid` is absent, the user running `dsa-hostd` is the VM's user.
+
+### Who may use each Hyper-V socket port
+
+Nothing is registered in the machine's registry for the VM's Hyper-V sockets. The VM's HCS
+document carries a service table with an entry for every vsock port DSA uses
+(`dsa_host_core::vsock_ports`), and each entry says who may listen on the port and who may
+dial it:
+
+| Port | Carries | Listens | Dials |
+|---|---|---|---|
+| `control_port` (5000) | the control channel | the service | the guest |
+| `log_port` (5001) | Android's log | the service | the guest |
+| 5590 | the shared folders' file server | the service | the guest |
+| 5604 | KeyMint's root key | the service | the guest |
+| 5605 | DNS queries | the service | the guest |
+| 5566, 5567 | the graphics streams | the renderer (`dsa-gfx`), or the window manager | the guest |
+| 5568, 5569, 5572, 5580 | audio, video, camera, sensors | the window manager (`dsa-wm`) | the guest |
+| 5555 | adb, in developer mode | the guest | the service |
+| 5591 | Android's shared storage | the guest | the service |
+
+- The service's ports admit SYSTEM only (`D:P(A;;FA;;;SY)`), so no process in a user's
+  session can listen on one before the service does.
+- The window manager's and the renderer's ports admit SYSTEM and the VM's user.
+- A port the table does not name admits SYSTEM only, for listening and for dialing.
+- Run by hand from an elevated prompt, `dsa-hostd` serves the service's ports from the
+  administrator's own account, so the VM it makes admits that account where it admits
+  SYSTEM. The installed service runs as SYSTEM and adds no one.
 
 ### Serving users
 
@@ -87,7 +114,7 @@ that builds their paths. The settings app and the installer follow the same layo
 
 | Each user (`%LOCALAPPDATA%\DSA`) | |
 |---|---|
-| `android.vhdx`, `android.image-version` | the user's Android disk and the image it holds |
+| `android.vhdx`, `android.image-version`, `android.fitted-size` | the user's Android disk, the image it holds and the size its partition table was grown to. Before each start the disk grows to the size of the volume it is on, so Android sees the volume's size, and its free space follows the volume's: the service watches the volume's files while Android runs (`ReadDirectoryChangesW`) and tells Android when the free space has moved, with no timer. On Windows 11 the file is sparse and gives back what Android deletes at once; after Android stops it is compacted when it still holds more than Android uses |
 | `pstore.vhd` | a fixed 4 MiB disk where the guest kernel keeps its last log across a crash; uninstalling removes it |
 | `addons.vhd` | the add-ons the user installed (the Google apps, an ARM translation package), a fixed disk the VM attaches read only so the guest reads each image once; a change waits in `addons.vhd.next` for the next start of Android; uninstalling removes it |
 | `apps\<package>\` | each app's window program |
@@ -100,8 +127,8 @@ that builds their paths. The settings app and the installer follow the same layo
 | `tmp\` | temporary files of the user's processes, when one cannot be avoided |
 
 Outside them DSA writes only the Start menu shortcuts, its key `HKLM\SOFTWARE\thisisthepy\DSA`,
-the `Run` value that starts `dsa-wm`, the `.apk` association and context menu entries, the
-Hyper-V socket service registrations, in each user's classes the notification protocol
+the `Run` value that starts `dsa-wm`, the `.apk` association and context menu entries, in
+each user's classes the notification protocol
 and each app's AppUserModelID, and each app's entry in the user's list of installed apps.
 
 - No program uses the system's or the user's temporary folder. The service clears what
@@ -270,7 +297,8 @@ after two minutes. `"keep_window_manager": false` turns this off.
   and in the display language in each of DSA's interface languages).
   `dsa-wm` starts it from beside itself and tells it which VM to take streams from. The
   renderer accepts the guest's graphics streams on Hyper-V sockets, ports 5566 and 5567, and
-  hands them to `gfxstream_backend.dll`, which is installed beside it. It copies each task's
+  hands them to gfxstream, which is linked into it: no library is installed beside it, so
+  every file to sign is a program DSA builds. It copies each task's
   frames on the GPU into a Direct3D 11 texture the window manager makes and shares with the
   app's window program, which shows it through DirectComposition. The window manager
   duplicates each texture's NT handle into the renderer once; no frame passes through the
@@ -693,7 +721,7 @@ An APK file installs in Android three ways, which all end in the same local API 
   ("APK 설치 관리자" in Korean) with its own icon, and it sets its own AppUserModelID
   (`Thisisthepy.DSA.ApkInstaller`), so its windows are their own group in the taskbar. It is a
   WPF app with WPF UI, like the settings app, and shares the settings app's core
-  (`DsaSettings.Core`), strings and folder, so both use one copy of the .NET runtime. Its window
+  (`DsaSettings.Core`), strings and folder, and runs on the same .NET Framework in Windows. Its window
   is laid out as App Installer lays out an app package, with Mica and the Windows type ramp:
   the app's name large at the top left with its package, publisher (the signing certificate,
   since an APK names no publisher) and version under it, its icon at the top right, then the
@@ -918,16 +946,25 @@ only.
 | `settings/DsaSettings/` | The app: its window, pages and texts (`Strings.resx`, `Strings.ko.resx`) |
 | `settings/DsaSettings.Core/` | Reading `dsa`'s JSON, and the view models the pages show |
 | `settings/DsaSettings.Core.Tests/` | The view model tests, against a fake `dsa` |
+| `settings/WpfUi/` | WPF UI 3.0.5 built from its pinned source, fetched by `fetch-wpf-ui.ps1` |
+| `settings/Polyfills/` | `System.Index` and `System.Range` for .NET Framework, shared by every assembly of the apps |
+| `settings/MergeIntoExe.targets` | Merges each app's libraries into its executable when it is built |
 
-From `dsa/host/platform/windows/settings`, with the .NET 8 SDK:
+The apps are built for the .NET Framework 4.8 that Windows includes. From
+`dsa/host/platform/windows/settings`, with the .NET SDK (8 or later; the .NET Framework
+reference assemblies come from a package):
 
 ```
 dotnet test DsaSettings.Core.Tests/DsaSettings.Core.Tests.csproj
-dotnet publish DsaSettings/DsaSettings.csproj -c Release -r win-x64
+dotnet build DsaSettings/DsaSettings.csproj -c Release -p:Platform=x64
 ```
 
-The installer publishes it self-contained, with the .NET runtime in its folder, into `C:\Program Files\DSA\settings\`, and adds the Start menu shortcut
-"DSA Settings".
+Use `-p:Platform=ARM64` for an ARM64 PC. The build fetches WPF UI's pinned source into
+`.scratch/settings-netfx/` the first time (`settings/WpfUi/fetch-wpf-ui.ps1`) and merges the
+app's libraries into its executable (`settings/MergeIntoExe.targets`), so the output folder
+holds `DsaSettings.exe`, `DsaSettings.exe.config` and the language folders. The installer
+copies those into `C:\Program Files\DSA\settings\`, makes the native image with NGen, and
+adds the Start menu shortcut "DSA Settings".
 
 ## Measuring on a PC
 

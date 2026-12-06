@@ -128,8 +128,8 @@ public enum FullScreenPlace
     /// <summary>For one app, as the choice for every app says; for every app, DSA's own default
     /// (the whole screen for a clear request, the window for bars hidden alone).</summary>
     Default,
-    /// <summary>On the whole screen: the window fills its monitor, and its title bar shows at
-    /// the top edge.</summary>
+    /// <summary>On the whole screen: the window fills its monitor with no title bar, which Alt
+    /// brings out, and the pointer at the top edge too where <see cref="TopEdgeReveal"/> is on.</summary>
     Screen,
     /// <summary>Inside the window: it keeps its size and its title bar.</summary>
     Window,
@@ -158,21 +158,64 @@ public static class FullScreenPlaces
     };
 }
 
+/// <summary>Whether an app's full screen windows show their title bar when the pointer reaches
+/// the top edge of the screen.</summary>
+public enum TopEdgeReveal
+{
+    /// <summary>As the choice for every app says, which is off unless the user turned it on.</summary>
+    Default,
+    /// <summary>The title bar comes out at the top edge.</summary>
+    On,
+    /// <summary>The pointer never brings the title bar out; Alt still does.</summary>
+    Off,
+}
+
+/// <summary>The words dsa takes and reports for each <see cref="TopEdgeReveal"/>.</summary>
+public static class TopEdgeReveals
+{
+    public static readonly IReadOnlyList<TopEdgeReveal> All =
+        new[] { TopEdgeReveal.Default, TopEdgeReveal.On, TopEdgeReveal.Off };
+
+    public static string Code(TopEdgeReveal choice) => choice switch
+    {
+        TopEdgeReveal.On => "on",
+        TopEdgeReveal.Off => "off",
+        _ => "default",
+    };
+
+    /// <summary>The choice dsa names; anything else, or nothing, as from a dsa older than the
+    /// choice, follows the choice for every app.</summary>
+    public static TopEdgeReveal Parse(string? code) => code switch
+    {
+        "on" => TopEdgeReveal.On,
+        "off" => TopEdgeReveal.Off,
+        _ => TopEdgeReveal.Default,
+    };
+}
+
 /// <summary>A full screen choice the Apps page offers: what the list shows, and the choice.</summary>
 public sealed record FullScreenChoice(string Label, FullScreenPlace Place);
+
+/// <summary>A top edge reveal choice the Apps page offers: what the list shows, and the
+/// choice.</summary>
+public sealed record TopEdgeRevealChoice(string Label, TopEdgeReveal Choice);
 
 /// <summary>Every app's window settings as dsa app-window reports them, whether this build of
 /// Android scales an app the System (forced) way yet, and the apps whose automatic choice is
 /// System: DSA's built-in list of apps that break when their density changes while they run.
 /// <paramref name="BelowTitleBarByDefault"/> is the apps that start below the title bar unless
-/// the user chose otherwise. <paramref name="DefaultFullScreen"/> and
+/// the user chose otherwise, and <paramref name="TitleBarContractByDefault"/> the apps that draw
+/// in the title bar unless the user chose otherwise. <paramref name="DefaultFullScreen"/> and
 /// <paramref name="DefaultImmersive"/> are where every app without its own choice shows a clear
-/// full screen request and its bars hidden alone.</summary>
+/// full screen request and its bars hidden alone. <paramref name="DefaultTopEdgeReveal"/> is
+/// whether their full screen title bar comes out at the top edge.</summary>
 public sealed record WindowSettingsList(IReadOnlyDictionary<string, AppWindowSetting> Apps, bool SystemForcedAvailable,
-    IReadOnlySet<string>? SystemScaledByDefault = null,
-    IReadOnlySet<string>? BelowTitleBarByDefault = null,
+    ISet<string>? SystemScaledByDefault = null,
+    ISet<string>? BelowTitleBarByDefault = null,
     FullScreenPlace DefaultFullScreen = FullScreenPlace.Screen,
-    FullScreenPlace DefaultImmersive = FullScreenPlace.Window);
+    FullScreenPlace DefaultImmersive = FullScreenPlace.Window,
+    bool DefaultTopEdgeReveal = false,
+    ISet<string>? TitleBarContractByDefault = null);
 
 /// <summary>A scaling choice the Apps page offers: what the list shows, the choice, and
 /// whether it does what it says yet.</summary>
@@ -181,18 +224,22 @@ public sealed record DpiScalingChoice(string Label, DpiScaling Scaling, bool Ava
 /// <summary>The user's window settings for one app, as dsa app-window reports them: whether
 /// its windows keep their size, the size they open at in density-independent pixels (null for
 /// the size Android gives the task), how its windows follow a monitor of another scale, and
-/// whether the app starts below the title bar instead of drawing behind it.</summary>
+/// whether the app starts below the title bar instead of drawing behind it, whether its full
+/// screen title bar comes out at the top edge, and whether its top bar, such as a browser's tab
+/// strip, is drawn up in the title bar.</summary>
 public sealed record AppWindowSetting(string Package, bool FixedSize, int? StartWidth, int? StartHeight,
     DpiScaling DpiScaling = DpiScaling.Auto,
     FullScreenPlace FullScreen = FullScreenPlace.Default,
     FullScreenPlace Immersive = FullScreenPlace.Default,
-    bool BelowTitleBar = false)
+    bool BelowTitleBar = false,
+    TopEdgeReveal TopEdgeReveal = TopEdgeReveal.Default,
+    bool TitleBarContract = false)
 {
     public static AppWindowSetting Default(string package) => new(package, false, null, null);
 
     /// <summary>The start size as dsa app-window --start-size takes it.</summary>
     public string StartSizeArgument => StartWidth is { } width && StartHeight is { } height
-        ? string.Create(CultureInfo.InvariantCulture, $"{width}x{height}")
+        ? string.Format(CultureInfo.InvariantCulture, "{0}x{1}", width, height)
         : "auto";
 }
 
@@ -396,7 +443,11 @@ public sealed class AppsService
         return new WindowSettingsList(ReadWindowSettings(json), forced,
             Packages(json, "system_scaled_by_default"), Packages(json, "below_title_bar_by_default"),
             DefaultPlace(defaults, "fullscreen", FullScreenPlace.Screen),
-            DefaultPlace(defaults, "immersive", FullScreenPlace.Window));
+            DefaultPlace(defaults, "immersive", FullScreenPlace.Window),
+            defaults.ValueKind == JsonValueKind.Object
+                && defaults.TryGetProperty("top_edge_reveal", out var reveal)
+                && reveal.ValueKind == JsonValueKind.True,
+            Packages(json, "title_bar_contract_by_default"));
     }
 
     /// <summary>A place the choice for every app names; <paramref name="builtin"/> for none,
@@ -449,7 +500,8 @@ public sealed class AppsService
                 var fullScreen = FullScreenPlaces.Parse(String(app, "fullscreen"));
                 var immersive = FullScreenPlaces.Parse(String(app, "immersive"));
                 settings[package] = new AppWindowSetting(package, Bool(app, "fixed_size"), width, height, scaling,
-                    fullScreen, immersive, Bool(app, "below_title_bar"));
+                    fullScreen, immersive, Bool(app, "below_title_bar"),
+                    TopEdgeReveals.Parse(String(app, "top_edge_reveal")), Bool(app, "title_bar_contract"));
             }
         }
         return settings;
@@ -467,10 +519,35 @@ public sealed class AppsService
             : AppWindowSetting.Default(package) with { BelowTitleBar = on };
     }
 
+    /// <summary>Lets <paramref name="package"/> draw its top bar in the title bar
+    /// (<paramref name="on"/>) or keeps it below, and returns the app's window settings as the
+    /// service now has them. Its other window settings stay as they are.</summary>
+    public async Task<AppWindowSetting> SetTitleBarContractAsync(string package, bool on)
+    {
+        var json = await RunJsonAsync("app-window", package, "--title-bar-contract", on ? "on" : "off")
+            .ConfigureAwait(true);
+        return ReadWindowSettings(json).TryGetValue(package, out var now)
+            ? now
+            : AppWindowSetting.Default(package) with { TitleBarContract = on };
+    }
+
+    /// <summary>Sets whether the full screen title bar of <paramref name="package"/> comes out at
+    /// the top edge, or lets it follow the choice for every app, and returns the app's window
+    /// settings as the service now has them. Its other window settings stay as they are.</summary>
+    public async Task<AppWindowSetting> SetTopEdgeRevealAsync(string package, TopEdgeReveal choice)
+    {
+        var json = await RunJsonAsync("app-window", package, "--top-edge-reveal", TopEdgeReveals.Code(choice))
+            .ConfigureAwait(true);
+        return ReadWindowSettings(json).TryGetValue(package, out var now)
+            ? now
+            : AppWindowSetting.Default(package) with { TopEdgeReveal = choice };
+    }
+
     /// <summary>Replaces the window settings of one app, and returns them as the service now
-    /// has them. Whether the app starts below the title bar is not sent, so an app the user
-    /// never chose for keeps following DSA's own list; <see cref="SetBelowTitleBarAsync"/>
-    /// changes it.</summary>
+    /// has them. Whether the app starts below the title bar or draws in it is not sent, so an app
+    /// the user never chose for keeps following DSA's own list; <see cref="SetBelowTitleBarAsync"/>
+    /// and <see cref="SetTitleBarContractAsync"/> change them. The top edge reveal is not sent either;
+    /// <see cref="SetTopEdgeRevealAsync"/> changes it.</summary>
     public async Task<AppWindowSetting> SetWindowSettingAsync(AppWindowSetting setting)
     {
         var json = await RunJsonAsync(
@@ -565,7 +642,9 @@ public sealed record AppRow(
     string? RootGroupNote = null,
     IReadOnlyList<DpiScalingChoice>? DpiScalingChoices = null,
     bool BelowTitleBar = false,
-    bool IsExpanded = false)
+    bool IsExpanded = false,
+    int TopEdgeRevealIndex = 0,
+    bool TitleBarContract = false)
 {
     public bool NoIcon => Icon is null;
 
@@ -604,10 +683,12 @@ public sealed class AppsViewModel : ObservableObject
     private IReadOnlyList<InstalledAppInfo>? _apps;
     private IReadOnlyDictionary<string, AppWindowSetting> _windows = new Dictionary<string, AppWindowSetting>();
     private bool _systemForcedAvailable;
-    private IReadOnlySet<string> _systemScaledByDefault = new HashSet<string>();
-    private IReadOnlySet<string> _belowTitleBarByDefault = new HashSet<string>();
+    private ISet<string> _systemScaledByDefault = new HashSet<string>();
+    private ISet<string> _belowTitleBarByDefault = new HashSet<string>();
+    private ISet<string> _titleBarContractByDefault = new HashSet<string>();
     private FullScreenPlace _defaultFullScreen = FullScreenPlace.Screen;
     private FullScreenPlace _defaultImmersive = FullScreenPlace.Window;
+    private bool _defaultTopEdgeReveal;
     private string _search = "";
     private string? _highlighted;
     private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
@@ -822,9 +903,17 @@ public sealed class AppsViewModel : ObservableObject
     /// user chose otherwise.</summary>
     public bool BelowTitleBarByDefault(string package) => _belowTitleBarByDefault.Contains(package);
 
+    /// <summary>Whether DSA lets <paramref name="package"/> draw in the title bar unless the
+    /// user chose otherwise (DSA's built-in list: Firefox and Chrome).</summary>
+    public bool TitleBarContractByDefault(string package) => _titleBarContractByDefault.Contains(package);
+
     /// <summary>The window settings of an app the user chose nothing for.</summary>
     private AppWindowSetting DefaultOf(string package) =>
-        AppWindowSetting.Default(package) with { BelowTitleBar = BelowTitleBarByDefault(package) };
+        AppWindowSetting.Default(package) with
+        {
+            BelowTitleBar = BelowTitleBarByDefault(package),
+            TitleBarContract = TitleBarContractByDefault(package),
+        };
 
     /// <summary>The window settings of <paramref name="package"/>.</summary>
     public AppWindowSetting WindowOf(string package) =>
@@ -886,7 +975,9 @@ public sealed class AppsViewModel : ObservableObject
             RootGroupNoteOf(app),
             DpiScalingChoicesOf(app.Package),
             WindowOf(app.Package).BelowTitleBar,
-            _expanded.Contains(app.Package));
+            _expanded.Contains(app.Package),
+            (int)WindowOf(app.Package).TopEdgeReveal,
+            WindowOf(app.Package).TitleBarContract);
     }
 
     /// <summary>The root levels the page offers, in the order of <see cref="RootLevel"/>.</summary>
@@ -974,8 +1065,10 @@ public sealed class AppsViewModel : ObservableObject
             _systemForcedAvailable = list.SystemForcedAvailable;
             _systemScaledByDefault = list.SystemScaledByDefault ?? new HashSet<string>();
             _belowTitleBarByDefault = list.BelowTitleBarByDefault ?? new HashSet<string>();
+            _titleBarContractByDefault = list.TitleBarContractByDefault ?? new HashSet<string>();
             _defaultFullScreen = Placed(list.DefaultFullScreen, FullScreenPlace.Screen);
             _defaultImmersive = Placed(list.DefaultImmersive, FullScreenPlace.Window);
+            _defaultTopEdgeReveal = list.DefaultTopEdgeReveal;
         }
         catch (DsaException e) when (e.Problem == Problem.Refused)
         {
@@ -983,6 +1076,7 @@ public sealed class AppsViewModel : ObservableObject
             _systemForcedAvailable = false;
             _systemScaledByDefault = new HashSet<string>();
             _belowTitleBarByDefault = new HashSet<string>();
+            _titleBarContractByDefault = new HashSet<string>();
         }
         return null;
     }, reload: false);
@@ -995,7 +1089,7 @@ public sealed class AppsViewModel : ObservableObject
     private Task ChangeWindowAsync(Func<Task<AppWindowSetting>> change) => Run(async () =>
     {
         var now = await change().ConfigureAwait(true);
-        var windows = new Dictionary<string, AppWindowSetting>(_windows);
+        var windows = _windows.ToDictionary(pair => pair.Key, pair => pair.Value);
         if (now == DefaultOf(now.Package))
         {
             windows.Remove(now.Package);
@@ -1020,6 +1114,56 @@ public sealed class AppsViewModel : ObservableObject
         WindowOf(package).BelowTitleBar == on
             ? Task.CompletedTask
             : ChangeWindowAsync(() => _service.SetBelowTitleBarAsync(package, on));
+
+    /// <summary>Lets the app draw its top bar, such as a browser's tab strip, in the title bar,
+    /// or keeps it below: the app's window follows it the next time it opens. Choosing what the
+    /// app has already sends nothing.</summary>
+    public Task SetTitleBarContractAsync(string package, bool on) =>
+        WindowOf(package).TitleBarContract == on
+            ? Task.CompletedTask
+            : ChangeWindowAsync(() => _service.SetTitleBarContractAsync(package, on));
+
+    /// <summary>Whether an app's full screen title bar can come out at the top edge, in the order
+    /// of <see cref="TopEdgeReveal"/>: as the choice for every app, on, or off. The first says
+    /// what the choice for every app is now.</summary>
+    public IReadOnlyList<TopEdgeRevealChoice> TopEdgeRevealChoices => TopEdgeReveals.All
+        .Select(choice => new TopEdgeRevealChoice(
+            choice == TopEdgeReveal.Default
+                ? _text.Get(_defaultTopEdgeReveal ? "Apps_TopEdgeReveal_DefaultOn" : "Apps_TopEdgeReveal_DefaultOff")
+                : _text.Get($"Apps_TopEdgeReveal_{choice}"),
+            choice))
+        .ToList();
+
+    /// <summary>Whether every app without its own choice shows its full screen title bar at the
+    /// top edge now.</summary>
+    public bool DefaultTopEdgeReveal => _defaultTopEdgeReveal;
+
+    /// <summary>Brings the app's full screen title bar out at the top edge, or not, as at
+    /// <paramref name="index"/> of <see cref="TopEdgeRevealChoices"/>. The windows open already
+    /// follow it at once. Choosing what the app has already sends nothing.</summary>
+    public Task SetTopEdgeRevealAsync(string package, int index)
+    {
+        if (index < 0 || index >= TopEdgeReveals.All.Count)
+        {
+            return Task.CompletedTask;
+        }
+        var choice = TopEdgeReveals.All[index];
+        return WindowOf(package).TopEdgeReveal == choice
+            ? Task.CompletedTask
+            : ChangeWindowAsync(() => _service.SetTopEdgeRevealAsync(package, choice));
+    }
+
+    /// <summary>Follows the Display page's top edge reveal switch: the first item of each app's
+    /// list says what it takes now. The list changes only when the switch does.</summary>
+    public void FollowTopEdgeRevealDefault(bool on)
+    {
+        if (on == _defaultTopEdgeReveal)
+        {
+            return;
+        }
+        _defaultTopEdgeReveal = on;
+        ChangedAll();
+    }
 
     /// <summary>Opens the app's windows at the start size at <paramref name="index"/> of
     /// <see cref="StartSizeChoices"/>.</summary>
@@ -1114,6 +1258,7 @@ public sealed class AppsViewModel : ObservableObject
             if (settings.Loaded)
             {
                 FollowFullScreenDefaults(settings.AppFullScreenDefault, settings.AppImmersiveDefault);
+                FollowTopEdgeRevealDefault(settings.AppTopEdgeReveal);
             }
         }
         settings.PropertyChanged += (_, _) => Update();

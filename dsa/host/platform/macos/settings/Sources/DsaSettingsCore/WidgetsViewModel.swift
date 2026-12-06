@@ -28,6 +28,12 @@ public final class WidgetsViewModel: ObservableObject {
     @Published public private(set) var list: WidgetList?
     @Published public private(set) var error: String?
     @Published public private(set) var message: String?
+    /// The widget whose stack the next widget placed joins, when a widget's Create widget stack
+    /// opened this page as the widget picker; 0 for none. The page says so until a widget joins
+    /// or the user cancels.
+    @Published public var stackWith = 0
+    /// Whether the page is the picker of a widget for a widget stack.
+    public var isPickingForStack: Bool { stackWith > 0 }
     @Published public private(set) var isBusy = false
     /// The icons of the apps whose widgets have no preview, by package, which stand in for it.
     @Published public private(set) var appIcons: [String: Data] = [:]
@@ -116,11 +122,18 @@ public final class WidgetsViewModel: ObservableObject {
     /// Reads the widgets on offer and the ones placed.
     public func refresh() async { await run { nil } }
 
-    /// Places a widget of `provider` on the desktop.
+    /// Places a widget of `provider` on the desktop: in the widget stack of `stackWith` while the
+    /// page is that stack's picker, which it then is no longer. A widget the stack refuses
+    /// leaves the page the picker, so another can be chosen.
     public func add(_ provider: String) async {
+        let stack = stackWith
         await run {
-            let placed = try await service.addWidget(provider)
-            return text.format("Widgets_Placed", placed.label.isEmpty ? placed.provider : placed.label)
+            let placed = try await service.addWidget(provider, stackWith: stack)
+            if stack > 0 {
+                stackWith = 0
+            }
+            return text.format(stack > 0 ? "Widgets_AddedToStack" : "Widgets_Placed",
+                               placed.label.isEmpty ? placed.provider : placed.label)
         }
     }
 
@@ -166,20 +179,11 @@ public final class WidgetsViewModel: ObservableObject {
         }
     }
 
-    /// Watches the placed widgets until the task is cancelled, watching again after `retry`
-    /// seconds whenever the watch ends, as it does when Android stops.
-    public func watch(retry: Double) async {
-        while !Task.isCancelled {
-            do {
-                try await watchOnce()
-            } catch {
-                // Android stopped or the service is away: the page keeps what it shows, and
-                // the watch starts again below.
-            }
-            if Task.isCancelled {
-                return
-            }
-            try? await Task.sleep(nanoseconds: UInt64(retry * 1_000_000_000))
-        }
+    /// Watches the placed widgets until the task is cancelled. When the watch ends, as it does
+    /// when Android stops or the service is away, it watches again once `news` says a status:
+    /// the app's one watch of the status says one when the service listens again and when
+    /// Android's state changes, so nothing wakes here while neither happens.
+    public func watch(news: AsyncStream<StatusNews>) async {
+        await watchAgainOnStatus(news) { try await self.watchOnce() }
     }
 }

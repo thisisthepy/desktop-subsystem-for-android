@@ -63,6 +63,8 @@ internal sealed class ArgsText : ITextSource
         ["ApkWindow_VersionText"] = 2,
         ["ApkWindow_AndroidVersion"] = 2,
         ["ApkWindow_ReasonWithWords"] = 2,
+        ["ApkWindow_SummaryPolicy"] = 2,
+        ["ApkWindow_PolicyTitle"] = 0,
         ["ApkWindow_OpenFailed"] = 2,
         ["ApkWindow_LaunchFailedAfterInstall"] = 2,
         ["ApkWindow_File_SplitBundleDetail"] = 2,
@@ -669,11 +671,11 @@ public class ApkInstallViewModelTests
     [Fact]
     public void Fr11_source_reads_the_files_zone_identifier_stream()
     {
-        if (!OperatingSystem.IsWindows())
+        if (!(Environment.OSVersion.Platform == PlatformID.Win32NT))
         {
             return;
         }
-        var folder = Directory.CreateTempSubdirectory("dsa-apk-source").FullName;
+        var folder = Compat.CreateTempSubdirectory("dsa-apk-source").FullName;
         try
         {
             var apk = System.IO.Path.Combine(folder, "app.apk");

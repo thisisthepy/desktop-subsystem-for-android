@@ -3,7 +3,6 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::Duration;
 
 use adw::prelude::*;
 use gtk::glib;
@@ -199,6 +198,8 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     let scaled: Rc<RefCell<Vec<String>>> = Rc::default();
     // The apps DSA starts below the title bar unless the user chose otherwise.
     let below: Rc<RefCell<Vec<String>>> = Rc::default();
+    // The apps DSA lets draw in the title bar unless the user chose otherwise.
+    let contract: Rc<RefCell<Vec<String>>> = Rc::default();
     // The apps whose rows the user opened. The list is made again after every change and on
     // every search, so without this a row closed under the user each time it was read again.
     let expanded: Rc<RefCell<HashSet<String>>> = Rc::default();
@@ -219,6 +220,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         let forced = forced.clone();
         let scaled = scaled.clone();
         let below = below.clone();
+        let contract = contract.clone();
         let expanded = expanded.clone();
         let (defaults, following) = (defaults.clone(), following.clone());
         *render.borrow_mut() = Some(Rc::new(move || {
@@ -255,6 +257,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                     forced.get(),
                     scaled.borrow().contains(&app.package),
                     below.borrow().contains(&app.package),
+                    contract.borrow().contains(&app.package),
                     defaults.get(),
                     &following,
                     reload.clone(),
@@ -297,7 +300,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (page, apps, render) = (page.clone(), apps.clone(), render.clone());
             let (windows, forced, scaled) = (windows.clone(), forced.clone(), scaled.clone());
-            let (below, defaults) = (below.clone(), defaults.clone());
+            let (below, contract, defaults) = (below.clone(), contract.clone(), defaults.clone());
             request(
                 &ctx,
                 |c| Ok((c.apps()?, c.app_window_list().unwrap_or_default())),
@@ -311,6 +314,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                         forced.set(settings.system_forced_available);
                         *scaled.borrow_mut() = settings.system_scaled_by_default;
                         *below.borrow_mut() = settings.below_title_bar_by_default;
+                        *contract.borrow_mut() = settings.title_bar_contract_by_default;
                         // The rows are made again below, with these in their lists. A list
                         // that could not be read names no defaults, and the settings' stay.
                         if settings.default_fullscreen != FullScreenPlace::Default {
@@ -361,6 +365,7 @@ fn app_row(
     system_forced_available: bool,
     system_scaled_by_default: bool,
     below_title_bar_by_default: bool,
+    title_bar_contract_by_default: bool,
     defaults: (FullScreenPlace, FullScreenPlace),
     following: &FollowingRows,
     reload: Hook,
@@ -542,6 +547,47 @@ fn app_row(
     ));
     below_title_bar.row.set_tooltip_text(Some(&below_tip));
     row.add_row(&below_title_bar.row);
+    // For an app whose top bar belongs in the title bar row, such as a browser's tabs. Sent on
+    // its own too, so an app the user chose nothing for keeps following DSA's built-in list.
+    let contract_tip = tr("For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window.\nApplies the next time the app's window opens.");
+    let title_bar_contract = {
+        let (ctx, page, package, label) = (
+            ctx.clone(),
+            page.clone(),
+            app.package.clone(),
+            app.label.clone(),
+        );
+        Switch::new(
+            &tr("Draw in the title bar"),
+            &view::first_line(&contract_tip),
+            move |on| {
+                let (page, package, ctx2) = (page.clone(), package.clone(), ctx.clone());
+                let label = label.clone();
+                request(
+                    &ctx,
+                    move |c| c.set_app_title_bar_contract(&package, on),
+                    move |r| {
+                        page.show_failure(
+                            &tr("The apps could not be read or changed"),
+                            r.as_ref().err(),
+                        );
+                        if r.is_ok() {
+                            ctx2.toast(&trf(
+                                "{0}'s windows follow the new settings from the next one that opens.",
+                                &[&label],
+                            ));
+                        }
+                    },
+                );
+            },
+        )
+    };
+    title_bar_contract.set(view::draws_in_title_bar(
+        window.as_ref(),
+        title_bar_contract_by_default,
+    ));
+    title_bar_contract.row.set_tooltip_text(Some(&contract_tip));
+    row.add_row(&title_bar_contract.row);
     let choices = view::start_size_choices();
     let size = {
         let (state, save) = (state.clone(), save.clone());
@@ -1028,10 +1074,6 @@ fn offer_image(offer: &crate::model::WidgetOffer) -> gtk::Image {
     png_image(&[], if themed { &icon } else { "view-grid-symbolic" }, 48)
 }
 
-/// How long the watch of the placed widgets waits before it starts again after it ended, as
-/// it does when Android stops.
-const WIDGETS_RETRY: Duration = Duration::from_secs(5);
-
 /// The widgets on the desktop and the ones the apps offer. While the page is shown it watches
 /// the placed widgets, so one placed, moved, resized or removed elsewhere (its own menu on the
 /// desktop, `dsa`) shows here at once.
@@ -1047,14 +1089,33 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     page.add(&placed.group);
     let offers = Rows::new(group(&tr("Widgets your apps offer"), None));
     page.add(&offers.group);
+    // Opened by a widget's Create widget stack: the widget chosen joins its stack, until one
+    // does or the user cancels.
+    let stack_banner = adw::Banner::builder()
+        .title(tr(
+            "Choose a widget to add to the stack. It takes the stack's size.",
+        ))
+        .button_label(tr("Cancel"))
+        .revealed(ctx.stack_with.get() > 0)
+        .build();
+    {
+        let ctx = ctx.clone();
+        stack_banner.connect_button_clicked(move |banner| {
+            ctx.stack_with.set(0);
+            banner.set_revealed(false);
+        });
+    }
+    page.root.prepend(&stack_banner);
 
     let reload: Hook = Rc::default();
     {
         let (ctx, page, slot) = (ctx.clone(), page.clone(), reload.clone());
         let (placed, offers) = (placed.clone(), offers.clone());
+        let stack_banner = stack_banner.clone();
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (ctx2, page, slot) = (ctx.clone(), page.clone(), slot.clone());
             let (placed, offers) = (placed.clone(), offers.clone());
+            let stack_banner = stack_banner.clone();
             request(
                 &ctx,
                 |c| c.widgets(),
@@ -1122,17 +1183,43 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
                         }
                         let row = action_row(&offer.label, &detail.join(" · "));
                         row.add_prefix(&offer_image(offer));
-                        let add = item_button(&tr("Add to desktop"), &offer.label);
+                        let label = if ctx2.stack_with.get() > 0 {
+                            tr("Add to stack")
+                        } else {
+                            tr("Add to desktop")
+                        };
+                        let add = item_button(&label, &offer.label);
                         row.add_suffix(&add);
                         let (ctx, provider) = (ctx2.clone(), offer.provider.clone());
                         let done = trf("{0} is on your desktop.", &[&offer.label]);
+                        let stacked = trf("{0} was added to the widget stack.", &[&offer.label]);
                         let after = after.clone();
+                        let stack_banner = stack_banner.clone();
                         add.connect_clicked(move |_| {
                             let provider = provider.clone();
+                            let stack_with = ctx.stack_with.get();
+                            if stack_with <= 0 {
+                                request(
+                                    &ctx,
+                                    move |c| c.add_widget(&provider).map(|_| ()),
+                                    after(done.clone()),
+                                );
+                                return;
+                            }
+                            // One widget joins per Create widget stack; one the stack refuses
+                            // leaves the page the picker, so another can be chosen.
+                            let then = after(stacked.clone());
+                            let (ctx2, banner) = (ctx.clone(), stack_banner.clone());
                             request(
                                 &ctx,
-                                move |c| c.add_widget(&provider).map(|_| ()),
-                                after(done.clone()),
+                                move |c| c.add_widget_to_stack(&provider, stack_with).map(|_| ()),
+                                move |r| {
+                                    if r.is_ok() {
+                                        ctx2.stack_with.set(0);
+                                        banner.set_revealed(false);
+                                    }
+                                    then(r);
+                                },
                             );
                         });
                         offers.add(&row);
@@ -1152,95 +1239,95 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
 }
 
 /// The watch of the placed widgets while `root` is shown: each change reported reads the page
-/// again, and a watch that ends starts again after [`WIDGETS_RETRY`].
+/// again as it comes (a worker waits for the next line). A watch that ends, as it does when
+/// Android stops, starts again when the service's watch of the status says a status (the
+/// service listens again, or Android's state changed), not on a timer.
 fn watch_widgets(root: &gtk::Box, reload: Hook) {
-    type Watching = Option<(
-        std::process::Child,
-        std::sync::mpsc::Receiver<Result<String, crate::api::Failure>>,
-    )>;
-    let watching: Rc<RefCell<Watching>> = Rc::default();
-    let retry_at: Rc<Cell<Option<std::time::Instant>>> = Rc::default();
-    let start = {
-        let watching = watching.clone();
+    let watching: Rc<RefCell<Option<std::process::Child>>> = Rc::default();
+    // Each watch has its own number; a page left or a watch replaced ends the old one's lines.
+    let current = Rc::new(Cell::new(0u64));
+    // A watch ended on its own and waits for the next status.
+    let waiting = Rc::new(Cell::new(false));
+    let start: Rc<dyn Fn()> = {
+        let (watching, current, waiting) = (watching.clone(), current.clone(), waiting.clone());
         Rc::new(move || {
             if watching.borrow().is_some() {
                 return;
             }
-            let (sender, lines) = std::sync::mpsc::channel();
+            waiting.set(false);
             let args: Vec<String> = crate::model::WIDGETS_WATCH
                 .iter()
                 .map(|arg| arg.to_string())
                 .collect();
-            if let Ok(child) = crate::api::spawn_lines(&args, sender) {
-                *watching.borrow_mut() = Some((child, lines));
-            }
-        })
-    };
-    let stop = {
-        let watching = watching.clone();
-        Rc::new(move || {
-            if let Some((mut child, _)) = watching.borrow_mut().take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        })
-    };
-    {
-        let start = start.clone();
-        root.connect_map(move |_| start());
-    }
-    {
-        let stop = stop.clone();
-        root.connect_unmap(move |_| stop());
-    }
-    let root_weak = root.downgrade();
-    glib::timeout_add_local(Duration::from_millis(500), move || {
-        let Some(root) = root_weak.upgrade() else {
-            stop();
-            return glib::ControlFlow::Break;
-        };
-        let mut changed = false;
-        let mut ended = false;
-        if let Some((_, lines)) = watching.borrow().as_ref() {
-            loop {
-                match lines.try_recv() {
+            let number = current.get().wrapping_add(1);
+            current.set(number);
+            let reload = reload.clone();
+            let (still, ended_current) = (current.clone(), current.clone());
+            let (ended_watching, ended_waiting) = (watching.clone(), waiting.clone());
+            let sink = line_sink(
+                move |batch| {
+                    if still.get() != number {
+                        return false;
+                    }
                     // The first line lists the widgets the page has just read.
-                    Ok(Ok(line)) => {
-                        changed |= matches!(
-                            crate::model::WidgetChange::read(&line),
+                    let changed = batch.iter().any(|line| {
+                        matches!(
+                            line.as_ref()
+                                .ok()
+                                .and_then(|line| crate::model::WidgetChange::read(line)),
                             Some(
                                 crate::model::WidgetChange::Placed(_)
                                     | crate::model::WidgetChange::Removed(_)
                             )
                         )
+                    });
+                    if changed {
+                        if let Some(reload) = reload.borrow().clone() {
+                            reload();
+                        }
                     }
-                    Ok(Err(_)) => {}
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        ended = true;
-                        break;
+                    true
+                },
+                move || {
+                    if ended_current.get() == number {
+                        if let Some(mut child) = ended_watching.borrow_mut().take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                        // Watched again at the next status.
+                        ended_waiting.set(true);
                     }
-                }
+                },
+            );
+            // A watch that cannot start ends its sink at once, which marks it waiting.
+            if let Ok(child) = crate::api::spawn_lines(&args, sink) {
+                *watching.borrow_mut() = Some(child);
+            }
+        })
+    };
+    let stop = {
+        let (watching, current, waiting) = (watching.clone(), current.clone(), waiting.clone());
+        move || {
+            current.set(current.get().wrapping_add(1));
+            waiting.set(false);
+            if let Some(mut child) = watching.borrow_mut().take() {
+                let _ = child.kill();
+                let _ = child.wait();
             }
         }
-        if ended {
-            stop();
-            retry_at.set(Some(std::time::Instant::now() + WIDGETS_RETRY));
+    };
+    {
+        let start = start.clone();
+        root.connect_map(move |_| start());
+    }
+    root.connect_unmap(move |_| stop());
+    let shown = root.downgrade();
+    follow_status(root, move |news| {
+        if matches!(news, News::Status(_))
+            && waiting.get()
+            && shown.upgrade().is_some_and(|root| root.is_mapped())
+        {
+            start();
         }
-        if root.is_mapped() && watching.borrow().is_none() {
-            match retry_at.get() {
-                Some(at) if std::time::Instant::now() < at => {}
-                _ => {
-                    retry_at.set(None);
-                    start();
-                }
-            }
-        }
-        if changed {
-            if let Some(reload) = reload.borrow().clone() {
-                reload();
-            }
-        }
-        glib::ControlFlow::Continue
     });
 }

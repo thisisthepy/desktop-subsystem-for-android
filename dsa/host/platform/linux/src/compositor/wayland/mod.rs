@@ -14,8 +14,10 @@
 
 mod data;
 mod gpu;
+mod key_map;
 mod menu;
 pub mod pip;
+mod pointer_lock;
 mod seat;
 mod shm;
 mod widgets;
@@ -103,6 +105,9 @@ pub enum Event {
         out: dsa_host_core::drag::DragOut,
         serial: u32,
     },
+    /// The outputs came, went or changed their scale: the scale of each now, so the guest is
+    /// told the title bar band a window shows at each.
+    Outputs(Vec<u32>),
 }
 
 /// Wakes the session's loop when another thread has something for it.
@@ -140,6 +145,14 @@ pub struct State {
     pub(crate) data_manager: Option<WlDataDeviceManager>,
     pub(crate) text_input_manager: Option<ZwpTextInputManagerV3>,
     pub(crate) cursor_shapes: Option<WpCursorShapeManagerV1>,
+    /// What locks the pointer to a window and reads the mouse's own motion, for an app's
+    /// pointer capture; `None` on a desktop without them.
+    pub(crate) pointer_constraints: Option<
+        wayland_protocols::wp::pointer_constraints::zv1::client::zwp_pointer_constraints_v1::ZwpPointerConstraintsV1,
+    >,
+    pub(crate) relative_pointers: Option<
+        wayland_protocols::wp::relative_pointer::zv1::client::zwp_relative_pointer_manager_v1::ZwpRelativePointerManagerV1,
+    >,
     pub(crate) tablet_manager: Option<ZwpTabletManagerV2>,
     pub(crate) dmabuf: Option<ZwpLinuxDmabufV1>,
     pub(crate) viewporter: Option<WpViewporter>,
@@ -191,6 +204,8 @@ pub struct State {
     /// Where each app's overlay windows lie on the desktop, by package.
     pub(crate) overlay_planes:
         HashMap<String, dsa_host_core::compositor::overlay_windows::OverlayPlane>,
+    /// The keyboard to touch maps of the task windows.
+    pub(crate) key_maps: key_map::KeyMaps,
 }
 
 /// The connection to the desktop and everything shown on it.
@@ -222,6 +237,8 @@ impl Desktop {
         let data_manager = globals.bind(&qh, 1..=3, ()).ok();
         let text_input_manager = globals.bind(&qh, 1..=1, ()).ok();
         let cursor_shapes = globals.bind(&qh, 1..=1, ()).ok();
+        let pointer_constraints = globals.bind(&qh, 1..=1, ()).ok();
+        let relative_pointers = globals.bind(&qh, 1..=1, ()).ok();
         let tablet_manager = globals.bind(&qh, 1..=1, ()).ok();
         let dmabuf = globals.bind(&qh, 3..=4, ()).ok();
         let viewporter = globals.bind(&qh, 1..=1, ()).ok();
@@ -264,6 +281,8 @@ impl Desktop {
             data_manager,
             text_input_manager,
             cursor_shapes,
+            pointer_constraints,
+            relative_pointers,
             tablet_manager,
             dmabuf,
             viewporter,
@@ -300,6 +319,7 @@ impl Desktop {
             widgets,
             language,
             overlay_planes: HashMap::new(),
+            key_maps: key_map::KeyMaps::new(language),
         };
         if let Some(seat) = seat {
             state.seat_ready(seat);
@@ -313,9 +333,13 @@ impl Desktop {
     }
 
     /// Reads and handles whatever the desktop sent, waiting at most `timeout` alongside
-    /// `other` (a file descriptor another thread wakes the loop with). Returns whether
-    /// `other` became readable.
-    pub fn wait(&mut self, other: std::os::fd::RawFd, timeout: Duration) -> Result<bool, String> {
+    /// `others` (a file descriptor another thread wakes the loop with, and the loop's own
+    /// watches). Returns whether each of `others` became readable.
+    pub fn wait(
+        &mut self,
+        others: &[std::os::fd::RawFd],
+        timeout: Duration,
+    ) -> Result<Vec<bool>, String> {
         self.queue
             .dispatch_pending(&mut self.state)
             .map_err(|error| format!("a Wayland event could not be handled: {error}"))?;
@@ -324,23 +348,21 @@ impl Desktop {
             .flush()
             .map_err(|error| format!("the Wayland display went away: {error}"))?;
         let Some(guard) = self.queue.prepare_read() else {
-            return Ok(false);
+            return Ok(vec![false; others.len()]);
         };
-        let mut fds = [
-            libc::pollfd {
-                fd: guard.connection_fd().as_raw_fd(),
-                events: libc::POLLIN,
-                revents: 0,
-            },
-            libc::pollfd {
-                fd: other,
-                events: libc::POLLIN,
-                revents: 0,
-            },
-        ];
+        let mut fds = vec![libc::pollfd {
+            fd: guard.connection_fd().as_raw_fd(),
+            events: libc::POLLIN,
+            revents: 0,
+        }];
+        fds.extend(others.iter().map(|fd| libc::pollfd {
+            fd: *fd,
+            events: libc::POLLIN,
+            revents: 0,
+        }));
         let millis = timeout.as_millis().min(i32::MAX as u128) as i32;
-        // SAFETY: two valid pollfd entries.
-        let ready = unsafe { libc::poll(fds.as_mut_ptr(), 2, millis) };
+        // SAFETY: `fds.len()` valid pollfd entries.
+        let ready = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, millis) };
         if ready > 0 && fds[0].revents & libc::POLLIN != 0 {
             let _ = guard.read();
         } else {
@@ -349,7 +371,10 @@ impl Desktop {
         self.queue
             .dispatch_pending(&mut self.state)
             .map_err(|error| format!("a Wayland event could not be handled: {error}"))?;
-        Ok(ready > 0 && fds[1].revents & libc::POLLIN != 0)
+        Ok(fds[1..]
+            .iter()
+            .map(|fd| ready > 0 && fd.revents & libc::POLLIN != 0)
+            .collect())
     }
 
     /// Runs what is due: key repeat, a widget's long press, and the size of a widget being
@@ -357,6 +382,13 @@ impl Desktop {
     pub fn tick(&mut self, now: Instant) {
         self.state.repeat_due(now);
         self.state.widget_tick(now);
+        self.state.key_map_tick(now);
+    }
+
+    /// When the loop must run next for the key maps (a swipe's step, a repeat's tap,
+    /// a note's end), if before its own tick.
+    pub fn next_due(&self) -> Option<Instant> {
+        self.state.key_map_due()
     }
 
     /// Sends the requests made since the last flush.
@@ -468,8 +500,15 @@ impl State {
         }
     }
 
-    /// Records the main output's DPI for the service.
+    /// Records the main output's DPI for the service, and tells the session the scale of each
+    /// output, for the title bar band at each.
     fn record_density(&mut self) {
+        let scales: Vec<u32> = self
+            .outputs
+            .values()
+            .map(|(scale, _)| (*scale).max(1) as u32)
+            .collect();
+        self.events.send(Event::Outputs(scales));
         let outputs: Vec<(u32, i32)> = self
             .outputs
             .iter()

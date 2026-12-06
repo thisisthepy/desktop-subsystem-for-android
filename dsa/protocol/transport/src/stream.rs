@@ -6,10 +6,10 @@
 //! [`FramedConnection`] and behave the same.
 
 use std::io::{self, Read, Write};
-use std::thread;
+use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::{check_frame_len, Connection, FrameSender, TransportError};
+use crate::{check_frame_len, Closer, Connection, FrameSender, TransportError};
 
 const HEADER_LEN: usize = 4;
 
@@ -27,6 +27,23 @@ pub trait StreamSocket: Read + Write + Send {
         Self: Sized,
     {
         Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    /// A handle that ends a `read` blocked on this socket in another thread: that read, and
+    /// every later one, reports end of stream.
+    ///
+    /// The default shuts a second handle on the socket down. On Unix sockets and vsock the
+    /// kernel then wakes every thread blocked reading the socket, and the read returns end of
+    /// stream. Winsock does not wake a blocked read on `shutdown`, so a Windows socket
+    /// overrides this with an event its reads wait on.
+    fn closer(&self) -> io::Result<Closer>
+    where
+        Self: Sized + 'static,
+    {
+        let second = Mutex::new(self.try_clone()?);
+        Ok(Closer::new(move || {
+            second.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
+        }))
     }
 }
 
@@ -175,6 +192,10 @@ impl<S: StreamSocket + 'static> Connection for FramedConnection<S> {
         let socket = self.socket.try_clone().ok()?;
         Some(Box::new(FramedSender { socket }))
     }
+
+    fn closer(&self) -> Result<Closer, TransportError> {
+        Ok(self.socket.closer()?)
+    }
 }
 
 /// The sending half of a [`FramedConnection`], on a second handle to its socket. Dropping
@@ -203,6 +224,9 @@ impl<S: StreamSocket> Drop for FramedConnection<S> {
 pub struct RawStreamConnection<S: StreamSocket> {
     socket: S,
     closed: bool,
+    /// The read timeout the socket has now, once one was set: a read with the same timeout
+    /// does not set it again, so a stream read in a loop makes one system call a read.
+    read_timeout: Option<Option<Duration>>,
 }
 
 impl<S: StreamSocket> RawStreamConnection<S> {
@@ -210,6 +234,7 @@ impl<S: StreamSocket> RawStreamConnection<S> {
         RawStreamConnection {
             socket,
             closed: false,
+            read_timeout: None,
         }
     }
 
@@ -217,6 +242,42 @@ impl<S: StreamSocket> RawStreamConnection<S> {
         if !self.closed {
             self.socket.shutdown();
             self.closed = true;
+        }
+    }
+
+    fn use_read_timeout(&mut self, timeout: Option<Duration>) -> Result<(), TransportError> {
+        if self.read_timeout == Some(timeout) {
+            return Ok(());
+        }
+        match self.socket.set_read_timeout(timeout) {
+            Ok(()) => {
+                self.read_timeout = Some(timeout);
+                Ok(())
+            }
+            // As in `recv`: a socket shut down both ways cannot block, so the read goes on.
+            Err(error) if error.kind() == io::ErrorKind::InvalidInput => Ok(()),
+            Err(error) => Err(error.into()),
+        }
+    }
+
+    /// One read into `buffer`. 0 bytes is the end of the stream.
+    fn read_some(&mut self, buffer: &mut [u8]) -> Result<usize, TransportError> {
+        loop {
+            match self.socket.read(buffer) {
+                Ok(0) => {
+                    self.closed = true;
+                    return Err(TransportError::Closed);
+                }
+                Ok(read) => return Ok(read),
+                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+                Err(error) => {
+                    let error = TransportError::from(error);
+                    if error == TransportError::Closed {
+                        self.closed = true;
+                    }
+                    return Err(error);
+                }
+            }
         }
     }
 }
@@ -242,32 +303,24 @@ impl<S: StreamSocket + 'static> Connection for RawStreamConnection<S> {
         if self.closed {
             return Err(TransportError::Closed);
         }
-        match self.socket.set_read_timeout(timeout) {
-            Ok(()) => {}
-            Err(error) if error.kind() == io::ErrorKind::InvalidInput => {}
-            Err(error) => return Err(error.into()),
-        }
+        self.use_read_timeout(timeout)?;
         let mut chunk = vec![0u8; 64 * 1024];
-        loop {
-            match self.socket.read(&mut chunk) {
-                Ok(0) => {
-                    self.closed = true;
-                    return Err(TransportError::Closed);
-                }
-                Ok(read) => {
-                    chunk.truncate(read);
-                    return Ok(chunk);
-                }
-                Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
-                Err(error) => {
-                    let error = TransportError::from(error);
-                    if error == TransportError::Closed {
-                        self.closed = true;
-                    }
-                    return Err(error);
-                }
-            }
+        let read = self.read_some(&mut chunk)?;
+        chunk.truncate(read);
+        Ok(chunk)
+    }
+
+    fn recv_into(&mut self, buffer: &mut [u8]) -> Option<Result<usize, TransportError>> {
+        if self.closed {
+            return Some(Err(TransportError::Closed));
         }
+        if buffer.is_empty() {
+            return Some(Ok(0));
+        }
+        Some(
+            self.use_read_timeout(None)
+                .and_then(|()| self.read_some(buffer)),
+        )
     }
 
     fn close(&mut self) {
@@ -280,6 +333,10 @@ impl<S: StreamSocket + 'static> Connection for RawStreamConnection<S> {
         }
         let socket = self.socket.try_clone().ok()?;
         Some(Box::new(RawStreamSender { socket }))
+    }
+
+    fn closer(&self) -> Result<Closer, TransportError> {
+        Ok(self.socket.closer()?)
     }
 }
 
@@ -304,27 +361,58 @@ impl<S: StreamSocket> Drop for RawStreamConnection<S> {
     }
 }
 
-/// Repeats a non-blocking accept until it yields a connection or `timeout` passes.
+/// What a wait on a listening socket found.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Readiness {
+    /// A connection may be waiting: try to accept it.
+    Ready,
+    /// The listener's closer was used.
+    Closed,
+    /// The time given passed with neither.
+    TimedOut,
+}
+
+/// Accepts on a non-blocking listening socket, sleeping in `wait` while nothing is waiting.
 ///
-/// `try_accept` must return `WouldBlock` while nothing is waiting. Socket listeners use
-/// this so that every transport supports an accept timeout the same way.
-pub fn accept_with_timeout<T>(
-    timeout: Duration,
+/// `try_accept` must return `WouldBlock` while nothing is waiting. `wait` blocks until the
+/// socket has a connection to accept, the listener's closer is used, or the time it is given
+/// passes (never, when `None`); it is the platform's own readiness wait (`poll(2)` on Unix,
+/// an event wait on Windows) and must report [`Readiness::Closed`] from then on once the
+/// closer was used, even when it is asked with a zero time. Every socket listener accepts
+/// through this, so a timeout and an end from another thread behave the same everywhere.
+pub fn accept_when_ready<T>(
+    timeout: Option<Duration>,
     mut try_accept: impl FnMut() -> io::Result<T>,
+    mut wait: impl FnMut(Option<Duration>) -> io::Result<Readiness>,
 ) -> Result<T, TransportError> {
-    let deadline = Instant::now() + timeout;
+    let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+    // A closed listener accepts nothing more, even what is already waiting.
+    if wait(Some(Duration::ZERO))? == Readiness::Closed {
+        return Err(TransportError::Closed);
+    }
     loop {
         match try_accept() {
             Ok(accepted) => return Ok(accepted),
             Err(error)
                 if error.kind() == io::ErrorKind::WouldBlock
-                    || error.kind() == io::ErrorKind::Interrupted =>
-            {
-                if Instant::now() >= deadline {
+                    || error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error.into()),
+        }
+        let left = match (timeout, deadline) {
+            (None, _) | (Some(_), None) => None,
+            (Some(_), Some(deadline)) => {
+                let left = deadline.saturating_duration_since(Instant::now());
+                if left.is_zero() {
                     return Err(TransportError::Timeout);
                 }
-                thread::sleep(Duration::from_millis(5));
+                Some(left)
             }
+        };
+        match wait(left) {
+            Ok(Readiness::Ready) => {}
+            Ok(Readiness::Closed) => return Err(TransportError::Closed),
+            Ok(Readiness::TimedOut) => return Err(TransportError::Timeout),
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error.into()),
         }
     }

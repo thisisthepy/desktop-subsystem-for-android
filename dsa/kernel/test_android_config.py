@@ -134,7 +134,7 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertIn("+#define DSA_SHARED_MEMORY_SIZE _IOR('D', 0x50, __u64)", patch)
 
     def test_pr7_each_app_maps_only_the_graphics_memory_it_has_the_key_of(self):
-        # The renderer hands out the graphics region in grants; the driver lets a file map a
+        # The renderer hands out the graphics window in grants; the driver lets a file map a
         # grant only once it has shown the grant's key, and one file at a time.
         patch = (PATCHES / "dsa-shared-memory.patch").read_text()
         self.assertIn("+++ b/drivers/misc/dsa_graphics_memory.c", patch)
@@ -143,30 +143,46 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertIn('+\t.name = "dsa_graphics_memory",', patch)
         # The layout dsa/graphics/include/dsa_graphics_memory.h gives the renderer.
         header = (Path(__file__).parent.parent / "graphics" / "include" / "dsa_graphics_memory.h").read_text()
-        self.assertIn("kGrantsMagic[8] = {'D', 'S', 'A', 'G', 'R', 'N', 'T', '1'}", header)
-        self.assertIn('+#define DSA_GRANTS_MAGIC "DSAGRNT1"', patch)
+        self.assertIn("kGrantsMagic[8] = {'D', 'S', 'A', 'G', 'R', 'N', 'T', '3'}", header)
+        self.assertIn('+#define DSA_GRANTS_MAGIC "DSAGRNT3"', patch)
         for name, value in [("kGraphicsGranule", "64 * 1024"), ("kGrantsHeaderBytes", "64"),
-                            ("kGrantEntryBytes", "32"), ("kGrantsRegionIdAt", "8"),
+                            ("kGrantEntryBytes", "64"), ("kReleaseSlotEntryBytes", "8"),
+                            ("kUnitSlots", "8192"), ("kGrantsRegionIdAt", "8"),
                             ("kGrantsDataLengthAt", "16"), ("kGrantsGranuleAt", "24"),
-                            ("kGrantKeyAt", "0"), ("kGrantLengthAt", "8"), ("kGrantSeqAt", "16"),
-                            ("kSlotBound", "1"), ("kSlotReleased", "2")]:
+                            ("kGrantsSlotsAt", "56"),
+                            ("kGrantKeyAt", "0"), ("kGrantOffsetAt", "8"), ("kGrantLengthAt", "16"),
+                            ("kGrantSeqAt", "24"), ("kSlotBound", "1"), ("kSlotReleased", "2")]:
             self.assertIn(f"inline constexpr uint64_t {name} = {value};", header)
         for line in ["+#define DSA_GRAPHICS_GRANULE 0x10000ULL", "+#define DSA_GRANTS_HEADER_BYTES 64",
-                     "+#define DSA_GRANT_ENTRY_BYTES 32", "+#define DSA_GRANTS_REGION_ID_AT 8",
+                     "+#define DSA_GRANT_ENTRY_BYTES 64", "+#define DSA_RELEASE_SLOT_ENTRY_BYTES 8",
+                     "+#define DSA_UNIT_SLOTS 8192ULL", "+#define DSA_GRANTS_REGION_ID_AT 8",
                      "+#define DSA_GRANTS_DATA_LENGTH_AT 16", "+#define DSA_GRANTS_GRANULE_AT 24",
-                     "+#define DSA_GRANT_KEY_AT 0", "+#define DSA_GRANT_LENGTH_AT 8",
-                     "+#define DSA_GRANT_SEQ_AT 16", "+#define DSA_SLOT_BOUND 1", "+#define DSA_SLOT_RELEASED 2"]:
+                     "+#define DSA_GRANTS_SLOTS_AT 56",
+                     "+#define DSA_GRANT_KEY_AT 0", "+#define DSA_GRANT_OFFSET_AT 8",
+                     "+#define DSA_GRANT_LENGTH_AT 16", "+#define DSA_GRANT_SEQ_AT 24",
+                     "+#define DSA_SLOT_BOUND 1", "+#define DSA_SLOT_RELEASED 2"]:
             self.assertIn(line, patch)
-        body = patch[patch.index("+++ b/drivers/misc/dsa_graphics_memory.c"):]
-        # Bind says "bound", fences, and reads the key again: the renderer's revoke mirrors it.
+        # Entry n and its release slot lie at (n + 1) of their sizes, in the same unit, on both
+        # sides.
+        self.assertIn("return (slot + 1) * kGrantEntryBytes;", header)
+        self.assertIn("return (slot + 1) * kReleaseSlotEntryBytes;", header)
+        self.assertIn("+\treturn dsa_gfx_table_units[(slot + 1) / DSA_UNIT_SLOTS] +", patch)
+        self.assertIn("+\treturn (u64 *)(dsa_gfx_slot_units[(slot + 1) / DSA_UNIT_SLOTS] +", patch)
+        body = patch[patch.index("+++ b/drivers/misc/dsa_graphics_memory.c"):
+                     patch.index("+++ b/drivers/misc/dsa_print_documents.c")]
+        # Bind finds the entry by its key, checks its offset and length, says "bound", fences,
+        # and reads the key again: the renderer's revoke mirrors it.
         bind = body[body.index("+static long dsa_gfx_bind("):body.index("+static long dsa_gfx_release_grant(")]
+        self.assertIn("slot = dsa_gfx_find(grant.key);", bind)
+        self.assertIn("dsa_gfx_load(entry + DSA_GRANT_OFFSET_AT) != grant.offset", bind)
         bound = bind.index("| DSA_SLOT_BOUND);")
         self.assertLess(bound, bind.index("+\tsmp_mb();", bound))
         self.assertLess(bind.index("+\tsmp_mb();", bound),
                         bind.index("dsa_gfx_load(entry + DSA_GRANT_KEY_AT) != grant.key", bound))
-        self.assertIn("find_next_bit(dsa_gfx_bound, index + count, index)", bind)
+        # One file holds a grant at a time.
+        self.assertIn("xa_load(&dsa_gfx_bound, slot)", bind)
         # Letting go takes every mapping away before the slot says "released".
-        let_go = body[body.index("+static void dsa_gfx_let_go("):body.index("+static long dsa_gfx_bind(")]
+        let_go = body[body.index("+static void dsa_gfx_let_go("):body.index("+static u64 dsa_gfx_find(")]
         self.assertLess(let_go.index("unmap_mapping_range("), let_go.index("DSA_SLOT_RELEASED"))
         # Pages come in on a fault that checks the binding, never mapped ahead of it, and a
         # child does not inherit them.
@@ -174,12 +190,129 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertNotIn("remap_pfn_range", body)
         self.assertIn("VM_DONTCOPY", body)
         self.assertIn("+\tif (!(vma->vm_flags & VM_SHARED))", body)
-        # Never the guest's RAM; the release slots are never granted.
+        # Never the guest's RAM; the release slots of fixed regions are never granted.
         self.assertIn("IORESOURCE_SYSTEM_RAM", body)
         self.assertIn("grant.offset < dsa_gfx_ack_bytes", body)
         for ioctl in ["_IOR('D', 0x51, struct dsa_graphics_memory_info)",
                       "_IOW('D', 0x52, struct dsa_graphics_memory_grant)", "_IOW('D', 0x53, __u64)"]:
             self.assertIn(ioctl, body)
+
+    def test_pr7_the_graphics_memory_device_names_the_memory_when_it_arrives(self):
+        # On Windows the host gives the memory as a PCI device on Hyper-V's virtual PCI bus:
+        # the driver binds to its exact ids and takes its three bars, with no word from init.
+        patch = (PATCHES / "dsa-shared-memory.patch").read_text()
+        body = patch[patch.index("+++ b/drivers/misc/dsa_graphics_memory.c"):
+                     patch.index("+++ b/drivers/misc/dsa_print_documents.c")]
+        for line in ["+#define DSA_GFX_PCI_VENDOR 0x1af4", "+#define DSA_GFX_PCI_DEVICE 0x10fd",
+                     "+#define DSA_GFX_PCI_SUBVENDOR 0x1af4", "+#define DSA_GFX_PCI_SUBDEVICE 0x4447",
+                     "+#define DSA_GFX_BAR_GRANTS 0", "+#define DSA_GFX_BAR_SLOTS 2",
+                     "+#define DSA_GFX_BAR_DATA 4"]:
+            self.assertIn(line, body)
+        self.assertIn("PCI_DEVICE_SUB(DSA_GFX_PCI_VENDOR, DSA_GFX_PCI_DEVICE, DSA_GFX_PCI_SUBVENDOR,", body)
+        self.assertIn("+\terr = pci_register_driver(&dsa_gfx_pci_driver);", body)
+        probe = body[body.index("+static int dsa_gfx_probe("):body.index("+static const struct pci_device_id dsa_gfx_pci_ids[]")]
+        self.assertIn("dsa_gfx_take(grants, grants_length, slots, slots_length, data, data_length, 0);", probe)
+        # The window may be as large as the host's memory: it is never mapped whole, only each
+        # bound grant, for as long as it is bound. The table is mapped a unit at a time.
+        take = body[body.index("+static int dsa_gfx_take("):body.index("+static int dsa_gfx_take_regions(")]
+        self.assertIn("err = dsa_gfx_map_unit(0);", take)
+        self.assertNotIn("memremap(grants,", take)
+        bind = body[body.index("+static long dsa_gfx_bind("):body.index("+static long dsa_gfx_release_grant(")]
+        self.assertIn("binding->mapped = memremap(dsa_gfx_data_base + grant.offset, grant.length,", bind)
+        let_go = body[body.index("+static void dsa_gfx_let_go("):body.index("+static u64 dsa_gfx_find(")]
+        self.assertLess(let_go.index("unmap_mapping_range("), let_go.index("memunmap(binding->mapped);"))
+        # Nothing polls for the device or the memory.
+        for absent in ("msleep", "schedule_delayed_work", "mod_timer", "wait_event_timeout"):
+            self.assertNotIn(absent, body)
+        # Hyper-V's virtual PCI bus on both architectures (android.config is in both builds).
+        for name in ("CONFIG_PCI=y", "CONFIG_PCI_HYPERV=y", "CONFIG_PCI_HYPERV_INTERFACE=y"):
+            self.assertIn(name, CONFIG.read_text())
+        build = (Path(__file__).parent / "build.sh").read_text()
+        self.assertEqual(build.count('"$kernel_dir/android.config"'), 2)
+
+    def test_pr7_the_driver_reads_the_grants_table_as_far_as_it_has_grown(self):
+        # The table grows and shrinks by units with use: a bind reads entries only as far as
+        # the header counts, maps a unit when the search reaches it, and unmaps the units past
+        # the count, so the guest's mappings and bookkeeping follow use too.
+        patch = (PATCHES / "dsa-shared-memory.patch").read_text()
+        body = patch[patch.index("+++ b/drivers/misc/dsa_graphics_memory.c"):
+                     patch.index("+++ b/drivers/misc/dsa_print_documents.c")]
+        find = body[body.index("+static u64 dsa_gfx_find("):body.index("+static long dsa_gfx_bind(")]
+        self.assertIn("dsa_gfx_load(dsa_gfx_grants + DSA_GRANTS_SLOTS_AT)", find)
+        self.assertIn("dsa_gfx_units_max * DSA_UNIT_SLOTS - 1", find)
+        self.assertIn("dsa_gfx_unmap_units_past(count);", find)
+        self.assertIn("dsa_gfx_map_unit((slot + 1) / DSA_UNIT_SLOTS)", find)
+        # The bound entries are kept by entry, not in a bitmap as large as the table may grow.
+        self.assertIn("+static DEFINE_XARRAY(dsa_gfx_bound);", body)
+        self.assertNotIn("bitmap_zalloc", body)
+        # The unit size is the renderer's.
+        header = (Path(__file__).parent.parent / "graphics" / "include" / "dsa_graphics_memory.h").read_text()
+        self.assertIn("inline constexpr uint64_t kUnitSlots = 8192;", header)
+        self.assertIn("+#define DSA_UNIT_TABLE_BYTES (DSA_UNIT_SLOTS * DSA_GRANT_ENTRY_BYTES)", body)
+        self.assertIn("+#define DSA_UNIT_SLOT_BYTES (DSA_UNIT_SLOTS * DSA_RELEASE_SLOT_ENTRY_BYTES)", body)
+
+    def test_nfr3_the_driver_tells_the_renderer_when_it_lets_go_of_a_revoked_grant(self):
+        # A grant the renderer revoked while an app still held it comes back once the release
+        # slot says so, and the regions carry no event: the renderer's trim looked every second
+        # while any was held. The driver now says so on the renderer's process pipe port.
+        patch = (PATCHES / "dsa-shared-memory.patch").read_text()
+        body = patch[patch.index("+++ b/drivers/misc/dsa_graphics_memory.c"):
+                     patch.index("+++ b/drivers/misc/dsa_print_documents.c")]
+        header = (Path(__file__).parent.parent / "graphics" / "include" / "dsa_graphics_memory.h").read_text()
+        # The words the renderer reads, and the port it serves processes on.
+        self.assertIn("+#define DSA_GFX_NOTE_HELLO 101", body)
+        self.assertIn("inline constexpr int32_t kReleaseNotesHello = 101;", header)
+        self.assertIn('+#define DSA_GFX_NOTE_RELEASED 0x31525344 /* "DSR1" */', body)
+        self.assertIn("inline constexpr uint32_t kReleasedNote = 0x31525344;", header)
+        self.assertIn("+#define DSA_GFX_NOTE_PORT 5567", body)
+        self.assertIn("+\t\t.svm_cid = VMADDR_CID_HOST,", body)
+        # Letting go writes "released", fences, then reads the key, and only a revoked grant
+        # (key zero) is told, from a work item, so letting go never waits on a socket.
+        let_go = body[body.index("+static void dsa_gfx_let_go("):body.index("+static u64 dsa_gfx_find(")]
+        released = let_go.index("| DSA_SLOT_RELEASED);")
+        fence = let_go.index("+\tsmp_mb();", released)
+        key = let_go.index("if (!dsa_gfx_load(dsa_gfx_entry(binding->slot) + DSA_GRANT_KEY_AT))", fence)
+        self.assertLess(key, let_go.index("schedule_work(&dsa_gfx_note_work);", key))
+        self.assertNotIn("kernel_sendmsg", let_go)
+        # One short connection for each note: hello, the note, closed. None is kept open, which
+        # would hold a renderer thread for as long as Android runs, and nothing retries on a timer.
+        note = body[body.index("+static void dsa_gfx_note(struct work_struct *work)"):
+                    body.index("+static DECLARE_WORK(dsa_gfx_note_work, dsa_gfx_note);")]
+        self.assertLess(note.index("DSA_GFX_NOTE_HELLO"), note.index("DSA_GFX_NOTE_RELEASED"))
+        self.assertLess(note.index("DSA_GFX_NOTE_RELEASED"), note.index("sock_release(sock);"))
+        self.assertIn("sock_create_kern(&init_net, AF_VSOCK, SOCK_STREAM, 0, &sock)", note)
+        self.assertIn(".msg_flags = MSG_NOSIGNAL", body)
+        for absent in ("msleep", "schedule_delayed_work", "mod_timer", "static struct socket *"):
+            self.assertNotIn(absent, body)
+        # The vsock transports are built in on both architectures.
+        for config in (CONFIG, CONFIG.with_name("android-arm64.config")):
+            self.assertIn("CONFIG_VSOCKETS=y", config.read_text())
+
+    def test_fr26_the_agent_maps_the_memory_the_host_shares_for_print_documents(self):
+        # The agent reads an app's PDF straight into the slot the host named, and the host reads
+        # it there: the driver maps the region for reading and writing, page by page on a fault,
+        # never the guest's RAM, and a child does not inherit the mapping.
+        self.assertIn("CONFIG_DSA_SHARED_REGIONS=y", CONFIG.read_text())
+        patch = (PATCHES / "dsa-shared-memory.patch").read_text()
+        self.assertIn("+obj-$(CONFIG_DSA_SHARED_MEMORY)\t+= dsa_print_documents.o", patch)
+        self.assertIn("+obj-$(CONFIG_DSA_SHARED_REGIONS)\t+= dsa_shared_regions.o", patch)
+        self.assertIn("+config DSA_SHARED_REGIONS", patch)
+        body = patch[patch.index("+++ b/drivers/misc/dsa_print_documents.c"):
+                     patch.index("+++ b/drivers/misc/dsa_shared_regions.c")]
+        self.assertIn("+module_param_cb(print_documents, &dsa_print_ops, NULL, 0644);", body)
+        self.assertIn('+\t.name = "dsa_print_documents",', body)
+        self.assertIn('+#define DSA_PRINT_MAGIC "DSAPDOC1"', body)
+        self.assertIn("IORESOURCE_SYSTEM_RAM", body)
+        self.assertIn("+\treturn vmf_insert_pfn(", body)
+        self.assertNotIn("remap_pfn_range", body)
+        self.assertIn("VM_DONTCOPY", body)
+        self.assertIn("+\tif (!(vma->vm_flags & VM_SHARED))", body)
+        # The file says the region's length as its size, so the agent maps it as a file.
+        self.assertIn("+\ti_size_write(inode, length);", body)
+        regions = patch[patch.index("+++ b/drivers/misc/dsa_shared_regions.c"):]
+        self.assertIn("+#define VIRTIO_ID_DSA_SHARED_REGIONS 63", regions)
+        self.assertIn("virtio_get_shm_region(vdev, &region, DSA_REGION_PRINT_DOCUMENTS)", regions)
+        self.assertIn("dsa_print_documents_attach(region.addr, region.len)", regions)
 
     def test_pr7_the_shared_memory_patch_hunks_count_their_lines(self):
         patch = (PATCHES / "dsa-shared-memory.patch").read_text()
@@ -426,12 +559,48 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertIn("+\tif (sbi->rsv_conversion_wq)\n+\t\tflush_workqueue(sbi->rsv_conversion_wq);", patch)
         self.assertIn("+\tif (WARN_ON_ONCE(!wq))\n+\t\twq = system_unbound_wq;", patch)
 
+    def test_nfr9_an_online_resize_leaves_new_inode_tables_unzeroed(self):
+        # /data grows online to the host volume. Under noinit_itable (fstab.dsa) the upstream
+        # resize zeroed every new group's whole inode table at once, which the host's sparse disk
+        # file then held in full: about 1.5% of the growth. The patch leaves the new tables
+        # uninitialized, as mke2fs's lazy init does, without the zeroed mark.
+        patch = (PATCHES / "ext4-resize-itable-uninit.patch").read_text()
+        self.assertIn("+++ b/fs/ext4/resize.c", patch)
+        self.assertIn("-			if (!test_opt(sb, INIT_INODE_TABLE))", patch)
+        self.assertIn("-				flex_gd->bg_flags[i] |= EXT4_BG_INODE_ZEROED;", patch)
+        # A file system without group checksums has no uninitialized tables; it keeps zeroing.
+        self.assertIn(" 			flex_gd->bg_flags[i] = EXT4_BG_INODE_ZEROED;", patch)
+        self.assertNotIn("+			flex_gd->bg_flags[i] |= EXT4_BG_INODE_ZEROED", patch)
+
+    def test_nfr9_ext4_notifies_once_when_free_space_falls_below_the_watch(self):
+        # The guest asks the host before its own writes use up a step of the free space the
+        # host last gave it. The event is ext4's: the first allocation that leaves fewer free
+        # clusters than /sys/fs/ext4/<device>/free_watch notifies it once and clears it.
+        patch = (PATCHES / "ext4-free-watch.patch").read_text()
+        for name in ("fs/ext4/ext4.h", "fs/ext4/balloc.c", "fs/ext4/sysfs.c"):
+            self.assertIn(f"+++ b/{name}", patch)
+        # Checked where every allocation claims its clusters, delayed or not.
+        self.assertIn(" \t\tpercpu_counter_add(&sbi->s_dirtyclusters_counter, nclusters);\n"
+                      "+\t\text4_free_watch_check(sbi);\n", patch)
+        # Free as statfs counts it, notified once, from a context that may hold a spinlock.
+        self.assertIn("+\tif (percpu_counter_read_positive(&sbi->s_freeclusters_counter) -", patch)
+        self.assertIn("+\tif (atomic64_cmpxchg(&sbi->s_free_watch, watch, 0) == watch &&", patch)
+        self.assertIn("+\t\tkernfs_notify(sbi->s_free_watch_kn);", patch)
+        self.assertIn("+EXT4_ATTR_FUNC(free_watch, 0600);", patch)
+        self.assertIn("+\tATTR_LIST(free_watch),", patch)
+        self.assertIn('+\tsbi->s_free_watch_kn = sysfs_get_dirent(sbi->s_kobj.sd, "free_watch");', patch)
+        self.assertIn("+\t\tsysfs_put(sbi->s_free_watch_kn);", patch)
+
     def test_nfr1_the_ext4_patch_hunks_count_their_lines(self):
         # git apply refuses a hunk whose header miscounts its lines.
         header = re.compile(r"^@@ -\d+(?:,(\d+))? \+\d+(?:,(\d+))? @@")
         old_left = new_left = 0
         current = None
-        for line in (PATCHES / "ext4-rsv-conversion-read-only.patch").read_text().splitlines():
+        lines = []
+        for name in ("ext4-rsv-conversion-read-only.patch", "ext4-resize-itable-uninit.patch",
+                     "ext4-free-watch.patch"):
+            lines += (PATCHES / name).read_text().splitlines()
+        for line in lines:
             match = header.match(line)
             if match:
                 self.assertEqual((old_left, new_left), (0, 0), current)
@@ -503,7 +672,7 @@ class AndroidKernelConfigTests(unittest.TestCase):
                                        "/data/vendor/dsa/arm-translation/system.img",
                                        "/system/etc/dsa/arm-translation/default.img"],
             # Widevine mounts the add-on disk itself, at a point of its own, before apexd-bootstrap.
-            "dsa-widevine-early.rc": ["/mnt/dsa-widevine-disk/widevine.img"],
+            "dsa-widevine-early.rc": ["/mnt/vendor/dsa-widevine-disk/widevine.img"],
         }
         # In the host's direct-mapped mode each add-on image is mounted from its own partition on
         # the persistent memory the add-on disk is then, with DAX, so it is not read into a cache.

@@ -5,6 +5,13 @@
 //! What the view sees goes through the platform-neutral mappers ([`PointerMapper`],
 //! [`KeyMapper`]) and the input method client ([`TextInputClient`]) to the task's
 //! [`InputSink`].
+//!
+//! While a pointer capture of the task's app holds the mouse ([`PointerLock`], with the
+//! system's calls in [`super::pointer_lock`]), the mouse's motion, buttons and wheel go to the
+//! app as a captured mouse, and none of them as pointer events. A pen goes on as before. The
+//! key map's mouse view locks the pointer the same way while no app holds capture: its motion
+//! then goes to the key map, which drags a touch by it, and the buttons the map works still
+//! touch the game.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
@@ -17,7 +24,10 @@ use dsa_host_core::ime::ImeCursor;
 use dsa_host_core::input::{
     ContactPhase, InputEvent, MouseButton, PointerMapper, PointerTool, WindowGeometry, WindowInput,
 };
-use dsa_host_core::keys::{keycode, KeyInput, KeyMapper};
+use dsa_host_core::key_map::MapEnd;
+use dsa_host_core::key_map_windows::TaskFrame;
+use dsa_host_core::keys::{chord_events, keycode, KeyInput, KeyMapper, KeysOutcome, PressedKeys};
+use dsa_host_core::pointer_lock::{LockStep, PointerLock, RawMouse};
 use dsa_host_core::tasks::Bounds;
 use objc2::msg_send;
 use objc2::rc::{Allocated, Retained};
@@ -27,8 +37,10 @@ use objc2::sel;
 use super::keys::{guest_key, locks, modifier_change, ModifierChange};
 use super::pointer::{
     button, client_pixel, pen_pressure, pen_tilt, scroll_notches, SUBTYPE_TABLET_POINT,
+    SUBTYPE_TOUCH,
 };
 use super::text_input::TextInputClient;
+use crate::compositor::key_map::{self, EditorPointer};
 use crate::compositor::title_bar::{band_hit, double_click_action, BandHit, DoubleClick};
 use crate::objc::{class, ns_string, string_of, CGPoint, CGRect, CGSize, NSRange, NOT_FOUND};
 
@@ -60,6 +72,8 @@ const DRAG_NONE: usize = 0;
 const TRACKING: usize = 0x01 | 0x02 | 0x80 | 0x200;
 
 struct ViewState {
+    /// The task the window was opened for, which names the window to its key map.
+    task_id: i32,
     sink: Box<dyn InputSink>,
     pointer: PointerMapper,
     keys: KeyMapper,
@@ -76,6 +90,8 @@ struct ViewState {
     band_press: bool,
     /// The pointer hovers over the band's drag area, which the app was told it left.
     over_band: bool,
+    /// Whether the pointer is locked, and for what: a pointer capture of the task's app.
+    lock: PointerLock,
 }
 
 thread_local! {
@@ -144,6 +160,33 @@ unsafe fn geometry(view: &AnyObject) -> WindowGeometry {
     }
 }
 
+/// Where the task's frame is in the view, for its key map: the task's size, and the whole of
+/// the view's client pixels, which the frame fills from the top left.
+pub fn task_frame(view: &AnyObject) -> TaskFrame {
+    let geometry = unsafe { geometry(view) };
+    TaskFrame {
+        task_size: geometry.task,
+        in_client: (0.0, 0.0, geometry.client.0 as f32, geometry.client.1 as f32),
+    }
+}
+
+/// The task the view's window was opened for.
+fn task_of(view: &AnyObject) -> Option<i32> {
+    with_state(view, |state| state.task_id)
+}
+
+/// Whether the key map's editor is open over the view's window, and has its pointer.
+fn editing(view: &AnyObject) -> Option<i32> {
+    task_of(view).filter(|task_id| key_map::editing(*task_id))
+}
+
+/// Asks the window's key map first about a key (the guest's key code): true when it took the
+/// key (one it maps, one of its shortcuts, or any key while its editor is open), which then
+/// reaches neither the input method nor the app.
+fn mapped_key(view: &AnyObject, key_code: u32, down: bool, flags: u64) -> bool {
+    task_of(view).is_some_and(|task_id| key_map::key(task_id, key_code, down, flags))
+}
+
 /// Where `event` happened, in client pixels from the top left.
 unsafe fn event_position(view: &AnyObject, event: *mut AnyObject) -> (f64, f64) {
     let in_window: CGPoint = msg_send![event, locationInWindow];
@@ -180,6 +223,164 @@ unsafe fn is_pen(event: *mut AnyObject) -> bool {
     subtype == SUBTYPE_TABLET_POINT
 }
 
+/// Whether a mouse event came from a finger on a trackpad.
+unsafe fn is_touch(event: *mut AnyObject) -> bool {
+    let event_type: usize = msg_send![event, type];
+    // Only the mouse event types carry a subtype; asking a key event would raise.
+    if !matches!(event_type, 1..=7 | 25..=27) {
+        return false;
+    }
+    let subtype: i16 = msg_send![event, subtype];
+    subtype == SUBTYPE_TOUCH
+}
+
+/// Whether the pointer is locked for the view's window now.
+fn locked(view: &AnyObject) -> bool {
+    with_state(view, |state| state.lock.locked()).unwrap_or(false)
+}
+
+/// Whether the pointer is locked for the key map's mouse view now (and not for an app).
+fn view_has_mouse(view: &AnyObject) -> bool {
+    with_state(view, |state| state.lock.view_has_mouse()).unwrap_or(false)
+}
+
+/// The mouse while the pointer is locked: to the app's capture, or its motion to the key map's
+/// mouse view; never as a pointer event.
+fn raw(view: &AnyObject, report: RawMouse) {
+    let motion = with_state(view, |state| {
+        for event in state.lock.raw(report) {
+            send(state, event);
+        }
+        state.lock.view_motion(&report)
+    })
+    .flatten();
+    if let (Some((dx, dy)), Some(task_id)) = (motion, task_of(view)) {
+        key_map::view_motion(task_id, dx, dy);
+    }
+}
+
+/// The mouse's raw motion while the pointer is locked, in its own counts, as the HID manager
+/// read it ([`super::pointer_lock`]).
+fn raw_motion(view: &AnyObject, dx: f32, dy: f32) {
+    raw(
+        view,
+        RawMouse {
+            dx,
+            dy,
+            ..RawMouse::default()
+        },
+    );
+}
+
+/// Takes a step of the view's pointer lock, sends what it sends Android, and does what it asks
+/// of the system.
+fn lock_step(
+    view: &AnyObject,
+    step: impl FnOnce(&mut PointerLock, &mut PointerMapper) -> LockStep,
+) {
+    let taken = with_state(view, |state| {
+        let step = step(&mut state.lock, &mut state.pointer);
+        for event in step.send {
+            send(state, event);
+        }
+        (step.lock, step.view_lost)
+    });
+    let Some((lock, view_lost)) = taken else {
+        return;
+    };
+    match lock {
+        Some(true) => unsafe { super::pointer_lock::lock(view, raw_motion) },
+        Some(false) => unsafe { super::pointer_lock::unlock() },
+        None => {}
+    }
+    // The app took the mouse's motion from the key map's mouse view (or the lock ended): its
+    // touch lifts. A step the key map itself asked for finds it busy, and it has already lifted
+    // the touch.
+    if view_lost {
+        if let Some(task_id) = task_of(view) {
+            key_map::view_lost(task_id);
+        }
+    }
+}
+
+/// Whether a view of the task's app holds pointer capture now, as the guest says.
+pub fn pointer_capture(view: &AnyObject, captured: bool) {
+    lock_step(view, |lock, mapper| lock.guest_capture(captured, mapper));
+}
+
+/// Keys `dsa key` presses in the view's window (`down`), or releases: through the app's key map
+/// as the keyboard's keys, or, where no key map runs, to the app as key events with the
+/// modifiers among them held. The window is neither made the key window nor brought forward.
+/// How the window took them, for the press's answer.
+pub fn press_keys(view: &AnyObject, key_codes: &[u32], down: bool) -> KeysOutcome {
+    let Some(task_id) = task_of(view) else {
+        return KeysOutcome::NoWindow;
+    };
+    if let Some(outcome) = key_map::press_keys(task_id, key_codes, down) {
+        return outcome;
+    }
+    // SAFETY: reads the process's information object on the main thread.
+    let time = unsafe { uptime_ms() };
+    with_state(view, |state| {
+        for event in chord_events(state.task_id, key_codes, down, time) {
+            send(state, event);
+        }
+        KeysOutcome::Pressed(PressedKeys {
+            mapped: 0,
+            key_events: key_codes.len() as u32,
+        })
+    })
+    .unwrap_or(KeysOutcome::NoWindow)
+}
+
+/// The system's uptime in milliseconds, which wraps: the clock of AppKit's events.
+unsafe fn uptime_ms() -> u32 {
+    let Ok(process) = class(c"NSProcessInfo") else {
+        return 0;
+    };
+    let info: *mut AnyObject = msg_send![process, processInfo];
+    if info.is_null() {
+        return 0;
+    }
+    let seconds: f64 = msg_send![info, systemUptime];
+    ((seconds * 1000.0) as u64 & u64::from(u32::MAX)) as u32
+}
+
+/// The key map's mouse view turned on or off: the pointer is locked for it while no app holds
+/// capture.
+pub fn mouse_view(view: &AnyObject, on: bool) {
+    lock_step(view, |lock, mapper| lock.mouse_view(on, mapper));
+}
+
+/// The view's window became the key window, or stopped being it.
+pub fn activated(view: &AnyObject, active: bool) {
+    lock_step(view, |lock, mapper| lock.focus(active, mapper));
+}
+
+/// The view's window was minimized into the Dock, or came back.
+pub fn minimized(view: &AnyObject, minimized: bool) {
+    lock_step(view, |lock, mapper| lock.minimized(minimized, mapper));
+    // The key map's mouse view turns off with it, and its touches lift.
+    if minimized {
+        if let Some(task_id) = task_of(view) {
+            key_map::ended(task_id, MapEnd::Minimized);
+        }
+    }
+}
+
+/// The user asked the view's window to close: a pointer capture it held the pointer for is
+/// let go, and the pointer is free until the app takes capture again, as it may when the
+/// window stays open.
+pub fn close_requested(view: &AnyObject) {
+    lock_step(view, |lock, mapper| lock.close_requested(mapper));
+}
+
+/// The view's window is gone: a pointer capture it held the pointer for is let go, and it
+/// never holds the pointer again.
+pub fn closed(view: &AnyObject) {
+    lock_step(view, |lock, mapper| lock.closed(mapper));
+}
+
 fn pointer(view: &AnyObject, input: WindowInput) {
     let geometry = unsafe { geometry(view) };
     with_state(view, |state| {
@@ -213,6 +414,32 @@ unsafe fn mouse_button(view: &AnyObject, event: *mut AnyObject, down: bool) {
         return;
     }
     let number: isize = msg_send![event, buttonNumber];
+    // While the pointer is locked for the key map's mouse view, the buttons the map works
+    // touch the game, and the others go nowhere: the pointer is hidden.
+    if view_has_mouse(view) {
+        if let (Some(task_id), Some(mapped)) = (task_of(view), key_map::map_button(number)) {
+            key_map::mouse(task_id, mapped, down, true);
+        }
+        return;
+    }
+    // While the pointer is locked the buttons are the app's capture's, Control or not.
+    if locked(view) {
+        if let Some(button) = button(number, false) {
+            raw(view, RawMouse::button(button, down));
+        }
+        return;
+    }
+    // The key map's editor over the game takes every button while it is open.
+    if let Some(task_id) = editing(view) {
+        let what = if down {
+            EditorPointer::Down(number)
+        } else {
+            EditorPointer::Up(number)
+        };
+        let point = (position.0 as f32, position.1 as f32);
+        key_map::editor_pointer(task_id, what, point, view, event);
+        return;
+    }
     let control = modifier_flags(event) & FLAG_CONTROL != 0;
     // The primary and secondary buttons in the band of an app's own title bar, outside its
     // controls, are the window's, as on a title bar.
@@ -232,6 +459,13 @@ unsafe fn mouse_button(view: &AnyObject, event: *mut AnyObject, down: bool) {
                 band_pressed(view, event, number == 1 || control);
                 return;
             }
+        }
+    }
+    // A button the app's key map works touches the game instead of reaching it. The pointer is
+    // not locked for the mouse view here, so the left button stays the app's click.
+    if let (Some(task_id), Some(mapped)) = (task_of(view), key_map::map_button(number)) {
+        if key_map::mouse(task_id, mapped, down, false) {
+            return;
         }
     }
     if let Some(button) = button(number, control) {
@@ -255,6 +489,11 @@ unsafe fn band_pressed(view: &AnyObject, event: *mut AnyObject, secondary: bool)
     let window: *mut AnyObject = msg_send![view, window];
     if window.is_null() {
         return;
+    }
+    // A move, a zoom or the window's menu takes the keys and buttons from here: what the key
+    // map holds lifts.
+    if let Some(task_id) = task_of(view) {
+        key_map::ended(task_id, MapEnd::SystemLoop);
     }
     if secondary {
         crate::compositor::menu_bar::pop_up(view, event);
@@ -299,7 +538,32 @@ unsafe extern "C-unwind" fn mouse_up(this: &AnyObject, _: Sel, event: *mut AnyOb
 }
 
 unsafe extern "C-unwind" fn mouse_moved(this: &AnyObject, _: Sel, event: *mut AnyObject) {
+    // While the pointer is locked it stands still. A mouse's motion then comes raw from its HID
+    // counts (`pointer_lock`), and this event carries the same motion accelerated, so it is not
+    // used; a trackpad's, which has no counts of its own, is the event's deltas, as is a mouse's
+    // when no HID mouse could be read.
+    if locked(this) && !is_pen(event) {
+        if super::pointer_lock::reads_raw_motion() && !is_touch(event) {
+            return;
+        }
+        let dx: f64 = msg_send![event, deltaX];
+        let dy: f64 = msg_send![event, deltaY];
+        raw(
+            this,
+            RawMouse {
+                dx: dx as f32,
+                dy: dy as f32,
+                ..RawMouse::default()
+            },
+        );
+        return;
+    }
     let position = event_position(this, event);
+    if let Some(task_id) = editing(this) {
+        let point = (position.0 as f32, position.1 as f32);
+        key_map::editor_pointer(task_id, EditorPointer::Moved, point, this, event);
+        return;
+    }
     if is_pen(event) {
         let pressure: f32 = msg_send![event, pressure];
         let pressed: usize = {
@@ -358,16 +622,34 @@ unsafe extern "C-unwind" fn mouse_moved(this: &AnyObject, _: Sel, event: *mut An
 }
 
 unsafe extern "C-unwind" fn mouse_exited(this: &AnyObject, _: Sel, _event: *mut AnyObject) {
+    // A locked pointer never left; its hover ended when the lock began.
+    if locked(this) {
+        return;
+    }
     pointer(this, WindowInput::MouseLeave);
 }
 
 unsafe extern "C-unwind" fn scroll_wheel(this: &AnyObject, _: Sel, event: *mut AnyObject) {
+    // The editor over the game has the pointer; the game hears nothing of it.
+    if editing(this).is_some() {
+        return;
+    }
     let position = event_position(this, event);
     let dx: f64 = msg_send![event, scrollingDeltaX];
     let dy: f64 = msg_send![event, scrollingDeltaY];
     let precise: bool = msg_send![event, hasPreciseScrollingDeltas];
     let notches = scroll_notches((dx, dy), precise);
     if notches != (0.0, 0.0) {
+        if locked(this) {
+            raw(
+                this,
+                RawMouse {
+                    wheel: notches,
+                    ..RawMouse::default()
+                },
+            );
+            return;
+        }
         pointer(this, WindowInput::Wheel { position, notches });
     }
 }
@@ -390,6 +672,10 @@ unsafe extern "C-unwind" fn key_down(this: &AnyObject, _: Sel, event: *mut AnyOb
     let code: u16 = msg_send![event, keyCode];
     let flags = modifier_flags(event);
     let time = event_time_ms(event);
+    // The app's key map comes before the input method: a key it takes never makes text.
+    if guest_key(code).is_some_and(|key_code| mapped_key(this, key_code, true, flags)) {
+        return;
+    }
     // A shortcut with Command goes to the guest as keys; the input method has no part in it.
     if flags & FLAG_COMMAND == 0 {
         refresh_editor(this);
@@ -410,6 +696,9 @@ unsafe extern "C-unwind" fn key_down(this: &AnyObject, _: Sel, event: *mut AnyOb
 unsafe extern "C-unwind" fn key_up(this: &AnyObject, _: Sel, event: *mut AnyObject) {
     let code: u16 = msg_send![event, keyCode];
     if let Some(key_code) = guest_key(code) {
+        if mapped_key(this, key_code, false, modifier_flags(event)) {
+            return;
+        }
         key(
             this,
             key_code,
@@ -425,7 +714,11 @@ unsafe extern "C-unwind" fn flags_changed(this: &AnyObject, _: Sel, event: *mut 
     let flags = modifier_flags(event);
     let time = event_time_ms(event);
     match modifier_change(code, flags) {
-        Some(ModifierChange::Key { key_code, down }) => key(this, key_code, down, flags, time),
+        Some(ModifierChange::Key { key_code, down }) => {
+            if !mapped_key(this, key_code, down, flags) {
+                key(this, key_code, down, flags, time)
+            }
+        }
         Some(ModifierChange::CapsLockPressed) => {
             key(this, keycode::CAPS_LOCK, true, flags, time);
             key(this, keycode::CAPS_LOCK, false, flags, time);
@@ -875,6 +1168,7 @@ pub fn make(
         let _: () = msg_send![&*view, registerForDraggedTypes: types];
 
         let state = ViewState {
+            task_id,
             sink,
             pointer: PointerMapper::new(task_id),
             keys: KeyMapper::new(task_id),
@@ -884,6 +1178,8 @@ pub fn make(
             controls: Vec::new(),
             band_press: false,
             over_band: false,
+            // The window says when it becomes the key window.
+            lock: PointerLock::new(task_id, false),
         };
         VIEWS.with(|views| {
             views.borrow_mut().insert(
@@ -898,8 +1194,15 @@ pub fn make(
 /// Sets the task the view's input goes to. A window is made before the guest names its task's
 /// id in some flows, and a task can move to a new id when it is recreated.
 pub fn set_task(view: &AnyObject, task_id: i32) {
+    // A pointer held for the old task's capture is let go: the new task says its own.
+    let was_locked = with_state(view, |state| state.lock.locked()).unwrap_or(false);
+    if was_locked {
+        unsafe { super::pointer_lock::unlock() };
+    }
     with_state(view, |state| {
+        state.task_id = task_id;
         state.pointer = PointerMapper::new(task_id);
+        state.lock = PointerLock::new(task_id, state.lock.active());
         state.keys = KeyMapper::new(task_id);
         state.text = TextInputClient::new(task_id);
     });

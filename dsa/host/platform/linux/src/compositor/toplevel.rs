@@ -41,6 +41,9 @@ pub enum Reported {
     Focus(bool),
     /// The window was hidden, or shown again.
     Shown(bool),
+    /// The window keeps the size the compositor gives it (maximised or full screen), or
+    /// stopped keeping it.
+    Held(bool),
 }
 
 /// One task window.
@@ -204,10 +207,7 @@ impl Toplevel {
         let band = if height == 0 {
             CaptionBand::default()
         } else {
-            CaptionBand {
-                height,
-                ..CaptionLayout::new(0, height, self.dpi(), 0).band()
-            }
+            caption_band_at(self.dpi())
         };
         if self.caption_told == Some(band) {
             return None;
@@ -230,6 +230,10 @@ impl Toplevel {
         }
         if states.resizing && !before.resizing {
             reported.push(Reported::Dragging(true));
+        }
+        let held = |states: States| states.maximized || states.fullscreen;
+        if held(states) != held(before) {
+            reported.push(Reported::Held(held(states)));
         }
         if logical.0 > 0 && logical.1 > 0 {
             let size = self.to_pixels(logical);
@@ -272,6 +276,17 @@ impl Toplevel {
         let mut views = vec![self.shown];
         views.extend(self.proposed);
         window_size_of(frame, self.frame_scale, &views)
+    }
+}
+
+/// The title bar band a window with a title bar shows on an output of `dpi` (96 is scale 1), in
+/// its pixels: what [`Toplevel::caption_change`] reports for a window there, which the session
+/// tells the guest for each output before any window opens on it.
+pub fn caption_band_at(dpi: u32) -> CaptionBand {
+    let height = scaled(CAPTION_AT_100, dpi);
+    CaptionBand {
+        height,
+        ..CaptionLayout::new(0, height, dpi, 0).band()
     }
 }
 
@@ -464,6 +479,29 @@ mod tests {
             },
         );
         assert_eq!(window.caption_layout().resize_border, 0);
+    }
+
+    #[test]
+    fn fr4_a_maximized_or_full_screen_window_reports_that_it_keeps_its_size() {
+        let mut window = window();
+        let maximized = States {
+            maximized: true,
+            ..States::default()
+        };
+        assert_eq!(
+            window.configure((0, 0), maximized),
+            vec![Reported::Held(true)]
+        );
+        assert_eq!(window.configure((0, 0), maximized), vec![]);
+        let fullscreen = States {
+            fullscreen: true,
+            ..States::default()
+        };
+        assert_eq!(window.configure((0, 0), fullscreen), vec![]);
+        assert_eq!(
+            window.configure((0, 0), States::default()),
+            vec![Reported::Held(false)]
+        );
     }
 
     #[test]

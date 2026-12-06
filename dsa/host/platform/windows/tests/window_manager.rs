@@ -5,7 +5,7 @@ use dsa_host_core::ime::ImeEvent;
 use dsa_host_core::input::PointerEvent;
 use dsa_host_core::keys::KeyEvent;
 use dsa_host_core::tasks::TaskRequestError;
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -34,6 +34,8 @@ fn unique_id() -> u32 {
 struct MockAndroid {
     state: std::sync::Mutex<SessionState>,
     vm_id: std::sync::Mutex<Option<String>>,
+    /// Rung at each change, as a session rings the watches of its status.
+    changed: dsa_host_core::queue::Bells,
 }
 
 impl MockAndroid {
@@ -41,12 +43,14 @@ impl MockAndroid {
         MockAndroid {
             state: std::sync::Mutex::new(state),
             vm_id: std::sync::Mutex::new(vm_id),
+            changed: dsa_host_core::queue::Bells::default(),
         }
     }
 
     fn set(&self, state: SessionState, vm_id: Option<String>) {
         *self.state.lock().unwrap() = state;
         *self.vm_id.lock().unwrap() = vm_id;
+        self.changed.ring();
     }
 }
 
@@ -59,13 +63,18 @@ impl UserAndroid for MockAndroid {
     }
     fn start(&self) {
         *self.state.lock().unwrap() = SessionState::Active;
+        self.changed.ring();
     }
     fn stop(&self) {
         *self.state.lock().unwrap() = SessionState::Stopped;
         *self.vm_id.lock().unwrap() = None;
+        self.changed.ring();
     }
     fn vm_id(&self) -> Option<String> {
         self.vm_id.lock().unwrap().clone()
+    }
+    fn ring_on_status_change(&self, bell: &dsa_host_core::queue::Bell) {
+        self.changed.add(bell.clone());
     }
     fn pointer(&self, _: &PointerEvent) -> Result<(), TaskRequestError> {
         Err(TaskRequestError::Failed("no input here".into()))
@@ -76,9 +85,15 @@ impl UserAndroid for MockAndroid {
     fn ime(&self, _: &ImeEvent) -> Result<(), TaskRequestError> {
         Err(TaskRequestError::Failed("no input here".into()))
     }
+    fn captured(
+        &self,
+        _: &dsa_host_core::input::CaptureInput,
+    ) -> Result<(), dsa_host_core::tasks::TaskRequestError> {
+        Ok(())
+    }
     fn share_clipboard(&self, _: bool) {}
     fn host_clipboard(&self, _: String) {}
-    fn watch_clipboard(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<dsa_host_core::queue::Receiver<String>> {
         None
     }
 }
@@ -138,8 +153,8 @@ fn accepts_graphics_streams_while(state: SessionState) {
         Ok(Arc::clone(&android_for_service) as Arc<dyn UserAndroid>)
     }));
     let service = Arc::new(HostApiService::new(per_user, "test"));
-    let stop_service = Arc::new(AtomicBool::new(false));
-    let s_flag = Arc::clone(&stop_service);
+    let stop_service = dsa_transport::Stop::new();
+    let s_flag = stop_service.clone();
     thread::spawn(move || service.serve(Box::new(api_listener), s_flag));
 
     // In-memory pairs for command stream and process pipe.
@@ -154,7 +169,6 @@ fn accepts_graphics_streams_while(state: SessionState) {
 
     let renderer = Arc::new(FakeRenderer::new());
     let config = CompositorConfig {
-        status_poll_interval: Duration::from_millis(20),
         ..Default::default()
     };
 
@@ -192,8 +206,8 @@ fn accepts_graphics_streams_while(state: SessionState) {
         bind_pipe,
     );
 
-    let stop_compositor = Arc::new(AtomicBool::new(false));
-    let comp_flag = Arc::clone(&stop_compositor);
+    let stop_compositor = dsa_transport::Stop::new();
+    let comp_flag = stop_compositor.clone();
     let comp_thread = thread::spawn(move || compositor.run(comp_flag));
 
     // Connect to command stream.
@@ -220,8 +234,8 @@ fn accepts_graphics_streams_while(state: SessionState) {
     assert!(streams.contains(&GraphicsStreamKind::Command));
     assert!(streams.contains(&GraphicsStreamKind::ProcessPipe));
 
-    stop_compositor.store(true, Ordering::SeqCst);
-    stop_service.store(true, Ordering::SeqCst);
+    stop_compositor.stop();
+    stop_service.stop();
     let _ = comp_thread.join();
 }
 
@@ -239,8 +253,8 @@ fn fr3_compositor_reconnects_when_vm_restarts() {
         Ok(Arc::clone(&android_for_service) as Arc<dyn UserAndroid>)
     }));
     let service = Arc::new(HostApiService::new(per_user, "test"));
-    let stop_service = Arc::new(AtomicBool::new(false));
-    let s_flag = Arc::clone(&stop_service);
+    let stop_service = dsa_transport::Stop::new();
+    let s_flag = stop_service.clone();
     thread::spawn(move || service.serve(Box::new(api_listener), s_flag));
 
     // Listeners for VM1 and VM2.
@@ -264,7 +278,6 @@ fn fr3_compositor_reconnects_when_vm_restarts() {
 
     let renderer = Arc::new(FakeRenderer::new());
     let config = CompositorConfig {
-        status_poll_interval: Duration::from_millis(20),
         ..Default::default()
     };
 
@@ -315,8 +328,8 @@ fn fr3_compositor_reconnects_when_vm_restarts() {
         bind_pipe,
     );
 
-    let stop_compositor = Arc::new(AtomicBool::new(false));
-    let comp_flag = Arc::clone(&stop_compositor);
+    let stop_compositor = dsa_transport::Stop::new();
+    let comp_flag = stop_compositor.clone();
     let comp_thread = thread::spawn(move || compositor.run(comp_flag));
 
     // Initially stopped: verify no streams yet.
@@ -351,8 +364,8 @@ fn fr3_compositor_reconnects_when_vm_restarts() {
     thread::sleep(Duration::from_millis(100));
     assert_eq!(renderer.command_stream_count(), 2);
 
-    stop_compositor.store(true, Ordering::SeqCst);
-    stop_service.store(true, Ordering::SeqCst);
+    stop_compositor.stop();
+    stop_service.stop();
     let _ = comp_thread.join();
 }
 
@@ -372,7 +385,9 @@ fn pr1_compositor_accepts_stream_over_hvsocket_loopback() {
 
     let server_thread = thread::spawn(move || {
         let mut listener = listener;
-        let conn = listener.accept(WAIT).expect("accept loopback hvsocket");
+        let conn = listener
+            .accept(Some(WAIT))
+            .expect("accept loopback hvsocket");
         r_clone
             .serve_stream(GraphicsStreamKind::Command, conn)
             .expect("serve stream");
@@ -422,35 +437,17 @@ fn fr3_compositor_logs_to_user_local_appdata_folder() {
 
 #[test]
 fn pr3_compositor_serves_a_gfxstream_client() {
-    let dll_path = match std::env::var("GFXSTREAM_BACKEND_PATH") {
-        Ok(path) if !path.is_empty() => std::path::PathBuf::from(path),
-        _ => {
-            eprintln!(
-                "skipping pr3_compositor_serves_a_gfxstream_client: GFXSTREAM_BACKEND_PATH not set"
-            );
-            return;
-        }
-    };
-
-    if !dll_path.exists() {
-        eprintln!(
-            "skipping pr3_compositor_serves_a_gfxstream_client: library not found at {}",
-            dll_path.display()
-        );
+    let Some(adapter) = test_renderer() else {
         return;
-    }
-
-    let adapter = Arc::new(GfxstreamAdapter::new(Some(dll_path)));
-    assert!(
-        adapter.is_available(),
-        "adapter should load native backend from GFXSTREAM_BACKEND_PATH"
-    );
+    };
 
     // 1. Command stream: initialize renderControl and create color buffer.
     let (mut cmd_server, mut cmd_client) = memory::pair();
     let cmd_adapter = Arc::clone(&adapter);
     let cmd_server_thread = thread::spawn(move || {
-        let conn = cmd_server.accept(WAIT).expect("accept command stream");
+        let conn = cmd_server
+            .accept(Some(WAIT))
+            .expect("accept command stream");
         cmd_adapter
             .serve_stream(GraphicsStreamKind::Command, conn)
             .expect("serve command stream");
@@ -517,7 +514,7 @@ fn pr3_compositor_serves_a_gfxstream_client() {
     let (mut pipe_server, mut pipe_client) = memory::pair();
     let pipe_adapter = Arc::clone(&adapter);
     let pipe_server_thread = thread::spawn(move || {
-        let conn = pipe_server.accept(WAIT).expect("accept process pipe");
+        let conn = pipe_server.accept(Some(WAIT)).expect("accept process pipe");
         pipe_adapter
             .serve_stream(GraphicsStreamKind::ProcessPipe, conn)
             .expect("serve process pipe");
@@ -785,26 +782,16 @@ fn read_memory_requirements(wire: &mut GfxstreamWire) -> (u64, u64, u32) {
 
 #[test]
 fn nfr5_unknown_vulkan_image_is_rejected_without_reaching_the_driver() {
-    let dll_path = match std::env::var("GFXSTREAM_BACKEND_PATH") {
-        Ok(path) if !path.is_empty() => std::path::PathBuf::from(path),
-        _ => {
-            eprintln!("skipping: GFXSTREAM_BACKEND_PATH not set");
-            return;
-        }
-    };
-    if !dll_path.exists() {
-        eprintln!("skipping: library not found at {}", dll_path.display());
+    let Some(adapter) = test_renderer() else {
         return;
-    }
-    let adapter = Arc::new(GfxstreamAdapter::new(Some(dll_path)));
-    assert!(adapter.is_available(), "the host renderer loads");
+    };
 
     // The guest process the commands belong to, as its process pipe announces it. The pipe
     // stays open for the whole test: closing it ends the process on the host.
     let (mut pipe_server, mut pipe_client) = memory::pair();
     let pipe_adapter = Arc::clone(&adapter);
     let pipe_thread = thread::spawn(move || {
-        let conn = pipe_server.accept(WAIT).expect("accept process pipe");
+        let conn = pipe_server.accept(Some(WAIT)).expect("accept process pipe");
         pipe_adapter
             .serve_stream(GraphicsStreamKind::ProcessPipe, conn)
             .expect("serve process pipe");
@@ -821,7 +808,9 @@ fn nfr5_unknown_vulkan_image_is_rejected_without_reaching_the_driver() {
     let (mut cmd_server, mut cmd_client) = memory::pair();
     let cmd_adapter = Arc::clone(&adapter);
     let cmd_thread = thread::spawn(move || {
-        let conn = cmd_server.accept(WAIT).expect("accept command stream");
+        let conn = cmd_server
+            .accept(Some(WAIT))
+            .expect("accept command stream");
         cmd_adapter
             .serve_stream(GraphicsStreamKind::Command, conn)
             .expect("serve command stream");
@@ -949,23 +938,24 @@ fn nfr5_unknown_vulkan_image_is_rejected_without_reaching_the_driver() {
     pipe_thread.join().expect("process pipe ends");
 }
 
-/// The renderer for the NFR-5 renderer tests, or `None` (the test is skipped) when
-/// `GFXSTREAM_BACKEND_PATH` does not name one.
+/// The renderer for the renderer tests, started, or `None` (the test is skipped) when
+/// gfxstream is not linked into this test program (the `gfxstream` feature, with
+/// `DSA_GFX_BACKEND_DIR` naming the renderer's static library).
+#[cfg(feature = "gfxstream")]
 fn test_renderer() -> Option<Arc<GfxstreamAdapter>> {
-    let dll_path = match std::env::var("GFXSTREAM_BACKEND_PATH") {
-        Ok(path) if !path.is_empty() => std::path::PathBuf::from(path),
-        _ => {
-            eprintln!("skipping: GFXSTREAM_BACKEND_PATH not set");
-            return None;
-        }
-    };
-    if !dll_path.exists() {
-        eprintln!("skipping: library not found at {}", dll_path.display());
-        return None;
-    }
-    let adapter = Arc::new(GfxstreamAdapter::new(Some(dll_path)));
-    assert!(adapter.is_available(), "the host renderer loads");
+    let adapter = Arc::new(GfxstreamAdapter::new(dsa_gfx_sys::linked!()));
+    assert!(
+        adapter.is_available(),
+        "the host renderer starts: {:?}",
+        adapter.notes()
+    );
     Some(adapter)
+}
+
+#[cfg(not(feature = "gfxstream"))]
+fn test_renderer() -> Option<Arc<GfxstreamAdapter>> {
+    eprintln!("skipping: gfxstream is not linked into this test (the gfxstream feature)");
+    None
 }
 
 /// One guest process on `adapter`: its process pipe, which stays open (closing it ends the
@@ -981,7 +971,7 @@ impl GuestProcess {
         let (mut pipe_server, mut pipe_client) = memory::pair();
         let pipe_adapter = Arc::clone(adapter);
         let thread = thread::spawn(move || {
-            let conn = pipe_server.accept(WAIT).expect("accept process pipe");
+            let conn = pipe_server.accept(Some(WAIT)).expect("accept process pipe");
             pipe_adapter
                 .serve_stream(GraphicsStreamKind::ProcessPipe, conn)
                 .expect("serve process pipe");
@@ -1002,7 +992,9 @@ impl GuestProcess {
         let (mut cmd_server, mut cmd_client) = memory::pair();
         let cmd_adapter = Arc::clone(adapter);
         let thread = thread::spawn(move || {
-            let conn = cmd_server.accept(WAIT).expect("accept command stream");
+            let conn = cmd_server
+                .accept(Some(WAIT))
+                .expect("accept command stream");
             cmd_adapter
                 .serve_stream(GraphicsStreamKind::Command, conn)
                 .expect("serve command stream");

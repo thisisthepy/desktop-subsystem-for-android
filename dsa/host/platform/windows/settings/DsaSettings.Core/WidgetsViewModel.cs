@@ -90,7 +90,7 @@ public sealed class WidgetAppRow : ObservableObject
     private void Apply(bool expanded, int shown)
     {
         _expanded = expanded;
-        _shown = Math.Clamp(shown, 0, _all.Count);
+        _shown = Math.Min(Math.Max(shown, 0), _all.Count);
         // One list for as long as the page shows the same cards, so the grid is not drawn anew
         // each time something else about the app changes.
         _cards = _expanded ? _all.Take(_shown).ToList() : Array.Empty<WidgetCard>();
@@ -249,6 +249,25 @@ public sealed class WidgetsViewModel : ObservableObject
     public bool HasError => _error is not null;
     public string Message => _message ?? "";
     public bool HasMessage => _message is not null;
+
+    private int _stackWith;
+
+    /// <summary>The widget whose stack the next widget placed joins, when a widget's Create
+    /// widget stack opened this page as the widget picker; 0 for none. The page says so until a
+    /// widget joins or the user cancels.</summary>
+    public int StackWith
+    {
+        get => _stackWith;
+        set
+        {
+            _stackWith = value > 0 ? value : 0;
+            Changed(nameof(StackWith));
+            Changed(nameof(IsPickingForStack));
+        }
+    }
+
+    /// <summary>Whether the page is the picker of a widget for a widget stack.</summary>
+    public bool IsPickingForStack => _stackWith > 0;
     public bool Loaded => _placed is not null;
     public bool HasNoOffers => _placed is not null && _apps.Count == 0;
     public bool HasNoPlaced => _placed is { Count: 0 };
@@ -461,11 +480,17 @@ public sealed class WidgetsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Places a widget of <paramref name="provider"/> on the desktop.</summary>
+    /// <summary>Places a widget of <paramref name="provider"/> on the desktop: in the widget
+    /// stack of <see cref="StackWith"/> while the page is that stack's picker, which it then is
+    /// no longer. A widget the stack refuses leaves the page the picker, so another can be
+    /// chosen.</summary>
     public Task AddAsync(string provider) => Run(async () =>
     {
-        var placed = await _service.AddWidgetAsync(provider).ConfigureAwait(true);
-        return string.Format(CultureInfo.CurrentCulture, _text.Get("Widgets_Placed"),
+        var stackWith = _stackWith;
+        var placed = await _service.AddWidgetAsync(provider, stackWith).ConfigureAwait(true);
+        _stackWith = 0;
+        return string.Format(CultureInfo.CurrentCulture,
+            _text.Get(stackWith > 0 ? "Widgets_AddedToStack" : "Widgets_Placed"),
             placed.Label.Length > 0 ? placed.Label : placed.Provider);
     });
 
@@ -527,13 +552,14 @@ public sealed class WidgetsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Watches the placed widgets until <paramref name="cancel"/> stops it, watching
-    /// again after <paramref name="retry"/> whenever the watch ends, as it does when Android
-    /// stops.</summary>
-    public async Task WatchAsync(TimeSpan retry, CancellationToken cancel)
+    /// <summary>Watches the placed widgets until <paramref name="cancel"/> stops it. When the
+    /// watch ends, as it does when Android stops or the service restarts, it watches again once
+    /// <paramref name="turns"/> says a status, not on a timer.</summary>
+    public async Task WatchAsync(StatusTurns turns, CancellationToken cancel)
     {
         while (!cancel.IsCancellationRequested)
         {
+            var seen = turns.Count;
             try
             {
                 await WatchOnceAsync(cancel).ConfigureAwait(true);
@@ -549,7 +575,7 @@ public sealed class WidgetsViewModel : ObservableObject
             }
             try
             {
-                await Task.Delay(retry, cancel).ConfigureAwait(true);
+                await turns.AfterAsync(seen, cancel).ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {

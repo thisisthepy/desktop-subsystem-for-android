@@ -523,8 +523,9 @@ fn fr7_a_program_that_ran_without_its_icon_takes_it_when_its_window_host_ends() 
     launcher.ended("com.example.clock", Some(&clock()));
     // Still the window host's own icon, with all its sizes.
     assert!(resource(&program, RT_ICON, 2, 0).is_some());
+    // The process ends, letting the file go, and the window manager hears of its end.
     drop(held);
-    launcher.tick();
+    launcher.exited("com.example.clock");
     assert_eq!(resource(&program, RT_ICON, 1, 0), Some(png()));
     assert_eq!(resource(&program, RT_ICON, 2, 0), None);
 }
@@ -608,6 +609,73 @@ fn fr7_a_program_of_an_older_window_host_is_made_again_at_start_with_its_name_an
     let again = refresh_all(Path::new(TEMPLATE), &dir).unwrap();
     assert_eq!(again.current, 1);
     assert!(again.remade.is_empty(), "{again:?}");
+}
+
+#[test]
+fn fr22_a_window_host_update_followed_by_the_installed_list_keeps_the_caption_icon() {
+    let dir = fresh_dir("list-after-update");
+    let template = Path::new(TEMPLATE);
+    let program = clock_made_from_both(&dir);
+    made_from_an_older_window_host(&dir, "com.example.clock");
+    // The list of installed apps comes before the window manager made the program again: it
+    // draws the same icon smaller, and has no title bar's icon.
+    let (same, note) = ensure_installed(template, &dir, &listed_clock(other_png(), 1)).unwrap();
+    assert_eq!(same, program);
+    assert!(note.is_none(), "{note:?}");
+    // Made from the installed window host, with the icons the window's description drew.
+    let after = note_of(&dir, "com.example.clock");
+    assert_eq!(after["template"], template_stamp(template).unwrap());
+    assert_eq!(after["source"], "window");
+    assert_ne!(after["caption_icon"], "");
+    assert_eq!(resource(&program, RT_ICON, 1, 0), Some(png()));
+    assert_eq!(
+        resource(&program, RT_RCDATA, CAPTION_ICON_ID, 0),
+        Some(png())
+    );
+}
+
+#[test]
+fn fr22_a_changed_app_icon_replaces_both_icons_of_the_program() {
+    let dir = fresh_dir("list-new-icon");
+    let template = Path::new(TEMPLATE);
+    let program = clock_made_from_both(&dir);
+    made_from_an_older_window_host(&dir, "com.example.clock");
+    // The app was updated with a new icon while DSA was updated too.
+    ensure_installed(template, &dir, &listed_clock(other_png(), 2)).unwrap();
+    assert_eq!(resource(&program, RT_ICON, 1, 0), Some(other_png()));
+    assert_eq!(resource(&program, RT_RCDATA, CAPTION_ICON_ID, 0), None);
+    assert_eq!(note_of(&dir, "com.example.clock")["caption_icon"], "");
+}
+
+#[test]
+fn fr22_a_program_that_lost_its_caption_icon_takes_it_from_the_next_window() {
+    // An earlier release made the program again from the list, without the title bar's icon.
+    let dir = fresh_dir("recover-caption");
+    let template = Path::new(TEMPLATE);
+    let (program, _) = ensure_installed(template, &dir, &listed_clock(png(), 1)).unwrap();
+    made_from_an_older_window_host(&dir, "com.example.clock");
+    // DSA is updated again: the window manager carries over what the program holds, and the
+    // list leaves it as it is.
+    refresh_all(template, &dir).unwrap();
+    ensure_installed(template, &dir, &listed_clock(png(), 1)).unwrap();
+    assert_eq!(resource(&program, RT_RCDATA, CAPTION_ICON_ID, 0), None);
+    // The first description the agent sends for the app brings the foreground back.
+    let window = AppInfo {
+        icon_png: other_png(),
+        caption_icon_png: png(),
+        ..clock()
+    };
+    ensure(template, &dir, "com.example.clock", Some(&window)).unwrap();
+    assert_eq!(
+        resource(&program, RT_RCDATA, CAPTION_ICON_ID, 0),
+        Some(png())
+    );
+    // And the next list keeps it.
+    ensure_installed(template, &dir, &listed_clock(png(), 1)).unwrap();
+    assert_eq!(
+        resource(&program, RT_RCDATA, CAPTION_ICON_ID, 0),
+        Some(png())
+    );
 }
 
 #[test]
@@ -827,7 +895,9 @@ fn fr3_an_apps_window_program_shows_a_frame_made_in_another_process() {
         .spawn()
         .unwrap();
 
-    let (mut connection, _) = listener.accept(WAIT).expect("the window host connects");
+    let (mut connection, _) = listener
+        .accept(Some(WAIT))
+        .expect("the window host connects");
     let attach = accept_window_host(&mut *connection, "test", WAIT).unwrap();
     assert_eq!(attach.package_name, "com.example.clock");
     assert_eq!(attach.process_id, child.id());

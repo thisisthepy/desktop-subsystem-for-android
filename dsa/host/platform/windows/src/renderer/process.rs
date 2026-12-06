@@ -1,11 +1,11 @@
 //! `dsa-gfx.exe`: the graphics renderer process on Windows.
 //!
-//! It dials the window manager that started it (`--window-manager <pipe>`), loads
-//! `gfxstream_backend.dll` on the GPU the window manager's `Start` asks for, and serves the
-//! guest's graphics streams on the Hyper-V sockets of the VM the window manager names. Each
-//! display's frame is copied on the GPU into the texture the window manager hands over (its
-//! NT handle duplicated into this process), and the window manager is told once the copy is
-//! done.
+//! It dials the window manager that started it (`--window-manager <pipe>`), starts the
+//! gfxstream renderer linked into it on the GPU the window manager's `Start` asks for, and
+//! serves the guest's graphics streams on the Hyper-V sockets of the VM the window manager
+//! names. Each display's frame is copied on the GPU into the texture the window manager hands
+//! over (its NT handle duplicated into this process), and the window manager is told once the
+//! copy is done.
 //!
 //! A window manager that stops the renderer, or says the VM it served is gone, ends it at once.
 //! One that ends without a word (it crashed, or was ended from outside) leaves it waiting on
@@ -317,7 +317,7 @@ fn serve_port(
         .spawn(move || {
             let mut reported = false;
             loop {
-                match listener.accept(Duration::from_millis(200)) {
+                match listener.accept(None) {
                     Ok(connection) => {
                         reported = false;
                         let renderer = Arc::clone(&renderer);
@@ -330,7 +330,6 @@ fn serve_port(
                                 }
                             });
                     }
-                    Err(TransportError::Timeout) => {}
                     Err(error) => {
                         if !reported {
                             link.note(&format!(
@@ -339,6 +338,11 @@ fn serve_port(
                             ));
                             reported = true;
                         }
+                        // A listener that reports itself closed takes nothing more; any other
+                        // failure is tried again a moment later.
+                        if error == TransportError::Closed {
+                            return;
+                        }
                         thread::sleep(Duration::from_millis(500));
                     }
                 }
@@ -346,9 +350,11 @@ fn serve_port(
         });
 }
 
-/// Runs the renderer for the window manager `args` names. Never returns: the process ends
-/// when its window manager does.
-pub fn run(args: &[String]) -> ! {
+/// Runs the renderer for the window manager `args` names, with `renderer` the gfxstream
+/// renderer linked into this program (`dsa_gfx_sys::linked!`); a program built without it passes
+/// `None`, and its task windows show no frames. Never returns: the process ends when its window
+/// manager does.
+pub fn run(args: &[String], renderer: Option<&'static dsa_gfx_sys::EntryPoints>) -> ! {
     let Some(pipe) = address_from(args) else {
         eprintln!(
             "dsa-gfx is the graphics renderer of Desktop Subsystem for Android; the window \
@@ -431,17 +437,16 @@ pub fn run(args: &[String]) -> ! {
         link.note(&line);
     }
     let request = plan.request.clone().unwrap_or_else(|| request_of(&start));
-    // `GFXSTREAM_BACKEND_PATH` names another backend library, as the renderer's tests do;
-    // otherwise it is the one installed beside this program.
-    let backend = std::env::var_os("GFXSTREAM_BACKEND_PATH")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_file());
-    let adapter = Arc::new(if plan.outcome == DriverOutcome::None {
+    let adapter = Arc::new(match renderer {
         // Nothing to run on: gfxstream would only fail, or settle on a device that cannot
         // take the windows' textures.
-        GfxstreamAdapter::without_backend(plan.reason.clone())
-    } else {
-        GfxstreamAdapter::on_gpu_with(backend, &request, &plan.features)
+        _ if plan.outcome == DriverOutcome::None => {
+            GfxstreamAdapter::without_backend(plan.reason.clone())
+        }
+        Some(renderer) => GfxstreamAdapter::on_gpu_with(renderer, &request, &plan.features),
+        None => GfxstreamAdapter::without_backend(
+            "this dsa-gfx was built without the gfxstream renderer".into(),
+        ),
     });
     if let Some(line) = modules.note("gfxstream started on its device", loaded_modules()) {
         link.note(&line);
@@ -515,6 +520,7 @@ pub fn run(args: &[String]) -> ! {
     if let Err(why) = follow_device_state(
         Arc::clone(&link),
         Box::new(move || (watched.device_losses(), watched.device_generation())),
+        |changed| adapter.on_device_state(changed),
     ) {
         link.note(&format!(
             "the renderer's device state cannot be followed, so the window manager learns of \
@@ -532,7 +538,7 @@ pub fn run(args: &[String]) -> ! {
         memory_by_owner(&adapter, &sink, &memory(&adapter))
     ));
 
-    let vm: VmIdSlot = Arc::default();
+    let vm = VmIdSlot::default();
     let mut served = ServedVm::new();
     for (kind, port) in [
         (GraphicsStreamKind::Command, start.command_port),
@@ -540,7 +546,7 @@ pub fn run(args: &[String]) -> ! {
     ] {
         serve_port(
             Arc::clone(&adapter),
-            Arc::clone(&vm),
+            vm.clone(),
             kind,
             port,
             Arc::clone(&link),
@@ -603,7 +609,7 @@ fn wait_to_be_taken_over(
         if left.is_zero() {
             return None;
         }
-        let mut connection = match listener.accept(left.min(Duration::from_millis(500))) {
+        let mut connection = match listener.accept(Some(left)) {
             Ok((connection, _)) => connection,
             Err(TransportError::Timeout) => continue,
             Err(_) => return None,
@@ -691,7 +697,7 @@ fn serve_window_manager(
                         }
                     }
                 };
-                *vm.lock().unwrap_or_else(|e| e.into_inner()) = id;
+                vm.set(id);
             }
             Body::ForgetDisplay(forget) => {
                 DisplayPresenter::forget_display(&**adapter, forget.display_id);

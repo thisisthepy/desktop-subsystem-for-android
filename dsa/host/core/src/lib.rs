@@ -49,8 +49,11 @@
 //! - [`print`]: the documents apps in the guest print, which the host prints.
 //! - [`video`]: the guest's video, decoded on the host's hardware decoder.
 //! - [`video_keyframe`]: where a video stream may start decoding (its key frames).
-//! - [`sensors`]: the host's motion and light sensors, read by the guest's sensors HAL.
+//! - [`sensors`]: the host's motion, light and environment sensors, read by the guest's
+//!   sensors HAL.
 //! - [`camera`]: the host's cameras, used by the apps in the guest.
+//! - [`bluetooth`]: the host's Bluetooth, lent to the apps in the guest through the guest's
+//!   Bluetooth HAL while they use it.
 //! - [`ime`]: text input through the host's input method in a task's window.
 //! - [`file_share`]: the user's host folders in the guest's shared storage, and the guest's
 //!   shared storage on the host.
@@ -82,10 +85,13 @@
 //! - [`ui_language`]: the fourteen languages DSA's own user interface is shown in, and how the
 //!   system's display language picks one.
 //! - [`ui_text`]: the words the host shows itself, kept with the policy they belong to.
+//! - [`vsock_ports`]: every vsock port of the guest's VM, and whether the service, the user's
+//!   session or the guest listens on it and dials it.
 
 pub mod accessibility;
 pub mod adb_bridge;
 pub mod adb_discovery;
+pub mod adb_keys;
 pub mod addon_disk;
 pub mod alt_stores;
 pub mod android_presence;
@@ -99,7 +105,9 @@ pub mod arm_translation;
 pub mod audio;
 pub mod background;
 pub mod backup;
+pub mod bluetooth;
 pub mod boot;
+pub mod boot_files;
 pub mod boot_signs;
 pub mod bootconfig;
 pub mod boundaries;
@@ -123,6 +131,7 @@ pub mod file_share;
 pub mod file_write;
 pub mod files;
 pub mod files_door;
+pub mod flyout;
 pub mod follower;
 pub mod gamepads;
 pub mod games;
@@ -153,6 +162,11 @@ pub mod ime;
 pub mod input;
 pub mod input_relay;
 pub mod input_trace;
+pub mod install_policy;
+pub mod key_map;
+pub mod key_map_follow;
+pub mod key_map_overlay;
+pub mod key_map_windows;
 pub mod keymint_root;
 pub mod keys;
 pub mod language;
@@ -163,14 +177,19 @@ pub mod log_file;
 pub mod memory;
 pub mod native_abi;
 pub mod notifications;
+pub mod org_policy;
+pub mod owner_proof;
 pub mod passkeys;
 pub mod percent;
 pub mod pin_questions;
 pub mod png;
+pub mod pointer_lock;
 pub mod power;
 pub mod power_hints;
 pub mod print;
 pub mod print_follower;
+pub mod print_region;
+pub mod queue;
 pub mod render_gpu;
 pub mod renderer;
 pub mod resize_trace;
@@ -184,6 +203,7 @@ pub mod settings;
 pub mod share;
 pub mod start_button;
 pub mod start_failure;
+pub mod still_frames;
 pub mod system_settings;
 pub mod tasks;
 pub mod text_edit;
@@ -191,6 +211,7 @@ pub mod touch_gestures;
 pub mod ui_language;
 pub mod ui_text;
 pub mod update;
+pub mod verified_boot;
 pub mod vhdx;
 pub mod video;
 pub mod video_keyframe;
@@ -198,7 +219,9 @@ pub mod video_layout;
 pub mod video_restore;
 pub mod video_slots;
 pub mod virtualization_fix;
+pub mod vsock_ports;
 pub mod widevine;
+pub mod widget_stacks;
 pub mod widget_windows;
 pub mod widgets;
 pub mod window_manager;

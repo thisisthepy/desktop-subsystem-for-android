@@ -12,6 +12,11 @@
 //! A transport never panics on what the peer sends. A malformed or oversized frame is an
 //! error on that connection, reported to the caller, so a bad guest cannot take the host
 //! down.
+//!
+//! A thread that serves a listener or a connection waits with no time limit and wakes only
+//! for something that arrived. It is ended from outside through the listener's or the
+//! connection's [`Closer`], usually gathered in a [`Stop`], never by waking it on a timer to
+//! look at a flag.
 
 use std::fmt;
 use std::io;
@@ -19,7 +24,10 @@ use std::time::Duration;
 
 pub mod local;
 pub mod memory;
+pub mod stop;
 pub mod stream;
+
+pub use stop::{Closer, Stop, StopRegistration};
 
 #[cfg(feature = "conformance")]
 pub mod conformance;
@@ -97,6 +105,16 @@ pub trait Connection: Send {
     /// received is kept and completed by a later call.
     fn recv(&mut self, timeout: Option<Duration>) -> Result<Vec<u8>, TransportError>;
 
+    /// Receives what has come into `buffer`, waiting with no time limit until at least one
+    /// byte has, and returns how many bytes it wrote there. Only a transport that carries raw
+    /// bytes rather than frames has it: a caller that reads a byte stream into its own buffer
+    /// then needs no allocation and no second copy for each read. `None` when the transport
+    /// has no such read; the caller uses [`Connection::recv`] instead.
+    fn recv_into(&mut self, buffer: &mut [u8]) -> Option<Result<usize, TransportError>> {
+        let _ = buffer;
+        None
+    }
+
     /// Closes the connection. The peer's next `recv` reports [`TransportError::Closed`].
     /// Dropping a connection closes it too.
     fn close(&mut self);
@@ -106,6 +124,11 @@ pub trait Connection: Send {
     fn try_clone_sender(&self) -> Option<Box<dyn FrameSender>> {
         None
     }
+
+    /// A handle that closes this connection from another thread, as [`Connection::close`]
+    /// does: a `recv` waiting now returns [`TransportError::Closed`] at once, and so does
+    /// every later one. An error when the platform cannot make one (out of handles).
+    fn closer(&self) -> Result<Closer, TransportError>;
 }
 
 /// The sending half of a [`Connection`], from [`Connection::try_clone_sender`].
@@ -116,8 +139,14 @@ pub trait FrameSender: Send {
 
 /// The accepting side: where the host waits for the guest to connect.
 pub trait Listener: Send {
-    /// Waits at most `timeout` for the next connection.
-    fn accept(&mut self, timeout: Duration) -> Result<Box<dyn Connection>, TransportError>;
+    /// Waits at most `timeout` for the next connection (with no limit when `None`). The
+    /// thread sleeps until a connection comes, the time passes or the listener's [`Closer`]
+    /// is used; nothing wakes it in between.
+    fn accept(&mut self, timeout: Option<Duration>) -> Result<Box<dyn Connection>, TransportError>;
+
+    /// A handle that ends this listener from another thread: the `accept` waiting now
+    /// returns [`TransportError::Closed`] at once, and so does every later one.
+    fn closer(&self) -> Closer;
 }
 
 /// The dialling side.

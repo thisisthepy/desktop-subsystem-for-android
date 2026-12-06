@@ -7,13 +7,23 @@ and the .NET SDK, build tools that are not shipped with DSA.
 ```
 dotnet tool install --global wix --version 5.0.2
 pwsh dsa/host/platform/windows/installer/build.ps1 -Version 0.1.0 -Kernel bzImage `
-    -GfxstreamBackend gfxstream_backend.dll `
+    -GfxstreamBackend .scratch/build-host/dist/lib `
     -ListUrl https://.../images.json -TrustedKey <public key> -AndroidMajor 17 `
     -ProgramListUrl https://.../program-stable.json `
     -PrereleaseProgramListUrl https://.../program-prerelease.json -Channel prerelease
 ```
 
 The results land in `dsa/target/installer/`.
+
+The package also installs DSA's Group Policy templates, `policy/dsa.admx` and a `dsa.adml`
+for each of the 14 interface languages, into `%WINDIR%\PolicyDefinitions`, where the Local
+Group Policy Editor finds them under Administrative Templates, Desktop Subsystem for Android.
+A domain's administrator copies the same files to the central store. Each policy writes a
+value under `HKLM\Software\Policies\Desktop Subsystem for Android`, which the service follows
+at once: which apps can be installed (open, no-sideload or allowlist, and the allowed signing
+certificates), root elevation and its approval mode, developer mode and adb, the alternative
+stores and microG, and Google Play. A value set there wins over what users choose, and the
+settings app shows it as managed by the organization.
 
 `-PlaceholderKernel` builds a test package instead, which only checks the installer: its
 kernel and graphics library are empty stand-ins. It cannot be taken for the real one. Its
@@ -61,13 +71,29 @@ copies only `setup.exe` itself, because the package is embedded in it.)
   `dsa/guest/image/make-image.py`, and the image's version comes from its `image.json`.
   Without an image the service downloads the newest supported one from `-ListUrl`.
 - Installs DSA Settings, the settings app, in `C:\Program Files\DSA\settings\` with a
-  Start menu shortcut named "DSA Settings". It is a self-contained WPF app with WPF UI's Windows 11 style controls
-  (built from `dsa/host/platform/windows/settings/`), so it carries the .NET runtime and
-  needs nothing installed first. It changes settings only through the service,
+  Start menu shortcut named "DSA Settings". It is a WPF app with WPF UI's Windows 11 style
+  controls (built from `dsa/host/platform/windows/settings/`) for the .NET Framework 4.8 that
+  every Windows 10 and 11 has, so it carries no runtime and needs nothing installed first. It
+  is one executable, with its libraries merged in, and the installer makes its native image
+  with the .NET Framework's NGen after copying it (and removes the image on uninstall), so it
+  does not compile itself each time it starts. It changes settings only through the service,
   which keeps them in `C:\ProgramData\DSA\settings` (`settings_dir` in the configuration).
 - Installs the APK Installer (`DsaApkInstaller.exe`) beside it, in the same folder and on the
   same runtime, without a Start menu shortcut. `.apk` files open in it, and Open with lists it
   as "APK Installer".
+- The arm64 package builds both apps as ARM64 programs, so they run as ARM64 processes. Only
+  .NET Framework 4.8.1 has the ARM64 runtime they need. Windows 11 22H2 and later have it;
+  Windows 11 21H2 (build 22000) on ARM64 has only 4.8. On an ARM64 PC whose
+  `HKLM\SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full` `Release` value (in the native
+  64-bit view) is missing or below 533320, the arm64 `setup.exe` stops before it detects,
+  plans or changes anything. Its screen says that .NET Framework 4.8.1 is needed and that
+  Windows Update or Microsoft's download page
+  (https://dotnet.microsoft.com/download/dotnet-framework/net481, a link on the screen) has
+  it, and offers only Close. `/quiet` and `/passive` show nothing, write the reason to the log
+  and end with 1603. The arm64 MSI run directly stops the same way, with a launch condition
+  (`Installed OR NETFX4RELEASE >= "#533320"`), so it still repairs and removes an installed
+  DSA. Setup does not install .NET Framework itself, and uninstalling (`/uninstall`) is never
+  stopped. The x64 package runs on 4.8 and has no such check.
 - Puts the licence bundle and master notice in `C:\Program Files\DSA\licenses\` and
   `C:\Program Files\DSA\NOTICE.txt`.
 - Keeps the image in `image.cab` beside the MSI, because an MSI holds at most 2 GB.
@@ -85,6 +111,13 @@ copies only `setup.exe` itself, because the package is embedded in it.)
   product to Windows Installer, so it replaces the one before it rather than repairing it.
   `msiexec /i dsa-<version>.msi REINSTALL=ALL REINSTALLMODE=vamus` does the same for a newer
   build, and repairs the build that is installed when it is the same package.
+- Registers nothing for the VMs' Hyper-V sockets under
+  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`.
+  The service writes who may use each port into each VM's own document instead, for that
+  VM's user alone. Earlier versions registered their ports there for every user of the
+  computer, so every installation, upgrade, repair and uninstall removes those keys. It
+  removes only DSA's service IDs whose `ElementName` is still the one DSA wrote, so another
+  program's key for the same port stays; a key already gone is not an error.
 - Removes the images, the settings and each user's files only on a real uninstall. A repair
   (`msiexec /fa`, or Repair in Installed apps), a reinstall, a change and an upgrade keep
   them.
@@ -137,6 +170,8 @@ release supports, and x64), and the same footer, with the buttons on the right.
 - **Restart**: when Windows needs a restart to finish, the last screen says so and offers
   Restart.
 - **Help**: `setup.exe /?` lists the command line.
+- **.NET Framework 4.8.1 is needed**: the arm64 `setup.exe` on an ARM64 PC without it, before
+  anything else (see above). A link opens Microsoft's download page; Close is the only button.
 
 The command line works without the screens: `/quiet` shows nothing and `/passive` shows
 only progress; `/install`, `/repair`, `/uninstall` and `/layout [folder]` choose what to
