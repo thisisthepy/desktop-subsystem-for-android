@@ -1107,7 +1107,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>刷新</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>将 Android 应用提供的小部件放到桌面上。打开此页面时，Android 会启动。
+    <value>将 Android 应用提供的小部件放到桌面上。
 • 每个小部件都有自己的窗口，位于其他窗口下方。
 • 长按小部件即可编辑：拖动它可以移动，拖动其控点可以调整大小。
 • 右键单击小部件，可以使用其设置、大小和“删除”。</value>
@@ -1117,6 +1117,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>完成</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android 未运行</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>在“常规”页面启动 Android 以查看和管理小部件。</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>桌面上的小部件</value>
@@ -1625,7 +1631,7 @@ Android 的设置会显示设备名称和芯片。型号名称只显示在这里
     <value>刷新</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>此电脑上安装的 Android 应用。打开此页面时，Android 会启动。
+    <value>此电脑上安装的 Android 应用。
 可以打开应用，在“应用信息”中更改其权限、存储和通知，或卸载你安装的应用。
 它们也列在 Windows 设置的“应用 &gt; 已安装的应用”下。</value>
   </data>
@@ -1634,6 +1640,12 @@ Android 的设置会显示设备名称和芯片。型号名称只显示在这里
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>完成</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android 未运行</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>在“常规”页面启动 Android 以查看和管理已安装的应用。</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>管理应用</value>

@@ -485,6 +485,13 @@ public struct PlacedWidget: Equatable, Sendable {
 public struct WidgetList: Equatable, Sendable {
     public var offers: [WidgetOffer]
     public var placed: [PlacedWidget]
+    public var running: Bool = true
+
+    public init(offers: [WidgetOffer], placed: [PlacedWidget], running: Bool = true) {
+        self.offers = offers
+        self.placed = placed
+        self.running = running
+    }
 }
 
 /// A change to the placed widgets, as `dsa widgets watch` reports it.

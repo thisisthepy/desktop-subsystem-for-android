@@ -1107,7 +1107,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>最新の情報に更新</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Android アプリが提供するウィジェットをデスクトップに配置します。このページを開くと Android が開始します。
+    <value>Android アプリが提供するウィジェットをデスクトップに配置します。
 • ウィジェットはそれぞれ専用のウィンドウになり、ほかのウィンドウの下に表示されます。
 • ウィジェットを長押しすると編集できます。ドラッグで移動し、ハンドルをドラッグしてサイズを変更します。
 • ウィジェットを右クリックすると、設定、サイズ、[削除] が表示されます。</value>
@@ -1117,6 +1117,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>完了</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android は実行されていません</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>ウィジェットを表示・管理するには、[全般] ページで Android を開始してください。</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>デスクトップ上のウィジェット</value>
@@ -1625,7 +1631,7 @@ Android の設定には、デバイス名とチップが表示されます。モ
     <value>最新の情報に更新</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>この PC にインストールされている Android アプリです。このページを開くと Android が開始します。
+    <value>この PC にインストールされている Android アプリです。
 アプリを開いたり、[アプリ情報] で権限、ストレージ、通知を変更したり、自分でインストールしたアプリをアンインストールしたりできます。
 Windows の [設定] &gt; [アプリ] &gt; [インストールされているアプリ] にも表示されます。</value>
   </data>
@@ -1634,6 +1640,12 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>完了</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android は実行されていません</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>インストールされているアプリを表示・管理するには、[全般] ページで Android を開始してください。</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>アプリの管理</value>

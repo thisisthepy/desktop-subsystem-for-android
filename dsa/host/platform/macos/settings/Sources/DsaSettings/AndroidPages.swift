@@ -6,6 +6,7 @@ import SwiftUI
 /// uninstall, or change how its windows size; and Android's own list of apps.
 struct AppsPage: View {
     @ObservedObject var vm: AppsViewModel
+    let status: StatusFollower
 
     var body: some View {
         Form {
@@ -15,6 +16,8 @@ struct AppsPage: View {
             }
             BannerSection(shown: vm.error != nil, kind: .error, title: T("AppsErrorBar.Title"), message: vm.error ?? "")
             BannerSection(shown: vm.message != nil, kind: .success, title: T("AppsDoneBar.Title"), message: vm.message ?? "")
+            BannerSection(shown: vm.androidNotRunning, kind: .info, title: T("AppsNotRunningBar.Title"),
+                          message: T("AppsNotRunningBar.Message"))
             // Each app's root level is chosen below once root access is on for this Mac.
             BannerSection(shown: vm.rootUnavailable, kind: .info, title: T("AppsRootOffBar.Title"),
                           message: T("AppsRootOffBar.Message"))
@@ -78,6 +81,11 @@ struct AppsPage: View {
         .task {
             await vm.refresh()
             await vm.loadWindowSettings()
+            for await news in status.news() {
+                if vm.shouldRefresh(for: news) {
+                    await vm.refresh()
+                }
+            }
         }
     }
 }
@@ -356,6 +364,8 @@ struct WidgetsPage: View {
             }
             BannerSection(shown: vm.error != nil, kind: .error, title: T("WidgetsErrorBar.Title"), message: vm.error ?? "")
             BannerSection(shown: vm.message != nil, kind: .success, title: T("WidgetsDoneBar.Title"), message: vm.message ?? "")
+            BannerSection(shown: vm.androidNotRunning, kind: .info, title: T("WidgetsNotRunningBar.Title"),
+                          message: T("WidgetsNotRunningBar.Message"))
             // Opened by a widget's Create widget stack: the widget chosen joins its stack.
             BannerSection(shown: vm.isPickingForStack, kind: .info, title: T("WidgetsStackBar.Title"), message: T("WidgetsStackBar.Message"))
             if vm.isPickingForStack {
@@ -410,6 +420,13 @@ struct WidgetsPage: View {
             await vm.refresh()
             // The watch runs dsa as a child process; leaving the page cancels it, which ends dsa.
             await vm.watch(news: status.news())
+        }
+        .task {
+            for await news in status.news() {
+                if vm.shouldRefresh(for: news) {
+                    await vm.refresh()
+                }
+            }
         }
     }
 }

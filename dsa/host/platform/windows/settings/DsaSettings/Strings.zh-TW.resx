@@ -1107,7 +1107,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>重新整理</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>將 Android 應用程式提供的小工具放在桌面上。開啟此頁面時，Android 會啟動。
+    <value>將 Android 應用程式提供的小工具放在桌面上。
 • 每個小工具都有自己的視窗，位於其他視窗下方。
 • 長按小工具即可編輯：拖曳以移動，拖曳控點以調整大小。
 • 以滑鼠右鍵按一下小工具，即可使用其設定、大小與「移除」。</value>
@@ -1117,6 +1117,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>完成</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android 未在執行</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>請在「一般」頁面啟動 Android 以檢視及管理小工具。</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>在您的桌面上</value>
@@ -1625,7 +1631,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>重新整理</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>這部電腦上安裝的 Android 應用程式。開啟此頁面時，Android 會啟動。
+    <value>這部電腦上安裝的 Android 應用程式。
 開啟應用程式、在「應用程式資訊」中變更其權限、儲存空間與通知，或解除安裝您安裝的應用程式。
 這些應用程式也會列在 Windows 設定的「應用程式 &gt; 已安裝的應用程式」中。</value>
   </data>
@@ -1634,6 +1640,12 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>完成</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android 未在執行</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>請在「一般」頁面啟動 Android 以檢視及管理已安裝的應用程式。</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>管理應用程式</value>

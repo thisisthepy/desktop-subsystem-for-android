@@ -1107,7 +1107,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Làm mới</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Đặt widget mà ứng dụng Android cung cấp lên màn hình nền. Android khởi động khi bạn mở trang này.
+    <value>Đặt widget mà ứng dụng Android cung cấp lên màn hình nền.
 • Mỗi widget có cửa sổ riêng, nằm dưới các cửa sổ khác của bạn.
 • Nhấn giữ widget để chỉnh sửa: kéo để di chuyển, và kéo các tay cầm để đổi kích thước.
 • Nhấp chuột phải vào widget để xem cài đặt, kích thước và Gỡ bỏ.</value>
@@ -1117,6 +1117,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Xong</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android không chạy</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Khởi động Android trên trang Chung để xem và quản lý widget.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>Trên màn hình nền</value>
@@ -1625,7 +1631,7 @@ Khi được đặt, đây là Build.FINGERPRINT, bất kể các phần ở tr�
     <value>Làm mới</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Các ứng dụng Android được cài trên PC này. Android khởi động khi bạn mở trang này.
+    <value>Các ứng dụng Android được cài trên PC này.
 Mở ứng dụng, thay đổi quyền, bộ nhớ và thông báo của ứng dụng trong Thông tin ứng dụng, hoặc gỡ cài đặt ứng dụng bạn đã cài.
 Chúng cũng có trong Cài đặt Windows, tại Ứng dụng &gt; Ứng dụng đã cài đặt.</value>
   </data>
@@ -1634,6 +1640,12 @@ Chúng cũng có trong Cài đặt Windows, tại Ứng dụng &gt; Ứng dụng
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Xong</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android không chạy</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Khởi động Android trên trang Chung để xem và quản lý các ứng dụng đã cài đặt.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Quản lý ứng dụng</value>

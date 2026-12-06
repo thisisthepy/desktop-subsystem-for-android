@@ -1107,7 +1107,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Actualiser</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Placez sur votre bureau les widgets proposés par vos applications Android. Android démarre quand vous ouvrez cette page.
+    <value>Placez sur votre bureau les widgets proposés par vos applications Android.
 • Chaque widget a sa propre fenêtre, sous vos autres fenêtres.
 • Maintenez un widget appuyé pour le modifier : glissez-le pour le déplacer, et glissez ses poignées pour le redimensionner.
 • Cliquez avec le bouton droit sur un widget pour ses paramètres, ses tailles et Supprimer.</value>
@@ -1117,6 +1117,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Terminé</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android n&apos;est pas en cours d&apos;exécution</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Démarrez Android sur la page Général pour afficher et gérer les widgets.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>Sur votre bureau</value>
@@ -1625,7 +1631,7 @@ Si elle est définie, elle devient Build.FINGERPRINT, quelles que soient les par
     <value>Actualiser</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Les applications Android installées sur ce PC. Android démarre quand vous ouvrez cette page.
+    <value>Les applications Android installées sur ce PC.
 Ouvrez une application, gérez autorisations, stockage et notifications dans Infos sur l'application, ou désinstallez vos applications.
 Elles figurent aussi dans Paramètres Windows, sous Applications &gt; Applications installées.</value>
   </data>
@@ -1634,6 +1640,12 @@ Elles figurent aussi dans Paramètres Windows, sous Applications &gt; Applicatio
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Terminé</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android n&apos;est pas en cours d&apos;exécution</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Démarrez Android sur la page Général pour afficher et gérer les applications installées.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Gérer les applications</value>
