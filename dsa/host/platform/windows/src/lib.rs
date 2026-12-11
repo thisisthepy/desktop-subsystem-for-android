@@ -153,6 +153,7 @@ pub mod picture_region;
 #[cfg(windows)]
 pub mod pipe;
 pub mod pmem_disk;
+pub mod portable;
 pub mod power;
 pub mod print_section;
 #[cfg(windows)]

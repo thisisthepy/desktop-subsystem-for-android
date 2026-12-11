@@ -813,6 +813,25 @@ pub fn for_user(sid: &str, dir: &Path) -> UserKeys {
     }
 }
 
+/// The store of the user with SID `sid` under portable key policy (`Host` hardware+DPAPI or
+/// cross-computer `Passphrase`), whose sealed files live in `dir`.
+#[cfg(windows)]
+pub fn for_user_with_portable(
+    sid: &str,
+    dir: &Path,
+    mode: dsa_host_core::portable::PortableKeyMode,
+    passphrase: dsa_host_core::portable::PassphraseProvider,
+) -> UserKeys {
+    let sealers = dsa_host_core::portable::PortableSealers::new(
+        Arc::new(WindowsSealers::new(sid)),
+        mode,
+        passphrase,
+    );
+    UserKeys {
+        inner: SealedKeys::new(dir, Arc::new(sealers)),
+    }
+}
+
 /// A [`SealerSource`] of fixed sealers, for a computer whose TPM a test decides.
 pub struct FixedSealers {
     pub tpm: Result<Arc<dyn Sealer>, String>,

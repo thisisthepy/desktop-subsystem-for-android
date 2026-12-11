@@ -307,6 +307,13 @@ pub struct HostConfig {
     /// of the file.
     #[serde(skip)]
     pub package_notes: Vec<String>,
+    /// The portable user root, when running inside a portable folder. Not a key of the file.
+    #[serde(skip)]
+    pub portable_user_root: Option<PathBuf>,
+    /// Key protection mode from `portable.json` when running in portable mode. Not a key of
+    /// the file.
+    #[serde(skip)]
+    pub portable_key_mode: dsa_host_core::portable::PortableKeyMode,
 }
 
 /// The file, beside the configuration, in which every installation records what its package
@@ -516,6 +523,24 @@ impl HostConfig {
             .unwrap_or_else(|| PathBuf::from(name))
     }
 
+    /// The user's DSA folder: the portable folder's user root when running in portable mode,
+    /// otherwise `<LOCALAPPDATA>\DSA`.
+    pub fn user_root_for(&self, sid: &str) -> Result<crate::paths::UserRoot, String> {
+        self.user_root_for_with(sid, &local_app_data)
+    }
+
+    /// [`user_root_for`](Self::user_root_for), finding a non-portable profile with `local_app_data`.
+    pub fn user_root_for_with(
+        &self,
+        sid: &str,
+        local_app_data: LocalAppData,
+    ) -> Result<crate::paths::UserRoot, String> {
+        if let Some(dir) = &self.portable_user_root {
+            return Ok(crate::paths::UserRoot::from_dir(dir));
+        }
+        local_app_data(sid).map(|dir| crate::paths::UserRoot::in_local_app_data(&dir))
+    }
+
     /// The VM configuration for running one VM by hand. `fallback_sid` is used when the file
     /// names no user.
     pub fn vm_config(
@@ -533,12 +558,15 @@ impl HostConfig {
     ) -> Result<AndroidVmConfig, HostConfigError> {
         let user = self.user_sid.as_deref().or(fallback_sid);
         let socket_sids = user.map(|sid| vec![sid.to_string()]).unwrap_or_default();
-        let data_disk = match (&self.data_disk, &self.data_dir, user) {
-            (Some(disk), _, _) => disk.clone(),
-            (None, Some(dir), Some(sid)) => user_data_disk(dir, sid),
-            (None, Some(dir), None) => dir.join("data.vhdx"),
-            (None, None, Some(sid)) => profile_disk(&local_app_data(sid).map_err(HostConfigError)?),
-            (None, None, None) => {
+        let data_disk = match (&self.data_disk, &self.data_dir, &self.portable_user_root, user) {
+            (Some(disk), _, _, _) => disk.clone(),
+            (None, Some(dir), _, Some(sid)) => user_data_disk(dir, sid),
+            (None, Some(dir), _, None) => dir.join("data.vhdx"),
+            (None, None, Some(dir), _) => crate::paths::UserRoot::from_dir(dir).android_disk(),
+            (None, None, None, Some(sid)) => {
+                profile_disk(&local_app_data(sid).map_err(HostConfigError)?)
+            }
+            (None, None, None, None) => {
                 return Err(HostConfigError(
                     "no user to keep the disk for; name data_disk, data_dir or user_sid".into(),
                 ))
@@ -564,9 +592,10 @@ impl HostConfig {
                 "{sid:?} is not a Windows SID, so no VM is made for it"
             )));
         }
-        let (disk, disk_in_profile) = match &self.data_dir {
-            Some(dir) => (user_data_disk(dir, sid), false),
-            None => (
+        let (disk, disk_in_profile) = match (&self.data_dir, &self.portable_user_root) {
+            (Some(dir), _) => (user_data_disk(dir, sid), false),
+            (None, Some(dir)) => (crate::paths::UserRoot::from_dir(dir).android_disk(), true),
+            (None, None) => (
                 profile_disk(&local_app_data(sid).map_err(HostConfigError)?),
                 true,
             ),

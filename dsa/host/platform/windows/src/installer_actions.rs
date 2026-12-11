@@ -68,6 +68,13 @@ pub fn app_folders_of_every_user() -> Vec<PathBuf> {
 /// report; the installer goes on either way, and asks for a restart if a file stays in use.
 #[cfg(windows)]
 pub fn stop_dsa_programs(program_folder: &Path) -> Vec<String> {
+    let apps = app_folders_of_every_user();
+    stop_dsa_programs_with_apps(program_folder, &apps)
+}
+
+/// Ends every DSA program running from `program_folder` or from any folder in `app_folders`.
+#[cfg(windows)]
+pub fn stop_dsa_programs_with_apps(program_folder: &Path, app_folders: &[PathBuf]) -> Vec<String> {
     use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE, WAIT_OBJECT_0};
     use windows_sys::Win32::System::Diagnostics::ToolHelp::{
         CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
@@ -81,7 +88,6 @@ pub fn stop_dsa_programs(program_folder: &Path) -> Vec<String> {
     /// How long a program that was ended is waited for to be gone.
     const END_WAIT: std::time::Duration = std::time::Duration::from_secs(10);
 
-    let apps = app_folders_of_every_user();
     let own = std::process::id();
     let mut problems = Vec::new();
     // SAFETY: a snapshot of every process, closed below.
@@ -117,7 +123,7 @@ pub fn stop_dsa_programs(program_folder: &Path) -> Vec<String> {
                 };
                 if named != 0 {
                     let image = PathBuf::from(String::from_utf16_lossy(&name[..length as usize]));
-                    if is_dsa_program(&image, program_folder, &apps) {
+                    if is_dsa_program(&image, program_folder, app_folders) {
                         // SAFETY: a process handle opened with the right to end it.
                         let ended = unsafe { TerminateProcess(process, 1) } != 0;
                         let deadline = crate::stop_event::deadline_after(Some(END_WAIT));

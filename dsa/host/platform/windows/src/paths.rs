@@ -80,6 +80,15 @@ fn join(base: &Path, parts: &[&str]) -> PathBuf {
     PathBuf::from(text)
 }
 
+/// Returns the portable folder layout when a `portable.json` marker sits beside the running
+/// executable (or at `<root>/portable.json` for per-app window programs in `<root>/<user>/apps/<package>/`).
+pub fn portable() -> Option<dsa_host_core::portable::PortableLayout> {
+    let exe = std::env::current_exe().ok()?;
+    dsa_host_core::portable::PortableLayout::discover_from_exe(&exe)
+        .ok()
+        .flatten()
+}
+
 /// The machine's DSA folder.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MachineRoot(PathBuf);
@@ -103,6 +112,9 @@ impl MachineRoot {
     /// when it recorded none.
     #[cfg(windows)]
     pub fn installed() -> MachineRoot {
+        if let Some(layout) = portable() {
+            return MachineRoot::at(layout.machine_root());
+        }
         use windows_sys::Win32::System::Registry::{
             RegGetValueW, HKEY_LOCAL_MACHINE, RRF_RT_REG_SZ,
         };
@@ -239,6 +251,9 @@ impl UserRoot {
     /// The user root of the user this process runs as: `%LOCALAPPDATA%\DSA`, or
     /// `%USERPROFILE%\AppData\Local\DSA` when that is not set. `None` with neither.
     pub fn current() -> Option<UserRoot> {
+        if let Some(layout) = portable() {
+            return Some(UserRoot::from_dir(&layout.user_root()));
+        }
         if let Some(local) = std::env::var_os("LOCALAPPDATA") {
             return Some(UserRoot::in_local_app_data(Path::new(&local)));
         }
@@ -601,6 +616,20 @@ impl WindowsHostPaths {
     /// The paths below `machine`, finding each user's root with `find_user`.
     pub fn new(machine: MachineRoot, find_user: FindUserRoot) -> WindowsHostPaths {
         WindowsHostPaths { machine, find_user }
+    }
+
+    /// The paths below `layout`, keeping both machine and user files inside the portable folder.
+    pub fn portable(layout: &dsa_host_core::portable::PortableLayout) -> WindowsHostPaths {
+        let user_root = layout.user_root();
+        WindowsHostPaths::new(
+            MachineRoot::at(layout.machine_root()),
+            Box::new(move |sid| {
+                if sid.is_empty() || sid.contains(['/', '\\']) || sid == "." || sid == ".." {
+                    return Err(format!("{sid:?} is not a user"));
+                }
+                Ok(UserRoot::from_dir(&user_root))
+            }),
+        )
     }
 
     /// The paths below `machine`, finding each user's root from their profile in the

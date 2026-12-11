@@ -96,6 +96,7 @@ mod windows_host {
     };
     use dsa_host_core::handshake::ControlHandshake;
     use dsa_host_core::host_config::HostConfigFile;
+    use dsa_host_core::portable::{PortableConfig, PortableKeyMode, PortableLayout, PORTABLE_MARKER};
     use dsa_host_core::power::PowerHub;
     use dsa_host_core::session::{Session, SessionState};
     use dsa_host_windows::account::current_user_sid;
@@ -117,20 +118,69 @@ mod windows_host {
                          dsa-hostd hold-service | dsa-hostd release-service [--start] | \
                          dsa-hostd restart-service | dsa-hostd remove-hvsocket-registrations | \
                          dsa-hostd install-image <folder> [<config.json>] | \
-                         dsa-hostd check-setup <folder> [<config.json>]";
+                         dsa-hostd check-setup <folder> [<config.json>] | \
+                         dsa-hostd portable-init <folder> [--passphrase] | \
+                         dsa-hostd portable-register [<folder>] | \
+                         dsa-hostd portable-unregister [<folder>]";
 
     fn build() -> String {
         format!("dsa-hostd {}", dsa_host_windows::VERSION)
+    }
+
+    fn normalize_win_path(path: &std::path::Path) -> String {
+        path.to_string_lossy()
+            .replace('/', "\\")
+            .trim_end_matches('\\')
+            .to_ascii_lowercase()
+    }
+
+    fn resolve_parent_dir(path: &str) -> std::path::PathBuf {
+        let raw = std::path::Path::new(path)
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(std::path::Path::to_path_buf);
+        let base = match raw {
+            Some(dir) if dir.is_absolute() => return dir,
+            Some(dir) => std::env::current_dir().map(|cwd| cwd.join(&dir)).unwrap_or(dir),
+            None => std::env::current_dir().unwrap_or_default(),
+        };
+        let mut clean = std::path::PathBuf::new();
+        for component in base.components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    if matches!(clean.components().next_back(), Some(std::path::Component::Normal(_))) {
+                        clean.pop();
+                    }
+                }
+                _ => clean.push(component.as_os_str()),
+            }
+        }
+        clean
+    }
+
+    fn find_portable_for_data(data: &std::path::Path, program: &std::path::Path) -> Result<Option<PortableLayout>, String> {
+        let layout = match PortableLayout::discover_from_dir(program)? {
+            Some(found) => Some(found),
+            None => {
+                let mut found = None;
+                for ancestor in data.ancestors().skip(1) {
+                    if let Some(layout) = PortableLayout::discover_from_dir(ancestor)? {
+                        found = Some(layout);
+                        break;
+                    }
+                }
+                found
+            }
+        };
+        Ok(layout.filter(|l| normalize_win_path(&l.machine_root()) == normalize_win_path(data)))
     }
 
     fn read_config(path: &str) -> Result<HostConfig, String> {
         let text = std::fs::read_to_string(path).map_err(|e| format!("reading {path}: {e}"))?;
         // The installer lets the user choose both folders, so the file names them as
         // {data} (the file's own folder) and {program} (this program's folder).
-        let data = std::path::Path::new(path)
-            .parent()
-            .map(std::path::Path::to_path_buf)
-            .unwrap_or_default();
+        let data = resolve_parent_dir(path);
         let program = std::env::current_exe()
             .ok()
             .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
@@ -155,6 +205,10 @@ mod windows_host {
             Err(error) => config
                 .package_notes
                 .push(format!("reading {}: {error}", package_path.display())),
+        }
+        if let Some(layout) = find_portable_for_data(&data, &program)? {
+            config.portable_user_root = Some(layout.user_root());
+            config.portable_key_mode = layout.config().key_protection;
         }
         config.machine_root = Some(data);
         Ok(config)
@@ -250,9 +304,86 @@ mod windows_host {
             [mode, folder, config] if mode == "install-image" => {
                 install_image(folder, Some(config))
             }
+            [mode] if mode == "portable-init" => Err(USAGE.into()),
+            [mode, folder] if mode == "portable-init" => {
+                portable_init(folder, PortableKeyMode::Host)
+            }
+            [mode, folder, flag] if mode == "portable-init" && flag == "--passphrase" => {
+                portable_init(folder, PortableKeyMode::Passphrase)
+            }
+            [mode] if mode == "portable-register" => portable_register(None),
+            [mode, folder] if mode == "portable-register" => portable_register(Some(folder)),
+            [mode] if mode == "portable-unregister" => portable_unregister(None),
+            [mode, folder] if mode == "portable-unregister" => portable_unregister(Some(folder)),
             [path] if path != "serve" && path != "service" => one_vm(read_config(path)?),
             _ => Err(USAGE.into()),
         }
+    }
+
+    fn resolve_portable_layout(folder: Option<&str>) -> Result<PortableLayout, String> {
+        match folder {
+            Some(dir) => PortableLayout::discover_from_dir(std::path::Path::new(dir))?
+                .ok_or_else(|| format!("no {PORTABLE_MARKER} found in {dir}")),
+            None => dsa_host_windows::paths::portable().ok_or_else(|| {
+                format!(
+                    "portable mode is not active (no {PORTABLE_MARKER} beside executables; pass <folder>)"
+                )
+            }),
+        }
+    }
+
+    fn portable_init(folder: &str, key_protection: PortableKeyMode) -> Result<(), String> {
+        let config = PortableConfig {
+            key_protection,
+            ..Default::default()
+        };
+        let layout = dsa_host_windows::portable::init_portable_dir(
+            std::path::Path::new(folder),
+            &config,
+        )?;
+        println!(
+            "Portable folder initialized at {}\n  machine: {}\n  user: {}",
+            layout.root().display(),
+            layout.machine_root().display(),
+            layout.user_root().display()
+        );
+        Ok(())
+    }
+
+    fn portable_register(folder: Option<&str>) -> Result<(), String> {
+        let layout = resolve_portable_layout(folder)?;
+        let report = dsa_host_windows::portable::register_portable(&layout)?;
+        println!(
+            "Registered portable DSA at {} (fs: {}, service_registered: {}, service_started: {}, explorer_pane: {}, apps_refreshed: {}, shortcuts_updated: {})",
+            report.root.display(),
+            report.filesystem,
+            report.service_registered,
+            report.service_started,
+            report.explorer_pane_registered,
+            report.apps_refreshed,
+            report.shortcuts_updated
+        );
+        for warning in report.warnings {
+            eprintln!("warning: {warning}");
+        }
+        Ok(())
+    }
+
+    fn portable_unregister(folder: Option<&str>) -> Result<(), String> {
+        let layout = resolve_portable_layout(folder)?;
+        let report = dsa_host_windows::portable::unregister_portable(&layout)?;
+        println!(
+            "Unregistered portable DSA integrations for {} (service_removed: {}, explorer_pane_removed: {}, start_menu_removed: {}, desktop_removed: {})",
+            report.root.display(),
+            report.service_unregistered,
+            report.explorer_pane_removed,
+            report.start_menu_removed,
+            report.desktop_removed
+        );
+        for warning in report.warnings {
+            eprintln!("warning: {warning}");
+        }
+        Ok(())
     }
 
     fn disk_check(disk: &str, what: DiskCheck) -> Result<(), String> {

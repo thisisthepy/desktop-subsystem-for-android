@@ -173,6 +173,18 @@ pub(crate) fn enable_privilege(name: &str) -> Result<(), String> {
     result
 }
 
+/// Removes, from the current user's classes, every DSA key (notification protocols,
+/// AppUserModelIDs, and the Explorer navigation pane entry).
+pub fn remove_current_user_keys() -> Vec<String> {
+    let Some(classes) = open(HKEY_CURRENT_USER, "Software\\Classes") else {
+        return Vec::new();
+    };
+    let problems = remove_from(classes);
+    // SAFETY: opened above, closed once.
+    unsafe { RegCloseKey(classes) };
+    problems
+}
+
 /// Removes, from the current user's classes, the keys earlier versions wrote under names this
 /// version no longer uses: the `dsa-notification` protocol and the `DSA.<package>`
 /// AppUserModelIDs. The window manager does this each time it starts, so an upgrade leaves
