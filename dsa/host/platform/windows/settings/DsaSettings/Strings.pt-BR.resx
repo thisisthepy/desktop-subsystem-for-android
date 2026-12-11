@@ -1158,7 +1158,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Atualizar</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Coloque na área de trabalho os widgets que seus apps Android oferecem. O Android inicia quando você abre esta página.
+    <value>Coloque na área de trabalho os widgets que seus apps Android oferecem.
 • Cada widget ganha uma janela própria, abaixo das suas outras janelas.
 • Pressione e segure um widget para editá-lo: arraste-o para movê-lo e arraste as alças para redimensioná-lo.
 • Clique com o botão direito em um widget para ver as configurações, os tamanhos e Remover.</value>
@@ -1168,6 +1168,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Concluído</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>O Android não está em execução</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie o Android na página Geral para ver e gerenciar os widgets.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>Na sua área de trabalho</value>
@@ -1676,7 +1682,7 @@ Quando definida, ela é o Build.FINGERPRINT, independentemente das partes acima.
     <value>Atualizar</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Os apps Android instalados neste PC. O Android inicia quando você abre esta página.
+    <value>Os apps Android instalados neste PC.
 Abra um app, altere permissões, armazenamento e notificações em Informações do app ou desinstale um app que você instalou.
 Eles também aparecem nas Configurações do Windows, em Aplicativos &gt; Aplicativos instalados.</value>
   </data>
@@ -1685,6 +1691,12 @@ Eles também aparecem nas Configurações do Windows, em Aplicativos &gt; Aplica
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Concluído</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>O Android não está em execução</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie o Android na página Geral para ver e gerenciar os apps instalados.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Gerenciar apps</value>

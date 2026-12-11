@@ -390,8 +390,8 @@ msgstr "Registro di Android"
 msgid "About"
 msgstr "Informazioni"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Le app Android su questo computer. Aprirle, modificarle in Informazioni app o disinstallare quelle installate.\nAndroid si avvia quando si apre questa pagina."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Le app Android su questo computer. Aprirle, modificarle in Informazioni app o disinstallare quelle installate."
 
 msgid "Manage apps"
 msgstr "Gestisci app"
@@ -531,8 +531,8 @@ msgstr "{0} è stata fermata."
 msgid "On your desktop"
 msgstr "Sul desktop"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Posizionare sul desktop i widget offerti dalle app Android. Ogni widget ha una propria finestra, sotto le altre finestre.\nTenere premuto un widget per modificarlo: trascinarlo per spostarlo e trascinarne le maniglie per ridimensionarlo.\nFare clic destro su un widget per impostazioni, dimensioni e Rimuovi. Android si avvia quando si apre questa pagina."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Posizionare sul desktop i widget offerti dalle app Android. Ogni widget ha una propria finestra, sotto le altre finestre.\nTenere premuto un widget per modificarlo: trascinarlo per spostarlo e trascinarne le maniglie per ridimensionarlo.\nFare clic destro su un widget per impostazioni, dimensioni e Rimuovi."
 
 msgid "Widgets your apps offer"
 msgstr "Widget offerti dalle app"
@@ -2114,3 +2114,9 @@ msgstr "L'elenco consentiti non è stato modificato"
 
 msgid "The allowlist is empty."
 msgstr "L'elenco consentiti è vuoto."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android non è in esecuzione.\nAvvia Android nella pagina Generale per visualizzare e gestire le app installate."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android non è in esecuzione.\nAvvia Android nella pagina Generale per visualizzare e gestire i widget."

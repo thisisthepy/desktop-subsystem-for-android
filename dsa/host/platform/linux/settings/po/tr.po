@@ -390,8 +390,8 @@ msgstr "Android günlüğü"
 msgid "About"
 msgstr "Hakkında"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Bu bilgisayardaki Android uygulamaları. Açın, Uygulama bilgisi bölümünde değiştirin ya da yüklediklerinizi kaldırın.\nBu sayfayı açtığınızda Android başlar."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Bu bilgisayardaki Android uygulamaları. Açın, Uygulama bilgisi bölümünde değiştirin ya da yüklediklerinizi kaldırın."
 
 msgid "Manage apps"
 msgstr "Uygulamaları yönet"
@@ -531,8 +531,8 @@ msgstr "{0} durduruldu."
 msgid "On your desktop"
 msgstr "Masaüstünüzde"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Android uygulamalarınızın sunduğu widget'ları masaüstünüze yerleştirin. Her widget, diğer pencerelerin altında kendi penceresini alır.\nBir widget'ı düzenlemek için basılı tutun: taşımak için sürükleyin, yeniden boyutlandırmak için tutamaçlarını sürükleyin.\nAyarları, boyutları ve Kaldır için bir widget'a sağ tıklayın. Bu sayfayı açtığınızda Android başlar."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Android uygulamalarınızın sunduğu widget'ları masaüstünüze yerleştirin. Her widget, diğer pencerelerin altında kendi penceresini alır.\nBir widget'ı düzenlemek için basılı tutun: taşımak için sürükleyin, yeniden boyutlandırmak için tutamaçlarını sürükleyin.\nAyarları, boyutları ve Kaldır için bir widget'a sağ tıklayın."
 
 msgid "Widgets your apps offer"
 msgstr "Uygulamalarınızın sunduğu widget'lar"
@@ -2114,3 +2114,9 @@ msgstr "İzin listesi değiştirilmedi"
 
 msgid "The allowlist is empty."
 msgstr "İzin listesi boş."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android çalışmıyor.\nYüklü uygulamaları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android çalışmıyor.\nWidget'ları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
