@@ -22,6 +22,7 @@
 //!   host, which Android trusts beside its own.
 //! - [`host_config`]: the configuration file's defaults and rules that every host shares.
 //! - [`host_paths`]: where the host keeps its files, a port each platform fills in.
+//! - [`portable`]: self-contained portable folder layout and optional passphrase key protection.
 //! - [`host_virtualization`]: what keeps the computer's hypervisor from running, as the host
 //!   read it, and the words that name only those causes.
 //! - [`tasks`]: the guest's app tasks, which the session keeps and hands on.
@@ -194,6 +195,7 @@ pub mod percent;
 pub mod pin_questions;
 pub mod png;
 pub mod pointer_lock;
+pub mod portable;
 pub mod power;
 pub mod power_hints;
 pub mod print;
