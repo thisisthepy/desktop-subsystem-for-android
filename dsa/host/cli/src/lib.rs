@@ -601,7 +601,8 @@ pub const USAGE: &str =
      backup [status | on | off [--delete-backups] | now | restore | key show | \
      key import <recovery key>] | \
      android [version | use <major>|latest [--erase-data] | restart | install-image <folder>] | \
-     virtualization [plan <cause>... [--lang <tag>] | fix <cause>...|all]> \
+     virtualization [plan <cause>... [--lang <tag>] | fix <cause>...|all] | \
+     portable [status | init <folder> [--key-protection host|passphrase] | register [<folder>] | unregister [<folder>]]> \
      [--wait] [--timeout <seconds>] [--json] [--pipe <name> | --socket <path>]";
 
 pub mod desktop;
@@ -729,6 +730,24 @@ pub enum Command {
     /// Turn on the causes in [`Invocation::virtualization`] that read as off now, as an
     /// administrator. The exit code says how it went.
     VirtualizationFix,
+    /// Manage self-contained portable installations ([`Invocation::portable`]).
+    Portable,
+}
+
+/// What `dsa portable` does.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum PortableAction {
+    /// Inspect whether DSA is running in portable mode, its roots, NTFS status, and service registration.
+    Status,
+    /// Initialize a self-contained portable directory and `portable.json`.
+    Init {
+        dir: std::path::PathBuf,
+        key_protection: dsa_host_core::portable::PortableKeyMode,
+    },
+    /// Register Windows host integration (`DsaHost` service, Explorer pane, wrappers, Start Menu shortcuts).
+    Register { dir: Option<std::path::PathBuf> },
+    /// Unregister Windows host integration while preserving the portable folder's data.
+    Unregister { dir: Option<std::path::PathBuf> },
 }
 
 /// What `dsa app-window` does.
@@ -1269,6 +1288,8 @@ pub struct Invocation {
     /// `dsa settings set root-elevation on --root-approval <mode>`: the root approval mode to
     /// set with turning the feature on.
     pub root_approval: Option<String>,
+    /// What to do with portable mode, for `dsa portable`.
+    pub portable: Option<PortableAction>,
 }
 
 /// Whether `name` can be an Android package name: dot-separated parts of letters, digits
@@ -1324,6 +1345,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut from_setup = false;
     let mut account = None;
     let mut root_approval = None;
+    let mut portable: Option<PortableAction> = None;
     let mut args = args.iter().peekable();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -2064,6 +2086,54 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             {
                 virtualization.push(word.to_string());
             }
+            "portable" if command.is_none() => {
+                command = Some(Command::Portable);
+                let sub = args.next_if(|a| !a.starts_with('-')).map(String::as_str);
+                portable = Some(match sub {
+                    None | Some("status") => PortableAction::Status,
+                    Some("init") => {
+                        let folder = args
+                            .next_if(|a| !a.starts_with('-'))
+                            .ok_or_else(|| format!("dsa portable init needs the folder\n{USAGE}"))?;
+                        PortableAction::Init {
+                            dir: std::path::PathBuf::from(folder),
+                            key_protection: dsa_host_core::portable::PortableKeyMode::default(),
+                        }
+                    }
+                    Some("register") => PortableAction::Register {
+                        dir: args
+                            .next_if(|a| !a.starts_with('-'))
+                            .map(std::path::PathBuf::from),
+                    },
+                    Some("unregister") => PortableAction::Unregister {
+                        dir: args
+                            .next_if(|a| !a.starts_with('-'))
+                            .map(std::path::PathBuf::from),
+                    },
+                    Some(other) => {
+                        return Err(format!(
+                            "dsa portable takes status, init <folder>, register or unregister, not {other:?}\n{USAGE}"
+                        ))
+                    }
+                });
+            }
+            "--key-protection" if command == Some(Command::Portable) => {
+                let Some(PortableAction::Init { key_protection, .. }) = portable.as_mut() else {
+                    return Err(format!(
+                        "--key-protection applies only to dsa portable init\n{USAGE}"
+                    ));
+                };
+                let mode = args.next().map(String::as_str).unwrap_or_default();
+                *key_protection = match mode {
+                    "host" => dsa_host_core::portable::PortableKeyMode::Host,
+                    "passphrase" => dsa_host_core::portable::PortableKeyMode::Passphrase,
+                    other => {
+                        return Err(format!(
+                            "--key-protection takes host or passphrase, not {other:?}\n{USAGE}"
+                        ))
+                    }
+                };
+            }
             "--wait" => wait = true,
             "--timeout" => {
                 let value = args.next().ok_or("--timeout needs a number of seconds")?;
@@ -2225,6 +2295,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         from_setup,
         account,
         root_approval,
+        portable,
     })
 }
 
@@ -4200,6 +4271,288 @@ pub fn virtualization_plan_json(plan: &dsa_host_core::virtualization_fix::FixPla
         })).collect::<Vec<_>>(),
         "declined": plan.declined,
     })
+}
+
+/// `dsa portable`: initializes, registers, unregisters, or inspects a portable DSA folder
+/// directly on the host without requiring a running service.
+fn portable(invocation: &Invocation) -> Result<String, String> {
+    use dsa_host_core::portable::{PortableConfig, PortableKeyMode, PortableLayout, PORTABLE_MARKER};
+
+    let action = invocation
+        .portable
+        .as_ref()
+        .unwrap_or(&PortableAction::Status);
+
+    fn abs_portable_dir(dir: &std::path::Path) -> Result<std::path::PathBuf, String> {
+        let joined = if dir.is_absolute() {
+            dir.to_path_buf()
+        } else {
+            std::env::current_dir()
+                .map_err(|e| format!("reading current directory: {e}"))?
+                .join(dir)
+        };
+        let mut clean = std::path::PathBuf::new();
+        for component in joined.components() {
+            match component {
+                std::path::Component::CurDir => {}
+                std::path::Component::ParentDir => {
+                    if matches!(
+                        clean.components().next_back(),
+                        Some(std::path::Component::Normal(_))
+                    ) {
+                        clean.pop();
+                    }
+                }
+                _ => clean.push(component.as_os_str()),
+            }
+        }
+        Ok(clean)
+    }
+
+    fn key_mode_label(mode: PortableKeyMode) -> &'static str {
+        match mode {
+            PortableKeyMode::Host => "host",
+            PortableKeyMode::Passphrase => "passphrase",
+        }
+    }
+
+    #[cfg(windows)]
+    {
+        use dsa_host_windows::portable::{
+            init_portable_dir, portable_status, register_portable, unregister_portable,
+            PortableStatus,
+        };
+
+        fn resolve_layout(dir: Option<&std::path::Path>) -> Result<PortableLayout, String> {
+            match dir {
+                Some(path) => {
+                    let abs = abs_portable_dir(path)?;
+                    PortableLayout::discover_from_dir(&abs)?.ok_or_else(|| {
+                        format!("no {PORTABLE_MARKER} found in {}", abs.display())
+                    })
+                }
+                None => dsa_host_windows::paths::portable().ok_or_else(|| {
+                    format!(
+                        "portable mode is not active (no {PORTABLE_MARKER} beside executables; pass <folder>)"
+                    )
+                }),
+            }
+        }
+
+        fn format_status(status: &PortableStatus) -> String {
+            if !status.portable {
+                let svc = if status.service_registered {
+                    "registered"
+                } else {
+                    "not registered"
+                };
+                return format!("Mode: standard\nService (DsaHost): {svc}");
+            }
+            let mode = status
+                .key_protection
+                .map(key_mode_label)
+                .unwrap_or("unknown");
+            let fs = status.filesystem.as_deref().unwrap_or("not NTFS");
+            let svc = if status.service_matches_root {
+                "registered for this portable folder"
+            } else if status.service_registered {
+                "registered elsewhere (run dsa portable register to point it here)"
+            } else {
+                "not registered"
+            };
+            format!(
+                "Mode: portable\nRoot: {}\nMachine: {}\nUser: {}\nKey protection: {mode}\nVolume: {fs} (NTFS: {})\nService (DsaHost): {svc}",
+                status
+                    .root
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                status
+                    .machine_root
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                status
+                    .user_root
+                    .as_deref()
+                    .map(|p| p.display().to_string())
+                    .unwrap_or_default(),
+                status.ntfs
+            )
+        }
+
+        match action {
+            PortableAction::Status => {
+                let layout = dsa_host_windows::paths::portable();
+                let status = portable_status(layout.as_ref());
+                if invocation.json {
+                    serde_json::to_string(&status).map_err(|e| e.to_string())
+                } else {
+                    Ok(format_status(&status))
+                }
+            }
+            PortableAction::Init {
+                dir,
+                key_protection,
+            } => {
+                let config = PortableConfig {
+                    key_protection: *key_protection,
+                    ..Default::default()
+                };
+                let layout = init_portable_dir(dir, &config)?;
+                let status = portable_status(Some(&layout));
+                if invocation.json {
+                    serde_json::to_string(&status).map_err(|e| e.to_string())
+                } else {
+                    Ok(format!(
+                        "Initialized portable folder:\n{}",
+                        format_status(&status)
+                    ))
+                }
+            }
+            PortableAction::Register { dir } => {
+                let layout = resolve_layout(dir.as_deref())?;
+                let report = register_portable(&layout)?;
+                if invocation.json {
+                    serde_json::to_string(&report).map_err(|e| e.to_string())
+                } else {
+                    let mut lines = vec![format!(
+                        "Registered portable folder: {} (fs: {}, service_registered: {}, service_started: {}, explorer_pane: {}, apps_refreshed: {}, shortcuts_updated: {})",
+                        report.root.display(),
+                        report.filesystem,
+                        report.service_registered,
+                        report.service_started,
+                        report.explorer_pane_registered,
+                        report.apps_refreshed,
+                        report.shortcuts_updated
+                    )];
+                    for warning in &report.warnings {
+                        lines.push(format!("warning: {warning}"));
+                    }
+                    Ok(lines.join("\n"))
+                }
+            }
+            PortableAction::Unregister { dir } => {
+                let layout = resolve_layout(dir.as_deref())?;
+                let report = unregister_portable(&layout)?;
+                if invocation.json {
+                    serde_json::to_string(&report).map_err(|e| e.to_string())
+                } else {
+                    let mut lines = vec![format!(
+                        "Unregistered portable folder: {} (service_removed: {}, explorer_pane_removed: {}, start_menu_removed: {}, desktop_removed: {})",
+                        report.root.display(),
+                        report.service_unregistered,
+                        report.explorer_pane_removed,
+                        report.start_menu_removed,
+                        report.desktop_removed
+                    )];
+                    for warning in &report.warnings {
+                        lines.push(format!("warning: {warning}"));
+                    }
+                    Ok(lines.join("\n"))
+                }
+            }
+        }
+    }
+
+    #[cfg(not(windows))]
+    {
+        let _ = (abs_portable_dir, key_mode_label);
+        match action {
+            PortableAction::Status => {
+                let layout = std::env::current_exe()
+                    .ok()
+                    .and_then(|exe| PortableLayout::discover_from_exe(&exe).ok().flatten());
+                if invocation.json {
+                    let value = match layout {
+                        Some(ref layout) => json!({
+                            "portable": true,
+                            "root": layout.root(),
+                            "machine_root": layout.machine_root(),
+                            "user_root": layout.user_root(),
+                            "key_protection": layout.config().key_protection,
+                            "ntfs": false,
+                            "filesystem": Value::Null,
+                            "service_registered": false,
+                            "service_matches_root": false
+                        }),
+                        None => json!({
+                            "portable": false,
+                            "root": Value::Null,
+                            "machine_root": Value::Null,
+                            "user_root": Value::Null,
+                            "key_protection": Value::Null,
+                            "ntfs": false,
+                            "filesystem": Value::Null,
+                            "service_registered": false,
+                            "service_matches_root": false
+                        }),
+                    };
+                    Ok(value.to_string())
+                } else if let Some(layout) = layout {
+                    Ok(format!(
+                        "Mode: portable\nRoot: {}\nMachine: {}\nUser: {}",
+                        layout.root().display(),
+                        layout.machine_root().display(),
+                        layout.user_root().display()
+                    ))
+                } else {
+                    Ok("Mode: standard".into())
+                }
+            }
+            PortableAction::Init {
+                dir,
+                key_protection,
+            } => {
+                let abs = abs_portable_dir(dir)?;
+                let config = PortableConfig {
+                    key_protection: *key_protection,
+                    ..Default::default()
+                };
+                let layout = PortableLayout::new(&abs, config.clone())?;
+                std::fs::create_dir_all(layout.root())
+                    .map_err(|e| format!("creating {}: {e}", layout.root().display()))?;
+                for sub in ["", "images", "settings", "logs", "tmp"] {
+                    let target = if sub.is_empty() {
+                        layout.machine_root()
+                    } else {
+                        layout.machine_root().join(sub)
+                    };
+                    std::fs::create_dir_all(&target)
+                        .map_err(|e| format!("creating {}: {e}", target.display()))?;
+                }
+                std::fs::create_dir_all(layout.user_root())
+                    .map_err(|e| format!("creating {}: {e}", layout.user_root().display()))?;
+                std::fs::write(layout.marker_file(), config.to_json()?.as_bytes())
+                    .map_err(|e| format!("writing {}: {e}", layout.marker_file().display()))?;
+                if !layout.config_file().exists() {
+                    std::fs::write(
+                        layout.config_file(),
+                        dsa_host_core::portable::default_host_config_json().as_bytes(),
+                    )
+                    .map_err(|e| format!("writing {}: {e}", layout.config_file().display()))?;
+                }
+                if invocation.json {
+                    Ok(json!({
+                        "portable": true,
+                        "root": layout.root(),
+                        "machine_root": layout.machine_root(),
+                        "user_root": layout.user_root(),
+                        "key_protection": layout.config().key_protection
+                    })
+                    .to_string())
+                } else {
+                    Ok(format!(
+                        "Initialized portable folder: {}",
+                        layout.root().display()
+                    ))
+                }
+            }
+            PortableAction::Register { .. } | PortableAction::Unregister { .. } => {
+                Err("portable host registration is only used on Windows".into())
+            }
+        }
+    }
 }
 
 /// `dsa virtualization fix <cause>...|all [--from-setup]`: turns on the causes named that read
@@ -7042,6 +7395,9 @@ pub fn run_with_starter(
         let (said, code) = virtualization_fix(invocation);
         return if code == 0 { Ok(said) } else { Err(said) };
     }
+    if invocation.command == Command::Portable {
+        return portable(invocation);
+    }
     if invocation.command == Command::Gpus {
         let mut gpus = gpus_json();
         gpus["vulkan"] = vulkan_json();
@@ -7220,7 +7576,8 @@ pub fn run_with_starter(
         | Command::ApkInfo
         | Command::AndroidInstallImage
         | Command::VirtualizationPlan
-        | Command::VirtualizationFix => {
+        | Command::VirtualizationFix
+        | Command::Portable => {
             unreachable!("answered before connecting")
         }
     }

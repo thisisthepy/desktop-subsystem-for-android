@@ -5725,3 +5725,98 @@ fn fr45_dsa_settings_sets_the_install_policy_and_refuses_what_the_organization_m
         "{text}"
     );
 }
+
+#[test]
+fn portable_command_parses_all_subcommands_and_errors() {
+    use dsa_cli::PortableAction;
+    use dsa_host_core::portable::PortableKeyMode;
+    use std::path::PathBuf;
+
+    let bare = parse(&args("portable")).unwrap();
+    assert_eq!(bare.command, Cmd::Portable);
+    assert_eq!(bare.portable, Some(PortableAction::Status));
+
+    let status_json = parse(&args("portable status --json")).unwrap();
+    assert_eq!(status_json.command, Cmd::Portable);
+    assert_eq!(status_json.portable, Some(PortableAction::Status));
+    assert!(status_json.json);
+
+    let init_default = parse(&args("portable init D:\\PortableDSA")).unwrap();
+    assert_eq!(
+        init_default.portable,
+        Some(PortableAction::Init {
+            dir: PathBuf::from(r"D:\PortableDSA"),
+            key_protection: PortableKeyMode::Host,
+        })
+    );
+
+    let init_pass = parse(&args("portable init . --key-protection passphrase --json")).unwrap();
+    assert_eq!(
+        init_pass.portable,
+        Some(PortableAction::Init {
+            dir: PathBuf::from("."),
+            key_protection: PortableKeyMode::Passphrase,
+        })
+    );
+    assert!(init_pass.json);
+
+    let reg = parse(&args("portable register")).unwrap();
+    assert_eq!(reg.portable, Some(PortableAction::Register { dir: None }));
+
+    let reg_dir = parse(&args("portable register D:\\Moved --json")).unwrap();
+    assert_eq!(
+        reg_dir.portable,
+        Some(PortableAction::Register {
+            dir: Some(PathBuf::from(r"D:\Moved")),
+        })
+    );
+    assert!(reg_dir.json);
+
+    let unreg = parse(&args("portable unregister D:\\Moved")).unwrap();
+    assert_eq!(
+        unreg.portable,
+        Some(PortableAction::Unregister {
+            dir: Some(PathBuf::from(r"D:\Moved")),
+        })
+    );
+
+    assert!(parse(&args("portable init")).is_err());
+    assert!(parse(&args("portable init mydir --key-protection bogus")).is_err());
+    assert!(parse(&args("portable bogus")).is_err());
+    assert!(parse(&args("portable status extra")).is_err());
+    assert!(dsa_cli::USAGE.contains("portable [status | init"));
+}
+
+#[test]
+fn portable_init_runs_end_to_end_without_connecting_to_service() {
+    let dir = std::env::temp_dir().join(format!("dsa-cli-portable-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+
+    let invocation = parse(&[
+        "portable".into(),
+        "init".into(),
+        dir.to_string_lossy().into_owned(),
+        "--key-protection".into(),
+        "passphrase".into(),
+        "--json".into(),
+    ])
+    .unwrap();
+    let mut connector = dsa_cli::connector(None).unwrap();
+    let output = dsa_cli::run(&invocation, &mut *connector).unwrap();
+    let json: serde_json::Value = serde_json::from_str(&output).expect("valid portable init JSON");
+
+    assert_eq!(json["portable"], true);
+    assert_eq!(json["key_protection"], "passphrase");
+    #[cfg(windows)]
+    assert_eq!(json["ntfs"], true);
+
+    assert!(dir.join("portable.json").is_file());
+    assert!(dir.join("system").join("dsa-hostd.json").is_file());
+    assert!(dir.join("system").join("images").is_dir());
+    assert!(dir.join("system").join("settings").is_dir());
+    assert!(dir.join("system").join("logs").is_dir());
+    assert!(dir.join("system").join("tmp").is_dir());
+    assert!(dir.join("user").is_dir());
+
+    let _ = std::fs::remove_dir_all(&dir);
+}
