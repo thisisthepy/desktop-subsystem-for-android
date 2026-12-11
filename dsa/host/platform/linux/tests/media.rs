@@ -29,7 +29,11 @@
 //!
 //! The test also reads the guest's log for a denial of a media service's shared memory, for
 //! the codec HAL losing a picture because its surface gave it no buffer, and for the composer
-//! failing to copy a picture up to the host.
+//! failing to copy a picture up to the host. And for the control daemon failing to watch an app
+//! process's cgroup (its `cgroup.events`, which says the process froze, thawed or ended): the
+//! probe is an app process that starts after boot, and on Development build 85 SELinux refused
+//! every such watch, so the pageout heard no freeze or thaw and looked at every app every 2 s
+//! instead, with nothing but a log line to say so.
 //!
 //! The root certificate check makes a throwaway root and a server certificate for a test name
 //! of its own ([`CERTIFICATE_HOST`]) signed by it, serves HTTPS with it on the host
@@ -71,13 +75,11 @@ use boot_check::{lock, run_bounded, Process as Service, Watchdog};
 
 use dsa_host_core::guest_log::LogFilter;
 use dsa_host_core::host_api::HostApiClient;
-use dsa_host_core::session::SessionState;
 use dsa_host_core::video::{
     Codec, CodecSupport, Packet, Picture, VideoDecoder, VideoDecoders, VIDEO_PORT,
 };
 use dsa_host_core::video_layout::SurfaceFormat;
 use dsa_host_linux::devices::relay::{device_socket, DeviceSocketListener};
-use dsa_host_unix::socket::UnixLocalConnector;
 
 const PROBE_PACKAGE: &str = "io.github.thisisthepy.dsa.mediaprobe";
 const PROBE_RUNNER: &str = "io.github.thisisthepy.dsa.mediaprobe/.MediaProbe";
@@ -159,19 +161,7 @@ fn fail(why: String, service: &Service, log: &Mutex<Vec<String>>) -> ! {
 }
 
 fn client(socket: &Path, wait: Duration) -> HostApiClient {
-    let mut connector = UnixLocalConnector {
-        path: socket.to_path_buf(),
-    };
-    let deadline = Instant::now() + wait;
-    loop {
-        match HostApiClient::connect(&mut connector, "media-test", Duration::from_secs(30)) {
-            Ok(client) => return client,
-            Err(why) if Instant::now() >= deadline => {
-                panic!("the service did not answer on {}: {why}", socket.display())
-            }
-            Err(_) => std::thread::sleep(Duration::from_millis(250)),
-        }
-    }
+    boot_check::client(socket, "media-test", wait)
 }
 
 /// adb, talking to the guest through the service's developer mode port.
@@ -356,6 +346,21 @@ fn denials<'a>(log: &'a str, types: &[&str]) -> Vec<&'a str> {
         .collect()
 }
 
+/// The control daemon's failures to watch the apps' cgroups: its own "cannot watch" lines, and
+/// SELinux refusing it anything of the cgroup hierarchy (cgroup_v2).
+fn cgroup_watch_failures(log: &str) -> Vec<&str> {
+    log.lines()
+        .filter(|line| {
+            let refused = line.contains("avc:")
+                && line.contains("denied")
+                && line.contains("scontext=u:r:dsa_channeld:s0")
+                && line.contains("tcontext=u:object_r:cgroup_v2:s0");
+            let unwatched = line.contains("dsa-channeld") && line.contains("cannot watch");
+            refused || unwatched
+        })
+        .collect()
+}
+
 /// A number the probe reported, or why it is not there.
 fn number(results: &BTreeMap<String, String>, key: &str) -> Result<i64, String> {
     let value = results.get(key).ok_or_else(|| {
@@ -423,18 +428,10 @@ fn restart_for_root(
     adb: &Adb,
     dir: &Path,
     enabled: bool,
+    socket: &Path,
 ) -> Result<(), String> {
     api.stop().map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(90);
-    loop {
-        if api.status().map_err(|e| e.to_string())?.state == SessionState::Stopped {
-            break;
-        }
-        if Instant::now() >= deadline {
-            return Err("Android did not stop".into());
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
+    boot_check::wait_for_stop(socket, "media-test", Duration::from_secs(90), false)?;
     set_machine_switch(dir, enabled)?;
     if enabled {
         let result = api
@@ -447,8 +444,12 @@ fn restart_for_root(
             ));
         }
     }
-    api.ensure_running(Duration::from_secs(360), Duration::from_secs(2), |_| {})
-        .map_err(|e| e.to_string())?;
+    api.ensure_running(
+        Duration::from_secs(360),
+        || client(socket, Duration::from_secs(10)).watch_status(),
+        |_| {},
+    )
+    .map_err(|e| e.to_string())?;
     adb.connect(Duration::from_secs(120))
 }
 
@@ -464,10 +465,15 @@ fn fr35_set_machine_switch_as_admin() {
     api.set_settings(&settings).unwrap();
 }
 
-fn root_approval_check(api: &mut HostApiClient, adb: &Adb, dir: &Path) -> Result<(), String> {
+fn root_approval_check(
+    api: &mut HostApiClient,
+    adb: &Adb,
+    dir: &Path,
+    socket: &Path,
+) -> Result<(), String> {
     let approver = dir.join("approver");
     std::fs::write(approver.join("answer"), "deny").map_err(|e| e.to_string())?;
-    restart_for_root(api, adb, dir, true)?;
+    restart_for_root(api, adb, dir, true, socket)?;
     let visible_until = Instant::now() + Duration::from_secs(90);
     loop {
         let results = adb.probe(dir, "root_visible")?;
@@ -864,7 +870,7 @@ impl VideoDecoder for PatternDecoder {
 /// Serves the video port with [`PatternDecoders`] on the socket the service relays the guest's
 /// video port to, until `stop`. Its log lines go to `log`.
 fn serve_pattern_video(
-    stop: Arc<AtomicBool>,
+    stop: dsa_transport::Stop,
     log: Arc<Mutex<Vec<String>>>,
 ) -> Result<std::thread::JoinHandle<()>, String> {
     let runtime = std::env::var_os("XDG_RUNTIME_DIR")
@@ -1381,6 +1387,37 @@ fn fr26_the_sensors_hal_refused_its_event_queue_is_found_in_the_log() {
     assert_eq!(denials(log, SHARED_MEMORY_TYPES).len(), 1);
 }
 
+#[test]
+fn nfr2_a_refused_watch_of_an_apps_cgroup_events_fails_the_media_check() {
+    // What Development build 85 logged for every app process: the denial, then the daemon's own
+    // line. Neither failed any check.
+    let log = "2026-12-07 14:25:02.800   532   532 I 1003: type=1400 audit(0.0:20): avc:  denied  { read } for  comm=\"dsa-channeld\" name=\"cgroup.events\" dev=\"cgroup2\" ino=5452 scontext=u:r:dsa_channeld:s0 tcontext=u:object_r:cgroup_v2:s0 tclass=file permissive=0\n\
+               2026-12-07 14:27:45.810     0     0 W dsa-channeld: cannot watch /sys/fs/cgroup/apps/uid_10081/pid_3889/cgroup.events: Permission denied (os error 13)\n\
+               2026-12-07 14:27:46.000   702   702 I ActivityManager: Start proc 3889:com.example/u0a81\n";
+    let found = cgroup_watch_failures(log);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[1].contains("cgroup.events"));
+    // Another domain's cgroup denial, and the daemon's other lines, are not this.
+    let other = "avc:  denied  { read } for  comm=\"app\" scontext=u:r:untrusted_app:s0 tcontext=u:object_r:cgroup_v2:s0 tclass=file permissive=0\n\
+                 W dsa-channeld: the pageout of com.example skipped\n";
+    assert!(cgroup_watch_failures(other).is_empty());
+}
+
+#[test]
+fn nfr2_a_watch_a_new_groups_mode_refused_fails_the_media_check_without_a_denial() {
+    // What Image test 48232230512 (Android 17, 2026-12-09) logged: libprocessgroup reported the
+    // group at its mkdir, the daemon's watch landed before the chown and the chmod, and the
+    // folder's mode refused it. SELinux refused nothing, so no denial came with these lines.
+    let log = "12-09 05:30:35.945  2648  2648 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10037\n\
+               12-09 05:30:35.953     0     0 W dsa-channeld: cannot watch /sys/fs/cgroup/apps/uid_10037: Permission denied (os error 13)\n\
+               12-09 05:30:36.901  2766  2766 I libprocessgroup: Created cgroup /sys/fs/cgroup/apps/uid_10030\n\
+               12-09 05:30:36.909     0     0 W dsa-channeld: cannot watch /sys/fs/cgroup/apps/uid_10030/pid_2766/cgroup.events: Permission denied (os error 13)\n";
+    let found = cgroup_watch_failures(log);
+    assert_eq!(found.len(), 2, "{found:?}");
+    assert!(found[0].ends_with("uid_10037: Permission denied (os error 13)"));
+    assert!(found[1].contains("pid_2766/cgroup.events"));
+}
+
 fn agent_language_settings() -> (BTreeMap<String, String>, BTreeMap<String, String>) {
     let settings = [
         ("tts_default_synth", AGENT.to_string()),
@@ -1526,17 +1563,15 @@ fn fr37_the_drm_check_reads_what_the_probe_says() {
 }
 
 /// Restarts Android and connects adb to it again.
-fn restart_android(api: &mut HostApiClient, adb: &Adb) -> Result<(), String> {
+fn restart_android(api: &mut HostApiClient, adb: &Adb, socket: &Path) -> Result<(), String> {
     api.stop().map_err(|e| e.to_string())?;
-    let deadline = Instant::now() + Duration::from_secs(90);
-    while api.status().map_err(|e| e.to_string())?.state != SessionState::Stopped {
-        if Instant::now() >= deadline {
-            return Err("Android did not stop".into());
-        }
-        std::thread::sleep(Duration::from_millis(250));
-    }
-    api.ensure_running(Duration::from_secs(360), Duration::from_secs(2), |_| {})
-        .map_err(|e| e.to_string())?;
+    boot_check::wait_for_stop(socket, "media-test", Duration::from_secs(90), false)?;
+    api.ensure_running(
+        Duration::from_secs(360),
+        || client(socket, Duration::from_secs(10)).watch_status(),
+        |_| {},
+    )
+    .map_err(|e| e.to_string())?;
     adb.connect(Duration::from_secs(120))
 }
 
@@ -1594,7 +1629,7 @@ fn widevine_check(
             "the install did not put the module on the disk for the next start: {installed:?}"
         ));
     }
-    restart_android(api, adb)?;
+    restart_android(api, adb, socket)?;
     let status = api.widevine().map_err(|e| e.to_string())?;
     if !status.active || status.restart_needed {
         problems.push(format!("Android did not start with Widevine: {status:?}"));
@@ -1630,7 +1665,7 @@ fn widevine_check(
     if removed.package.is_some() || removed.on_disk {
         problems.push(format!("the module was not removed: {removed:?}"));
     }
-    restart_android(api, adb)?;
+    restart_android(api, adb, socket)?;
     let after = adb.probe(dir, "drm")?;
     eprintln!("drm after the removal: {after:?}");
     problems.extend(drm_problems(&after, false));
@@ -2124,11 +2159,11 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
     std::fs::write(&config, settings.to_string()).unwrap();
     // The host decoder the guest's codec store finds when it starts, so it must be up before
     // the guest boots.
-    let video_stop = Arc::new(AtomicBool::new(false));
+    let video_stop = dsa_transport::Stop::new();
     let video_log: Arc<Mutex<Vec<String>>> = Arc::default();
     let pattern_video = if check_media {
         Some(serve_pattern_video(
-            Arc::clone(&video_stop),
+            video_stop.clone(),
             Arc::clone(&video_log),
         ))
     } else {
@@ -2176,9 +2211,13 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
         });
     }
     let boot = deadline.saturating_duration_since(Instant::now()) - Duration::from_secs(240);
-    if let Err(why) = api.ensure_running(boot, Duration::from_secs(2), |state| {
-        eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
-    }) {
+    if let Err(why) = api.ensure_running(
+        boot,
+        || client(&socket, Duration::from_secs(10)).watch_status(),
+        |state| {
+            eprintln!("{} s: Android is {state:?}", started.elapsed().as_secs());
+        },
+    ) {
         fail(
             format!("Android did not become ready: {why}"),
             &service,
@@ -2299,6 +2338,8 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
                 problems.extend(audio_problems(&results));
                 // How loud the tone reached the host, at Android's default media volume.
                 let waited = Instant::now();
+                // Watched before the first read, so a line written after it wakes the wait.
+                let writes = boot_check::FileWrites::new(&devices_log);
                 let level = loop {
                     let log = std::fs::read_to_string(&devices_log).unwrap_or_default();
                     let level = sound_level_problems(&log);
@@ -2306,7 +2347,13 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
                         eprintln!("sound level on the host: {:?}", loudest_peak(&log));
                         break level;
                     }
-                    std::thread::sleep(Duration::from_millis(500));
+                    match &writes {
+                        // The service writes the level to its devices log: the kernel says
+                        // when it does.
+                        Some(writes) => writes.wait_until(waited + LEVEL_WAIT),
+                        // A log the kernel cannot watch is read once more at the end.
+                        None => std::thread::sleep(LEVEL_WAIT.saturating_sub(waited.elapsed())),
+                    }
                 };
                 problems.extend(level);
             }
@@ -2351,6 +2398,12 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
                 "a DSA decoder's configure was refused as corrupted: {line}"
             ));
         }
+        for line in cgroup_watch_failures(&guest_log) {
+            problems.push(format!(
+                "the control daemon could not watch an app's cgroup, so it hears no freeze, \
+                 thaw or exit of that process: {line}"
+            ));
+        }
     }
     if check_drm {
         match widevine_check(&mut api, &socket, &adb, &dir) {
@@ -2359,7 +2412,7 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
         }
     }
     if check_root {
-        if let Err(why) = root_approval_check(&mut api, &adb, &dir) {
+        if let Err(why) = root_approval_check(&mut api, &adb, &dir, &socket) {
             problems.push(format!("root elevation: {why}"));
         }
     }
@@ -2378,7 +2431,7 @@ fn boot_check(check_media: bool, check_root: bool, check_certificates: bool) {
         }
     }
 
-    video_stop.store(true, Ordering::Relaxed);
+    video_stop.stop();
     if !problems.is_empty() {
         fail(problems.join("\n"), &service, &log);
     }

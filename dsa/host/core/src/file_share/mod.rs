@@ -25,7 +25,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use dsa_protocol::auth::BootSecret;
-use dsa_transport::{Connection, Listener, TransportError};
+use dsa_transport::{Connection, Listener, Stop, TransportError};
 
 /// The vsock port of the host's file server.
 pub const SHARE_PORT: u32 = 5590;
@@ -164,52 +164,61 @@ pub type SharingNow = Arc<Mutex<Sharing>>;
 /// Serves the file server on `listener` until `stop` says so: each connection that proves it
 /// comes from the guest's daemon (with the boot's secret that `secret` gives) gets a 9P server
 /// of its own, on a thread of its own, run with the user's rights. A connection that fails or
-/// breaks the rules is closed; the others and the session go on.
+/// breaks the rules is closed; the others and the session go on. A listener that fails sleeps
+/// until it can accept again ([`crate::accept_wait::accept_until_stopped`]): for the guest's
+/// VM, until the VM changes; otherwise until one of its connections ends.
 pub fn serve_shares(
     mut listener: Box<dyn Listener>,
     host: Arc<dyn ShareHost>,
     sharing: SharingNow,
     secret: Arc<dyn Fn() -> Option<BootSecret> + Send + Sync>,
-    stop: Arc<dyn Fn() -> bool + Send + Sync>,
+    stop: Stop,
 ) {
-    let mut reported = false;
-    while !stop() {
-        let connection = match listener.accept(Duration::from_millis(200)) {
-            Ok(connection) => connection,
-            Err(TransportError::Timeout) => continue,
-            Err(error) => {
-                if !reported {
-                    eprintln!("file sharing: accepting on the file server's port failed: {error}");
-                    reported = true;
-                }
-                thread::sleep(Duration::from_secs(1));
-                continue;
+    // A failure is said once, until a connection comes again.
+    let reported = std::cell::Cell::new(false);
+    let ended = crate::accept_wait::accept_until_stopped(
+        &mut *listener,
+        &stop,
+        |error| {
+            if !reported.replace(true) {
+                eprintln!("file sharing: accepting on the file server's port failed: {error}");
             }
-        };
-        reported = false;
-        let Some(secret) = secret() else {
-            let mut connection = connection;
-            connection.close();
-            continue;
-        };
-        let (host, sharing, stop) = (Arc::clone(&host), Arc::clone(&sharing), Arc::clone(&stop));
-        let spawned = thread::Builder::new()
-            .name("dsa-file-share".into())
-            .spawn(move || {
-                let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    serve_connection(connection, &*host, &sharing, &secret, &*stop)
-                }));
-                match served {
-                    Ok(Ok(())) => {}
-                    Ok(Err(why)) => eprintln!("file sharing: closed a connection: {why}"),
-                    Err(_) => eprintln!(
-                        "file sharing: a connection failed; the other folders and Android go on"
-                    ),
-                }
-            });
-        if let Err(error) = spawned {
-            eprintln!("file sharing: a connection cannot be served: {error}");
-        }
+        },
+        |connection, hold| {
+            reported.set(false);
+            let Some(secret) = secret() else {
+                let mut connection = connection;
+                connection.close();
+                return;
+            };
+            let (host, sharing) = (Arc::clone(&host), Arc::clone(&sharing));
+            let stopped = stop.clone();
+            let stop = move || stopped.is_stopped();
+            let spawned = thread::Builder::new()
+                .name("dsa-file-share".into())
+                .spawn(move || {
+                    let _hold = hold;
+                    let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        serve_connection(connection, &*host, &sharing, &secret, &stop)
+                    }));
+                    match served {
+                        Ok(Ok(())) => {}
+                        Ok(Err(why)) => eprintln!("file sharing: closed a connection: {why}"),
+                        Err(_) => eprintln!(
+                            "file sharing: a connection failed; the other folders and Android go on"
+                        ),
+                    }
+                });
+            if let Err(error) = spawned {
+                eprintln!("file sharing: a connection cannot be served: {error}");
+            }
+        },
+    );
+    if let Err(error) = ended {
+        eprintln!(
+            "file sharing: the file server's port takes no more connections: none is open whose \
+             end could give back what it lacks ({error})"
+        );
     }
 }
 

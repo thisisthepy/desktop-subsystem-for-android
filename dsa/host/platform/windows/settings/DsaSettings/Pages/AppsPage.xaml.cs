@@ -103,6 +103,14 @@ public partial class AppsPage : Page
         }
     }
 
+    private async void OnTitleBarContract(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton { Tag: string package } toggle)
+        {
+            await ViewModel.SetTitleBarContractAsync(package, toggle.IsChecked == true);
+        }
+    }
+
     private async void OnRunAsArm(object sender, RoutedEventArgs e)
     {
         if (sender is ToggleButton { Tag: string package } toggle)
@@ -154,6 +162,17 @@ public partial class AppsPage : Page
         if (sender is ComboBox { Tag: string package, SelectedIndex: >= 0 } box && chosen)
         {
             await ViewModel.SetImmersiveAsync(package, box.SelectedIndex);
+        }
+    }
+
+    private async void OnTopEdgeReveal(object sender, SelectionChangedEventArgs e)
+    {
+        // The list is set again whenever the rows are made; only the user's choice is sent.
+        var chosen = e.RemovedItems.Count > 0 || sender is ComboBox { IsDropDownOpen: true }
+            || sender is ComboBox { IsKeyboardFocusWithin: true };
+        if (sender is ComboBox { Tag: string package, SelectedIndex: >= 0 } box && chosen)
+        {
+            await ViewModel.SetTopEdgeRevealAsync(package, box.SelectedIndex);
         }
     }
 

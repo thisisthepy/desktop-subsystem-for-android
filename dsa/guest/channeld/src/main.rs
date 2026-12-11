@@ -6,6 +6,9 @@
 //!     dsa-channeld --dns-redirect
 //!     dsa-channeld --memory-report
 //!     dsa-channeld --page-cache-files
+//!     dsa-channeld --data-itable
+//!     dsa-channeld --data-template <host numbers>
+//!     dsa-channeld --data-space <host numbers>
 //!
 //! It reads the boot's secret from the kernel's bootconfig, connects to the host over
 //! vsock, and keeps the connection, connecting again whenever it is lost. While the host
@@ -20,7 +23,12 @@
 //! With `--memory-report` it only writes what the guest kernel's memory is made of (as root,
 //! when the shell asks) and exits. With `--page-cache-files`, which the memory report runs, it
 //! only writes to standard output what the page cache holds of each file and loop device, and
-//! exits.
+//! exits. With `--data-itable` (as root, before `/data` is mounted) it only gives back the
+//! zeroed, unused part of `/data`'s inode tables (`ext4_groups`) and exits. With
+//! `--data-template` (as root, before `/data` is mounted) it only lays the small ext4 the image
+//! carries on a wiped `/data` partition, when the host gave its numbers for `/data`
+//! (`data_template`), and exits. With `--data-space` (at `post-fs-data`) it only hands the
+//! host's numbers for `/data` to its ext4 (`data_disk::data_space`) and exits.
 //! Messages go to standard error, which init sends to the kernel log.
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -53,8 +61,10 @@ mod daemon {
     use std::thread;
 
     use dsa_guest_channeld::arm_translation::{self, ArmTranslation, BootFacts};
+    use dsa_guest_channeld::data_disk::DataDisk;
     use dsa_guest_channeld::gamepad::{uinput::Uinput, GamepadDevices};
     use dsa_guest_channeld::gapps::{self, Gapps, GuestFacts};
+    use dsa_guest_channeld::key_map_touch::KeyMapTouchscreen;
     use dsa_guest_channeld::logbridge::{
         files_in, DiagnosticFiles, LogBridge, LogPackets, LogSource, PortConnector,
     };
@@ -64,6 +74,8 @@ mod daemon {
     use dsa_guest_channeld::{ChannelEvent, Credentials, RetryPolicy};
     use dsa_guest_transport::vsock::{VsockConnector, VMADDR_CID_HOST};
     use dsa_protocol::auth::{secret_from_bootconfig, BOOTCONFIG_KEY};
+    #[cfg(target_os = "android")]
+    use dsa_protocol::control::MemoryReportReason;
     use dsa_protocol::control::Role;
     use dsa_protocol::handshake::{guest_connect, local_hello};
     use dsa_transport::Connector;
@@ -243,6 +255,17 @@ mod daemon {
         Err("this system has no agent".to_string())
     }
 
+    #[cfg(target_os = "android")]
+    fn check_bluetooth_hal(peer: Peer) -> Result<(), String> {
+        dsa_guest_channeld::binder::check_bluetooth_hal(peer)
+    }
+
+    /// A Linux system other than Android has no Bluetooth HAL.
+    #[cfg(not(target_os = "android"))]
+    fn check_bluetooth_hal(_peer: Peer) -> Result<(), String> {
+        Err("this system has no Bluetooth HAL".to_string())
+    }
+
     #[cfg(not(target_os = "android"))]
     fn serve_clients(_router: &Arc<Router>) {
         say!("no binder service off Android; only the connection runs");
@@ -300,30 +323,141 @@ mod daemon {
     /// the boot, and the daemon restarts within it, so a late look still sees it.
     #[cfg(target_os = "android")]
     fn watch_boot(router: Arc<Router>) {
-        use std::ffi::{c_char, c_int, CStr};
+        wait_for_property(c"vendor.dsa.boot_completed", |value| value == "1");
+        say!("Android has finished booting");
+        router.boot_completed();
+    }
+
+    /// Returns once `done` holds for the value of the property `name`, waking only when the
+    /// property changes (or, while it does not exist yet, when any property changes), never on
+    /// a timer.
+    #[cfg(target_os = "android")]
+    fn wait_for_property(name: &std::ffi::CStr, done: impl Fn(&str) -> bool) {
+        wait_for_property_until(name, done, None);
+    }
+
+    /// As [`wait_for_property`], but gives up once `limit` has passed: `true` when `done`
+    /// held, `false` when the time ran out first. A change of the property ends the wait at
+    /// once; nothing wakes it in between.
+    #[cfg(target_os = "android")]
+    fn wait_for_property_until(
+        name: &std::ffi::CStr,
+        done: impl Fn(&str) -> bool,
+        limit: Option<std::time::Duration>,
+    ) -> bool {
+        use std::ffi::{c_char, c_void};
         extern "C" {
-            fn __system_property_get(name: *const c_char, value: *mut c_char) -> c_int;
+            fn __system_property_find(name: *const c_char) -> *const c_void;
+            fn __system_property_serial(info: *const c_void) -> u32;
+            fn __system_property_area_serial() -> u32;
+            fn __system_property_wait(
+                info: *const c_void,
+                old_serial: u32,
+                new_serial: *mut u32,
+                timeout: *const c_void,
+            ) -> bool;
         }
-        /// bionic's `PROP_VALUE_MAX`.
-        const VALUE_MAX: usize = 92;
-        let name = c"vendor.dsa.boot_completed";
+        let text = name.to_string_lossy();
+        let deadline = limit.map(|limit| std::time::Instant::now() + limit);
         loop {
-            let mut value = [0 as c_char; VALUE_MAX];
-            // SAFETY: a NUL-terminated name and a buffer of the size bionic writes at most.
-            unsafe { __system_property_get(name.as_ptr(), value.as_mut_ptr()) };
-            // SAFETY: bionic leaves a NUL-terminated string there, empty if the property is unset.
-            if unsafe { CStr::from_ptr(value.as_ptr()) }.to_bytes() == b"1" {
-                say!("Android has finished booting");
-                router.boot_completed();
-                return;
+            // The serial is taken before the value is read, so a change in between still ends
+            // the wait at once. While the property does not exist, its creation changes the
+            // serial of the whole area, which is taken before looking for it.
+            // SAFETY: bionic's property calls, with a NUL-terminated name.
+            let area = unsafe { __system_property_area_serial() };
+            let info = unsafe { __system_property_find(name.as_ptr()) };
+            let serial = if info.is_null() {
+                area
+            } else {
+                // SAFETY: `info` came from bionic and lives as long as the process.
+                unsafe { __system_property_serial(info) }
+            };
+            if done(&read_property(&text)) {
+                return true;
             }
-            thread::sleep(std::time::Duration::from_secs(1));
+            let left = match deadline {
+                None => None,
+                Some(at) => match at.checked_duration_since(std::time::Instant::now()) {
+                    Some(left) if !left.is_zero() => Some(libc::timespec {
+                        tv_sec: left.as_secs() as libc::time_t,
+                        tv_nsec: left.subsec_nanos() as libc::c_long,
+                    }),
+                    _ => return false,
+                },
+            };
+            let timeout = left.as_ref().map_or(std::ptr::null(), |left| {
+                left as *const libc::timespec as *const c_void
+            });
+            let mut changed = 0u32;
+            // SAFETY: a null `info` waits on the area's serial; a null timeout waits until a
+            // change, and otherwise `timeout` points at a timespec that outlives the call.
+            unsafe { __system_property_wait(info, serial, &mut changed, timeout) };
         }
     }
+
+    /// Counts a device port the host has just started listening on, where the guest's HALs
+    /// wait for it (`dsa_guest_channeld::device_ports`).
+    #[cfg(target_os = "android")]
+    fn count_device_port(port: u32) {
+        use dsa_guest_channeld::device_ports::{next_count, PROPERTY};
+        let value = next_count(&read_property(PROPERTY));
+        match set_property(PROPERTY, &value) {
+            Ok(()) => {
+                say!("the host listens on device port {port}; the HALs may connect ({value})")
+            }
+            Err(why) => say!("could not tell the HALs the host listens on port {port}: {why}"),
+        }
+    }
+
+    /// Gives the count of the host's device ports a value when it has none, so the HALs that
+    /// started before the daemon wait on it rather than on every property.
+    #[cfg(target_os = "android")]
+    fn start_device_port_count() {
+        use dsa_guest_channeld::device_ports::{first_value, PROPERTY};
+        if let Some(value) = first_value(&read_property(PROPERTY)) {
+            if let Err(why) = set_property(PROPERTY, value) {
+                say!("could not start the count of the host's device ports: {why}");
+            }
+        }
+    }
+
+    /// Off Android there is no HAL to tell.
+    #[cfg(not(target_os = "android"))]
+    fn count_device_port(_port: u32) {}
+
+    #[cfg(not(target_os = "android"))]
+    fn start_device_port_count() {}
 
     /// A Linux system other than Android has no such property.
     #[cfg(not(target_os = "android"))]
     fn watch_boot(_router: Arc<Router>) {}
+
+    /// Tells the agent each value the property `name` takes (`agent_properties`), waking only
+    /// when it changes.
+    #[cfg(target_os = "android")]
+    fn watch_agent_property(router: Arc<Router>, name: &'static str) {
+        let Ok(c_name) = std::ffi::CString::new(name) else {
+            return;
+        };
+        let mut last = read_property(name);
+        router.agent_property(name, &last);
+        loop {
+            let seen = std::cell::RefCell::new(String::new());
+            wait_for_property(&c_name, |value| {
+                let changed = value != last;
+                if changed {
+                    *seen.borrow_mut() = value.to_string();
+                }
+                changed
+            });
+            last = seen.into_inner();
+            router.agent_property(name, &last);
+        }
+    }
+
+    /// A Linux system other than Android has no such properties.
+    #[cfg(not(target_os = "android"))]
+    fn watch_agent_property(_router: Arc<Router>, _name: &'static str) {}
 
     /// Has init start adbd (developer mode on) or stop it (`dsa-channeld.rc`). Only init may
     /// start a service; the daemon sets the property it watches.
@@ -338,6 +472,20 @@ mod daemon {
             Err(why) => say!("could not switch adbd for developer mode: {why}"),
         }
     }
+
+    /// Has init shut Android down: it ends every process, unmounts /data and powers the VM
+    /// off. Asked while it already does, init goes on as it was.
+    #[cfg(target_os = "android")]
+    fn power_off() {
+        match set_property("sys.powerctl", "shutdown") {
+            Ok(()) => say!("the host stops Android: init powers the VM off"),
+            Err(why) => say!("could not have init power the VM off: {why}"),
+        }
+    }
+
+    /// Off Android there is no init to ask, and the host's own request ends the VM.
+    #[cfg(not(target_os = "android"))]
+    fn power_off() {}
 
     /// Reads a system property through bionic; empty when it is unset.
     #[cfg(target_os = "android")]
@@ -450,7 +598,8 @@ mod daemon {
     #[cfg(target_os = "android")]
     fn map_shared_memory(region: &dsa_protocol::control::GuestSharedMemory) {
         use dsa_guest_channeld::shared_memory::{
-            property_value, GraphicsRegions, GRAPHICS_PROPERTY, PROPERTY,
+            print_property_value, property_value, GraphicsRegions, GRAPHICS_PROPERTY,
+            PRINT_PROPERTY, PROPERTY,
         };
         // The graphics memory comes as two regions, which the kernel takes in one value.
         if GraphicsRegions::is_graphics(region) {
@@ -470,6 +619,17 @@ mod daemon {
                         )
                     }
                 }
+            }
+            return;
+        }
+        if let Some(value) = print_property_value(region) {
+            match set_property(PRINT_PROPERTY, &value) {
+                Ok(()) => say!(
+                    "the host shares {} MiB for print documents at {:#x}",
+                    region.length >> 20,
+                    region.guest_physical_address
+                ),
+                Err(why) => say!("print documents come through the control channel: {why}"),
             }
             return;
         }
@@ -498,15 +658,21 @@ mod daemon {
     /// kernel's memory controls; the daemon only asks.
     #[cfg(target_os = "android")]
     fn reclaim_idle_memory(router: Arc<Router>) {
+        use dsa_guest_channeld::pageout::Status;
+        use dsa_guest_channeld::reclaim::system::MemoryWakes;
         use dsa_guest_channeld::reclaim::{
-            file_refaults_kb, memory_pressure, package_running, reclaim_outcome_line,
+            file_refaults_kb, memory_pressure, next_look, package_running, reclaim_outcome_line,
             trim_counters_line, MemInfo, ReadFailures, Reason, ReclaimPolicy, Reclaimer,
-            VmCounters, CHECK_INTERVAL, EXIT_POLL, EXIT_WAIT_LIMIT, OUTCOME_WAIT_LIMIT,
-            RECLAIM_PROPERTY, RECLAIM_STEP_PROPERTY, TRIM_PROPERTY, TRIM_SIZE_PROPERTY,
-            TRIM_SWAPPINESS_PROPERTY,
+            VmCounters, EXIT_WAIT_LIMIT, OUTCOME_WAIT_LIMIT, RECLAIM_PROPERTY,
+            RECLAIM_STEP_PROPERTY, TRIM_PROPERTY, TRIM_SIZE_PROPERTY, TRIM_SWAPPINESS_PROPERTY,
         };
-        // The command lines of the guest's processes, for whether a closed app's are gone.
-        fn command_lines(failures: &mut ReadFailures) -> Vec<String> {
+        // The processes of `packages` that run now, each as a pidfd that becomes readable the
+        // moment the process exits, with the app memory it has resident, in KiB.
+        fn package_processes(
+            failures: &mut ReadFailures,
+            packages: &[String],
+        ) -> Vec<(std::os::fd::OwnedFd, u64)> {
+            use std::os::fd::FromRawFd;
             let listing = std::fs::read_dir("/proc");
             if let Some(line) = failures.note(
                 "/proc",
@@ -520,20 +686,84 @@ mod daemon {
             };
             entries
                 .flatten()
-                .filter(|e| {
-                    e.file_name()
-                        .to_string_lossy()
-                        .bytes()
-                        .all(|b| b.is_ascii_digit())
+                .filter_map(|e| e.file_name().to_str()?.parse::<libc::pid_t>().ok())
+                .filter(|pid| {
+                    std::fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|bytes| {
+                        let line = [String::from_utf8_lossy(&bytes).into_owned()];
+                        packages.iter().any(|p| package_running(&line, p))
+                    })
                 })
-                .filter_map(|e| std::fs::read(e.path().join("cmdline")).ok())
-                .map(|bytes| String::from_utf8_lossy(&bytes).into_owned())
+                .filter_map(|pid| {
+                    // pidfd_open's number, the same on every architecture since Linux 5.1.
+                    const SYS_PIDFD_OPEN: libc::c_long = 434;
+                    // SAFETY: pidfd_open takes a pid and flags and returns a new descriptor.
+                    let fd = unsafe { libc::syscall(SYS_PIDFD_OPEN, pid, 0) };
+                    if fd < 0 {
+                        // ESRCH: it has exited already.
+                        let error = std::io::Error::last_os_error();
+                        if error.raw_os_error() != Some(libc::ESRCH) {
+                            say!(
+                                "cannot watch process {pid} for its exit ({error}): the reclaim \
+                                 does not wait for it"
+                            );
+                        }
+                        return None;
+                    }
+                    // SAFETY: the descriptor was just made and nothing else owns it.
+                    let fd = unsafe { std::os::fd::OwnedFd::from_raw_fd(fd as i32) };
+                    let held_kb = std::fs::read_to_string(format!("/proc/{pid}/status"))
+                        .map_or(0, |text| Status::parse(&text).rss_anon_kb);
+                    Some((fd, held_kb))
+                })
                 .collect()
+        }
+        // Waits until every one of `processes` has exited, or `limit` has passed, and says how
+        // much app memory those that exited had resident, in KiB.
+        fn wait_for_exits(
+            mut processes: Vec<(std::os::fd::OwnedFd, u64)>,
+            limit: std::time::Duration,
+        ) -> u64 {
+            use std::os::fd::AsRawFd;
+            let mut freed_kb = 0u64;
+            let deadline = std::time::Instant::now() + limit;
+            while !processes.is_empty() {
+                let left = deadline.saturating_duration_since(std::time::Instant::now());
+                if left.is_zero() {
+                    return freed_kb;
+                }
+                let mut fds: Vec<libc::pollfd> = processes
+                    .iter()
+                    .map(|(fd, _)| libc::pollfd {
+                        fd: fd.as_raw_fd(),
+                        events: libc::POLLIN,
+                        revents: 0,
+                    })
+                    .collect();
+                let millis = left.as_millis().clamp(1, i32::MAX as u128) as i32;
+                // SAFETY: the vector lives through the call and its length is passed with it.
+                let n = unsafe { libc::poll(fds.as_mut_ptr(), fds.len() as libc::nfds_t, millis) };
+                if n < 0 {
+                    if std::io::Error::last_os_error().raw_os_error() == Some(libc::EINTR) {
+                        continue;
+                    }
+                    return freed_kb;
+                }
+                let exited: Vec<bool> = fds.iter().map(|fd| fd.revents != 0).collect();
+                let mut exited = exited.into_iter();
+                processes.retain(|(_, held_kb)| {
+                    let exited = exited.next().unwrap_or(false);
+                    if exited {
+                        freed_kb = freed_kb.saturating_add(*held_kb);
+                    }
+                    !exited
+                });
+            }
+            freed_kb
         }
         // SAFETY: sysconf has no preconditions.
         let page_kb = (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64) / 1024;
         let start = std::time::Instant::now();
-        let mut reclaimer = Reclaimer::new(ReclaimPolicy::default());
+        let mut reclaimer = Reclaimer::new(ReclaimPolicy::default()).paced_by_events();
         let mut failures = ReadFailures::default();
         let mut closed = router.apps_closed();
         // The second zram device's size last asked for, so init is asked only on a change.
@@ -545,11 +775,65 @@ mod daemon {
         // look let a due trim wait (logged once a stretch).
         let mut loops_logged = false;
         let mut trim_waiting = false;
+        // Between looks the thread sleeps on the router's events and the kernel's I/O stall
+        // trigger, without a limit unless a decision waits for time (see `next_look`).
+        let mut wait: Box<dyn FnMut(Option<std::time::Duration>) -> bool> =
+            match MemoryWakes::open(&router) {
+                Ok(mut wakes) => {
+                    for note in wakes.take_notes() {
+                        say!("{note}");
+                    }
+                    Box::new(move |timeout| {
+                        let event = wakes.wait(timeout);
+                        for note in wakes.take_notes() {
+                            say!("{note}");
+                        }
+                        event
+                    })
+                }
+                Err(error) => {
+                    say!(
+                        "WARNING: cannot make the reclaim's eventfd ({error}): it waits on the \
+                         router's events alone, and cache the system's own processes read waits \
+                         for the next task or app event"
+                    );
+                    let router = Arc::clone(&router);
+                    let mut seen = router.memory_changes();
+                    Box::new(move |timeout| {
+                        let now = router.wait_for_memory_change(
+                            seen,
+                            dsa_guest_channeld::router::MemoryFollow::Memory,
+                            timeout,
+                        );
+                        let event = now != seen;
+                        seen = now;
+                        event
+                    })
+                }
+            };
+        let mut last_look: Option<std::time::Duration> = None;
+        // The first look comes at once.
+        let mut event = true;
         loop {
-            let now_closed = router.wait_for_closed_app(closed, CHECK_INTERVAL);
-            let app_closed = now_closed != closed;
+            let now = start.elapsed();
+            let app_closed = router.apps_closed() != closed;
+            // An app's last window closing is looked at the moment it comes; anything else at
+            // the reclaim's pace, and only when something happened or a decision is due.
+            if !app_closed {
+                let next = next_look(now, last_look, event, reclaimer.next_due());
+                if next.is_none_or(|at| at > now) {
+                    if wait(next.map(|at| at - now)) {
+                        event = true;
+                    }
+                    continue;
+                }
+            }
+            event = false;
+            last_look = Some(now);
+            // What a closed app's processes held, once they have exited.
+            let mut freed_by_exit_kb = 0;
             if app_closed {
-                closed = now_closed;
+                closed = router.apps_closed();
                 // An app's last window closed: the agent ends its processes, and what they
                 // held and the cache they read go back to the host now, not at the next look.
                 // The reclaim starts the moment the processes have exited, so it frees what
@@ -557,13 +841,8 @@ mod daemon {
                 // it back by EXIT_WAIT_LIMIT at most.
                 let packages = router.take_closed_packages();
                 let waited = std::time::Instant::now();
-                while waited.elapsed() < EXIT_WAIT_LIMIT {
-                    let lines = command_lines(&mut failures);
-                    if !packages.iter().any(|p| package_running(&lines, p)) {
-                        break;
-                    }
-                    thread::sleep(EXIT_POLL);
-                }
+                freed_by_exit_kb =
+                    wait_for_exits(package_processes(&mut failures, &packages), EXIT_WAIT_LIMIT);
                 say!(
                     "{} closed: returning its memory to the host ({} ms after its window)",
                     packages.join(", "),
@@ -756,6 +1035,16 @@ mod daemon {
                             .map_or(0, |after| after.as_secs()),
                         reclaimer.idle_repeat_wait().as_secs()
                     ),
+                    // So does a repeat while the host stays short.
+                    (Reason::HostShort, _) => match reclaimer.host_short_regrown_after() {
+                        Some(after) => format!(
+                            "; again while the host is short, first found grown back {} s after \
+                             the last reclaim; the next repeat waits at least {} s",
+                            after.as_secs(),
+                            reclaimer.host_short_wait().as_secs()
+                        ),
+                        None => String::new(),
+                    },
                     _ => String::new(),
                 };
                 say!(
@@ -772,9 +1061,16 @@ mod daemon {
                     continue;
                 }
                 // init sets the property back to 0 once every step has run; then what each
-                // step returned shows in the numbers.
-                while read_property(property) == "1" && asked.elapsed() < OUTCOME_WAIT_LIMIT {
-                    thread::sleep(EXIT_POLL);
+                // step returned shows in the numbers. The property's change ends the wait.
+                match std::ffi::CString::new(property) {
+                    Ok(name) => {
+                        wait_for_property_until(
+                            &name,
+                            |value| value != "1",
+                            Some(OUTCOME_WAIT_LIMIT),
+                        );
+                    }
+                    Err(why) => say!("cannot wait for {property}: {why}"),
                 }
                 let Ok(text) = std::fs::read_to_string("/proc/meminfo") else {
                     continue;
@@ -789,6 +1085,18 @@ mod daemon {
                     "{}",
                     reclaim_outcome_line(&what, &before, &after, asked.elapsed())
                 );
+                // The memory is back with the guest's free memory: the host hears it now, and
+                // may take back what it added.
+                MEMORY_REPORTS.ask(
+                    MemoryReportReason::Reclaim,
+                    freed_by_exit_kb.saturating_add(before.given_back_kb(&after)),
+                );
+                // What went to zram may go on to its backing device: the writeback looks again.
+                router.reclaimed();
+            } else if app_closed {
+                // A closed app's processes have exited and nothing more is reclaimed: what
+                // they held is free now.
+                MEMORY_REPORTS.ask(MemoryReportReason::AppExit, freed_by_exit_kb);
             }
         }
     }
@@ -885,11 +1193,15 @@ mod daemon {
     fn reading(
         memory: dsa_guest_channeld::reclaim::MemInfo,
     ) -> dsa_guest_channeld::reclaim::ReclaimReading {
+        use dsa_guest_channeld::reclaim::ReclaimCounters;
         use dsa_guest_channeld::writeback::{ZramStat, ZRAM};
-        let zram = std::fs::read_to_string(format!("{ZRAM}/mm_stat"))
+        let mm_stat = std::fs::read_to_string(format!("{ZRAM}/mm_stat")).unwrap_or_default();
+        let zram = ZramStat::parse(&mm_stat).map(|stat| (stat.orig_kb, stat.mem_used_kb));
+        // SAFETY: sysconf has no preconditions.
+        let page_kb = (unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(4096) as u64) / 1024;
+        let counters = std::fs::read_to_string("/proc/vmstat")
             .ok()
-            .and_then(|text| ZramStat::parse(&text))
-            .map(|stat| (stat.orig_kb, stat.mem_used_kb));
+            .map(|vmstat| ReclaimCounters::parse(&vmstat, &mm_stat, page_kb));
         let reported_kb =
             std::fs::read_to_string("/sys/module/page_reporting/parameters/reported_kb")
                 .ok()
@@ -898,6 +1210,7 @@ mod daemon {
             memory,
             zram,
             reported_kb,
+            counters,
         }
     }
 
@@ -909,44 +1222,73 @@ mod daemon {
     /// it (see `pageout`), instead of leaving what the wake read back resident until the next
     /// idle reclaim. Logs what each pageout returned. Starts once Android has booted, so the
     /// boot's own work is left alone, and stops for good if the kernel or the policy refuses it.
+    /// Between looks it sleeps until an app's process starts, exits, freezes, thaws or runs
+    /// where it is (the CPU stall trigger on its group), or a decision falls due, and without a
+    /// limit while none is.
     #[cfg(target_os = "android")]
     fn page_out_after_wakes(router: Arc<Router>) {
-        use dsa_guest_channeld::pageout::system::{page_out, samples, Refused};
-        use dsa_guest_channeld::pageout::{
-            is_resident_service, Pageout, PageoutPolicy, SAMPLE_INTERVAL,
+        use dsa_guest_channeld::pageout::system::{
+            page_out, samples, samples_of, KernelWakes, Refused,
         };
+        use dsa_guest_channeld::pageout::{
+            is_resident_service, watch, Pageout, PageoutPolicy, Wake, SAMPLE_INTERVAL,
+        };
+        use std::ops::ControlFlow;
         // The daemon runs ahead of apps so pointer events never wait; a pageout is work that
         // may wait for them, so this thread runs behind them.
         // SAFETY: setpriority on this thread's own id has no other effect.
         unsafe {
             libc::setpriority(libc::PRIO_PROCESS, libc::gettid() as libc::id_t, 10);
         }
-        while read_property("vendor.dsa.boot_completed") != "1" {
-            thread::sleep(SAMPLE_INTERVAL);
-        }
+        wait_for_property(c"vendor.dsa.boot_completed", |value| value == "1");
         let start = std::time::Instant::now();
         let mut pageout = Pageout::new(PageoutPolicy::default());
         let mut unreadable = false;
-        loop {
-            thread::sleep(SAMPLE_INTERVAL);
+        let mut wakes = KernelWakes::open();
+        for note in wakes.take_notes() {
+            say!("{note}");
+        }
+        // What the batch of pageouts under way gave back so far.
+        let mut given_back_kb = 0u64;
+        let mut look = |pageout: &mut Pageout,
+                        unreadable: &mut bool,
+                        wake: &Wake|
+         -> ControlFlow<(), Option<std::time::Duration>> {
+            // An app's process started, exited, froze, thawed or ran: what it did may have
+            // grown the guest's memory, so the reclaim and the writeback look again. A wake
+            // for a decision falling due here moved nothing.
+            if !matches!(wake, Wake::Due) {
+                router.memory_changed();
+            }
+            if let Wake::Ran(pids) = wake {
+                // Only these processes ran where they were: read them alone. Their quiet period
+                // starts now, and the look it falls due at pages them out.
+                let ran = samples_of(pids);
+                let now = start.elapsed();
+                pageout.ran(now, &ran, &router.task_packages());
+                return ControlFlow::Continue(pageout.next_look(now));
+            }
             let looked = match samples() {
                 Ok(looked) => {
-                    unreadable = false;
+                    *unreadable = false;
                     looked
                 }
                 Err(error) => {
-                    if !unreadable {
+                    if !*unreadable {
                         say!("cannot list the processes, so no app is paged out after it wakes: {error}");
-                        unreadable = true;
+                        *unreadable = true;
                     }
-                    continue;
+                    // Listing /proc failing is not an event the kernel tells of: try again.
+                    return ControlFlow::Continue(Some(SAMPLE_INTERVAL));
                 }
             };
             let windows = router.task_packages();
-            for target in pageout.look(start.elapsed(), &looked, &windows) {
+            let now = start.elapsed();
+            for target in pageout.look(now, &looked, &windows) {
                 let resident = is_resident_service(&target.name);
                 match page_out(&target) {
                     Ok(done) => {
+                        given_back_kb += done.before.paged_out_kb(&done.after);
                         pageout.paged(target.pid, done.after.rss_anon_kb);
                         // The wait grows while each wake reads back all a pageout took.
                         let wait = pageout
@@ -992,11 +1334,37 @@ mod daemon {
                              the next idle reclaim; no pageout is tried again until the daemon \
                              restarts."
                         );
-                        return;
+                        if given_back_kb > 0 {
+                            MEMORY_REPORTS.ask(MemoryReportReason::Pageout, given_back_kb);
+                        }
+                        return ControlFlow::Break(());
                     }
                 }
             }
+            if given_back_kb > 0 && pageout.batch_over(now) {
+                // What woke settled and went back to zram, the last of those due now: the host
+                // hears the memory that came free, and may empty the idle VM's working set of
+                // what the wakes touched.
+                MEMORY_REPORTS.ask(
+                    MemoryReportReason::Pageout,
+                    std::mem::take(&mut given_back_kb),
+                );
+            }
+            ControlFlow::Continue(pageout.next_look(now))
+        };
+        struct Logged<'a>(&'a mut KernelWakes);
+        impl dsa_guest_channeld::pageout::Wakes for Logged<'_> {
+            fn wait(&mut self, timeout: Option<std::time::Duration>) -> Option<Wake> {
+                let woke = self.0.wait(timeout);
+                for note in self.0.take_notes() {
+                    say!("{note}");
+                }
+                woke
+            }
         }
+        watch(&mut Logged(&mut wakes), |wake| {
+            look(&mut pageout, &mut unreadable, wake)
+        });
     }
 
     /// Off Android there are no app processes to page out.
@@ -1010,11 +1378,12 @@ mod daemon {
     /// when zram has no backing device.
     #[cfg(target_os = "android")]
     fn write_back_cold_zram(router: Arc<Router>) {
+        use dsa_guest_channeld::router::MemoryFollow;
         use dsa_guest_channeld::writeback::{
             day_of, describe_backing, has_backing_device, BackingStat, Day, Run, Writeback,
-            WritebackPolicy, ZramStat, CHECK_INTERVAL, PAGE_KB, RUN_WAIT_LIMIT,
-            WRITEBACK_AFTER_PROPERTY, WRITEBACK_AGE_PROPERTY, WRITEBACK_DAY_PROPERTY,
-            WRITEBACK_PAGES_PROPERTY, WRITEBACK_PROPERTY, WRITEBACK_RUN_AGE_PROPERTY, ZRAM,
+            WritebackPolicy, ZramStat, PAGE_KB, RUN_WAIT_LIMIT, WRITEBACK_AFTER_PROPERTY,
+            WRITEBACK_AGE_PROPERTY, WRITEBACK_DAY_PROPERTY, WRITEBACK_PAGES_PROPERTY,
+            WRITEBACK_PROPERTY, WRITEBACK_RUN_AGE_PROPERTY, ZRAM,
         };
         fn today() -> u64 {
             day_of(
@@ -1029,9 +1398,19 @@ mod daemon {
         fn backing_stat() -> Option<BackingStat> {
             BackingStat::parse(&std::fs::read_to_string(format!("{ZRAM}/bd_stat")).ok()?)
         }
-        while read_property("vendor.dsa.boot_completed") != "1" {
-            thread::sleep(CHECK_INTERVAL);
+        fn io() -> Option<u64> {
+            dsa_guest_channeld::writeback::zram_io(
+                &std::fs::read_to_string(format!("{ZRAM}/stat")).ok()?,
+            )
         }
+        // How long the day has left by the wall clock, when the next day's budget starts.
+        fn until_tomorrow() -> std::time::Duration {
+            let secs = std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .map_or(0, |d| d.as_secs());
+            std::time::Duration::from_secs(86_400 - secs % 86_400)
+        }
+        wait_for_property(c"vendor.dsa.boot_completed", |value| value == "1");
         match std::fs::read_to_string(format!("{ZRAM}/backing_dev")) {
             Ok(name) if has_backing_device(&name) => say!("{}", describe_backing(&name)),
             Ok(name) => {
@@ -1084,11 +1463,35 @@ mod daemon {
         );
         // What the backing device had read back when the last run ended.
         let mut last_reads = backing_stat().map_or(0, |stat| stat.read_kb);
+        // Between looks the thread sleeps until a task changes, the guest's memory moves (an
+        // app's process, a stall, a reclaim) or a decision falls due, and without a limit while
+        // none is. While an app is in use only a task's change can let a run come.
+        let mut seen = router.memory_changes();
+        let mut looked = false;
         loop {
-            thread::sleep(CHECK_INTERVAL);
+            let tasks = router.tasks_in_use();
+            if looked {
+                let now = start.elapsed();
+                let timeout = writeback
+                    .next_due(now, until_tomorrow())
+                    .map(|at| at.saturating_sub(now));
+                if timeout != Some(std::time::Duration::ZERO) {
+                    let follow = if tasks > 0 {
+                        MemoryFollow::Tasks
+                    } else {
+                        MemoryFollow::All
+                    };
+                    seen = router.wait_for_memory_change(seen, follow, timeout);
+                }
+            }
+            looked = true;
             let Some(before) = zram_stat() else {
-                continue;
+                say!("cannot read zram's statistics, so what stays cold in zram stays in memory");
+                return;
             };
+            if let Some(io) = io() {
+                writeback.note_io(start.elapsed(), io);
+            }
             let backing_before = backing_stat().unwrap_or_default();
             let plan = writeback.decide(
                 start.elapsed(),
@@ -1109,16 +1512,22 @@ mod daemon {
                 })
             {
                 say!("could not give the zram writeback its budget: {why}");
+                // The run counts as tried: the next comes after the wait.
+                writeback.ran(&before, None);
                 continue;
             }
             let began = std::time::Instant::now();
             if let Err(why) = set_property(WRITEBACK_PROPERTY, "1") {
                 say!("could not ask init for the zram writeback: {why}");
+                writeback.ran(&before, None);
                 continue;
             }
-            while read_property(WRITEBACK_PROPERTY) == "1" && began.elapsed() < RUN_WAIT_LIMIT {
-                thread::sleep(std::time::Duration::from_millis(100));
-            }
+            // The helper sets the property back to 0 when it is done; its change ends the wait.
+            wait_for_property_until(
+                c"vendor.dsa.memory.writeback",
+                |value| value != "1",
+                Some(RUN_WAIT_LIMIT),
+            );
             // A helper that never said it was done leaves the property set, and setting it to
             // 1 again would start nothing: it goes back to 0 here.
             if read_property(WRITEBACK_PROPERTY) == "1" {
@@ -1129,9 +1538,10 @@ mod daemon {
                 let _ = set_property(WRITEBACK_PROPERTY, "0");
             }
             let backing_after = backing_stat().unwrap_or(backing_before);
+            let after = zram_stat().unwrap_or(before);
             let run = Run {
                 before,
-                after: zram_stat().unwrap_or(before),
+                after,
                 backing_before,
                 backing_after,
                 took: began.elapsed(),
@@ -1143,7 +1553,16 @@ mod daemon {
                 daily_pages: policy.daily_pages,
             };
             last_reads = backing_after.read_kb;
+            if run.written_pages() > 0 {
+                // zram's backing disk is a file on the host's volume, beside the guest's disk:
+                // what the run wrote is room the host's last word for /data did not count.
+                router.disk_written_elsewhere();
+                // What it wrote left zram's memory: the host hears the memory that came free,
+                // and may empty the idle VM's working set of what the run read.
+                MEMORY_REPORTS.ask(MemoryReportReason::Writeback, run.given_back_kb());
+            }
             let day = writeback.wrote(run.written_pages(), &backing_after);
+            writeback.ran(&after, io());
             if let Err(why) = set_property(WRITEBACK_DAY_PROPERTY, &day.to_property()) {
                 say!("could not keep what the zram writeback wrote today: {why}");
             }
@@ -1169,10 +1588,15 @@ mod daemon {
     /// again whenever one is installed or removed. Every other app sees the memory the VM may
     /// grow to. init hands the lists to the kernel (`dsa-memory.rc`), and the framework reads
     /// the kernel's parameters itself.
+    ///
+    /// The list is read again only when it changes: an inotify watch on it wakes the thread
+    /// when the package manager writes a new one. A first boot writes the list while it boots,
+    /// so a list that is not there yet is looked for again once Android has booted. Only when
+    /// it cannot be watched is it read every [`POLL`](dsa_guest_channeld::host_memory::POLL).
     #[cfg(target_os = "android")]
     fn name_host_memory_apps() {
         use dsa_guest_channeld::host_memory::{
-            HostMemoryApps, APPS, POLL, PROPERTY, REAL_SIZE_APPS, REAL_SIZE_PROPERTY,
+            HostMemoryApps, ListWatch, APPS, POLL, PROPERTY, REAL_SIZE_APPS, REAL_SIZE_PROPERTY,
         };
         use dsa_guest_channeld::su_relay::PACKAGES_LIST;
         let mut lists = [
@@ -1189,7 +1613,31 @@ mod daemon {
                 "the agent reports the memory the VM may grow to as the guest's",
             ),
         ];
+        let path = std::path::Path::new(PACKAGES_LIST);
+        let mut watch: Option<ListWatch> = None;
+        // Whether the list was looked for after the boot, and whether the clock was said.
+        let (mut booted, mut told) = (false, false);
         loop {
+            // The watch goes on before the list is read, so a change in between wakes it.
+            if watch.is_none() {
+                match ListWatch::new(path) {
+                    Ok(made) => watch = Some(made),
+                    Err(why) if why.kind() == std::io::ErrorKind::NotFound && !booted => {
+                        wait_for_property(c"vendor.dsa.boot_completed", |value| value == "1");
+                        booted = true;
+                        continue;
+                    }
+                    Err(why) if !told => {
+                        say!(
+                            "cannot watch {PACKAGES_LIST} ({why}); it is read every {} seconds \
+                             instead",
+                            POLL.as_secs()
+                        );
+                        told = true;
+                    }
+                    Err(_) => {}
+                }
+            }
             let text = std::fs::read_to_string(PACKAGES_LIST).ok();
             for (apps, property, what, otherwise) in &mut lists {
                 if let Some(value) = apps.look(text.as_deref()) {
@@ -1202,7 +1650,15 @@ mod daemon {
                     }
                 }
             }
-            thread::sleep(POLL);
+            match watch.as_mut().map(|watch| watch.wait(None)) {
+                Some(Ok(_)) => {}
+                // Watched again from the top; one that cannot be made falls back to the clock.
+                Some(Err(why)) => {
+                    say!("the watch on {PACKAGES_LIST} ended ({why}); watching it again");
+                    watch = None;
+                }
+                None => thread::sleep(POLL),
+            }
         }
     }
 
@@ -1210,31 +1666,153 @@ mod daemon {
     #[cfg(not(target_os = "android"))]
     fn name_host_memory_apps() {}
 
-    /// Tells the host how much memory the guest has, so it can add memory before the guest
-    /// runs out and take it back once the guest no longer needs it.
-    fn report_memory_pressure(router: Arc<Router>) {
-        use dsa_guest_channeld::pressure::{PressureReporter, Sample, SAMPLE_INTERVAL};
-        let mut reporter = PressureReporter::default();
-        loop {
-            thread::sleep(SAMPLE_INTERVAL);
-            let Ok(meminfo) = std::fs::read_to_string("/proc/meminfo") else {
-                continue;
-            };
-            let psi = std::fs::read_to_string("/proc/pressure/memory").unwrap_or_default();
-            let sample = Sample::parse(&meminfo, &psi);
-            if reporter.due(&sample, std::time::Instant::now()) {
-                router.to_host(sample.frame());
+    /// Waits on /data's free space watch, which the disk thread arms a step below the room
+    /// /data has after each of the host's messages, and tells the host how /data stands each time
+    /// the kernel says Android's writes went below it. The thread sleeps in poll until then:
+    /// while Android writes nothing, Doze included, it never wakes.
+    fn watch_data_free_space(router: Arc<Router>) {
+        use dsa_guest_channeld::data_disk::system::{free_watch_path, FreeWatch};
+        use dsa_guest_channeld::data_disk::DIR;
+        let watch = match free_watch_path(std::path::Path::new(DIR))
+            .and_then(|path| FreeWatch::open(&path))
+        {
+            Ok(watch) => watch,
+            Err(why) => {
+                say!(
+                    "disk: cannot wait on /data's free space watch ({why}); the host is asked \
+                     only at its own events"
+                );
+                return;
             }
+        };
+        loop {
+            if let Err(why) = watch.wait() {
+                say!("disk: the wait on /data's free space watch ended: {why}");
+                return;
+            }
+            router.disk_free_space_taken();
         }
+    }
+
+    /// What the daemon's threads gave back, for the thread that reports the guest's memory.
+    static MEMORY_REPORTS: dsa_guest_channeld::pressure::ReportRequests =
+        dsa_guest_channeld::pressure::ReportRequests::new();
+
+    /// Tells the host how much memory the guest has, so it can add memory before the guest
+    /// runs out and take it back once the guest no longer needs it (see `pressure`): woken by
+    /// the kernel's stall trigger, by app processes exiting and by the threads that give memory
+    /// back (`MEMORY_REPORTS`), and otherwise asleep. While the guest dozes with no app window
+    /// open, the host also takes a report of memory given back as the guest having settled, and
+    /// empties the VM's working set of what it touched meanwhile.
+    fn report_memory_pressure(router: Arc<Router>) {
+        use dsa_guest_channeld::app_cgroups::system::AppCgroups;
+        use dsa_guest_channeld::pressure::system::{arm_stall_trigger, KernelEvents};
+        use dsa_guest_channeld::pressure::watch;
+        let trigger = match arm_stall_trigger() {
+            Ok((trigger, armed)) => {
+                say!("memory pressure: the kernel wakes the daemon on a stall ({armed} on /proc/pressure/memory)");
+                Some(trigger)
+            }
+            // DSA's kernel has them, so this is an image built wrong.
+            Err(error) => {
+                say!(
+                    "WARNING: memory pressure: cannot arm a stall trigger on \
+                     /proc/pressure/memory ({error}): the host does not hear that the guest is \
+                     short of memory, only what it gave back"
+                );
+                None
+            }
+        };
+        let exits = match AppCgroups::open(false) {
+            Ok(mut cgroups) => {
+                for why in cgroups.take_failures() {
+                    say!("{why}: memory freed when that app's processes exit is reported at the next stall or reclaim");
+                }
+                Some(cgroups)
+            }
+            Err(error) => {
+                say!(
+                    "cannot watch the apps' cgroups ({error}): memory freed when an app's \
+                     processes exit is reported at the next stall or reclaim"
+                );
+                None
+            }
+        };
+        let mut events = match KernelEvents::new(trigger, exits, &MEMORY_REPORTS) {
+            Ok(events) => events,
+            Err(error) => {
+                say!("WARNING: memory pressure: cannot wait for the guest's memory to change ({error}): it is not reported to the host");
+                return;
+            }
+        };
+        watch(&mut events, |report| {
+            router.to_host(report.frame());
+            // A stall or an app's exit moved the guest's memory: the reclaim and the writeback
+            // look again. What the daemon did itself calls for no look.
+            if report.tells_of_a_change() {
+                router.memory_changed();
+            }
+        });
+        say!("WARNING: memory pressure: the wait for the guest's memory to change failed: it is no longer reported to the host");
+    }
+
+    /// This process's user, groups and SELinux context, as the kernel reports them, for a
+    /// message about a file it could not read.
+    fn who_am_i() -> String {
+        let status = std::fs::read_to_string("/proc/self/status").unwrap_or_default();
+        let field = |name: &str| {
+            status
+                .lines()
+                .find_map(|line| line.strip_prefix(name))
+                .map(|value| value.split_whitespace().collect::<Vec<_>>().join(" "))
+                .unwrap_or_else(|| "unknown".into())
+        };
+        let context = std::fs::read_to_string("/proc/self/attr/current")
+            .map(|text| text.trim_end_matches(['\0', '\n']).to_string())
+            .unwrap_or_else(|_| "unknown".into());
+        format!(
+            "uid {}, gid {}, groups {}, context {context}",
+            field("Uid:"),
+            field("Gid:"),
+            field("Groups:")
+        )
     }
 
     /// `--keymint-key`: KeyMint's root key from the host, into the tmpfs file only KeyMint
     /// reads. init runs it once, early in boot, as KeyMint's user (`dsa-channeld.rc`).
     fn keymint_key() -> i32 {
         use dsa_guest_channeld::keymint_key::{self, Retry};
-        let secret = std::fs::read_to_string(DEFAULT_BOOTCONFIG)
-            .ok()
-            .and_then(|text| secret_from_bootconfig(&text));
+        let bootconfig = match std::fs::read_to_string(DEFAULT_BOOTCONFIG) {
+            Ok(text) => Some(text),
+            Err(error) => {
+                say!(
+                    "KeyMint's key helper cannot read {DEFAULT_BOOTCONFIG}: {error} ({})",
+                    who_am_i()
+                );
+                None
+            }
+        };
+        let secret = bootconfig.as_deref().and_then(secret_from_bootconfig);
+        if let (Some(text), None) = (bootconfig.as_deref(), secret.as_ref()) {
+            say!(
+                "KeyMint's key helper read {} bytes of {DEFAULT_BOOTCONFIG}, without {BOOTCONFIG_KEY} ({})",
+                text.len(),
+                who_am_i()
+            );
+        }
+        // Before the key file, which KeyMint waits for, so KeyMint finds it when it applies.
+        let upgrade = bootconfig
+            .as_deref()
+            .is_some_and(keymint_key::unlocked_boot_keys_from_bootconfig);
+        let dir = std::path::Path::new(keymint_key::DIR);
+        if let Err(error) = keymint_key::store_unlocked_boot_keys(dir, upgrade) {
+            say!(
+                "KeyMint is not told whether it may upgrade the keys made before the images \
+                 were signed ({error}); it upgrades none"
+            );
+        } else if upgrade {
+            say!("KeyMint may upgrade the keys made before the images were signed");
+        }
         let hello = local_hello(
             Role::Guest,
             concat!("dsa-channeld ", env!("CARGO_PKG_VERSION"), " (keymint)"),
@@ -1247,7 +1825,7 @@ mod daemon {
             &mut connector,
             &hello,
             secret.as_ref(),
-            std::path::Path::new(keymint_key::DIR),
+            dir,
             &Retry::default(),
             &|line: &str| say!("{line}"),
         )
@@ -1354,6 +1932,9 @@ mod daemon {
         if std::env::args().nth(1).as_deref() == Some("--share-mount") {
             return dsa_guest_channeld::share_mount::run(&read_property, &say_line);
         }
+        if std::env::args().nth(1).as_deref() == Some("--share-unmount") {
+            return dsa_guest_channeld::share_mount::run_unmount(&say_line);
+        }
         if std::env::args().nth(1).as_deref() == Some("--android-files") {
             return dsa_guest_channeld::android_files::run(&read_property, &say_line);
         }
@@ -1382,6 +1963,33 @@ mod daemon {
                 .parse()
                 .unwrap_or(0);
             return zram_grow::run(target, &say_line);
+        }
+        if std::env::args().nth(1).as_deref() == Some(dsa_guest_channeld::ext4_groups::MODE) {
+            use dsa_guest_channeld::ext4_groups::{self, system::Device};
+            // Runs before /data is mounted (dsa-channeld.rc); the open fails while it is.
+            return match Device::open_unmounted(ext4_groups::system::USERDATA) {
+                Ok(mut device) => ext4_groups::run(Ok(&mut device), &say_line),
+                Err(e) => ext4_groups::run(Err(e), &say_line),
+            };
+        }
+        if std::env::args().nth(1).as_deref() == Some(dsa_guest_channeld::data_template::MODE) {
+            use dsa_guest_channeld::data_template;
+            use dsa_guest_channeld::ext4_groups::system::{Device, USERDATA};
+            // Runs before /data is mounted (dsa-channeld.rc); the open fails while it is.
+            let numbers = std::env::args().nth(2).unwrap_or_default();
+            return data_template::run(
+                &numbers,
+                || std::fs::File::open(data_template::TEMPLATE),
+                || Device::open_unmounted(USERDATA),
+                &say_line,
+            );
+        }
+        if std::env::args().nth(1).as_deref()
+            == Some(dsa_guest_channeld::data_disk::DATA_SPACE_MODE)
+        {
+            use dsa_guest_channeld::data_disk::{self, system::SystemVolume};
+            let numbers = std::env::args().nth(2).unwrap_or_default();
+            return data_disk::data_space(&mut SystemVolume::of_system(), &numbers, &say_line);
         }
         if std::env::args().nth(1).as_deref() == Some("--zram-backing") {
             return dsa_guest_channeld::zram_backing::setup(&say_line);
@@ -1416,6 +2024,23 @@ mod daemon {
                 return 2;
             }
         };
+        // init gives the daemon CAP_DAC_OVERRIDE for the apps' cgroups alone: the pageout thread
+        // opens each app process group's cpu.pressure, which is root's, to arm a CPU stall
+        // trigger, and the cgroup watches reach a group libprocessgroup has made but not yet
+        // handed to its owner. It is taken out of effect here, before any thread starts, so no
+        // thread reaches past a file's mode; those calls put it in effect only around each one.
+        if let Err(error) = dsa_guest_channeld::app_cgroups::system::lower_capability(
+            dsa_guest_channeld::app_cgroups::system::CAP_DAC_OVERRIDE,
+        ) {
+            say!("cannot take CAP_DAC_OVERRIDE out of effect: {error}");
+        }
+        // CAP_SYS_ADMIN likewise, for one call alone: the disk trim's FITRIM, once for each
+        // build, on the data disk thread.
+        if let Err(error) = dsa_guest_channeld::app_cgroups::system::lower_capability(
+            dsa_guest_channeld::app_cgroups::system::CAP_SYS_ADMIN,
+        ) {
+            say!("cannot take CAP_SYS_ADMIN out of effect: {error}");
+        }
         let secret = match std::fs::read_to_string(&options.bootconfig) {
             Ok(text) => match secret_from_bootconfig(&text) {
                 Some(secret) => secret,
@@ -1447,7 +2072,7 @@ mod daemon {
 
         // The guest's clients (the agent and the hwcomposer) reach the daemon over binder.
         // Frames they send go to the host through `to_host`; the host's frames go to them.
-        let (to_host, from_guest) = mpsc::channel::<Vec<u8>>();
+        let (to_host, from_guest) = dsa_guest_channeld::to_host::channel();
         // The host's game controllers become uinput gamepads, whose rumble goes to the host.
         let gamepads = Arc::new(GamepadDevices::new(Box::new(Uinput), to_host.clone()));
         // Root elevation: the host's config drives the kernel's su guard, on connect and on
@@ -1461,9 +2086,40 @@ mod daemon {
         );
         // Until the host says otherwise, su exists for no app, whatever the image holds.
         su_config.hide_all();
+        let data_disk_to_host = to_host.clone();
+        // The host's key map touches on a touchscreen of their own, made now, before Android's
+        // framework starts: one that came later would change every app's configuration.
+        let key_map_touches = match dsa_guest_channeld::key_map_touch::uinput::make() {
+            Ok(device) => Some(Arc::new(KeyMapTouchscreen::new(device))),
+            Err(why) => {
+                say!("could not make the key map's touchscreen ({why}); the key map touches as fingers");
+                None
+            }
+        };
+        // The mouse the host's wheel comes from, made now for the same reason, and kept until
+        // the daemon ends. Without it the wheel still scrolls, from no device of its own.
+        let _guest_mouse = match dsa_guest_channeld::guest_mouse::uinput::make() {
+            Ok(mouse) => Some(mouse),
+            Err(why) => {
+                say!("could not make the guest's mouse ({why}); the wheel scrolls without a device of its own");
+                None
+            }
+        };
+        // The keyboard the host's keys come from, made now for the same reason, and kept until
+        // the daemon ends. Without it the keys still reach the apps, from the virtual keyboard.
+        let _guest_keyboard = match dsa_guest_channeld::guest_keyboard::uinput::make() {
+            Ok(keyboard) => Some(keyboard),
+            Err(why) => {
+                say!("could not make the guest's keyboard ({why}); keys come from the virtual keyboard");
+                None
+            }
+        };
         let router = Arc::new(
             Router::new(to_host, check_agent)
+                .bluetooth_hal_check(check_bluetooth_hal)
                 .on_developer_mode(switch_adb)
+                .on_device_port(count_device_port)
+                .on_power_off(power_off)
                 .on_file_sharing(switch_shares)
                 .on_android_files(switch_android_files)
                 .on_host_certificates(install_host_certificates)
@@ -1489,6 +2145,19 @@ mod daemon {
                     Some(dsa_guest_channeld::smaps::process_shares(&mappings, &mounts).dax_kib)
                 })
                 .on_gamepads(gamepads)
+                .on_key_map_touches(key_map_touches)
+                // /data as large as the host's volume, its free space the volume's.
+                // Its boot trims the disk once for each build, which the build's time and
+                // number name (a fingerprint can be longer than a property read returns).
+                .on_data_disk(Arc::new(DataDisk::new(
+                    Box::new(dsa_guest_channeld::data_disk::system::SystemVolume::of_system()),
+                    dsa_guest_channeld::data_disk::build_name(
+                        &read_property("ro.build.version.incremental"),
+                        &read_property("ro.build.date.utc"),
+                    ),
+                    data_disk_to_host,
+                    |line| say!("{line}"),
+                )))
                 .on_root_elevation(Arc::clone(&su_relay), move |config| {
                     su_config.apply(config);
                 }),
@@ -1552,8 +2221,17 @@ mod daemon {
         }
         {
             let router = Arc::clone(&router);
+            thread::spawn(move || watch_data_free_space(router));
+        }
+        {
+            let router = Arc::clone(&router);
             thread::spawn(move || watch_boot(router));
         }
+        for name in dsa_guest_channeld::agent_properties::WATCHED {
+            let router = Arc::clone(&router);
+            thread::spawn(move || watch_agent_property(router, name));
+        }
+        start_device_port_count();
         thread::spawn(name_host_memory_apps);
         let (events, event_rx) = mpsc::channel();
         thread::spawn(move || {
@@ -1568,6 +2246,8 @@ mod daemon {
                     ChannelEvent::Lost(why) => {
                         // Nobody reads the log until a host asks again.
                         bridge.host_lost();
+                        // No window of that host lifts a key map touch any more.
+                        router.host_lost();
                         say!("lost the host ({why}); connecting again")
                     }
                 }
@@ -1575,7 +2255,7 @@ mod daemon {
         });
 
         say!("connecting to the host on vsock port {}", options.port);
-        let stop = AtomicBool::new(false);
+        let stop = dsa_transport::Stop::new();
         let ended = dsa_guest_channeld::run(
             &mut connector,
             &credentials,

@@ -42,6 +42,8 @@ import io.github.thisisthepy.dsa.agent.files.GuestDrag
 import io.github.thisisthepy.dsa.agent.geocode.GeocodeAnswer
 import io.github.thisisthepy.dsa.agent.geocode.GeocodeLookup
 import io.github.thisisthepy.dsa.agent.geocode.HostGeocoder
+import io.github.thisisthepy.dsa.agent.bluetooth.BluetoothPort
+import io.github.thisisthepy.dsa.agent.bluetooth.BluetoothUse
 import io.github.thisisthepy.dsa.agent.location.NetworkLocation
 import io.github.thisisthepy.dsa.agent.location.NetworkLocationSink
 import io.github.thisisthepy.dsa.agent.files.FileOpener
@@ -61,7 +63,8 @@ import io.github.thisisthepy.dsa.agent.memory.BackgroundProcesses
 import io.github.thisisthepy.dsa.agent.memory.AppMemoryPort
 import io.github.thisisthepy.dsa.agent.memory.CachedProcesses
 import io.github.thisisthepy.dsa.agent.memory.HiddenApps
-import io.github.thisisthepy.dsa.agent.memory.UsedAppsCompile
+import io.github.thisisthepy.dsa.agent.memory.SpeedUndo
+import io.github.thisisthepy.dsa.agent.memory.SpeedUndoPort
 import io.github.thisisthepy.dsa.agent.memory.ClosedApps
 import io.github.thisisthepy.dsa.agent.memory.MemoryReporter
 import io.github.thisisthepy.dsa.agent.memory.MemorySource
@@ -74,7 +77,7 @@ import io.github.thisisthepy.dsa.agent.background.MediaSource
 import io.github.thisisthepy.dsa.agent.notifications.NotificationForwarder
 import io.github.thisisthepy.dsa.agent.notifications.NotificationSource
 import io.github.thisisthepy.dsa.agent.print.HostPrinter
-import io.github.thisisthepy.dsa.agent.print.QueuedPrintJob
+import io.github.thisisthepy.dsa.agent.print.AppPrintDocument
 import io.github.thisisthepy.dsa.agent.requests.HostRequests
 import io.github.thisisthepy.dsa.agent.requests.RequestResult
 import io.github.thisisthepy.dsa.agent.requests.TaskActions
@@ -85,9 +88,12 @@ import io.github.thisisthepy.dsa.agent.settings.SystemSettingsSync
 import io.github.thisisthepy.dsa.agent.tasks.AppInfoSource
 import io.github.thisisthepy.dsa.agent.tasks.BackStacks
 import io.github.thisisthepy.dsa.agent.tasks.FullScreenHolds
+import io.github.thisisthepy.dsa.agent.tasks.ReturnSizes
 import io.github.thisisthepy.dsa.agent.tasks.WindowingChange
 import io.github.thisisthepy.dsa.agent.tasks.InstalledAppReporter
+import io.github.thisisthepy.dsa.agent.tasks.LauncherApp
 import io.github.thisisthepy.dsa.agent.tasks.LauncherApps
+import io.github.thisisthepy.dsa.agent.tasks.LauncherShortcut
 import io.github.thisisthepy.dsa.agent.tasks.PinRequest
 import io.github.thisisthepy.dsa.agent.tasks.PinRequests
 import io.github.thisisthepy.dsa.agent.tasks.ShortcutReporter
@@ -103,11 +109,16 @@ import io.github.thisisthepy.dsa.agent.widgets.WidgetManager
 import io.github.thisisthepy.dsa.agent.widgets.WidgetPlatform
 import io.github.thisisthepy.dsa.agent.widgets.WidgetStore
 import io.github.thisisthepy.dsa.agent.windowing.ForcedDensity
+import io.github.thisisthepy.dsa.agent.windowing.FrameworkReturnSizes
+import io.github.thisisthepy.dsa.agent.windowing.FrameworkTurnSizes
 import io.github.thisisthepy.dsa.agent.windowing.KeepFocus
 import io.github.thisisthepy.dsa.agent.windowing.FreeformSetup
 import io.github.thisisthepy.dsa.agent.windowing.GestureExclusion
 import io.github.thisisthepy.dsa.agent.windowing.BelowTitleBar
+import io.github.thisisthepy.dsa.agent.windowing.TitleBarContract
 import io.github.thisisthepy.dsa.agent.windowing.CaptionInsets
+import io.github.thisisthepy.dsa.agent.windowing.CaptionBands
+import io.github.thisisthepy.dsa.agent.windowing.Size
 import io.github.thisisthepy.dsa.agent.windowing.TaskArranger
 import io.github.thisisthepy.dsa.agent.windowing.WindowingControl
 import io.github.thisisthepy.dsa.agent.backup.BackupManagerPort
@@ -136,9 +147,9 @@ import io.github.thisisthepy.dsa.control.v1.PointerAction
  * guest's at boot, and the editor's cursor goes back to the host. The apps a launcher lists
  * go to the host too, on each connection and whenever one is installed, updated or removed,
  * so the host's start menu can show them. With a [MemorySource], it also reports the guest's
- * memory every few minutes and whenever the host asks. When the host says no task window is
+ * memory when it changed and whenever the host asks. When the host says no task window is
  * shown the agent turns the screen off and puts the device into Doze, and the host's battery
- * becomes the guest's ([Lifecycle]). Text and images copied on the host become the guest's
+ * saver becomes the guest's ([Lifecycle]). Text and images copied on the host become the guest's
  * clip, and those copied in the guest go to the host, while the user shares the clipboard
  * ([ClipboardSync]). Web links apps open go to the host's browser unless the host says they
  * stay in the guest ([Links]), and files the host sends are stored and offered to the apps
@@ -153,8 +164,9 @@ import io.github.thisisthepy.dsa.control.v1.PointerAction
  * ([AccessibilityExport]); otherwise the service is off. The widgets the user placed on the
  * host's desktop are hosted and drawn here, and their images go to the host ([WidgetManager]).
  * When the host gathers diagnostics, the agent sends its part: the system services' state and
- * the dropbox ([DiagnosticsCollector]). Documents apps print to the agent's print service go
- * to the host, which prints them on its printers ([HostPrinter]). Android's app data backups go
+ * the dropbox ([DiagnosticsCollector]). When an app prints, the host's print dialog opens in
+ * place of Android's, and the app lays its document out for the choices made there
+ * ([HostPrinter]). Android's app data backups go
  * to the host's backup folder through the agent's backup transport, and come back from it
  * ([HostBackup], [BackupRuns]), and passkeys are made and used by the host's authenticator
  * ([HostPasskeys]). The host's time zone, display
@@ -191,6 +203,11 @@ class Agent(
     private val shortcuts: ShortcutSource = ShortcutSource.NONE,
     memory: MemorySource? = null,
     private val inputScheduler: Scheduler = scheduler,
+    /**
+     * The display's frames on [inputScheduler]'s thread, which pace the key map's touches so
+     * an app has each press in a frame before its lift; null sends them at once.
+     */
+    inputFrames: io.github.thisisthepy.dsa.agent.input.FrameSource? = null,
     private val inputTrace: InputTrace = InputTrace(log),
     private val frameTrace: FrameStatsTrace? = null,
     private val touchSounds: TouchSounds = TouchSounds.NONE,
@@ -248,11 +265,28 @@ class Agent(
     shareNotice: (String) -> Unit = {},
     appAudio: AppAudioPort = AppAudioPort.NONE,
     appVolumes: AppVolumeStore = AppVolumeStore.memory(),
-    /** Trims the apps the user cannot see and compiles the apps the user opens. */
+    /** Trims the apps the user cannot see. */
     private val appMemory: AppMemoryPort = AppMemoryPort.NONE,
+    /** Takes the apps an earlier agent compiled with speed back, once. */
+    speedUndoPort: SpeedUndoPort = SpeedUndoPort.NONE,
     /** The default display's windows, among them the apps' overlay windows the host shows. */
     private val overlayWindows: io.github.thisisthepy.dsa.agent.overlays.OverlaySource =
         io.github.thisisthepy.dsa.agent.overlays.OverlaySource.NONE,
+    /** Android's Bluetooth adapter, which is on only while an app uses it. */
+    bluetooth: BluetoothPort = BluetoothPort.NONE,
+    /**
+     * Runs a slow read off the scheduler's thread: the guest's memory and the launcher's apps
+     * with their icons and shortcuts. Each took most of a second on a test runner with two
+     * processors, and every window size and request from the host waits for that thread.
+     * The fakes' default runs the read at once.
+     */
+    private val reads: (() -> Unit) -> Unit = { work -> work() },
+    /** Android's side of the install verifier, which the host's install policy is applied through. */
+    installPolicy: io.github.thisisthepy.dsa.agent.install.InstallPolicyPort =
+        io.github.thisisthepy.dsa.agent.install.InstallPolicyPort.NONE,
+    /** The framework's pointer capture: which window holds it, and ending it for the host. */
+    pointerCaptureWindows: io.github.thisisthepy.dsa.agent.input.PointerCaptureWindows =
+        io.github.thisisthepy.dsa.agent.input.PointerCaptureWindows.NONE,
 ) {
     private val network = NetworkSetup(wifi, log, privateDns)
     private val channel = ChannelClient(
@@ -262,6 +296,8 @@ class Agent(
         onFrame = ::onFrame,
         onConnected = ::onConnected,
         intercept = ::interceptFrame,
+        onLost = ::onLost,
+        onProperty = ::onProperty,
     )
     private val reporter = TaskReporter(ownPackage, apps) { frame -> channel.send(frame) }
     private val requests = HostRequests(
@@ -298,7 +334,22 @@ class Agent(
     /** Whether Back in each task lands on a screen the user saw, for the title bar's back arrow. */
     private val backStacks = BackStacks()
     private val backClock = clock
-    private val pointer = PointerInput(injector, { taskId -> taskBounds[taskId] }, log) { taskId, keyCode, down ->
+    /**
+     * The control daemon's key map touchscreen, a device of its own for the host's key map:
+     * its contacts go as fractions of the display, which the device spans.
+     */
+    private val keyMapTouchscreen = io.github.thisisthepy.dsa.agent.input.KeyMapTouchscreen { pointerId, action, x, y ->
+        val display = windowing.displaySize()
+        display.width > 0 && display.height > 0 &&
+            channel.touch(pointerId, action, x / display.width, y / display.height)
+    }
+    private val pointer = PointerInput(
+        injector,
+        { taskId -> taskBounds[taskId] },
+        log,
+        keyMapTouchscreen,
+        inputFrames,
+    ) { taskId, keyCode, down ->
         // Keys belong to the scheduler's thread.
         scheduler.post {
             try {
@@ -345,6 +396,29 @@ class Agent(
         onFirstScreen = { taskId -> taskId !in pastFirstScreen },
         editorFocused = { editorFocused() },
     )
+
+    /**
+     * The task whose app holds pointer capture, which the host's window holds the mouse for,
+     * and the host's captured mouse, injected on the input thread.
+     */
+    private val pointerCapture = io.github.thisisthepy.dsa.agent.input.PointerCapture(
+        injector,
+        pointerCaptureWindows,
+        focusedTask = reporter::focusedTask,
+        tasks = { reporter.reported },
+        packageOf = reporter::reportedPackage,
+        send = { frame -> channel.send(frame) },
+        log = log,
+    ) { taskId, keyCode, down ->
+        // Keys belong to the scheduler's thread.
+        scheduler.post {
+            try {
+                keys.navigationButton(taskId, keyCode, down)
+            } catch (e: Exception) {
+                log.warn("injecting a captured mouse's back or forward button failed", e)
+            }
+        }
+    }
     private val text = TextInput(
         editor = editor,
         injector = injector,
@@ -359,9 +433,22 @@ class Agent(
         reportedTasks = { reporter.reported },
         packageOf = reporter::reportedPackage,
     )
-    private val lifecycle = Lifecycle(power, { frame -> channel.send(frame) }, log, { reporter.reported.isNotEmpty() })
+    private val lifecycle = Lifecycle(
+        power,
+        { frame -> channel.send(frame) },
+        log,
+        { reporter.reported.isNotEmpty() },
+        memoryChanged = { memoryReporter?.changed() },
+    )
     private val memoryReporter = memory?.let {
-        MemoryReporter(it, scheduler, log, isConnected = { channel.connected }, send = { frame -> channel.send(frame) })
+        MemoryReporter(
+            it,
+            scheduler,
+            log,
+            isConnected = { channel.connected },
+            send = { frame -> channel.send(frame) },
+            background = reads,
+        )
     }
     private val clipboardSync = ClipboardSync(clipboard, { frame -> channel.send(frame) }, log, isConnected = { channel.connected })
     private val settingsSync = SystemSettingsSync(systemSettings, log)
@@ -407,6 +494,14 @@ class Agent(
      * make on Android's binder threads and wait for ([HostCalls]).
      */
     private val hostCalls = HostCalls(::sendFromAnyThread, log)
+
+    /** The required package verifier's side of the agent: every install asks the host. */
+    private val installVerification = io.github.thisisthepy.dsa.agent.install.InstallVerification(
+        port = installPolicy,
+        send = { channel.send(it.toByteArray()) },
+        hostConnected = { channel.connected },
+        log = log,
+    )
 
     /** The backup transport's half on the host's side ([HostBackup]). */
     val hostBackup = HostBackup(hostCalls, log)
@@ -488,6 +583,7 @@ class Agent(
         scheduler = scheduler,
         log = log,
         clock = clock,
+        ended = { memoryReporter?.changed() },
     )
     private val cachedProcesses = backgroundProcesses?.let {
         CachedProcesses(
@@ -508,8 +604,18 @@ class Agent(
     private val arranger = TaskArranger(actions, windowing::displaySize, log)
     private val captions = CaptionInsets(actions, log)
     private val belowTitleBar = BelowTitleBar()
+    private val titleBarContract = TitleBarContract()
+
+    /** The tasks whose apps draw in the title bar by the desktop caption contract themselves. */
+    private val desktopCaption = TitleBarContract()
     private val forcedDensity = ForcedDensity(actions, log)
     private val keepFocus = KeepFocus(actions, log)
+
+    // The size each task returns to as an activity on top of it finishes, which the framework
+    // gives it before the activity below resumes, and the agent where the framework cannot.
+    private val returnSizes = ReturnSizes()
+    private val frameworkReturnSizes = FrameworkReturnSizes(actions, log)
+    private val frameworkTurnSizes = FrameworkTurnSizes(actions, log)
     private val fullScreenHolds = FullScreenHolds()
     private val installed = InstalledAppReporter(ownPackage) { frame -> channel.send(frame) }
     private val shortcutReporter = ShortcutReporter(ownPackage) { frame -> channel.send(frame) }
@@ -568,10 +674,29 @@ class Agent(
         playing = { appAudio.playing() },
         hasForegroundService = appProcesses::hasForegroundService,
         ownPackage = ownPackage,
+        // Both must tell, or a busy app is looked at on the clock.
+        followBusy = { changed ->
+            val players = appAudio.followPlaying(changed)
+            val services = appProcesses.followForegroundServices(changed)
+            players && services
+        },
     )
-    private val usedAppsCompile = UsedAppsCompile(appMemory, scheduler, log, clock, ownPackage)
+    private val speedUndo = SpeedUndo(speedUndoPort, scheduler, log, clock)
     private val networkLocation = NetworkLocation({ frame -> channel.send(frame) }, log, isConnected = { channel.connected })
+    private val bluetoothUse = BluetoothUse(
+        send = { frame -> channel.send(frame) },
+        port = bluetooth,
+        log = log,
+        isConnected = { channel.connected },
+        schedule = { delay, work -> scheduler.postDelayed(delay, work) },
+        clock = clock,
+    )
     private val geocoder = HostGeocoder({ frame -> channel.send(frame) }, log, isConnected = { channel.connected }, scheduler)
+    /** The tasks that drew in the title bar with the contract forced, as last read. */
+    private var forcedTasks: Set<Int> = emptySet()
+
+    /** The title bar bands the forced tasks' windows find their controls in themselves. */
+    private val captionBands = CaptionBands(actions, log)
     private val accessibilityExport = AccessibilityExport(
         accessibility,
         scheduler,
@@ -592,6 +717,10 @@ class Agent(
     private var pastFirstScreen: Set<Int> = emptySet()
     private var refreshPending = false
     private var appsPending = false
+
+    /** Whether [refreshApps] is reading the apps off the scheduler's thread now, and whether another refresh was asked for meanwhile. */
+    private var appsReading = false
+    private var appsAgain = false
     private var appsForced = false
     private var checkPending = false
 
@@ -603,15 +732,19 @@ class Agent(
         scheduler.post {
             agentThread = Thread.currentThread()
             backupRuns.start()
+            try {
+                bluetoothUse.start()
+            } catch (e: Exception) {
+                log.warn("could not take charge of Bluetooth; Android's adapter is left as it is", e)
+            }
             freeform.start()
             closedApps.configure()
             cachedProcesses?.start()
             playServices.start()
             try {
-                // The package manager's broadcasts arrive on the main thread.
-                appMemory.start { packageName -> scheduler.post { usedAppsCompile.packageChanged(packageName) } }
+                appMemory.start()
             } catch (e: Exception) {
-                log.warn("could not follow app updates; an updated app is compiled again after the next boot", e)
+                log.warn("could not make sure the apps the user cannot see are compacted", e)
             }
             try {
                 inputMethods.useHostInputMethod()
@@ -635,6 +768,8 @@ class Agent(
             }
             accessibilityExport.start()
             appSound.start { work -> scheduler.post(work) }
+            // The framework's word of a capture is read with the focused task, on this thread.
+            pointerCapture.start { work -> scheduler.post(work) }
             listen()
             lifecycle.start { work -> scheduler.post(work) }
             clipboardSync.start { work -> scheduler.post(work) }
@@ -800,12 +935,6 @@ class Agent(
         }
     }
 
-    /** Tells the host the shortcuts of each listed app that changed, after the list itself. */
-    private fun refreshShortcuts() {
-        if (!channel.connected) return
-        shortcutReporter.update(listedPackages, ::readShortcuts)
-    }
-
     private fun readShortcuts(packageName: String): List<io.github.thisisthepy.dsa.agent.tasks.LauncherShortcut>? = try {
         shortcuts.shortcuts(packageName)
     } catch (e: Exception) {
@@ -829,6 +958,10 @@ class Agent(
 
     private fun requestAppsRefresh(force: Boolean = false) {
         if (force) appsForced = true
+        if (appsReading) {
+            appsAgain = true
+            return
+        }
         if (appsPending) return
         appsPending = true
         scheduler.post {
@@ -842,18 +975,56 @@ class Agent(
     /**
      * Tells the host which apps a launcher lists, when that changed; when [force]d, sends the
      * list even when nothing changed, since the host waits for it.
+     *
+     * The apps, their icons and their shortcuts are read through [reads], off the scheduler's
+     * thread: drawing every app's icon and reading its sizes and shortcuts took most of a
+     * second, which a window's new size waited behind. What was read goes to the host from
+     * the scheduler's thread. A refresh asked for while a read runs follows it.
      */
     private fun refreshApps(force: Boolean) {
         if (!channel.connected) return
-        val apps = try {
-            launcherApps.list()
+        appsReading = true
+        val started = try {
+            reads {
+                val read: Pair<List<LauncherApp>?, Map<String, List<LauncherShortcut>?>> =
+                    try {
+                        val apps = launcherApps.list()
+                        val shortcutsOf = apps.orEmpty()
+                            .map { it.packageName }
+                            .filter { it.isNotEmpty() && it != ownPackage }
+                            .distinct()
+                            .associateWith { packageName -> readShortcuts(packageName) }
+                        apps to shortcutsOf
+                    } catch (e: Throwable) {
+                        log.warn("reading the installed apps failed", e)
+                        null to emptyMap()
+                    }
+                scheduler.post { appsRead(read.first, read.second, force) }
+            }
+            true
         } catch (e: Exception) {
-            log.warn("reading the installed apps failed", e)
-            return
-        } ?: return
-        installed.update(apps, force)
-        listedPackages = apps.map { it.packageName }
-        refreshShortcuts()
+            log.warn("could not start reading the installed apps", e)
+            false
+        }
+        if (!started) appsReading = false
+    }
+
+    /** The apps and shortcuts [refreshApps] read, on the scheduler's thread. */
+    private fun appsRead(
+        apps: List<LauncherApp>?,
+        shortcutsOf: Map<String, List<LauncherShortcut>?>,
+        force: Boolean,
+    ) {
+        appsReading = false
+        if (apps != null && channel.connected) {
+            installed.update(apps, force)
+            listedPackages = apps.map { it.packageName }
+            shortcutReporter.update(listedPackages) { packageName -> shortcutsOf[packageName] }
+        }
+        if (appsAgain) {
+            appsAgain = false
+            requestAppsRefresh()
+        }
     }
 
     private fun listen() {
@@ -895,11 +1066,24 @@ class Agent(
         }
     }
 
+    /**
+     * Android asks the verifier about an install: [read] reads the APK's and the installer's
+     * signers off the agent's thread, and the host is asked on it. Called from any thread.
+     */
+    fun verifyInstall(read: () -> io.github.thisisthepy.dsa.agent.install.InstallToCheck) {
+        reads {
+            val install = read()
+            scheduler.post { installVerification.check(install) }
+        }
+    }
+
     private fun onConnected() {
         // The daemon tells the host from this that the guest's requests have someone to reach.
         channel.send(Envelope.newBuilder().setAgentConnected(AgentConnected.getDefaultInstance()).build().toByteArray())
         reporter.resend()
         overlays.resend()
+        // After the tasks, so the host knows the task that holds capture.
+        pointerCapture.resend()
         settingsSync.connected()
         deviceNameSync.connected()
         lifecycle.connected()
@@ -910,18 +1094,32 @@ class Agent(
         apkInstaller.connected()
         printer.connected()
         hostCalls.connected()
+        installVerification.connected()
         language.connected()
         networkLocation.connected()
+        bluetoothUse.connected()
         installed.resend()
         shortcutReporter.resend()
         pinRequests.disconnected()
         memoryReporter?.connected()
+        cachedProcesses?.connected()
         links.connected()
         files.connected()
         accessibilityExport.connected()
         appSound.connected()
         requestRefresh()
         requestAppsRefresh()
+    }
+
+    /** The control daemon is gone, until [onConnected] says it is back. */
+    private fun onLost() {
+        // What Android's Bluetooth stack holds is heard only from the daemon.
+        bluetoothUse.disconnected()
+    }
+
+    /** A property the control daemon watches for the agent holds [value] now. */
+    private fun onProperty(name: String, value: String) {
+        if (name == TRIM_ANSWER) hiddenApps.trimAnswered(value)
     }
 
     private fun onFrame(frame: ByteArray) {
@@ -1007,7 +1205,11 @@ class Agent(
                     reporter.reportedBounds(result.taskId),
                     result.startWidth,
                     result.endWidth,
+                    result.appDrawnHeight,
                 )
+                // A task that draws in the title bar with the contract forced tells its windows
+                // the band's new height, where they find their controls.
+                if (result.taskId in forcedTasks) requestRefresh()
             }
             is RequestResult.FullScreen -> {
                 log.info(
@@ -1020,10 +1222,57 @@ class Agent(
                 fullScreenHolds.hostSays(result.taskId, result.inWindow)
                 requestRefresh()
             }
+            is RequestResult.ReturnSize -> {
+                log.info(
+                    if (result.width == 0) {
+                        "task ${result.taskId} has no size to return to when its top activity finishes"
+                    } else {
+                        "task ${result.taskId} returns to ${result.width}x${result.height} when its top activity finishes"
+                    },
+                )
+                // DSA's framework returns the task itself, whichever way the activity finishes,
+                // before the one below resumes. Only an image without that change leaves it to
+                // the agent, which can do it only once it reads that the activity has gone.
+                if (frameworkReturnSizes.available) {
+                    frameworkReturnSizes.give(result.taskId, result.width, result.height)
+                } else if (!returnSizes.hostSays(result.taskId, result.width, result.height)) {
+                    log.warn("task ${result.taskId}'s activities were not read yet; it cannot return to its size when its top activity finishes")
+                }
+            }
+            is RequestResult.TurnSize -> {
+                log.info(
+                    if (result.width == 0) {
+                        "task ${result.taskId} has no size to turn to"
+                    } else {
+                        "task ${result.taskId} turns to ${result.width}x${result.height} when an activity of the other orientation starts on it"
+                    },
+                )
+                frameworkTurnSizes.give(result.taskId, result.width, result.height)
+            }
             is RequestResult.CaptionCompat -> {
-                log.info("${result.belowTitleBar.size} apps start below the title bar")
+                log.info(
+                    "${result.belowTitleBar.size} apps start below the title bar, " +
+                        "${result.titleBarContract.size} draw in it with the contract forced, " +
+                        "${result.desktopCaption.size} by it themselves",
+                )
                 belowTitleBar.hostSays(result.belowTitleBar)
+                titleBarContract.hostSays(result.titleBarContract)
+                desktopCaption.hostSays(result.desktopCaption)
                 keepFocus.hostSays(result.keepFocus)
+            }
+            is RequestResult.CaptionGeometry -> {
+                log.info(
+                    "the title bar is " + result.bands.entries.sortedBy { it.key }.joinToString("; ") { (density, band) ->
+                        "${band.height} pixels high at $density dpi (${band.appDrawnHeight} over an app drawing in it), " +
+                            "its icon ${band.startWidth} and its buttons ${band.endWidth} in"
+                    },
+                )
+                captions.hostGeometry(
+                    result.bands.mapValues { (_, band) -> band.startWidth to band.endWidth },
+                    result.bands.mapValues { (_, band) -> band.appDrawnHeight },
+                )
+                // A task still waiting for its window takes the icon and buttons of its density.
+                requestRefresh()
             }
             is RequestResult.SizeRefused -> log.warn("did not resize task ${result.taskId}: ${result.reason}")
             is RequestResult.Malformed -> log.warn("dropped a frame: ${result.reason}")
@@ -1046,6 +1295,18 @@ class Agent(
         }
         when (envelope.bodyCase) {
             Envelope.BodyCase.POINTER_EVENT -> pointerQueue.add(envelope.pointerEvent)
+            // Each one, in order: its motion counts from the one before, so none is merged or
+            // left out.
+            Envelope.BodyCase.CAPTURED_POINTER -> {
+                val event = envelope.capturedPointer
+                inputScheduler.post {
+                    try {
+                        pointerCapture.handle(event)
+                    } catch (e: Exception) {
+                        log.warn("injecting a captured mouse failed", e)
+                    }
+                }
+            }
             Envelope.BodyCase.RESIZE_TASK, Envelope.BodyCase.SET_TASK_DENSITY -> windowFrame(frame)
             else -> return false
         }
@@ -1077,20 +1338,20 @@ class Agent(
     }
 
     /**
-     * What the trims of the apps the user cannot see and the compiles of the apps the user
-     * opens follow: which task windows the user can see, whether any window is shown, and the
-     * host's power. Each frame goes on to whatever else acts on it.
+     * What the trims of the apps the user cannot see and the way back from speed follow: which
+     * task windows the user can see, whether any window is shown, and the host's power. Each
+     * frame goes on to whatever else acts on it.
      */
     private fun appMemoryFrame(envelope: Envelope) {
         try {
             when (envelope.bodyCase) {
                 Envelope.BodyCase.SCREEN_STATE -> {
                     hiddenApps.screen(envelope.screenState.on)
-                    usedAppsCompile.screen(envelope.screenState.on)
+                    speedUndo.screen(envelope.screenState.on)
                 }
                 Envelope.BodyCase.TASKS_SHOWN -> hiddenApps.shown(envelope.tasksShown.taskIdsList.toSet())
                 Envelope.BodyCase.POWER_STATE -> envelope.powerState.let {
-                    usedAppsCompile.power(it.acOnline, it.batteryPresent, it.powerSaver)
+                    speedUndo.power(it.acOnline, it.batteryPresent, it.powerSaver)
                 }
                 else -> Unit
             }
@@ -1127,10 +1388,12 @@ class Agent(
         if (printer.handle(envelope)) return true
         if (language.handle(envelope)) return true
         if (networkLocation.handle(envelope)) return true
+        if (bluetoothUse.handle(envelope)) return true
         if (geocoder.handle(envelope)) return true
         if (appUninstaller.handle(envelope)) return true
         if (appReinstaller.handle(envelope)) return true
         if (hostCalls.handle(envelope)) return true
+        if (installVerification.handle(envelope)) return true
         if (backupRuns.handle(envelope)) return true
         if (appSound.handle(envelope)) return true
         if (envelope.bodyCase == Envelope.BodyCase.PIN_SHORTCUT_ANSWER) {
@@ -1139,6 +1402,12 @@ class Agent(
         }
         when (envelope.bodyCase) {
             Envelope.BodyCase.REFRESH_APPS -> requestAppsRefresh(force = true)
+            // The host takes a capture only from the guest; from the host it is always a release.
+            Envelope.BodyCase.POINTER_CAPTURE -> try {
+                if (!envelope.pointerCapture.captured) pointerCapture.hostReleased(envelope.pointerCapture.taskId)
+            } catch (e: Exception) {
+                log.warn("ending a pointer capture the host let go of failed", e)
+            }
             Envelope.BodyCase.KEY_EVENT -> try {
                 // A key is the user acting on the screen on top; Back itself leaves it.
                 val key = envelope.keyEvent
@@ -1206,11 +1475,11 @@ class Agent(
     }
 
     /**
-     * The print service was given [job]: it goes to the host, which prints it. Called from any
-     * thread.
+     * An app started printing [document]: the host opens its print dialog for it. Called from
+     * any thread.
      */
-    fun print(job: QueuedPrintJob) {
-        scheduler.post { printer.queued(job) }
+    fun startPrint(document: AppPrintDocument) {
+        scheduler.post { printer.started(document) }
     }
 
     /**
@@ -1244,11 +1513,6 @@ class Agent(
      */
     fun share(drag: GuestDrag, title: String, packageName: String, appLabel: String) {
         dragOut.share(drag, title, packageName, appLabel) { channel.connected }
-    }
-
-    /** Android canceled a job the print service was given. Called from any thread. */
-    fun cancelPrint(job: QueuedPrintJob) {
-        scheduler.post { printer.cancelRequested(job) }
     }
 
     /**
@@ -1364,6 +1628,19 @@ class Agent(
         // A task whose app left freeform goes back to its window when the host says so, and is
         // reported at its window's bounds from the start.
         val (running, windowing) = fullScreenHolds.apply(stacked)
+        // An activity the task's window took another size for has finished on an image whose
+        // framework cannot return the task: the task takes its size from before.
+        for (back in returnSizes.apply(stacked)) {
+            log.info("task ${back.taskId} returns to ${back.width}x${back.height}: the activity it was sized for has finished")
+            arranger.resize(back.taskId, Size(back.width, back.height), live = false)
+        }
+        // Bluetooth is on while an app that uses it has a window (or works without one, which
+        // BluetoothUse follows itself), connected or not.
+        try {
+            bluetoothUse.tasks(running.mapNotNull { it.packageName }.toSet())
+        } catch (e: Exception) {
+            log.warn("following which open apps use Bluetooth failed", e)
+        }
         for (change in windowing) {
             val done = when (change) {
                 is WindowingChange.ToFreeform -> actions.setWindowingMode(change.taskId, change.bounds)
@@ -1381,8 +1658,25 @@ class Agent(
         trace.applied((System.nanoTime() - arranging) / 1_000_000.0)
         if (arranger.waiting) checkMoves()
         if (!channel.connected) return
-        // Whether a task starts below the title bar is settled when it is first seen here.
-        val below = belowTitleBar.tasks(running.associate { it.taskId to it.packageName })
+        // Whether a task starts below the title bar, or draws in it with the contract forced on
+        // its app, is settled when it is first seen here.
+        val taskPackages = running.associate { it.taskId to it.packageName }
+        val below = belowTitleBar.tasks(taskPackages)
+        // Below the title bar wins over the forced contract, and an app that asks for the
+        // transparent caption itself keeps what it asked for, its own controls included.
+        val contract = titleBarContract.tasks(taskPackages) - below
+        // A framework that cannot find a window's controls in its band leaves the app as it is:
+        // forced, its tabs would sit in a band that only drags the window.
+        val forced: Set<Int> = if (contract.isEmpty() || !captionBands.available) {
+            emptySet()
+        } else {
+            running.filter { it.taskId in contract && !it.transparentCaption }.map { it.taskId }.toSet()
+        }
+        forcedTasks = forced
+        // An app that draws in the title bar by the contract itself gets the insets of
+        // Android's own desktop windows, and is then like any app that asks for the transparent
+        // caption: its own controls. A forced or below title bar choice wins.
+        val desktop = desktopCaption.tasks(taskPackages) - below - contract
         forcedDensity.running(running.map { it.taskId }.toSet())
         val forcedDensityAvailable = forcedDensity.available
         val placedTasks = running.map { task ->
@@ -1393,6 +1687,18 @@ class Agent(
                 // The user's switch wins over an app that asks to draw its own title bar: the
                 // whole band is the host's, and the app has no controls in it.
                 return@map moved.copy(belowTitleBar = true, transparentCaption = false, captionInteractive = emptyList())
+            }
+            if (moved.taskId in forced) {
+                // Drawn as if the app had asked: its controls are what its windows found in the
+                // band and reported as their system gesture exclusion there. The host is told the
+                // contract is forced: the app draws its top bar from the window's left edge, so
+                // the window leaves out its icon's cell.
+                val controls = captions.controls(moved.taskId, moved.bounds, true, exclusion)
+                return@map moved.copy(
+                    transparentCaption = true,
+                    titleBarContractForced = true,
+                    captionInteractive = controls,
+                )
             }
             val controls = captions.controls(moved.taskId, moved.bounds, moved.transparentCaption, exclusion)
             if (controls.isEmpty()) moved else moved.copy(captionInteractive = controls)
@@ -1406,9 +1712,19 @@ class Agent(
         val titled = placedTasks.filter { it.taskId in told && !it.fullscreen && !it.pictureInPicture }
         captions.update(
             told,
-            placedTasks.filter { it.transparentCaption }.map { it.taskId }.toSet(),
+            placedTasks.filter { it.transparentCaption && it.taskId !in forced }.map { it.taskId }.toSet(),
             awaiting = titled.associate { it.taskId to it.densityDpi },
             opaque = below,
+            forced = forced,
+            desktop = desktop,
+        )
+        // The windows of the forced tasks find their controls in the band, as high as it is now;
+        // a task with no band (full screen) has none.
+        captionBands.update(
+            forced.associateWith { taskId ->
+                told[taskId]?.let { at -> captions.bandOf(taskId, at) }?.let { band -> band.bottom - band.top } ?: 0
+            },
+            running.map { it.taskId }.toSet(),
         )
         // The overlays go with every report of the tasks: after a new connection, and with the
         // display's size once it is known.
@@ -1427,7 +1743,6 @@ class Agent(
         cachedProcesses?.tasks(packages + overlays.packages + running.mapNotNull { it.packageName })
         appSound.tasks(packages, reporter.focusedTask()?.let(reporter::reportedPackage))
         hiddenApps.tasks(reported.mapNotNull { taskId -> reporter.reportedPackage(taskId)?.let { taskId to it } }.toMap())
-        usedAppsCompile.tasks(packages)
     }
 
     /**
@@ -1447,6 +1762,9 @@ class Agent(
 
     private companion object {
         const val RETRY_MILLIS = 1000L
+
+        /** The trim script's answer, which the daemon tells as it changes. */
+        const val TRIM_ANSWER = "vendor.dsa.app.trim.done"
 
         /** How long the thread that draws widget previews waits for more before it ends. */
         const val PREVIEW_THREAD_IDLE_SECONDS = 30L

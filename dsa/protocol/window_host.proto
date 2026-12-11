@@ -113,10 +113,13 @@ message SetTitle {
 }
 
 // Window manager to window host: Android resized the task; the window's client area follows.
+// With `turn`, the window turns instead to the orientation its task's top activity declares, or
+// back from it: it takes the size with its centre kept, within its monitor's work area.
 message SetSize {
   int32 task_id = 1;
   uint32 width = 2;
   uint32 height = 3;
+  bool turn = 4;
 }
 
 // Window manager to window host: the task ended; close its window.
@@ -260,11 +263,80 @@ message ImeEditor {
   uint32 composition_end = 8;
 }
 
+// Window manager to window host: whether a view of the task's app holds pointer capture
+// (View.requestPointerCapture), as a game that turns its view with the mouse asks for. While it
+// does and the window is the active one, the window hides the pointer over itself, keeps it
+// inside its client area, and sends the mouse's own motion, buttons and wheel to Android as
+// captured pointer input instead of its pointer events. When the window loses the focus, is
+// minimized or closes while the app holds capture, the window asks Android to end it, so the user
+// always gets the pointer back. Sent on each change; a window opens without it.
+message SetPointerCapture {
+  int32 task_id = 1;
+  bool captured = 2;
+}
+
+// Window manager to window host: keys `dsa key` presses in the task's window (`down`), or
+// releases. The window runs them through its app's key map as the keyboard's keys, so they
+// become touches where the map takes them and key events for the app otherwise, with the
+// modifiers among them held; the map's shortcuts are never taken from them. The window is not
+// activated or focused. Released in the reverse order of `key_codes` (the guest's key codes).
+// The window host answers each press (`down`) with WindowKeysAnswered naming `press_id`.
+message PressWindowKeys {
+  int32 task_id = 1;
+  repeated uint32 key_codes = 2;
+  bool down = 3;
+  uint64 press_id = 4;
+}
+
+// How a window took the keys of a press.
+enum KeysOutcome {
+  KEYS_OUTCOME_UNSPECIFIED = 0;
+  // Pressed: `mapped` of them through the app's key map, `key_events` as key events.
+  KEYS_OUTCOME_PRESSED = 1;
+  // Refused: the key map editor is open over the window.
+  KEYS_OUTCOME_EDITOR_OPEN = 2;
+  // Refused: the window host shows no window for the task.
+  KEYS_OUTCOME_NO_WINDOW = 3;
+}
+
+// Window host to window manager: how the task's window took the keys of PressWindowKeys
+// `press_id`.
+message WindowKeysAnswered {
+  int32 task_id = 1;
+  uint64 press_id = 2;
+  KeysOutcome outcome = 3;
+  uint32 mapped = 4;
+  uint32 key_events = 5;
+}
+
 // Window host to window manager: the task's window was minimized (`shown` false), or shown
 // again after it was. A window that opens is shown until it says otherwise.
 message WindowShown {
   int32 task_id = 1;
   bool shown = 2;
+}
+
+// Window host to window manager: the task's window keeps the size the desktop gave it
+// (`held`: it is maximised, snapped or full screen) whatever size Android gives its task, or
+// takes the size of its task's frames again. A window that keeps its size ignores the window
+// manager's resizes, so the window manager asks Android for the window's size once more
+// rather than fall back to the size the task kept. A window that opens does not keep its
+// size until it says so.
+message WindowHeld {
+  int32 task_id = 1;
+  bool held = 2;
+}
+
+// Window host to window manager: the largest client area the task's window can have within its
+// monitor's work area, with its frame around it, in client pixels. Sent when the window opens
+// and whenever that changes: a move to another monitor, a change of scale or of the work area.
+// A window that turns to the orientation its task's top activity declares takes no more than
+// this, so the size Android is told in advance for such a turn is the size the window takes. A
+// window host that cannot know its monitor's work area does not send it.
+message WindowRoom {
+  int32 task_id = 1;
+  uint32 width = 2;
+  uint32 height = 3;
 }
 
 // Window host to window manager: the task's window draws its title bar over the top
@@ -275,12 +347,20 @@ message WindowShown {
 //
 // `start_width` and `end_width` are how far the app's icon (with the space around it) and
 // the caption buttons reach into the band from its left and right ends, in client pixels. An
-// app that draws its own title bar is told them, so it keeps its controls out of them.
+// app that draws its own title bar is told them, so it keeps its controls out of them. A
+// window that draws no icon cell (SetCaptionMode's `forced`) says `start_width` 0.
+//
+// `app_drawn_height` is the band's height while the app draws its own title bar, in client
+// pixels: the larger of `height` and Chrome's tab strip at the window's monitor density. The
+// window sends it with every report, whether or not the app draws its own title bar now, so
+// Android can give a task that does the right band before the window hears of it. 0 means the
+// same as `height`.
 message WindowCaption {
   int32 task_id = 1;
   uint32 height = 2;
   uint32 start_width = 3;
   uint32 end_width = 4;
+  uint32 app_drawn_height = 5;
 }
 
 // A rectangle in client pixels: left and top inclusive, right and bottom exclusive.
@@ -301,11 +381,17 @@ message ClientRect {
 // `below` says the task's app starts below the title bar (the user's setting for the app):
 // the app draws nothing of its own in the band, and the window paints the band opaque, in
 // the color the app's frame has there. `app_drawn` is never set with it.
+//
+// `forced` says, with `app_drawn`, that the app has the title bar contract forced on it and so
+// cannot know the icon cell: the window draws no icon cell (no icon, no back arrow), that place
+// is the app's controls or the drag area like the rest of the band, and the window's
+// WindowCaption says `start_width` 0.
 message SetCaptionMode {
   int32 task_id = 1;
   bool app_drawn = 2;
   repeated ClientRect interactive = 3;
   bool below = 4;
+  bool forced = 5;
 }
 
 // Window manager to window host: whether the task has somewhere to go back to (it is past
@@ -410,7 +496,8 @@ enum WindowMode {
   // An ordinary window with a title bar, which the user moves and resizes.
   WINDOW_MODE_NORMAL = 0;
   // The window covers its whole monitor, as the app asked and the user's setting says, or as
-  // the user's F11 chose. Its title bar shows only while the pointer is at the top edge.
+  // the user's F11 chose. Its title bar is hidden; Alt pressed and released shows it, and so
+  // does the pointer at the top edge while SetWindowMode.top_edge_reveal is on.
   WINDOW_MODE_FULLSCREEN = 1;
   // The app went into picture-in-picture: a small window that stays above the others.
   WINDOW_MODE_PICTURE_IN_PICTURE = 2;
@@ -456,6 +543,10 @@ message SetWindowMode {
   WindowMode mode = 2;
   // Whether the user may resize the window: off when the user's settings for the app say so.
   bool resizable = 3;
+  // Whether the window, while it fills its monitor, shows its title bar when the pointer
+  // reaches the top edge, as the user's settings for the app say. Off, only Alt pressed and
+  // released brings it out there, and Esc takes it away.
+  bool top_edge_reveal = 4;
 }
 
 // Window manager to window host: the window opened for task `task_id` shows task
@@ -619,5 +710,10 @@ message Envelope {
     SetOverlay set_overlay = 66;
     SurfaceCall surface_call = 67;
     SurfaceAnswer surface_answer = 68;
+    WindowHeld window_held = 69;
+    WindowRoom window_room = 70;
+    SetPointerCapture set_pointer_capture = 71;
+    PressWindowKeys press_window_keys = 72;
+    WindowKeysAnswered window_keys_answered = 73;
   }
 }

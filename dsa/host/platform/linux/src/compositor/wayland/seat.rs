@@ -6,7 +6,9 @@ use std::time::{Duration, Instant};
 use dsa_host_core::compositor::caption::{CaptionButton, CaptionHit};
 use dsa_host_core::compositor::window_hosts::FromHost;
 use dsa_host_core::input::{buttons, ContactPhase, PointerTool, WindowInput};
+use dsa_host_core::key_map::MapEnd;
 use dsa_host_core::keys::{keycode, KeyInput};
+use dsa_host_core::pointer_lock::RawMouse;
 use wayland_client::protocol::{
     wl_keyboard::{self, WlKeyboard},
     wl_pointer::{self, WlPointer},
@@ -86,7 +88,7 @@ pub struct SeatState {
     /// Whether the window's app has the pointer's buttons, so the title bar keeps out.
     pointer_in_app: bool,
     shape: Option<Shape>,
-    enter_serial: u32,
+    pub(crate) enter_serial: u32,
     touches: HashMap<i32, (i32, (f64, f64))>,
     pen: Pen,
     /// The locks on, as the guest names them.
@@ -304,6 +306,26 @@ impl State {
             )
         } else {
             WindowHit::Caption(CaptionHit::Client)
+        };
+        // A button the app's key map works touches the game instead of reaching it, pressed in
+        // the app; its release is the map's wherever it comes.
+        if (hit == WindowHit::Caption(CaptionHit::Client) || !down)
+            && self.key_map_mouse(task_id, code, down)
+        {
+            return;
+        }
+        // A press on the edge or the title bar hands the pointer to the desktop (a move, a
+        // resize, the window menu), which takes the keys and buttons before the map sees them.
+        if down
+            && matches!(
+                hit,
+                WindowHit::Resize(_) | WindowHit::Caption(CaptionHit::Caption)
+            )
+        {
+            self.key_map_ended(task_id, MapEnd::SystemLoop);
+        }
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
         };
         let left = code == evdev_button::LEFT;
         let right = code == evdev_button::RIGHT;
@@ -561,6 +583,16 @@ impl State {
         if !down && repeated == Some(code) {
             self.seat_state.repeat = None;
         }
+        // A key the app's key map takes (or a shortcut of the map, or any key while its editor
+        // is open) never types or reaches the app, and is not repeated.
+        if let Some(key_code) = guest_key(code) {
+            if self.key_map_key(task_id, key_code, down) {
+                if repeated == Some(code) {
+                    self.seat_state.repeat = None;
+                }
+                return;
+            }
+        }
         if down {
             let typed = self.xkb.as_mut().map(|xkb| xkb.press(code));
             match typed {
@@ -649,6 +681,8 @@ impl State {
         let Some(task_id) = self.seat_state.keyboard_focus.take() else {
             return;
         };
+        // The keys' releases go to another window now: the map's touches lift.
+        self.key_map_ended(task_id, MapEnd::FocusLost);
         let time = self.key_time(Instant::now());
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
@@ -919,7 +953,22 @@ impl Dispatch<WlPointer, ()> for State {
                     state.seat_state.pointer_focus = None;
                     return;
                 }
+                // The key map's editor over a game takes the pointer while it is open.
+                if let Some(task_id) = state.key_map_overlay_of(&surface) {
+                    state.seat_state.pointer_focus = None;
+                    state.set_shape(Shape::Default);
+                    state.key_map_pointer(task_id, (surface_x, surface_y));
+                    return;
+                }
                 state.seat_state.pointer_focus = task_of(&surface);
+                // A window that holds the pointer for a pointer capture keeps it hidden, and
+                // the app hears no hover.
+                if state.seat_state.pointer_focus.is_some()
+                    && state.locked_task() == state.seat_state.pointer_focus
+                {
+                    state.hide_locked_pointer();
+                    return;
+                }
                 let offset = state
                     .seat_state
                     .pointer_focus
@@ -939,7 +988,16 @@ impl Dispatch<WlPointer, ()> for State {
                 if state.widget_pointer_leave() {
                     return;
                 }
+                if state.key_map_has_pointer() {
+                    state.key_map_pointer_left();
+                    return;
+                }
                 if let Some(task_id) = state.seat_state.pointer_focus.take() {
+                    // A mapped button held as the pointer leaves will not be heard coming up
+                    // here: the touches it holds lift.
+                    if state.key_map_holds_mouse(task_id) {
+                        state.key_map_ended(task_id, MapEnd::MouseLost);
+                    }
                     if let Some(window) = state.windows.get_mut(&task_id) {
                         let caption = window.hover(None);
                         let back = window.title_bar.hover_back(false);
@@ -965,6 +1023,14 @@ impl Dispatch<WlPointer, ()> for State {
                 if state.widget_pointer_motion((surface_x, surface_y)) {
                     return;
                 }
+                if let Some((task_id, _)) = state.key_maps_pointer_on() {
+                    state.key_map_pointer(task_id, (surface_x, surface_y));
+                    return;
+                }
+                // A locked pointer stands still; its motion comes as relative motion.
+                if state.locked_task().is_some() {
+                    return;
+                }
                 let offset = state.seat_state.offset;
                 state.seat_state.position = (surface_x + offset.0, surface_y + offset.1);
                 if let Some(task_id) = state.seat_state.pointer_focus {
@@ -978,6 +1044,26 @@ impl Dispatch<WlPointer, ()> for State {
                 ..
             } => {
                 let down = button_state == wl_pointer::ButtonState::Pressed;
+                // While a window holds the pointer for the key map's mouse view, the buttons
+                // the map works touch the game, and the others go nowhere: the pointer is
+                // hidden.
+                if let Some(task_id) = state
+                    .locked_task()
+                    .filter(|task_id| state.view_has_mouse(*task_id))
+                {
+                    state.serial = serial;
+                    state.key_map_mouse(task_id, button, down);
+                    return;
+                }
+                // While a window holds the pointer for a pointer capture, its buttons are the
+                // app's capture's, never the title bar's or the window's.
+                if let Some(task_id) = state.locked_task() {
+                    state.serial = serial;
+                    if let Some(pressed) = mouse_button(button) {
+                        state.locked_raw(task_id, RawMouse::button(pressed, down));
+                    }
+                    return;
+                }
                 if state.seat_state.on_menu {
                     state.serial = serial;
                     let position = state.seat_state.menu_position;
@@ -986,6 +1072,10 @@ impl Dispatch<WlPointer, ()> for State {
                 }
                 state.serial = serial;
                 if state.widget_pointer_button(serial, button, down) {
+                    return;
+                }
+                if state.key_map_has_pointer() {
+                    state.key_map_button(serial, button, down);
                     return;
                 }
                 if let Some(task_id) = state.seat_state.pointer_focus {
@@ -1012,6 +1102,19 @@ impl Dispatch<WlPointer, ()> for State {
                 let Some(notches) = state.seat_state.scroll.take() else {
                     return;
                 };
+                if let Some(task_id) = state.locked_task() {
+                    state.locked_raw(
+                        task_id,
+                        RawMouse {
+                            wheel: notches,
+                            ..RawMouse::default()
+                        },
+                    );
+                    return;
+                }
+                if state.widget_wheel(notches) {
+                    return;
+                }
                 let Some(task_id) = state.seat_state.pointer_focus else {
                     return;
                 };

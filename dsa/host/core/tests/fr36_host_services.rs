@@ -44,31 +44,24 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// A guest that only records the secret each boot was given.
 #[derive(Clone, Default)]
-struct FakeLauncher(Arc<Mutex<Option<BootSecret>>>);
+struct FakeLauncher(Arc<dsa_host_core::host_api_conformance::Waited<Option<BootSecret>>>);
 
 impl FakeLauncher {
+    /// The secret of the boot, once the session has started the guest.
     fn secret(&self) -> BootSecret {
-        let deadline = std::time::Instant::now() + WAIT;
-        loop {
-            if let Some(secret) = self.0.lock().unwrap().clone() {
-                return secret;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the guest never started"
-            );
-            thread::sleep(Duration::from_millis(5));
-        }
+        self.0
+            .wait_for(WAIT, |secret| secret.clone())
+            .expect("the guest never started")
     }
 }
 
 impl GuestLauncher for FakeLauncher {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
-        *self.0.lock().unwrap() = Some(secret.clone());
+        self.0.set(Some(secret.clone()));
         Ok(())
     }
     fn stop(&mut self, _timeout: Duration) -> Result<(), String> {
-        *self.0.lock().unwrap() = None;
+        self.0.set(None);
         Ok(())
     }
 }
@@ -1552,7 +1545,7 @@ fn passkey_response(agent: &mut Box<dyn Connection>, request_id: u64) -> control
 /// Sends `request` and expects it refused without any ceremony reaching the watcher.
 fn refused(
     agent: &mut Box<dyn Connection>,
-    watch: &std::sync::mpsc::Receiver<PasskeyEvent>,
+    watch: &dsa_host_core::queue::Receiver<PasskeyEvent>,
     request: control::PasskeyRequest,
     why: &str,
 ) -> String {

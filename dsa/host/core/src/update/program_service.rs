@@ -64,7 +64,6 @@ use crate::session::BackgroundRequest;
 use crate::session::SessionState;
 use crate::tasks::{AppSettingsPage, TaskRequest, TaskRequestError, TaskWatch};
 use crate::widgets::{WidgetError, WidgetGallery, WidgetPreview, WidgetProvider, WidgetSize};
-use std::sync::mpsc::Receiver;
 
 /// Runs a setup file, and knows what the platform's setup and service do around it.
 pub trait ProgramInstaller: Send + Sync {
@@ -243,6 +242,8 @@ pub enum CheckOutcome {
 pub struct ProgramStatus {
     pub notices: UpdateNotices,
     installing: Mutex<Option<String>>,
+    /// Rung when `installing` or `progress` changes.
+    installing_bells: crate::queue::Bells,
     /// How far the update under way, or the last one, has got.
     progress: Mutex<Option<ProgramProgress>>,
 }
@@ -259,9 +260,11 @@ impl ProgramStatus {
     fn set_progress(&self, phase: ProgramPhase, version: &str) {
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(ProgramProgress::new(phase, version));
+        self.installing_bells.ring();
     }
     fn clear_progress(&self) {
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.installing_bells.ring();
     }
     /// Clears the progress only while it still says `phase`, so a later phase another thread
     /// has set meanwhile stays.
@@ -269,6 +272,8 @@ impl ProgramStatus {
         let mut progress = self.progress.lock().unwrap_or_else(|e| e.into_inner());
         if progress.as_ref().is_some_and(|p| p.phase == phase) {
             *progress = None;
+            drop(progress);
+            self.installing_bells.ring();
         }
     }
     /// The version setup is installing, while it runs.
@@ -280,6 +285,12 @@ impl ProgramStatus {
     }
     fn set_installing(&self, version: Option<String>) {
         *self.installing.lock().unwrap_or_else(|e| e.into_inner()) = version;
+        self.installing_bells.ring();
+    }
+    /// Rings `bell` each time setup starts installing or stops, and each time the progress of
+    /// an update moves.
+    pub fn ring_on_installing(&self, bell: &crate::queue::Bell) {
+        self.installing_bells.add(bell.clone());
     }
 }
 
@@ -533,11 +544,14 @@ impl ProgramUpdates {
         )
     }
 
-    /// Tells the users that installing `version` failed, because of `detail`: in words, and
-    /// on every user's desktop.
+    /// Tells the users that installing `version` failed, because of `detail`: in words, in the
+    /// status's progress and on every user's desktop. The words come first: setting the
+    /// progress rings the watches of the status, and a watch that wakes then must read why.
+    /// Setting the words rings none of them, so set last they stayed unread until something
+    /// else changed.
     fn tell_failure(&self, version: &str, detail: &str) {
-        self.status.set_progress(ProgramPhase::Failed, version);
         self.tell(self.failure_notice(version, detail));
+        self.status.set_progress(ProgramPhase::Failed, version);
         self.status
             .notices
             .raise(UpdateAlert::failed(Subject::Program, version, detail));
@@ -999,8 +1013,9 @@ impl ProgramUpdates {
         let version = pending.version.clone();
         let result = self.start_setup(pending);
         if let Err(error) = &result {
-            self.status.set_installing(None);
+            // Told before Android may start again, so whoever sees setup end reads why.
             self.tell_failure(&version, &error.to_string());
+            self.status.set_installing(None);
         }
         result
     }
@@ -1098,8 +1113,9 @@ impl ProgramUpdates {
         if let Err(error) = self.write_state(&state) {
             self.log(&error.to_string());
         }
-        self.status.set_installing(None);
+        // Told before Android may start again, so whoever sees setup end reads why.
         self.tell_failure(version, &detail);
+        self.status.set_installing(None);
     }
 
     /// Removes setup files no longer needed. The one setup ran from cannot be removed by
@@ -1224,6 +1240,10 @@ impl UserAndroid for WithProgramStatus {
         self.android.update_alert_told(user, alert);
         self.status.notices.alerts().told(user, alert);
     }
+    fn ring_on_update_alerts(&self, bell: &crate::queue::Bell) {
+        self.android.ring_on_update_alerts(bell);
+        self.status.notices.alerts().ring_on(bell);
+    }
     fn image_auto_restart(&self, on: bool) {
         self.android.image_auto_restart(on)
     }
@@ -1244,8 +1264,19 @@ impl UserAndroid for WithProgramStatus {
     fn vm_id(&self) -> Option<String> {
         self.android.vm_id()
     }
+    /// The Android's own changes, and setup starting or ending, which `last_reason` says.
+    fn ring_on_status_change(&self, bell: &crate::queue::Bell) {
+        self.android.ring_on_status_change(bell);
+        self.status.ring_on_installing(bell);
+    }
     fn watch_tasks(&self) -> Option<TaskWatch> {
         self.android.watch_tasks()
+    }
+    fn window_manager_watching(&self, watching: bool) {
+        self.android.window_manager_watching(watching)
+    }
+    fn watch_guest_idle(&self) -> Option<crate::session::GuestIdleWatch> {
+        self.android.watch_guest_idle()
     }
     fn watch_log(&self, filter: crate::guest_log::LogFilter) -> Option<crate::guest_log::LogWatch> {
         self.android.watch_log(filter)
@@ -1276,6 +1307,17 @@ impl UserAndroid for WithProgramStatus {
     }
     fn freeze_when_idle(&self, on: bool) {
         self.android.freeze_when_idle(on)
+    }
+    fn graphics_memory(
+        &self,
+    ) -> Option<std::sync::Arc<dyn crate::graphics_memory::GraphicsMemoryHost>> {
+        self.android.graphics_memory()
+    }
+    fn graphics_memory_unavailable(&self) -> Option<String> {
+        self.android.graphics_memory_unavailable()
+    }
+    fn fixed_graphics_memory(&self) -> Option<crate::graphics_memory::DataWindow> {
+        self.android.fixed_graphics_memory()
     }
     fn links_in_android(&self, on: bool) {
         self.android.links_in_android(on)
@@ -1314,7 +1356,7 @@ impl UserAndroid for WithProgramStatus {
     fn dns_answered_by_host(&self) -> Option<bool> {
         self.android.dns_answered_by_host()
     }
-    fn watch_links(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_links(&self) -> Option<crate::queue::Receiver<String>> {
         self.android.watch_links()
     }
     fn open_file(&self, file: &crate::files::FileTransfer) -> Result<(), TaskRequestError> {
@@ -1334,6 +1376,19 @@ impl UserAndroid for WithProgramStatus {
     }
     fn approve_keep_root(&self, package: &str) -> Result<(), String> {
         self.android.approve_keep_root(package)
+    }
+    fn approve_owner_mode(&self) -> Result<String, String> {
+        self.android.approve_owner_mode()
+    }
+    fn approve_install_policy(&self, what: &str) -> Result<String, String> {
+        self.android.approve_install_policy(what)
+    }
+    fn set_install_policy(
+        &self,
+        policy: crate::install_policy::InstallPolicy,
+        locks: crate::install_policy::Locks,
+    ) {
+        self.android.set_install_policy(policy, locks)
     }
     fn android_files(&self) -> Result<String, String> {
         self.android.android_files()
@@ -1356,27 +1411,30 @@ impl UserAndroid for WithProgramStatus {
     fn ime(&self, event: &ImeEvent) -> Result<(), TaskRequestError> {
         self.android.ime(event)
     }
+    fn captured(&self, event: &crate::input::CaptureInput) -> Result<(), TaskRequestError> {
+        self.android.captured(event)
+    }
     fn share_clipboard(&self, on: bool) {
         self.android.share_clipboard(on)
     }
     fn host_clipboard(&self, text: String) {
         self.android.host_clipboard(text)
     }
-    fn watch_clipboard(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<crate::queue::Receiver<String>> {
         self.android.watch_clipboard()
     }
     fn host_clipboard_image(&self, png: Vec<u8>) {
         self.android.host_clipboard_image(png)
     }
-    fn watch_clips(&self) -> Option<std::sync::mpsc::Receiver<crate::clipboard::Clip>> {
+    fn watch_clips(&self) -> Option<crate::queue::Receiver<crate::clipboard::Clip>> {
         self.android.watch_clips()
     }
     fn watch_notifications(
         &self,
-    ) -> Option<std::sync::mpsc::Receiver<crate::notifications::NotificationEvent>> {
+    ) -> Option<crate::queue::Receiver<crate::notifications::NotificationEvent>> {
         self.android.watch_notifications()
     }
-    fn watch_location(&self) -> Option<std::sync::mpsc::Receiver<crate::location::Wanted>> {
+    fn watch_location(&self) -> Option<crate::queue::Receiver<crate::location::Wanted>> {
         self.android.watch_location()
     }
     fn host_location(&self, event: crate::location::LocationEvent) {
@@ -1390,7 +1448,7 @@ impl UserAndroid for WithProgramStatus {
     }
     fn watch_gamepad_rumble(
         &self,
-    ) -> Option<std::sync::mpsc::Receiver<crate::gamepads::GamepadRumble>> {
+    ) -> Option<crate::queue::Receiver<crate::gamepads::GamepadRumble>> {
         self.android.watch_gamepad_rumble()
     }
     fn notification_action(
@@ -1399,11 +1457,31 @@ impl UserAndroid for WithProgramStatus {
     ) -> Result<(), TaskRequestError> {
         self.android.notification_action(action)
     }
-    fn watch_print_jobs(&self) -> Option<Receiver<PrintEvent>> {
+    fn watch_print_jobs(&self) -> Option<crate::queue::Receiver<PrintEvent>> {
         UserAndroid::watch_print_jobs(&*self.android)
     }
     fn print_result(&self, job_id: u32, outcome: &PrintOutcome) -> Result<(), TaskRequestError> {
         UserAndroid::print_result(&*self.android, job_id, outcome)
+    }
+    fn lay_out_print_job(
+        &self,
+        job_id: u32,
+        layout_id: u32,
+        layout: &crate::print::PrintLayout,
+    ) -> Result<(), TaskRequestError> {
+        UserAndroid::lay_out_print_job(&*self.android, job_id, layout_id, layout)
+    }
+    fn release_print_document(&self, job_id: u32, layout_id: u32) {
+        UserAndroid::release_print_document(&*self.android, job_id, layout_id)
+    }
+    fn window_keys(&self, keys: &crate::keys::WindowKeys) -> Result<bool, TaskRequestError> {
+        UserAndroid::window_keys(&*self.android, keys)
+    }
+    fn ring_on_memory_change(&self, bell: &crate::queue::Bell) {
+        UserAndroid::ring_on_memory_change(&*self.android, bell)
+    }
+    fn device_port_listening(&self, port: u32) {
+        UserAndroid::device_port_listening(&*self.android, port)
     }
     fn backup(&self) -> Option<std::sync::Arc<crate::backup::BackupService>> {
         UserAndroid::backup(&*self.android)
@@ -1414,7 +1492,7 @@ impl UserAndroid for WithProgramStatus {
     fn restore_backup(&self) -> Result<crate::session::RestoreOutcome, TaskRequestError> {
         UserAndroid::restore_backup(&*self.android)
     }
-    fn watch_passkeys(&self) -> Option<Receiver<crate::passkeys::PasskeyEvent>> {
+    fn watch_passkeys(&self) -> Option<crate::queue::Receiver<crate::passkeys::PasskeyEvent>> {
         UserAndroid::watch_passkeys(&*self.android)
     }
     fn passkey_result(
@@ -1424,7 +1502,7 @@ impl UserAndroid for WithProgramStatus {
     ) -> Result<(), TaskRequestError> {
         UserAndroid::passkey_result(&*self.android, id, result)
     }
-    fn watch_geocoding(&self) -> Option<Receiver<crate::geocode::GeocodeQuery>> {
+    fn watch_geocoding(&self) -> Option<crate::queue::Receiver<crate::geocode::GeocodeQuery>> {
         UserAndroid::watch_geocoding(&*self.android)
     }
     fn geocode_result(
@@ -1434,7 +1512,7 @@ impl UserAndroid for WithProgramStatus {
     ) -> Result<(), TaskRequestError> {
         UserAndroid::geocode_result(&*self.android, query_id, outcome)
     }
-    fn watch_shares(&self) -> Option<Receiver<crate::share::ShareRequest>> {
+    fn watch_shares(&self) -> Option<crate::queue::Receiver<crate::share::ShareRequest>> {
         UserAndroid::watch_shares(&*self.android)
     }
     fn share_result(
@@ -1470,6 +1548,19 @@ impl UserAndroid for WithProgramStatus {
     fn language_server_gone(&self, server: u64) {
         UserAndroid::language_server_gone(&*self.android, server)
     }
+    fn serve_bluetooth(&self) -> Option<crate::bluetooth::relay::Served> {
+        UserAndroid::serve_bluetooth(&*self.android)
+    }
+    fn bluetooth_answer(
+        &self,
+        server: u64,
+        envelope: dsa_protocol::control::Envelope,
+    ) -> Result<(), String> {
+        UserAndroid::bluetooth_answer(&*self.android, server, envelope)
+    }
+    fn bluetooth_server_gone(&self, server: u64) {
+        UserAndroid::bluetooth_server_gone(&*self.android, server)
+    }
     fn watch_background(&self) -> Option<BackgroundWatch> {
         UserAndroid::watch_background(&*self.android)
     }
@@ -1493,6 +1584,9 @@ impl UserAndroid for WithProgramStatus {
     }
     fn widgets(&self) -> Vec<(i32, WidgetProvider)> {
         UserAndroid::widgets(&*self.android)
+    }
+    fn announce_widgets(&self, ids: &[i32]) {
+        UserAndroid::announce_widgets(&*self.android, ids)
     }
     fn widget_providers(&self) -> Result<Vec<WidgetProvider>, WidgetError> {
         UserAndroid::widget_providers(&*self.android)

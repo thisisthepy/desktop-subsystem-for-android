@@ -109,6 +109,7 @@ pub fn bundled_plist(agent: &BundledAgent, version: &str) -> String {
     let program = xml_escape(agent.program);
     let log = xml_escape(agent.log);
     let version = xml_escape(version);
+    let exit = crate::launchd::exit_timeout(agent.label == crate::launchd::LABEL);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -135,6 +136,7 @@ pub fn bundled_plist(agent: &BundledAgent, version: &str) -> String {
          \t\t<key>SuccessfulExit</key>\n\
          \t\t<false/>\n\
          \t</dict>\n\
+         {exit}\
          \t<key>LimitLoadToSessionType</key>\n\
          \t<string>Aqua</string>\n\
          \t<key>ProcessType</key>\n\
@@ -466,7 +468,9 @@ pub fn remove_legacy_agents(home: &Path, uid: u32) -> Result<(), String> {
 
 /// How often a registration is tried, and how long to wait between tries: launchd may still
 /// hold the label of an agent just booted out or unregistered.
+#[cfg(target_os = "macos")]
 const REGISTER_TRIES: u32 = 20;
+#[cfg(target_os = "macos")]
 const REGISTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Registers the bundled agents, after moving off any legacy ones. Each agent is unregistered

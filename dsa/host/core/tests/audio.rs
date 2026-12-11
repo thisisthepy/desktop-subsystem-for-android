@@ -2,7 +2,6 @@
 //! and a stream on the audio port over the in-memory transport, against a fake device; and
 //! each app's output under its own volume, which only the host sets.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::Duration;
@@ -24,7 +23,7 @@ use dsa_protocol::handshake::local_hello;
 use dsa_protocol::{decode, encode};
 use dsa_transport::local;
 use dsa_transport::memory;
-use dsa_transport::{Connection, Connector, Listener, TransportError};
+use dsa_transport::{Connection, Connector, Listener, Stop, TransportError};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -250,6 +249,8 @@ struct FakeDevice {
     mic_closed: Arc<Mutex<usize>>,
     /// Why the capture device does not open, when it does not.
     mic_blocked: Option<String>,
+    /// Rung after each output it is asked to play.
+    played: dsa_host_core::queue::Bell,
 }
 
 struct FakeRecording {
@@ -271,7 +272,7 @@ impl Drop for FakeRecording {
 }
 
 impl FakeDevice {
-    /// Records rames frames on the capture device; false when it is not recording.
+    /// Records `frames` frames on the capture device; false when it is not recording.
     fn speak(&self, frames: usize, value: i16) -> bool {
         match self.mic.lock().unwrap().as_mut() {
             Some(sink) => {
@@ -303,6 +304,7 @@ impl AudioDevice for FakeDevice {
             .lock()
             .unwrap()
             .push((name.to_string(), source));
+        self.played.ring();
         Ok(Box::new(FakePlayback(Arc::clone(&self.stopped))))
     }
 
@@ -354,7 +356,7 @@ fn serve(
 ) {
     let (mut listener, mut connector) = memory::pair();
     let guest = connector.connect(WAIT).unwrap();
-    let mut host = listener.accept(WAIT).unwrap();
+    let mut host = listener.accept(Some(WAIT)).unwrap();
     let handle =
         thread::spawn(move || serve_stream(host.as_mut(), &device, "dsa-wm test", &|_: &str| {}));
     (handle, guest)
@@ -469,10 +471,10 @@ fn pr4_a_piece_that_is_not_whole_frames_ends_the_stream() {
 fn pr4_streams_play_side_by_side_up_to_the_limit() {
     let device = FakeDevice::default();
     let (mut listener, mut connector) = memory::pair();
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Stop::new();
     let server = {
         let device: Arc<dyn AudioDevice> = Arc::new(device.clone());
-        let stop = Arc::clone(&stop);
+        let stop = stop.clone();
         thread::spawn(move || {
             serve_port(
                 &mut listener,
@@ -499,18 +501,13 @@ fn pr4_streams_play_side_by_side_up_to_the_limit() {
     // One more is closed at once; the others play on.
     let mut extra = connector.connect(WAIT).unwrap();
     assert_eq!(extra.recv(Some(WAIT)), Err(TransportError::Closed));
-    let deadline = std::time::Instant::now() + WAIT;
-    while device.playing.lock().unwrap().len() < MAX_STREAMS {
-        assert!(
-            std::time::Instant::now() < deadline,
-            "not every stream played"
-        );
-        thread::sleep(Duration::from_millis(5));
-    }
+    wait_until(&device.played, "not every stream played", || {
+        device.playing.lock().unwrap().len() >= MAX_STREAMS
+    });
     for mut guest in guests {
         guest.close();
     }
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
     server.join().unwrap();
 }
 
@@ -608,10 +605,10 @@ fn fr26_a_blocked_microphone_fails_the_open_and_the_host_goes_on() {
         ..FakeDevice::default()
     };
     let (mut listener, mut connector) = memory::pair();
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = Stop::new();
     let server = {
         let device: Arc<dyn AudioDevice> = Arc::new(device.clone());
-        let stop = Arc::clone(&stop);
+        let stop = stop.clone();
         thread::spawn(move || {
             serve_port(
                 &mut listener,
@@ -641,7 +638,7 @@ fn fr26_a_blocked_microphone_fails_the_open_and_the_host_goes_on() {
     let mut again = connector.connect(WAIT).unwrap();
     assert!(!open_input(again.as_mut()).error.is_empty());
     output.close();
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
     server.join().unwrap();
 }
 
@@ -688,21 +685,27 @@ struct MixerDevice {
     volumes: Arc<AppVolumes>,
     /// Each output it was asked to play, as the app and volume it opened its session with.
     sessions: Arc<Mutex<Vec<(AppStream, SharedBuffer)>>>,
+    /// Rung after each output it is asked to play.
+    played: dsa_host_core::queue::Bell,
 }
 
 impl AudioDevice for MixerDevice {
     fn play(&self, name: &str, source: SharedBuffer) -> Result<Box<dyn Playback>, String> {
         let (app, _) = self.volumes.app_of(name);
         self.sessions.lock().unwrap().push((app, source));
+        self.played.ring();
         Ok(Box::new(FakePlayback(Arc::new(Mutex::new(0)))))
     }
 }
 
-fn wait_until(what: &str, mut done: impl FnMut() -> bool) {
+/// Waits until `done`, looking again each time `bell` rings; fails with `what` after [`WAIT`].
+fn wait_until(bell: &dsa_host_core::queue::Bell, what: &str, mut done: impl FnMut() -> bool) {
     let deadline = std::time::Instant::now() + WAIT;
+    // A ring counted after the look makes the wait return at once, so nothing is missed.
+    let mut seen = 0;
     while !done() {
         assert!(std::time::Instant::now() < deadline, "{what}");
-        thread::sleep(Duration::from_millis(5));
+        bell.wait_until(&mut seen, Some(deadline));
     }
 }
 
@@ -714,17 +717,18 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     let _service = RunningService::start(Box::new(listener), androids.clone());
     let volumes = AppVolumes::new();
     let guest_changes: Arc<Mutex<Vec<AppStream>>> = Arc::default();
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = dsa_transport::Stop::new();
     let follower = {
         let (volumes, stop, guest_changes) = (
             Arc::clone(&volumes),
-            Arc::clone(&stop),
+            stop.clone(),
             Arc::clone(&guest_changes),
         );
         let mut connector = connector.clone();
         thread::spawn(move || {
             app_audio::follow(
                 &mut connector,
+                &mut dsa_host_core::follower::NoStarts,
                 "dsa-wm test",
                 &volumes,
                 &stop,
@@ -739,27 +743,46 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     };
     client.start().unwrap();
     let android = androids.of("test").expect("the caller's Android");
+    // The platform's player hears each change of the volumes, and the test with it; the fake
+    // Android says when it was told an app's volume.
+    let changed = dsa_host_core::queue::Bell::new();
+    let _hearing = {
+        let changed = changed.clone();
+        volumes.listen(move || changed.ring())
+    };
+    android.ring_when_told(&changed);
     // The agent says the app plays on "app 0" at Android's volume of 40%.
     android.list_app_audio(vec![
         sample_app_stream(app_audio::PRIMARY_STREAM, "", 1.0),
         sample_app_stream("app 0", "com.example.music", 0.4),
     ]);
-    wait_until("the platform heard which app plays on app 0", || {
-        volumes.app_of("app 0").0.package_name == "com.example.music"
-    });
+    wait_until(
+        &changed,
+        "the platform heard which app plays on app 0",
+        || volumes.app_of("app 0").0.package_name == "com.example.music",
+    );
 
     // The guest's sound reaches the host as the app made it, at full scale: the host neither
     // applies Android's volume nor any of its own to the samples it queues.
     let device = MixerDevice {
         volumes: Arc::clone(&volumes),
         sessions: Arc::default(),
+        played: dsa_host_core::queue::Bell::new(),
     };
     let (mut listener, mut audio) = memory::pair();
     let mut guest = audio.connect(WAIT).unwrap();
-    let mut host = listener.accept(WAIT).unwrap();
+    let mut host = listener.accept(Some(WAIT)).unwrap();
+    // What the stream logs, in order with what it took from the guest.
+    let logged: Arc<Mutex<Vec<String>>> = Arc::default();
     let handle = {
         let device = device.clone();
-        thread::spawn(move || serve_stream(host.as_mut(), &device, "dsa-wm test", &|_: &str| {}))
+        let (logged, played) = (Arc::clone(&logged), device.played.clone());
+        thread::spawn(move || {
+            serve_stream(host.as_mut(), &device, "dsa-wm test", &|line: &str| {
+                logged.lock().unwrap().push(line.to_string());
+                played.ring();
+            })
+        })
     };
     send(guest.as_mut(), Body::Hello(guest_hello()));
     assert!(matches!(recv(guest.as_mut()), Some(Body::HelloAccepted(_))));
@@ -784,15 +807,25 @@ fn fr26_volume_is_controlled_on_the_host_only() {
             }),
         );
     }
-    wait_until("the stream played", || {
+    // A command the stream does not know, which it logs once it has taken everything before it.
+    send(
+        guest.as_mut(),
+        Body::AudioOutputControl(AudioOutputControl { command: 99 }),
+    );
+    wait_until(&device.played, "the stream played", || {
         !device.sessions.lock().unwrap().is_empty()
     });
-    wait_until("the sound was queued", || {
-        device.sessions.lock().unwrap()[0]
-            .1
+    wait_until(&device.played, "the sound was queued", || {
+        logged
             .lock()
-            .buffered_frames()
-            == 2880
+            .unwrap()
+            .iter()
+            .any(|line| line.contains("unknown command 99"))
+            && device.sessions.lock().unwrap()[0]
+                .1
+                .lock()
+                .buffered_frames()
+                == 2880
     });
     {
         let sessions = device.sessions.lock().unwrap();
@@ -816,9 +849,11 @@ fn fr26_volume_is_controlled_on_the_host_only() {
         sample_app_stream(app_audio::PRIMARY_STREAM, "", 1.0),
         sample_app_stream("app 0", "com.example.music", 0.7),
     ]);
-    wait_until("the app's session took Android's new volume", || {
-        (volumes.app_of("app 0").0.volume - 0.7).abs() < 1e-6
-    });
+    wait_until(
+        &changed,
+        "the app's session took Android's new volume",
+        || (volumes.app_of("app 0").0.volume - 0.7).abs() < 1e-6,
+    );
     {
         let changed = guest_changes.lock().unwrap();
         assert_eq!(changed.len(), 1, "{changed:?}");
@@ -828,7 +863,7 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     // The user sets the app's volume in the host's mixer: it goes back to Android, once.
     assert!(volumes.host_changed("app 0", 0.25, false));
     assert!(!volumes.host_changed("app 0", 0.25, false));
-    wait_until("the host's volume reached Android", || {
+    wait_until(&changed, "the host's volume reached Android", || {
         !android.app_volumes.lock().unwrap().is_empty()
     });
     assert_eq!(
@@ -841,7 +876,7 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     );
     // And a mute, too.
     assert!(volumes.host_changed("app 0", 0.25, true));
-    wait_until("the host's mute reached Android", || {
+    wait_until(&changed, "the host's mute reached Android", || {
         android.app_volumes.lock().unwrap().len() == 2
     });
     assert!(android.app_volumes.lock().unwrap()[1].muted);
@@ -849,7 +884,7 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     guest.close();
     let end = handle.join().unwrap().unwrap();
     assert_eq!(end.stats.peak, 8000);
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
     follower.join().unwrap();
 }
 

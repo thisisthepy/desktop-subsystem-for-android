@@ -20,13 +20,21 @@ extern "C" {}
 #[link(name = "Metal", kind = "framework")]
 extern "C" {}
 
+// libdispatch and pthread, in libSystem. Every libdispatch function more than one part of the
+// host calls is declared here, once: two declarations of one C function with different Rust
+// types clash.
 extern "C" {
-    static _dispatch_main_q: c_void;
-    fn dispatch_async_f(
+    /// The main queue, which `dispatch_get_main_queue()` returns.
+    pub(crate) static _dispatch_main_q: c_void;
+    /// A global queue (`dispatch_queue_t`) of the quality of service `identifier`.
+    pub(crate) fn dispatch_get_global_queue(identifier: isize, flags: usize) -> *mut c_void;
+    pub(crate) fn dispatch_async_f(
         queue: *const c_void,
         context: *mut c_void,
-        work: extern "C" fn(*mut c_void),
+        work: unsafe extern "C" fn(*mut c_void),
     );
+    /// Releases a dispatch object (a queue, a source) the caller made.
+    pub(crate) fn dispatch_release(object: *mut c_void);
     fn pthread_main_np() -> i32;
 }
 
@@ -152,6 +160,21 @@ pub fn ns_data(bytes: &[u8]) -> Result<Retained<AnyObject>, String> {
         msg_send![class, dataWithBytes: bytes.as_ptr() as *const c_void, length: bytes.len()]
     };
     data.ok_or_else(|| "out of memory for a copy of the data".to_string())
+}
+
+/// An `NSData` over `bytes` where they lie, without a copy: the caller keeps them unchanged and
+/// mapped for as long as the `NSData` lives.
+pub fn ns_data_in_place(bytes: &[u8]) -> Result<Retained<AnyObject>, String> {
+    let class = class(c"NSData")?;
+    let data: Option<Retained<AnyObject>> = unsafe {
+        msg_send![
+            class,
+            dataWithBytesNoCopy: bytes.as_ptr() as *mut c_void,
+            length: bytes.len(),
+            freeWhenDone: objc2::runtime::Bool::NO
+        ]
+    };
+    data.ok_or_else(|| "the document could not be read in place".to_string())
 }
 
 /// The bytes an `NSData` holds.

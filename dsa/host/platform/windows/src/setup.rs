@@ -103,8 +103,6 @@ pub use windows_impl::{
 #[cfg(windows)]
 mod windows_impl {
     use std::path::{Path, PathBuf};
-    use std::sync::atomic::{AtomicBool, Ordering};
-    use std::sync::Arc;
 
     use dsa_host_core::update::program_service::{ProgramInstaller, RunningSetup, SetupOutcome};
     use windows_sys::Win32::Foundation::{
@@ -118,7 +116,6 @@ mod windows_impl {
         CreateProcessW, GetExitCodeProcess, GetProcessId, GetProcessTimes, OpenMutexW, OpenProcess,
         WaitForSingleObject, CREATE_BREAKAWAY_FROM_JOB, CREATE_NEW_PROCESS_GROUP, DETACHED_PROCESS,
         INFINITE, PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-        STARTUPINFOW,
     };
 
     use super::{
@@ -317,10 +314,9 @@ mod windows_impl {
         for flags in [base | CREATE_BREAKAWAY_FROM_JOB, base] {
             // CreateProcessW may write to the command line, so each try gets a fresh copy.
             let mut line = wide(command_line);
-            let startup = STARTUPINFOW {
-                cb: std::mem::size_of::<STARTUPINFOW>() as u32,
-                ..Default::default()
-            };
+            // Started in the background, so the pointer does not turn busy over the user's
+            // work while it starts.
+            let startup = crate::background_process::startup_info();
             let mut info = PROCESS_INFORMATION::default();
             // SAFETY: NUL-terminated strings and structures that outlive the call; no
             // handles are inherited.
@@ -375,12 +371,12 @@ mod windows_impl {
         /// The installed dsa-hostd, which setup replaces.
         program: PathBuf,
         /// The service's stop flag.
-        stop: Arc<AtomicBool>,
+        stop: dsa_transport::Stop,
     }
 
     impl SetupInstaller {
         /// For the service that runs from `program` and stops when `stop` is set.
-        pub fn for_service(program: PathBuf, stop: Arc<AtomicBool>) -> SetupInstaller {
+        pub fn for_service(program: PathBuf, stop: dsa_transport::Stop) -> SetupInstaller {
             SetupInstaller {
                 service: Some(ServiceRestart { program, stop }),
             }
@@ -418,7 +414,7 @@ mod windows_impl {
                 .as_ref()
                 .ok_or("this is not the service, so it cannot restart it")?;
             spawn_detached(&service.program, &restart_command_line(&service.program))?;
-            service.stop.store(true, Ordering::Relaxed);
+            service.stop.stop();
             Ok(())
         }
     }

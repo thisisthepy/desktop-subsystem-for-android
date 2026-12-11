@@ -11,13 +11,9 @@
 //! once), passes each finished frame to the router, and asks the renderer for its memory.
 
 use std::collections::HashSet;
-use std::os::windows::io::AsRawHandle;
-use std::os::windows::process::CommandExt;
 use std::path::PathBuf;
-use std::process::{Child, Command, Stdio};
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex};
-use std::thread;
 use std::time::{Duration, Instant};
 
 use dsa_host_core::compositor::{GraphicsRenderer, GraphicsStreamKind};
@@ -45,19 +41,15 @@ use super::{
     adoption_pipe, describe_frame_path, graphics_state_of, start_with, started_adapter,
     started_gpu, RENDERER_EXE,
 };
+use crate::background_process::{Background, BackgroundChild};
 use crate::compositor::adapter::{DisplayPresenter, DisplaySink};
 use crate::compositor::log::{note, renderer_line, CompositorLogger};
 use crate::guid::Guid;
 use crate::pipe::{current_user_only_sddl, NamedPipeListener, SameUserPipeConnector};
 use crate::render_gpu::{describe_outcome, GpuRequest};
+use crate::stop_event::CloseOnSignal;
 use crate::vm_listener::VmIdSlot;
 use crate::vulkan_driver::VulkanDriverSetting;
-
-/// No console window for the renderer.
-const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-
-/// How often the window manager looks whether the VM changed, to tell the renderer.
-const VM_POLL: Duration = Duration::from_millis(100);
 
 pub use dsa_host_core::renderer::describe_device_state;
 
@@ -87,15 +79,15 @@ unsafe impl Send for ProcessHandle {}
 unsafe impl Sync for ProcessHandle {}
 
 impl ProcessHandle {
-    /// A handle of our own to `child`'s process, with the access `Command` opened it with
-    /// (which includes duplicating handles into it).
-    pub fn of(child: &Child) -> Result<ProcessHandle, String> {
+    /// A handle of our own to `child`'s process, with the access it was started with (which
+    /// includes duplicating handles into it).
+    pub fn of(child: &BackgroundChild) -> Result<ProcessHandle, String> {
         let mut copy: HANDLE = std::ptr::null_mut();
         // SAFETY: duplicates a handle of this process into this process.
         let duplicated = unsafe {
             DuplicateHandle(
                 GetCurrentProcess(),
-                child.as_raw_handle() as HANDLE,
+                child.raw_handle() as HANDLE,
                 GetCurrentProcess(),
                 &mut copy,
                 0,
@@ -162,7 +154,7 @@ impl Drop for ProcessHandle {
 pub type RendererProcess = Arc<Mutex<Option<ProcessHandle>>>;
 
 /// A started `dsa-gfx.exe`.
-struct ProcessChild(Child);
+struct ProcessChild(BackgroundChild);
 
 impl RendererChild for ProcessChild {
     fn id(&self) -> u32 {
@@ -171,10 +163,7 @@ impl RendererChild for ProcessChild {
 
     fn exited(&mut self) -> Option<String> {
         match self.0.try_wait() {
-            Ok(Some(status)) => Some(match status.code() {
-                Some(code) => describe_exit_code(i64::from(code)),
-                None => "it ended".to_string(),
-            }),
+            Ok(Some(code)) => Some(describe_exit_code(i64::from(code as i32))),
             Ok(None) => None,
             Err(error) => Some(format!("its state cannot be read: {error}")),
         }
@@ -191,7 +180,7 @@ impl Drop for ProcessChild {
         // it must never outlive the window manager that hands it its textures.
         if matches!(self.0.try_wait(), Ok(None)) {
             let _ = self.0.kill();
-            let _ = self.0.wait();
+            let _ = self.0.wait_for(None);
         }
     }
 }
@@ -237,8 +226,11 @@ impl Drop for AdoptedChild {
         // is ended.
         if self.exited().is_none() {
             self.kill();
-            // SAFETY: a process handle of ours with SYNCHRONIZE.
-            unsafe { WaitForSingleObject(self.process.0, 5000) };
+            let deadline = crate::stop_event::deadline_after(Some(Duration::from_secs(5)));
+            crate::stop_event::wait_until_deadline(deadline, |millis| {
+                // SAFETY: a process handle of ours with SYNCHRONIZE.
+                unsafe { WaitForSingleObject(self.process.0, millis) }
+            });
         }
     }
 }
@@ -351,50 +343,51 @@ impl RendererLauncher for ProgramLauncher {
         let sddl = current_user_only_sddl().map_err(|e| format!("reading this user: {e}"))?;
         let mut listener = NamedPipeListener::bind(&name, &sddl)
             .map_err(|e| format!("the renderer's pipe could not be opened: {e}"))?;
-        let mut command = Command::new(&self.program);
+        let mut background = Background::new(&self.program);
         match &self.args {
             Some(args) => {
-                command.args(args).env(ADDRESS_VARIABLE, &name);
+                background.args = args.clone();
+                background
+                    .env
+                    .push((ADDRESS_VARIABLE.to_string(), name.clone()));
             }
-            None => {
-                command.arg(WINDOW_MANAGER_ARGUMENT).arg(&name);
-            }
+            None => background.args = vec![WINDOW_MANAGER_ARGUMENT.to_string(), name.clone()],
         }
-        command
-            .stdin(Stdio::null())
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .creation_flags(CREATE_NO_WINDOW);
-        for (key, value) in &self.env {
-            command.env(key, value);
-        }
-        let child = command
-            .spawn()
+        background.env.extend(self.env.iter().cloned());
+        let child = crate::background_process::spawn(&background)
             .map_err(|e| format!("{} did not start: {e}", self.program.display()))?;
         let mut child = ProcessChild(child);
         let handle = ProcessHandle::of(&child.0)?;
-        let deadline = Instant::now() + HELLO_TIMEOUT;
-        let connection = loop {
-            match listener.accept(Duration::from_millis(200)) {
-                Ok((connection, _)) => break connection,
-                Err(TransportError::Timeout) => {
-                    if let Some(reason) = child.exited() {
-                        return Err(format!("it ended before it connected: {reason}"));
-                    }
-                    if Instant::now() >= deadline {
-                        child.kill();
-                        return Err(format!(
-                            "it did not connect within {} s",
-                            HELLO_TIMEOUT.as_secs()
-                        ));
-                    }
-                }
-                Err(error) => {
-                    child.kill();
-                    return Err(format!("its connection could not be taken: {error}"));
-                }
+        // The accept sleeps until the renderer connects, the time is up or the renderer ends:
+        // its end closes the listener, through a wait the system keeps on its handle.
+        let ended = CloseOnSignal::new(child.0.raw_handle() as _, listener.closer())
+            .map_err(|e| format!("its end cannot be followed: {e}"));
+        let ended = match ended {
+            Ok(ended) => ended,
+            Err(why) => {
+                child.kill();
+                return Err(why);
             }
         };
+        let connection = match listener.accept(Some(HELLO_TIMEOUT)) {
+            Ok((connection, _)) => connection,
+            Err(TransportError::Timeout) => {
+                child.kill();
+                return Err(format!(
+                    "it did not connect within {} s",
+                    HELLO_TIMEOUT.as_secs()
+                ));
+            }
+            Err(TransportError::Closed) if child.exited().is_some() => {
+                let reason = child.exited().unwrap_or_default();
+                return Err(format!("it ended before it connected: {reason}"));
+            }
+            Err(error) => {
+                child.kill();
+                return Err(format!("its connection could not be taken: {error}"));
+            }
+        };
+        drop(ended);
         *self.process.lock().unwrap_or_else(|e| e.into_inner()) = Some(handle);
         Ok(Launched {
             process: Box::new(child),
@@ -414,6 +407,8 @@ struct State {
     failures: u64,
     /// The VM the current renderer was last told of; `None` until it is told.
     told_vm: Option<Option<Guid>>,
+    /// The compositor's VM slot, once [`RendererClient::follow_vm`] follows it.
+    vm: Option<VmIdSlot>,
     /// Displays whose texture could not be handed over, logged once each.
     refused: HashSet<u32>,
 }
@@ -436,6 +431,8 @@ pub struct RendererClient {
     /// How many times a renderer said its device was lost or made again: each DeviceState
     /// is a change. Kept across renderer restarts, whose counts start from zero again.
     device_changes: AtomicU64,
+    /// Told of each DeviceState as it arrives.
+    device_told: Mutex<Vec<Arc<dyn Fn() + Send + Sync>>>,
 }
 
 impl RendererClient {
@@ -478,6 +475,7 @@ impl RendererClient {
             process,
             logger,
             device_changes: AtomicU64::new(0),
+            device_told: Mutex::new(Vec::new()),
         })
     }
 
@@ -513,6 +511,26 @@ impl RendererClient {
         }
     }
 
+    /// Waits up to `timeout` until `count` renderers have started in all, on the word each
+    /// start gives (as [`RendererClient::wait_started`] does for the first). True when they
+    /// have.
+    pub fn wait_for_starts(&self, count: u64, timeout: Duration) -> bool {
+        let deadline = Instant::now() + timeout;
+        let mut state = self.lock();
+        while state.starts < count {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return false;
+            }
+            state = self
+                .changed
+                .wait_timeout(state, left)
+                .unwrap_or_else(|e| e.into_inner())
+                .0;
+        }
+        true
+    }
+
     /// How many renderers have started so far.
     pub fn starts(&self) -> u64 {
         self.lock().starts
@@ -523,28 +541,29 @@ impl RendererClient {
         self.lock().link.as_ref().map(RendererLink::process_id)
     }
 
-    /// Tells each renderer which VM's streams to take, from `vm` (the compositor's VM slot),
-    /// on a thread of its own until `stop` is set.
-    pub fn follow_vm(
-        self: &Arc<Self>,
-        vm: VmIdSlot,
-        stop: Arc<AtomicBool>,
-    ) -> std::io::Result<thread::JoinHandle<()>> {
-        let client = Arc::clone(self);
-        thread::Builder::new()
-            .name("dsa-wm-renderer-vm".into())
-            .spawn(move || {
-                while !stop.load(Ordering::Relaxed) {
-                    let current = *vm.lock().unwrap_or_else(|e| e.into_inner());
-                    client.tell_vm(current);
-                    thread::sleep(VM_POLL);
-                }
-            })
+    /// Tells each renderer which VM's streams to take, from `vm` (the compositor's VM slot):
+    /// the one running now at once, a renderer that starts later as it connects, and every
+    /// renderer again when the VM changes. Nothing looks at the slot in between: the slot's
+    /// change and the renderer's connection are what tell.
+    pub fn follow_vm(self: &Arc<Self>, vm: VmIdSlot) {
+        let client = Arc::downgrade(self);
+        vm.watch(move || {
+            if let Some(client) = client.upgrade() {
+                client.tell_vm();
+            }
+        });
+        self.lock().vm = Some(vm);
+        self.tell_vm();
     }
 
-    /// Tells the renderer running now of `vm`, when it has not been told of it.
-    pub fn tell_vm(&self, vm: Option<Guid>) {
+    /// Tells the renderer running now of the VM in the slot it follows, when it has not been
+    /// told of it. The slot is read under the client's lock, so of two changes told at once
+    /// the newer is the one the renderer keeps.
+    fn tell_vm(&self) {
         let mut state = self.lock();
+        let Some(vm) = state.vm.as_ref().map(VmIdSlot::get) else {
+            return;
+        };
         if state.told_vm == Some(vm) {
             return;
         }
@@ -676,6 +695,8 @@ impl RendererHandler for RendererClient {
             state.starts += 1;
             restarted
         };
+        // The new renderer takes the guest's streams once it knows the VM.
+        self.tell_vm();
         self.log_line(&format!(
             "the graphics renderer ({RENDERER_EXE}, pid {}) is {}; {}",
             link.process_id(),
@@ -706,10 +727,18 @@ impl RendererHandler for RendererClient {
             }
             Body::MemoryReport(report) => self.memory.complete(report.request, report),
             Body::DeviceState(state) => {
-                // The window manager's thread looks at this within half a second and takes
-                // the change as a GPU reset, without waiting for its own device to fail.
+                // The window manager's thread is told, looks at this and takes the change as a
+                // GPU reset, without waiting for its own device to fail.
                 self.device_changes.fetch_add(1, Ordering::SeqCst);
                 self.log_line(&describe_device_state(&state));
+                let told = self
+                    .device_told
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .clone();
+                for changed in told {
+                    changed();
+                }
             }
             Body::RendererLog(line) => {
                 let severity = u8::try_from(line.severity).unwrap_or(b'E');
@@ -769,6 +798,13 @@ impl DisplayPresenter for RendererClient {
 
     fn device_generation(&self) -> u64 {
         self.device_changes.load(Ordering::SeqCst)
+    }
+
+    fn on_device_change(&self, changed: Arc<dyn Fn() + Send + Sync>) {
+        self.device_told
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .push(changed);
     }
 
     fn give_back(&self) -> Option<RendererProcessMemory> {

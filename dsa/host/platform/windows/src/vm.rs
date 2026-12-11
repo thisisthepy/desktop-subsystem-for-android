@@ -38,6 +38,7 @@
 use std::fmt;
 use std::path::{Path, PathBuf};
 
+use dsa_host_core::vsock_ports::{vsock_ports, PortUser};
 use serde_json::{json, Value};
 
 use crate::guid::Guid;
@@ -89,6 +90,16 @@ impl GuestArch {
         self == GuestArch::Arm64
     }
 
+    /// When the VM reads its boot's files: x86_64's direct kernel boot reads them while HCS
+    /// starts the VM, and ARM64's firmware reads the folder from inside the guest once it runs.
+    pub fn boot_file_reads(self) -> dsa_host_core::boot_files::BootFileReads {
+        use dsa_host_core::boot_files::BootFileReads;
+        match self {
+            GuestArch::X86_64 => BootFileReads::AtStart,
+            GuestArch::Arm64 => BootFileReads::WhileRunning,
+        }
+    }
+
     /// The same architecture as the host core names it.
     pub fn core(self) -> dsa_host_core::image_files::GuestArch {
         match self {
@@ -98,12 +109,58 @@ impl GuestArch {
     }
 }
 
+/// The ARM64 kernel's view of its memory, for a VM HCS starts with `memory_mb` MiB.
+///
+/// HCS places the shared memory regions (decoded pictures, graphics memory and its grants
+/// table) right after the VM's RAM. On x86_64 the guest's memory map marks them reserved. The
+/// ARM64 guest's kernel took them for usable RAM: it allocated its first page tables at the top
+/// of them, and its first write to the grants table, which the guest may not write, ended the
+/// boot with an asynchronous SError in `paging_init` before the console was up.
+///
+/// `mem=` tells the kernel how much RAM it has, which is all of it: the kernel keeps the first
+/// `memory_mb` MiB of what the firmware described and leaves everything above, so the regions
+/// stay outside its RAM, as on x86_64 and as the guest's shared memory driver requires. Nothing
+/// is lost: ARM64's balloon driver has no memory hot-add, so the VM's RAM never grows past it.
+///
+/// `efi=debug` prints the firmware's memory map on the console at each boot. It is the only
+/// record of how the firmware describes the regions, which the console shows when a boot fails.
+pub fn arm64_ram_cmdline(memory_mb: u32) -> String {
+    format!("mem={memory_mb}M efi=debug")
+}
+
 const PIPE_PREFIX: &str = r"\\.\pipe\";
 
 /// The pipe the console of VM `vm_name` is served on: `\\.\pipe\dsa-console-<vm_name>`.
 /// Each user's VM has its own name, so each has its own pipe.
 pub fn console_pipe_path(vm_name: &str) -> String {
     format!("{PIPE_PREFIX}dsa-console-{vm_name}")
+}
+
+/// The SDDL of a Hyper-V socket right only SYSTEM holds.
+pub const SYSTEM_ONLY_SDDL: &str = "D:P(A;;FA;;;SY)";
+
+/// What decides who may use each Hyper-V socket port of the VM, besides the VM's user: the
+/// ports that move with the host's configuration, and the account the service end runs as.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SocketPorts {
+    /// The vsock port of the control channel.
+    pub control_port: u32,
+    /// The vsock port of Android's log.
+    pub log_port: u32,
+    /// The account the process that creates the VM runs as, when it is not SYSTEM: someone
+    /// running `dsa-hostd` by hand from an elevated prompt, who serves the service's ports
+    /// themselves. `None` for the installed service, which runs as SYSTEM.
+    pub service_sid: Option<String>,
+}
+
+impl Default for SocketPorts {
+    fn default() -> SocketPorts {
+        SocketPorts {
+            control_port: dsa_host_core::host_config::default_control_port(),
+            log_port: dsa_host_core::host_config::default_log_port(),
+            service_sid: None,
+        }
+    }
 }
 
 /// Everything needed to describe the Android VM.
@@ -136,9 +193,12 @@ pub struct AndroidVmConfig {
     /// at each start, `dsa_host_core::disk::zram_backing`), attached writable after every other
     /// disk. With none zram keeps all it holds in memory.
     pub zram_disk: Option<PathBuf>,
-    /// SIDs, besides SYSTEM, allowed to bind and connect Hyper-V sockets to this VM: the user
-    /// the VM runs for.
+    /// SIDs, besides SYSTEM, allowed to listen on the Hyper-V socket ports of this VM that the
+    /// user's session serves (the window manager's and the renderer's): the user the VM runs
+    /// for. Every other port is SYSTEM's alone.
     pub socket_sids: Vec<String>,
+    /// The ports and the service's account the per-port rights are built from.
+    pub socket_ports: SocketPorts,
     /// Free page reporting granularity, as a page order (0 is 4 KiB, 5 is 128 KiB, 9 is
     /// 2 MiB). DSA uses 0 on Windows builds with small backing pages and 9 on older ones.
     pub page_reporting_order: u8,
@@ -171,10 +231,15 @@ pub struct AndroidVmConfig {
     /// `crate::picture_region`). `None` attaches none, and every picture goes through the
     /// video port.
     pub picture_region: Option<crate::picture_region::PictureRegion>,
-    /// The sections the VM shares with the renderer for graphics memory, attached as two
-    /// shared memory regions (see `crate::graphics_region`). `None` attaches neither, and every
-    /// host-visible byte goes through the graphics stream.
+    /// The graphics memory the VM shares with the renderer, attached as a PCI device the
+    /// service emulates, whose data window grows and shrinks with use (see
+    /// `crate::graphics_region`). `None` attaches none, and every host-visible byte goes
+    /// through the graphics stream.
     pub graphics_region: Option<crate::graphics_region::GraphicsRegion>,
+    /// The section the VM shares with the window manager for the PDFs apps print, attached as a
+    /// shared memory region the guest writes (see `crate::print_section`). `None` attaches none,
+    /// and every document goes through the control channel in pieces.
+    pub print_region: Option<crate::print_section::PrintRegion>,
     /// Give the guest Hyper-V's paravirtualized GPU (GPU-PV, the guest kernel's `/dev/dxg`),
     /// as WSL does: room in the high MMIO window for the host GPU memory the guest maps, the
     /// boot arguments that tell the image to pick its dxg drivers, and, once the VM runs,
@@ -311,6 +376,34 @@ pub fn sparse_files_setting_supported(build: u32) -> bool {
     build >= COBALT_BUILD
 }
 
+/// `OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS` (virtdisk.h): `OpenVirtualDisk` opens a
+/// disk file even when it is an NTFS sparse file. Without it the host's own virtual disk calls
+/// refuse a sparse file ("Virtual hard disk files must be uncompressed and unencrypted and must
+/// not be sparse"), although HCS attaches the same file to the VM.
+pub const OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS: i32 = 0x0000_0400;
+
+/// Whether the user's disk file may be an NTFS sparse file on Windows build `build` (`None`
+/// when the build could not be read). Both sides of the disk must accept a sparse file: HCS,
+/// which attaches it to the VM ([`sparse_files_setting_supported`]), and the host's own
+/// virtual disk calls, which grow, fit, update, reset and compact it and need
+/// [`OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS`]. Both are the virtual disk driver's
+/// one permission to mount a sparse file, so the one build test decides both. On a build
+/// that does not pass the flag the disk is never made sparse, so the host can always open it.
+pub fn sparse_disk_files_supported(build: Option<u32>) -> bool {
+    build.is_some_and(sparse_files_setting_supported)
+}
+
+/// The flags every host-side `OpenVirtualDisk` of the user's disk passes on Windows build
+/// `build`: the sparse file support where the build knows it ([`sparse_disk_files_supported`]),
+/// none otherwise, since an older `virtdisk.dll` refuses a flag it does not know.
+pub fn user_disk_open_flags(build: Option<u32>) -> i32 {
+    if sparse_disk_files_supported(build) {
+        OPEN_VIRTUAL_DISK_FLAG_SUPPORT_SPARSE_FILES_ANY_FS
+    } else {
+        0
+    }
+}
+
 /// Whether the VM may be given shared memory regions (`Devices.SharedMemory`) on this Windows
 /// build. On Windows 10 (19044, 21H2) the VM worker process ends as the VM starts with them
 /// ("The process terminated unexpectedly"), so builds before Windows Server 2022 (20348) start
@@ -324,16 +417,29 @@ pub fn shared_memory_regions_supported(build: u32) -> bool {
 pub enum StartAttempt {
     /// The VM as configured.
     AsConfigured,
-    /// Without the memory shared for graphics.
+    /// Without the graphics memory device alone: host-visible graphics memory then goes through
+    /// two shared memory regions of a fixed size instead, as it did before the device, and every
+    /// other shared memory region stays.
+    WithoutGraphicsDevice,
+    /// Without the memory shared for graphics, and for print documents: the regions the guest
+    /// writes.
     WithoutGraphicsMemory,
     /// Without the memory shared for decoded video pictures as well.
     WithoutPictureMemory,
 }
 
-/// Creates and starts the VM named `vm` through `attempt`. A Windows build whose HCS does not
-/// take the shared memory regions refuses the whole VM: Android then starts without the
-/// graphics region first (when `graphics` is configured), then without the pictures region
-/// (when `pictures` is), and what they would carry goes through the sockets.
+/// Makes one attempt at starting the VM: told what to leave out, and the refusal of the attempt
+/// before, which is why.
+pub type StartAttemptFn<'a> = dyn FnMut(StartAttempt, Option<&str>) -> Result<(), String> + 'a;
+
+/// Creates and starts the VM named `vm` through `attempt`. A host that refuses the graphics
+/// memory device (`graphics_device`) refuses the whole VM, at its creation, as the service
+/// registers as the device's host, or as the VM starts: Android then starts at once without
+/// the device, its host-visible graphics memory in fixed shared memory regions instead, and
+/// `attempt` hears of the refusal with that attempt. A Windows build whose HCS does not take the
+/// shared memory regions refuses the whole VM too: Android then starts without the regions the
+/// guest writes (when `graphics` is configured), then without the pictures region (when
+/// `pictures` is), and what they would carry goes through the sockets.
 ///
 /// Every refusal goes to `log` with its reason, the last one too. When every attempt was
 /// refused, the error is the last attempt's reason together with the first one's, so the
@@ -341,20 +447,30 @@ pub enum StartAttempt {
 /// last what was left once nothing more could be left out.
 pub fn start_dropping_shared_memory(
     vm: &str,
+    graphics_device: bool,
     graphics: bool,
     pictures: bool,
-    attempt: &mut dyn FnMut(StartAttempt) -> Result<(), String>,
+    attempt: &mut StartAttemptFn<'_>,
     log: &mut dyn FnMut(&str),
 ) -> Result<(), String> {
     let mut reasons = Vec::new();
-    let mut started = attempt(StartAttempt::AsConfigured);
+    let mut started = attempt(StartAttempt::AsConfigured, None);
+    if let (Err(why), true) = (&started, graphics_device) {
+        log(&format!(
+            "{vm}: Android did not start with its graphics memory device ({why}); it starts \
+             without it, and host-visible graphics memory goes through shared memory of a fixed \
+             size instead"
+        ));
+        reasons.push(why.clone());
+        started = attempt(StartAttempt::WithoutGraphicsDevice, Some(why));
+    }
     if let (Err(why), true) = (&started, graphics) {
         log(&format!(
             "{vm}: Android did not start with memory shared for graphics ({why}); it starts \
              without it"
         ));
         reasons.push(why.clone());
-        started = attempt(StartAttempt::WithoutGraphicsMemory);
+        started = attempt(StartAttempt::WithoutGraphicsMemory, Some(why));
     }
     if let (Err(why), true) = (&started, pictures) {
         log(&format!(
@@ -362,7 +478,7 @@ pub fn start_dropping_shared_memory(
              it starts without it"
         ));
         reasons.push(why.clone());
-        started = attempt(StartAttempt::WithoutPictureMemory);
+        started = attempt(StartAttempt::WithoutPictureMemory, Some(why));
     }
     let Err(last) = started else {
         return Ok(());
@@ -500,7 +616,7 @@ impl AndroidVmConfig {
                 }
             }
         }
-        let memory_mb = self.memory_mb - self.memory_mb % MEMORY_GRANULARITY_MB;
+        let memory_mb = self.hcs_memory_mb();
         if memory_mb < 512 {
             return Err(ConfigError(format!(
                 "{} MiB of memory is too little for Android (at least 512)",
@@ -516,7 +632,12 @@ impl AndroidVmConfig {
                 self.page_reporting_order
             )));
         }
-        if let Some(bad) = self.socket_sids.iter().find(|sid| !is_sid(sid)) {
+        if let Some(bad) = self
+            .socket_sids
+            .iter()
+            .chain(self.socket_ports.service_sid.iter())
+            .find(|sid| !is_sid(sid))
+        {
             return Err(ConfigError(format!("{bad:?} is not a SID (S-1-...)")));
         }
         if let Some(pipe) = &self.console_pipe {
@@ -531,14 +652,64 @@ impl AndroidVmConfig {
         Ok(memory_mb)
     }
 
-    /// The SDDL string that lets SYSTEM and [`socket_sids`](Self::socket_sids) use the VM's
-    /// Hyper-V sockets, and nobody else.
-    pub fn socket_security_descriptor(&self) -> String {
-        let mut sddl = String::from("D:P(A;;FA;;;SY)");
-        for sid in &self.socket_sids {
+    /// The memory HCS gives the VM at start, in MiB: the configured size rounded down to HCS's
+    /// granularity.
+    fn hcs_memory_mb(&self) -> u32 {
+        self.memory_mb - self.memory_mb % MEMORY_GRANULARITY_MB
+    }
+
+    /// The SDDL of a Hyper-V socket right that `users` hold: SYSTEM always, the account the
+    /// service runs as when it is not SYSTEM, and the VM's user when `users` names the user's
+    /// session.
+    fn socket_sddl(&self, users: &[PortUser]) -> String {
+        let mut sddl = String::from(SYSTEM_ONLY_SDDL);
+        let service = self.socket_ports.service_sid.as_ref();
+        if let Some(sid) = service {
             sddl.push_str(&format!("(A;;FA;;;{sid})"));
         }
+        if users.contains(&PortUser::UserSession) {
+            for sid in self.socket_sids.iter().filter(|sid| Some(*sid) != service) {
+                sddl.push_str(&format!("(A;;FA;;;{sid})"));
+            }
+        }
         sddl
+    }
+
+    /// The SDDL that decides who may listen on, or dial, a port the service table does not
+    /// name: SYSTEM only (and the account the service runs as, when it is not SYSTEM).
+    pub fn default_socket_security_descriptor(&self) -> String {
+        self.socket_sddl(&[PortUser::Service])
+    }
+
+    /// The VM's `HvSocketConfig`: a `ServiceTable` entry for every vsock port DSA uses, saying
+    /// who may listen on it and who may dial it, and SYSTEM-only rights for every other port,
+    /// so no process in the user's session can take a port the service serves.
+    pub fn hv_socket_config(&self) -> Value {
+        let users = [PortUser::Service, PortUser::UserSession];
+        let mut table = serde_json::Map::new();
+        for port in vsock_ports(self.socket_ports.control_port, self.socket_ports.log_port) {
+            let listeners: Vec<PortUser> = users
+                .into_iter()
+                .filter(|user| port.host_may_listen(*user))
+                .collect();
+            let dialers: Vec<PortUser> = users
+                .into_iter()
+                .filter(|user| port.host_may_dial(*user))
+                .collect();
+            table.insert(
+                Guid::vsock_service(port.port).to_string(),
+                json!({
+                    "BindSecurityDescriptor": self.socket_sddl(&listeners),
+                    "ConnectSecurityDescriptor": self.socket_sddl(&dialers),
+                }),
+            );
+        }
+        let default = self.default_socket_security_descriptor();
+        json!({
+            "DefaultBindSecurityDescriptor": default,
+            "DefaultConnectSecurityDescriptor": default,
+            "ServiceTable": table,
+        })
     }
 
     /// The kernel command line on this host: the settings the VM needs, then
@@ -565,6 +736,10 @@ impl AndroidVmConfig {
         cmdline.push_str(&dsa_host_core::memory::guest_boot_memory_cmdline(
             arch.core(),
         ));
+        if arch == GuestArch::Arm64 {
+            cmdline.push(' ');
+            cmdline.push_str(&arm64_ram_cmdline(self.hcs_memory_mb()));
+        }
         if self.pstore_disk.is_some() {
             cmdline.push(' ');
             cmdline.push_str(dsa_host_core::disk::pstore::KERNEL_CMDLINE);
@@ -633,12 +808,15 @@ impl AndroidVmConfig {
             hosting_process_name_suffix_supported(build, update_revision)
                 .then(|| HOSTING_PROCESS_NAME_SUFFIX.to_string());
         self.always_allow_sparse_files = sparse_files_setting_supported(build);
-        let had_regions = self.graphics_region.is_some() || self.picture_region.is_some();
+        let had_regions = self.graphics_region.is_some()
+            || self.picture_region.is_some()
+            || self.print_region.is_some();
         if shared_memory_regions_supported(build) {
             return false;
         }
         self.graphics_region = None;
         self.picture_region = None;
+        self.print_region = None;
         had_regions
     }
 
@@ -691,7 +869,6 @@ impl AndroidVmConfig {
     pub fn to_hcs_document_for(&self, arch: GuestArch) -> Result<Value, ConfigError> {
         let memory_mb = self.validate(arch)?;
         let (boot_key, boot) = self.boot_settings(arch)?;
-        let sddl = self.socket_security_descriptor();
         let data = json!({
             "Type": "VirtualDisk",
             "Path": path_string(&self.data_disk),
@@ -708,10 +885,7 @@ impl AndroidVmConfig {
                 },
             },
             "HvSocket": {
-                "HvSocketConfig": {
-                    "DefaultBindSecurityDescriptor": sddl,
-                    "DefaultConnectSecurityDescriptor": sddl,
-                },
+                "HvSocketConfig": self.hv_socket_config(),
             },
         });
         if let Some(pipe) = &self.console_pipe {
@@ -771,8 +945,16 @@ impl AndroidVmConfig {
         if let Some(shared) = crate::graphics_region::shared_memory_device(
             self.picture_region.as_ref(),
             self.graphics_region.as_ref(),
+            self.print_region.as_ref(),
         ) {
             devices["SharedMemory"] = shared;
+        }
+        if let Some(graphics) = self
+            .graphics_region
+            .as_ref()
+            .filter(|graphics| graphics.is_device())
+        {
+            devices["FlexibleIov"] = graphics.to_flexible_iov();
         }
         let mut memory = json!({
             "SizeInMB": memory_mb,
@@ -791,10 +973,18 @@ impl AndroidVmConfig {
         if let Some(suffix) = &self.hosting_process_name_suffix {
             memory["HostingProcessNameSuffix"] = Value::String(suffix.clone());
         }
+        // Only the window's size: HCS places it. WSL also pins its base below a 36-bit guest
+        // address space, which would cap a VM that grows its memory to the host's. The
+        // graphics memory device's bars, its data window above all, need room there too.
+        let mut high_mmio_gap_mb = 0;
         if self.gpu_paravirtualization {
-            // Only the window's size: HCS places it. WSL also pins its base below a 36-bit
-            // guest address space, which would cap a VM that grows its memory to the host's.
-            memory["HighMmioGapInMB"] = json!(GPU_HIGH_MMIO_GAP_MB);
+            high_mmio_gap_mb += GPU_HIGH_MMIO_GAP_MB;
+        }
+        if let Some(graphics) = &self.graphics_region {
+            high_mmio_gap_mb += graphics.high_mmio_gap_mb();
+        }
+        if high_mmio_gap_mb > 0 {
+            memory["HighMmioGapInMB"] = json!(high_mmio_gap_mb);
         }
         let mut chipset = json!({ "UseUtc": true });
         chipset[boot_key] = boot;

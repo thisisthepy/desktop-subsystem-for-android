@@ -4,7 +4,7 @@
 //! opens by starting its app's window program, so that start is what the test looks for.
 #![cfg(windows)]
 
-use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
+use std::sync::atomic::{AtomicU32, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -38,6 +38,13 @@ fn fresh_name() -> String {
     )
 }
 
+/// Rung after the fake guest starts or stops and after the window manager asks to start a
+/// window program.
+fn changed() -> &'static dsa_host_core::queue::Bell {
+    static CHANGED: std::sync::OnceLock<dsa_host_core::queue::Bell> = std::sync::OnceLock::new();
+    CHANGED.get_or_init(dsa_host_core::queue::Bell::new)
+}
+
 /// A guest that only remembers the secret it was started with.
 #[derive(Clone, Default)]
 struct Guest(Arc<Mutex<Option<BootSecret>>>);
@@ -45,10 +52,12 @@ struct Guest(Arc<Mutex<Option<BootSecret>>>);
 impl GuestLauncher for Guest {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
         *self.0.lock().unwrap() = Some(secret.clone());
+        changed().ring();
         Ok(())
     }
     fn stop(&mut self, _timeout: Duration) -> Result<(), String> {
         *self.0.lock().unwrap() = None;
+        changed().ring();
         Ok(())
     }
     fn vm_id(&self) -> Option<String> {
@@ -63,18 +72,21 @@ struct RecordingHosts(Arc<Mutex<Vec<String>>>);
 impl HostLauncher for RecordingHosts {
     fn start(&mut self, package: &str, _app: Option<&AppInfo>) -> Result<(), String> {
         self.0.lock().unwrap().push(package.to_string());
+        changed().ring();
         Ok(())
     }
 }
 
 fn wait_for<T>(what: &str, mut check: impl FnMut() -> Option<T>) -> T {
     let deadline = Instant::now() + WAIT;
+    // A ring counted after the look makes the wait return at once, so nothing is missed.
+    let mut seen = 0;
     loop {
         if let Some(value) = check() {
             return value;
         }
         assert!(Instant::now() < deadline, "timed out waiting for {what}");
-        thread::sleep(Duration::from_millis(20));
+        changed().wait_until(&mut seen, Some(deadline));
     }
 }
 
@@ -147,8 +159,8 @@ fn fr3_a_compositor_started_before_android_opens_a_window_once_android_reports_a
         Box::new(move || Ok(Box::new(host_listener) as Box<dyn Listener>)),
         Box::new(hosts.clone()),
     );
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
+    let stop = dsa_transport::Stop::new();
+    let flag = stop.clone();
     let running = thread::spawn(move || compositor.run(flag));
 
     // The compositor watches while Android is stopped, for a while.
@@ -158,7 +170,8 @@ fn fr3_a_compositor_started_before_android_opens_a_window_once_android_reports_a
     session.start();
     let mut agent = connect_agent(&mut control, &guest);
     assert!(session.wait_for(SessionState::Active, WAIT));
-    thread::sleep(Duration::from_secs(1));
+    // The window manager's watch of the tasks, taken while Android was stopped, lasts across
+    // the start, so the task reaches it whenever it comes.
     agent
         .send(&dsa_protocol::encode(&Envelope {
             body: Some(Body::TaskUpdated(control::TaskUpdated {
@@ -183,6 +196,6 @@ fn fr3_a_compositor_started_before_android_opens_a_window_once_android_reports_a
     });
     assert_eq!(started, ["com.android.settings"]);
 
-    stop.store(true, Ordering::SeqCst);
+    stop.stop();
     running.join().unwrap();
 }

@@ -4,6 +4,17 @@
 //! dsa-hostd <config.json>          one VM, driven from standard input
 //! dsa-hostd serve <config.json>    the local API in the foreground, one VM per user
 //! dsa-hostd service <config.json>  the same, as a Windows service
+//! dsa-hostd disk-check <android.vhdx> [--release | --compact]
+//!                                  what the disk file of a stopped Android takes and would
+//!                                  after its free space is given back, and digests of what is
+//!                                  in use in it, without changing the file; with --release,
+//!                                  gives the free space back and checks nothing
+//!                                  else changed, which does not check that what it takes
+//!                                  for free is; with --compact, for a copy of a disk only,
+//!                                  compacts it first, saying what it takes after each
+//! dsa-hostd disk-check <copy.vhdx> --export <new file>
+//!                                  writes /data of a copy of a disk to a sparse raw image,
+//!                                  for e2fsck, dumpe2fs and e2image to check on their own
 //! dsa-hostd remove-images <folder> removes the downloaded images (the uninstaller runs it)
 //! dsa-hostd remove-updates <folder> removes the downloaded setup files (the same)
 //! dsa-hostd remove-machine-data <folder> removes the settings, logs and tmp folder (the same)
@@ -69,8 +80,7 @@ fn main() -> std::process::ExitCode {
 #[cfg(windows)]
 mod windows_host {
     use std::io::BufRead;
-    use std::os::windows::io::IntoRawHandle;
-    use std::sync::atomic::{AtomicBool, Ordering};
+    use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, OnceLock};
     use std::thread;
     use std::time::Duration;
@@ -90,6 +100,7 @@ mod windows_host {
     use dsa_host_core::session::{Session, SessionState};
     use dsa_host_windows::account::current_user_sid;
     use dsa_host_windows::android_vm::AndroidVmLauncher;
+    use dsa_host_windows::disk_return::DiskCheck;
     use dsa_host_windows::guid::Guid;
     use dsa_host_windows::host_config::{expand_locations, HostConfig};
     use dsa_host_windows::hvsocket::HvSocketListener;
@@ -98,11 +109,13 @@ mod windows_host {
     use dsa_transport::Listener;
 
     const USAGE: &str = "usage: dsa-hostd [serve | service] <config.json> | \
+                         dsa-hostd disk-check <android.vhdx> [--release | --compact] | \
+                         dsa-hostd disk-check <copy.vhdx> --export <new file> | \
                          dsa-hostd remove-images <folder> | dsa-hostd remove-updates <folder> | \
                          dsa-hostd remove-machine-data <folder> | dsa-hostd remove-user-data | \
                          dsa-hostd stop-programs <folder> | dsa-hostd start-window-managers | \
                          dsa-hostd hold-service | dsa-hostd release-service [--start] | \
-                         dsa-hostd restart-service | \
+                         dsa-hostd restart-service | dsa-hostd remove-hvsocket-registrations | \
                          dsa-hostd install-image <folder> [<config.json>] | \
                          dsa-hostd check-setup <folder> [<config.json>]";
 
@@ -152,6 +165,20 @@ mod windows_host {
         match args.as_slice() {
             [mode, path] if mode == "serve" => serve_in_foreground(read_config(path)?),
             [mode, path] if mode == "service" => run_service(path.clone()),
+            [mode, path] if mode == "disk-check" => disk_check(path, DiskCheck::Look),
+            [mode, path, what] if mode == "disk-check" && what == "--release" => {
+                disk_check(path, DiskCheck::Release)
+            }
+            [mode, path, what] if mode == "disk-check" && what == "--compact" => {
+                disk_check(path, DiskCheck::Compact)
+            }
+            [mode, path, what, to] if mode == "disk-check" && what == "--export" => {
+                dsa_host_windows::disk_return::export_disk(
+                    std::path::Path::new(path),
+                    std::path::Path::new(to),
+                    &mut |line| println!("{line}"),
+                )
+            }
             [mode, path] if mode == "remove-images" => {
                 use dsa_host_windows::uninstall::{installer_folder, remove_downloaded_images};
                 remove_downloaded_images(&installer_folder(path))
@@ -181,6 +208,28 @@ mod windows_host {
                 }
                 Ok(())
             }
+            // Earlier versions registered their Hyper-V socket ports for the whole machine;
+            // each VM's own document says who may use them now.
+            [mode] if mode == "remove-hvsocket-registrations" => {
+                use dsa_host_windows::hvsocket_registration::{
+                    remove_earlier_registrations, Removal,
+                };
+                let (done, failed) = remove_earlier_registrations();
+                for removal in done {
+                    match removal {
+                        Removal::Removed(guid) => eprintln!("removed the registration of {guid}"),
+                        Removal::NotOurs(guid, name) => eprintln!(
+                            "left the registration of {guid}: another program's ({})",
+                            name.as_deref().unwrap_or("no name")
+                        ),
+                        Removal::Absent(_) => {}
+                    }
+                }
+                for why in failed {
+                    eprintln!("{why}");
+                }
+                Ok(())
+            }
             [mode] if mode == "start-window-managers" => {
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                 let program = exe.with_file_name("dsa-wm.exe");
@@ -204,6 +253,12 @@ mod windows_host {
             [path] if path != "serve" && path != "service" => one_vm(read_config(path)?),
             _ => Err(USAGE.into()),
         }
+    }
+
+    fn disk_check(disk: &str, what: DiskCheck) -> Result<(), String> {
+        dsa_host_windows::disk_return::check_disk(std::path::Path::new(disk), what, &mut |line| {
+            println!("{line}")
+        })
     }
 
     /// The installed configuration: `dsa-hostd.json` in the data folder the installer
@@ -295,16 +350,19 @@ mod windows_host {
     /// Before setup stops the service to replace it: holds it so nothing starts it again
     /// meanwhile. The `dsa` command starts a stopped service when a client cannot reach it,
     /// and the settings app runs it every few seconds, so the old service came back the moment
-    /// setup stopped it and kept its files in use.
+    /// setup stopped it and kept its files in use. It is stopped here as well: every user's
+    /// Android shuts down first, and setup's own step gives a service half a minute before it
+    /// ends it.
     fn hold_service() -> Result<(), String> {
-        match scm::set_start_type(SERVICE, scm::StartType::Disabled) {
-            Ok(()) => Ok(()),
-            // A first installation has no service yet.
-            Err(why) => {
-                eprintln!("{why}");
-                Ok(())
-            }
+        // A first installation has no service yet.
+        if let Err(why) = scm::set_start_type(SERVICE, scm::StartType::Disabled) {
+            eprintln!("{why}");
+            return Ok(());
         }
+        if let Err(why) = scm::stop_and_wait(SERVICE, SERVICE_STOP_WAIT) {
+            eprintln!("{why}");
+        }
+        Ok(())
     }
 
     /// Once setup has put the new files in place (or, with `start`, when setup is rolled
@@ -390,18 +448,18 @@ mod windows_host {
         }
     }
 
-    static CONSOLE_STOP: OnceLock<Arc<AtomicBool>> = OnceLock::new();
+    static CONSOLE_STOP: OnceLock<dsa_transport::Stop> = OnceLock::new();
 
     unsafe extern "system" fn on_console_control(_kind: u32) -> BOOL {
         if let Some(stop) = CONSOLE_STOP.get() {
-            stop.store(true, Ordering::Relaxed);
+            stop.stop();
         }
         1
     }
 
     fn serve_in_foreground(config: HostConfig) -> Result<(), String> {
-        let stop = Arc::new(AtomicBool::new(false));
-        let _ = CONSOLE_STOP.set(Arc::clone(&stop));
+        let stop = dsa_transport::Stop::new();
+        let _ = CONSOLE_STOP.set(stop.clone());
         // SAFETY: a handler with the right signature, installed once.
         unsafe { SetConsoleCtrlHandler(Some(on_console_control), 1) };
         service::serve(config, &build(), stop)
@@ -418,67 +476,67 @@ mod windows_host {
     }
 
     /// Sends everything written to standard error to the end of `path`, and keeps the file
-    /// bounded as every host log is (`dsa_host_core::log_file`): it moves aside now when it is
-    /// over the limit, and a thread looks again every minute while the service runs.
+    /// bounded as every host log is (`dsa_host_core::log_file`): standard error becomes a pipe
+    /// that a thread reads and writes through a `RotatingLog`, which moves the file aside when
+    /// the bytes written add up to its check and the file is over the limit. Nothing looks at
+    /// the file on a timer, and the thread wakes only when something is written.
     fn redirect_stderr(path: &std::path::Path) -> Result<(), String> {
-        use dsa_host_core::console_log::rotate_if_large;
-        use dsa_host_core::log_file::{CHECK_INTERVAL, ROTATE_AT_BYTES};
+        use std::io::Read;
+        use std::os::windows::io::FromRawHandle;
 
-        if let Some(folder) = path.parent() {
-            std::fs::create_dir_all(folder)
-                .map_err(|e| format!("creating {}: {e}", folder.display()))?;
-        }
-        let _ = rotate_if_large(path, ROTATE_AT_BYTES);
-        let handle = open_stderr_log(path)?;
-        // SAFETY: a valid file handle, closed only once another has replaced it.
-        if unsafe { SetStdHandle(STD_ERROR_HANDLE, handle) } == 0 {
+        use dsa_host_core::log_file::RotatingLog;
+        use windows_sys::Win32::System::Pipes::CreatePipe;
+
+        let mut log = RotatingLog::open(path)
+            .map_err(|e| format!("opening the log {}: {e}", path.display()))?;
+        let mut read: HANDLE = std::ptr::null_mut();
+        let mut write: HANDLE = std::ptr::null_mut();
+        // SAFETY: out pointers to two handles; no security attributes, so neither is
+        // inherited by a child process.
+        if unsafe { CreatePipe(&mut read, &mut write, std::ptr::null(), 64 * 1024) } == 0 {
             return Err(format!(
-                "writing the log to {}: {}",
-                path.display(),
+                "making the log's pipe: {}",
                 std::io::Error::last_os_error()
             ));
         }
-        let path = path.to_path_buf();
-        let mut current = handle as usize;
+        // SAFETY: the read end just made, owned by this file from now on.
+        let mut reader = unsafe { std::fs::File::from_raw_handle(read as _) };
+        // SAFETY: a valid handle, which standard error keeps for the life of the process.
+        if unsafe { SetStdHandle(STD_ERROR_HANDLE, write) } == 0 {
+            let why = std::io::Error::last_os_error();
+            // SAFETY: the write end just made, which nothing else has.
+            unsafe { CloseHandle(write) };
+            return Err(format!("writing the log to {}: {why}", path.display()));
+        }
         thread::Builder::new()
-            .name("service log rotation".into())
-            .spawn(move || loop {
-                thread::sleep(CHECK_INTERVAL);
-                // Moved aside while the handle is open (Rust opens files so they may be);
-                // the old handle then writes to the older copy until it is replaced.
-                if !matches!(rotate_if_large(&path, ROTATE_AT_BYTES), Ok(true)) {
-                    continue;
+            .name("service log".into())
+            .spawn(move || {
+                let mut buffer = vec![0u8; 64 * 1024];
+                loop {
+                    match reader.read(&mut buffer) {
+                        Ok(0) => return,
+                        Ok(n) => {
+                            let _ = log.write(&buffer[..n]);
+                        }
+                        Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                        Err(_) => return,
+                    }
                 }
-                let Ok(next) = open_stderr_log(&path) else {
-                    continue;
-                };
-                // SAFETY: a valid file handle; the one it replaces is closed below.
-                if unsafe { SetStdHandle(STD_ERROR_HANDLE, next) } == 0 {
-                    // SAFETY: the handle just opened, which nothing else has.
-                    unsafe { CloseHandle(next) };
-                    continue;
-                }
-                let old = std::mem::replace(&mut current, next as usize);
-                // A write that took the old handle just before the switch finishes first.
-                thread::sleep(Duration::from_secs(5));
-                // SAFETY: the handle opened before, which standard error no longer uses.
-                unsafe { CloseHandle(old as HANDLE) };
             })
-            .map_err(|e| format!("starting the log rotation: {e}"))?;
+            .map_err(|e| format!("starting the service's log: {e}"))?;
         Ok(())
     }
 
-    /// Opens `path` to append to, as a raw handle for standard error.
-    fn open_stderr_log(path: &std::path::Path) -> Result<HANDLE, String> {
-        let file = std::fs::OpenOptions::new()
-            .create(true)
-            .append(true)
-            .open(path)
-            .map_err(|e| format!("opening the log {}: {e}", path.display()))?;
-        Ok(file.into_raw_handle() as HANDLE)
-    }
-
     fn one_vm(config: HostConfig) -> Result<(), String> {
+        // First, before anything uses COM: the VM worker process calls the graphics memory
+        // device's host in this process over COM.
+        match dsa_host_windows::com_security::admit_vm_workers() {
+            Ok(set) => eprintln!("device host access: {set}"),
+            Err(why) => eprintln!(
+                "device host access: the VM worker process may not reach this program ({why}); \
+                 Android's graphics memory device may be refused"
+            ),
+        }
         let fallback_sid = if config.user_sid.is_none() {
             Some(current_user_sid()?)
         } else {
@@ -548,9 +606,9 @@ mod windows_host {
                 )
             });
         }
-        let power_stop = Arc::new(AtomicBool::new(false));
+        let power_stop = dsa_transport::Stop::new();
         {
-            let (power, stop) = (Arc::clone(&power), Arc::clone(&power_stop));
+            let (power, stop) = (Arc::clone(&power), power_stop.clone());
             thread::spawn(move || dsa_host_windows::power::follow(power, stop));
         }
         // And the computer's sleep, for as long as this runs.
@@ -594,7 +652,7 @@ mod windows_host {
             }
         }
 
-        power_stop.store(true, Ordering::Relaxed);
+        power_stop.stop();
         session.stop();
         let grace = Duration::from_secs(config.stop_timeout_secs + 15);
         if !session.wait_for(SessionState::Stopped, grace) {

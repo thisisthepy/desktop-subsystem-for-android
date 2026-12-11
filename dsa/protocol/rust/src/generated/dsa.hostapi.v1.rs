@@ -48,6 +48,47 @@ pub struct UpdateProgram {}
 /// Asks for the runtime ID of the caller's Android VM.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GetVmId {}
+/// Asks for the state of the caller's Android and its VM, and for word of every change from
+/// then on, so a client follows them without asking again. The service answers Done, then
+/// sends a StatusChange with the status as it is, and another each time any of it changes; it
+/// sends nothing while none of it changes. It also sends SettingsChanged each time settings
+/// are saved that the caller follows (its settings, the machine's, or its window settings for
+/// apps) and each time where adb auto-connect stands changes, so the client reads them again
+/// then, and AndroidVersionsChanged each time what GetAndroidVersions answers changes (an
+/// image downloaded or put in place, a trial boot ended, a restart that waits). From the
+/// answer on, the connection carries only these frames from the service; a client that sends
+/// anything more on it is disconnected.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WatchStatus {}
+/// The caller's Android as it is now, on a WatchStatus connection.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StatusChange {
+    #[prost(enumeration = "SessionState", tag = "1")]
+    pub state: i32,
+    /// Why it last stopped, as Status.last_reason says it. Empty when it has not stopped yet.
+    #[prost(string, tag = "2")]
+    pub last_reason: ::prost::alloc::string::String,
+    /// The runtime ID of its VM, as VmId says it. Empty when the VM is not running.
+    #[prost(string, tag = "3")]
+    pub vm_id: ::prost::alloc::string::String,
+    /// News about the Android image, as Status.update_notice says it.
+    #[prost(string, tag = "4")]
+    pub update_notice: ::prost::alloc::string::String,
+    /// What keeps it from being ready, as Status.problem says it.
+    #[prost(string, tag = "5")]
+    pub problem: ::prost::alloc::string::String,
+    /// Where an update of DSA itself stands, as Status.program_update says it.
+    #[prost(message, optional, tag = "6")]
+    pub program_update: ::core::option::Option<ProgramUpdateProgress>,
+}
+/// Settings the caller follows were saved, on a WatchStatus connection: the caller reads the
+/// ones it uses again (GetSettings, ListAppWindowSettings).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SettingsChanged {}
+/// What GetAndroidVersions answers changed, on a WatchStatus connection: the caller asks for
+/// it again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AndroidVersionsChanged {}
 /// Asks for the app tasks of the caller's Android, each of which the compositor shows as one
 /// window.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -56,7 +97,12 @@ pub struct ListTasks {}
 /// on. The service answers with Tasks, then sends a TaskEvent for each change. The watch
 /// lasts across restarts of the Android: when it stops, its tasks are removed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct WatchTasks {}
+pub struct WatchTasks {
+    /// The watcher is the caller's window manager: it shows the tasks as windows, so it is given
+    /// WindowKeys and answers them. Other watchers are not given them.
+    #[prost(bool, tag = "1")]
+    pub window_manager: bool,
+}
 /// Asks for the apps installed in the caller's Android that a launcher lists, as the host's
 /// start menu shows them. With `refresh`, the caller's Android must be running: it reads the
 /// apps again, sizes included, and the answer waits for that fresh list.
@@ -190,7 +236,11 @@ pub struct LaunchPlacement {
 ///
 /// `start_width` and `end_width` are how far the window's icon and its caption buttons reach
 /// into the band from its left and right ends, in Android display pixels, which an app that
-/// draws its own title bar keeps its controls out of.
+/// draws its own title bar keeps its controls out of; 0 for `start_width` when the window draws
+/// no icon cell (Task.title_bar_contract_forced).
+///
+/// `app_drawn_height` is the band's height while the task's app draws its own title bar, at
+/// least `height` (see the control protocol's SetTaskCaption); 0 means the same as `height`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetTaskCaption {
     #[prost(int32, tag = "1")]
@@ -201,18 +251,58 @@ pub struct SetTaskCaption {
     pub start_width: u32,
     #[prost(uint32, tag = "4")]
     pub end_width: u32,
+    #[prost(uint32, tag = "5")]
+    pub app_drawn_height: u32,
 }
 /// Tells the caller's Android which apps start below the title bar: the packages whose
 /// AppWindowSettings.below_title_bar is on. The list replaces the one before, and counts for
 /// the tasks that start after it. keep_focus: the packages whose AppWindowSettings.keep_focus
 /// is on, which Android does not tell that they lost the focus to another app's window while
 /// their task stays visible. That list replaces the one before too, and counts at once.
+/// title_bar_contract: the packages whose AppWindowSettings.title_bar_contract is on, whose
+/// tasks draw their top bar under the window's title bar as if they had asked for a
+/// transparent caption bar background. It counts for the tasks that start after it.
+/// desktop_caption: the packages whose AppWindowSettings.title_bar_contract is on and which put
+/// their controls in the title bar themselves once their tasks get the caption bar insets of
+/// Android's own desktop windows (the host's built-in list says which, Chrome among them): their
+/// tasks get those insets instead of having the contract forced. It counts for the tasks that
+/// start after it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetCaptionCompat {
     #[prost(string, repeated, tag = "1")]
     pub below_title_bar: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
     #[prost(string, repeated, tag = "2")]
     pub keep_focus: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "3")]
+    pub title_bar_contract: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    #[prost(string, repeated, tag = "4")]
+    pub desktop_caption: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// The title bar band the caller's task windows draw at each density a task can draw at on the
+/// host's monitors, so the caller's Android gives a task its band, its icon cell and caption
+/// buttons included, before the task's window opens and says it (SetTaskCaption). The window
+/// manager sends it when it starts and whenever the monitors or their scales change; the list
+/// replaces the one before, and the service tells Android when it connects too.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetCaptionGeometry {
+    #[prost(message, repeated, tag = "1")]
+    pub caption: ::prost::alloc::vec::Vec<DensityCaption>,
+}
+/// One density's title bar band, in that density's pixels: its height, how far the icon cell
+/// reaches in from its left end and the caption buttons from its right end, and its height while
+/// the task's app draws its own title bar (`app_drawn_height`, 0 for the same as `height`).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DensityCaption {
+    #[prost(uint32, tag = "1")]
+    pub density_dpi: u32,
+    #[prost(uint32, tag = "2")]
+    pub height: u32,
+    #[prost(uint32, tag = "3")]
+    pub start_width: u32,
+    #[prost(uint32, tag = "4")]
+    pub end_width: u32,
+    #[prost(uint32, tag = "5")]
+    pub app_drawn_height: u32,
 }
 /// Where a task's window shows a clear full screen request of its app: asks the caller's
 /// Android to keep a task that leaves freeform for fullscreen inside its window, at the bounds
@@ -224,6 +314,31 @@ pub struct SetTaskFullScreen {
     #[prost(bool, tag = "2")]
     pub in_window: bool,
 }
+/// The size a task returns to when the activity on top of it now finishes, in the guest's
+/// pixels, so that the activity below comes back at the size it had (0 by 0 takes it away):
+/// asks the caller's Android to give the task that size before the activity below resumes.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetTaskReturnSize {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(uint32, tag = "2")]
+    pub width: u32,
+    #[prost(uint32, tag = "3")]
+    pub height: u32,
+}
+/// The size a task takes when an activity that declares a fixed orientation the task's size does
+/// not have starts on top of it, in the guest's pixels (0 by 0 takes it away): asks the caller's
+/// Android to give the task that size before the activity is first laid out, so the window turns
+/// to the activity's orientation without the activity being relaunched.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetTaskTurnSize {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(uint32, tag = "2")]
+    pub width: u32,
+    #[prost(uint32, tag = "3")]
+    pub height: u32,
+}
 /// Asks the caller's Android for the current frame of a task whose window has none yet, as a
 /// window reopened after the agent restarted: the frame is sent even when nothing changed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -232,8 +347,8 @@ pub struct RequestTaskFrame {
     pub task_id: i32,
 }
 /// Turns the connection into a stream of input for the caller's Android: after the answer
-/// (Done), the client sends only PointerEvent, KeyEvent and text input frames, which the
-/// service passes on as they come, without answering them. Input is never waited on, so a pointer that moves
+/// (Done), the client sends only PointerEvent, KeyEvent, text input and pointer capture frames,
+/// which the service passes on as they come, without answering them. Input is never waited on, so a pointer that moves
 /// fast is not held back by the answers.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct StreamInput {}
@@ -268,6 +383,17 @@ pub struct ReportTouchGestures {
     #[prost(string, tag = "2")]
     pub problem: ::prost::alloc::string::String,
 }
+/// Says that the caller has just started listening on one of its Android's device ports
+/// (sound, video decoding, sensors, cameras): the window manager sends it each time it binds
+/// one for a VM, and the device lender each time it opens one. The service tells the guest
+/// (the control protocol's DevicePortListening), whose HALs wait for that instead of trying the
+/// port again on a timer. The service answers Done, also while the caller's Android is not
+/// running: a guest that starts later hears of the port when its daemon connects.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReportDevicePort {
+    #[prost(uint32, tag = "1")]
+    pub port: u32,
+}
 /// Says what the caller's graphics renderer runs on: `state` is "native" (a native Vulkan
 /// driver), "dozen" (Dozen, Vulkan on Direct3D 12, on a GPU), "dozen-cpu" (Dozen on the
 /// software Direct3D 12 device, so the CPU draws everything) or "unavailable" (no Vulkan the
@@ -282,6 +408,90 @@ pub struct ReportGraphics {
     pub state: ::prost::alloc::string::String,
     #[prost(string, tag = "2")]
     pub detail: ::prost::alloc::string::String,
+}
+/// Backs `length` bytes at `offset` of the window (both whole 64 KiB granules). The service
+/// answers GraphicsMemoryGrowth: the piece, or why it was refused (the cap is reached, the host
+/// would not commit the memory, or the caller's Android has no window), in which case the
+/// renderer copies that allocation through the graphics stream instead.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GrowGraphicsMemory {
+    #[prost(uint64, tag = "1")]
+    pub offset: u64,
+    #[prost(uint64, tag = "2")]
+    pub length: u64,
+}
+/// Drops the piece at `offset`, whose grant the guest has let go of. The service answers Done,
+/// also when there is no piece there.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShrinkGraphicsMemory {
+    #[prost(uint64, tag = "1")]
+    pub offset: u64,
+}
+/// Asks which pieces are backed now, which a renderer that starts again needs: it drops each
+/// whose grant the guest no longer holds. The service answers GraphicsMemoryPieces.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListGraphicsMemory {}
+/// Backs the unit `unit` of the table, the one after the last backed. The service answers
+/// GraphicsMemoryGrowth: the unit (`offset` is the unit, `length` its bytes, the table's part
+/// then the slots' part) or why it was refused, in which case the renderer copies that
+/// allocation through the graphics stream instead.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GrowGraphicsTable {
+    #[prost(uint64, tag = "1")]
+    pub unit: u64,
+}
+/// Drops the unit `unit` of the table, the last backed, none of whose entries is in use. The
+/// service answers Done, also when that is not the last unit.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ShrinkGraphicsTable {
+    #[prost(uint64, tag = "1")]
+    pub unit: u64,
+}
+/// A backed piece of the window, and the name of the section that backs it, which only the
+/// caller may open.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GraphicsMemoryPiece {
+    #[prost(uint64, tag = "1")]
+    pub offset: u64,
+    #[prost(uint64, tag = "2")]
+    pub length: u64,
+    #[prost(string, tag = "3")]
+    pub section_name: ::prost::alloc::string::String,
+}
+/// The answer to GrowGraphicsMemory: the piece when it was backed (`refused` is then
+/// UNSPECIFIED), otherwise why not.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GraphicsMemoryGrowth {
+    #[prost(message, optional, tag = "1")]
+    pub piece: ::core::option::Option<GraphicsMemoryPiece>,
+    #[prost(enumeration = "GraphicsMemoryRefusal", tag = "2")]
+    pub refused: i32,
+    #[prost(string, tag = "3")]
+    pub detail: ::prost::alloc::string::String,
+}
+/// The answer to ListGraphicsMemory: the window's size, the cap (0 for none but the host's
+/// memory), and every piece backed now. All three are 0 or empty while the caller's Android
+/// runs without the window, but the cap when its graphics memory goes through shared memory
+/// regions of a fixed size instead: the renderer hands those out without asking the service,
+/// so it keeps to the cap there itself. `unavailable` then says why when something refused the
+/// window this boot (the host would not take the device the window comes through, say), in
+/// which case Android started without it and host-visible memory goes through those regions,
+/// or is copied through the graphics stream when there are none. Empty while the window is
+/// there, while Android is not running, and when the settings turn it off.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GraphicsMemoryPieces {
+    #[prost(uint64, tag = "1")]
+    pub window: u64,
+    #[prost(uint64, tag = "2")]
+    pub cap: u64,
+    #[prost(message, repeated, tag = "3")]
+    pub pieces: ::prost::alloc::vec::Vec<GraphicsMemoryPiece>,
+    #[prost(string, tag = "4")]
+    pub unavailable: ::prost::alloc::string::String,
+    /// The units of the grants table backed now past the first, in order (`offset` is the unit,
+    /// `length` its bytes), which a renderer that starts again maps as they are.
+    #[prost(message, repeated, tag = "5")]
+    pub table_units: ::prost::alloc::vec::Vec<GraphicsMemoryPiece>,
 }
 /// Freezes the caller's Android: its processes stop until a task window is shown again. Its
 /// notifications, alarms and widgets stop with them. Returns at once with the status.
@@ -521,6 +731,68 @@ pub struct LanguageServiceFrame {
     #[prost(bytes = "vec", tag = "1")]
     pub control: ::prost::alloc::vec::Vec<u8>,
 }
+/// Turns the connection into the Bluetooth of the caller's Android: after the answer (Done),
+/// the service sends a BluetoothServiceFrame for each Bluetooth message of the Android's
+/// (BluetoothUse from its control daemon, and the requests of its Bluetooth HAL), and the client
+/// answers with BluetoothServiceFrame messages of its own (HostBluetoothAdapter, the answers to
+/// the requests, and what the host's Bluetooth reports), which the service passes to the
+/// Android. The client runs the host's Bluetooth in the user's session, where the user's paired
+/// devices, pairing prompt and privacy settings are, and only while the Android uses it. The
+/// messages go to the first client still connected; when its connection ends, every request it
+/// had not answered fails in the Android, and its links and RFCOMM connections are lost. The
+/// connection lasts across restarts of the Android.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ServeBluetooth {}
+/// The sensor buffer lender (Linux): a socket of its own beside the local API's
+/// (/run/dsa/sensors.sock), whose frames can carry file descriptors (SCM_RIGHTS). The kernel's
+/// IIO sensors tell a program of a new reading only through their buffer (/dev/iio:deviceN),
+/// and setting a buffer up (its scan elements, its trigger, its rate, turning it on) needs root,
+/// while the user's device lender runs as the user. So the service sets it up and hands the
+/// device node over, open for reading, and the user's lender waits on it.
+///
+/// After the handshake the client sends OpenSensorBuffer. The service answers
+/// SensorBufferOpened, with the device node's descriptor on that frame, or SensorBufferRefused,
+/// and then closes the connection. After SensorBufferOpened the client may send
+/// SetSensorBufferRate, which the service does not answer. When the connection ends the service
+/// turns the buffer off, so the sensor powers down.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenSensorBuffer {
+    /// The device's folder under /sys/bus/iio/devices: "iio:device" and its number.
+    #[prost(string, tag = "1")]
+    pub device: ::prost::alloc::string::String,
+    /// The scan elements to capture, by their names without "_en", such as "in_magn_x". Every
+    /// other scan element of the device is turned off.
+    #[prost(string, repeated, tag = "2")]
+    pub channels: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// About how often a sample is wanted, in microseconds, for a device with a sampling
+    /// frequency; 0 leaves the device's own.
+    #[prost(uint32, tag = "3")]
+    pub interval_us: u32,
+}
+/// The buffer is on; this frame carries the device node's descriptor.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SensorBufferOpened {}
+/// Why the buffer was not lent: the device has no buffer, another program uses it, or it
+/// refused to start. A sentence a person can act on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SensorBufferRefused {
+    #[prost(string, tag = "1")]
+    pub detail: ::prost::alloc::string::String,
+}
+/// A new rate for the lent buffer, as OpenSensorBuffer's interval_us.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetSensorBufferRate {
+    #[prost(uint32, tag = "1")]
+    pub interval_us: u32,
+}
+/// One message of control.proto (an encoded Envelope of dsa.control.v1), on a connection that
+/// serves Bluetooth. The service checks each one the client sends is a message the host sends
+/// and passes it on unchanged, so the messages are defined once, where the Android reads them.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BluetoothServiceFrame {
+    #[prost(bytes = "vec", tag = "1")]
+    pub control: ::prost::alloc::vec::Vec<u8>,
+}
 /// A notification of the caller's Android, on a connection that watches them
 /// (WatchNotifications). One with the key of an earlier one replaces it.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -603,16 +875,25 @@ pub struct ActOnNotification {
     pub reply_text: ::prost::alloc::string::String,
 }
 /// Turns the connection into a watch of the print jobs of the caller's Android: after the
-/// answer (Done), the service sends a PrintJobOffer for each document an app prints, followed
-/// by its PrintJobData pieces, and a PrintJobWithdrawn when a job is canceled in Android or
-/// Android stops before the job is answered. Each job goes to one watcher only. The client
-/// answers each job with ReportPrintJob, on another connection, and sends nothing on this
-/// one. The watch lasts across restarts of the Android.
+/// answer (Done), the service sends a PrintJobOffer each time an app starts printing, and the
+/// client opens its print dialog for it at once. The client asks for the job's document with
+/// LayOutPrintJob, on another connection, each time the user's choices change what the app
+/// lays out; each document comes here as PrintJobDocument followed by its PrintJobData pieces,
+/// or as PrintJobLayoutFailed. A PrintJobWithdrawn says the job was canceled in Android, or
+/// Android stopped, and the dialog closes. Each job goes to one watcher only. The client
+/// answers each job with ReportPrintJob, on another connection, and sends nothing on this one.
+/// The watch lasts across restarts of the Android.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WatchPrintJobs {}
-/// A print job of the caller's Android, on a connection that watches them. Its PDF document of
-/// `size` bytes follows in PrintJobData pieces, in order. The settings are what the user chose
-/// in Android's print dialog.
+/// A run of pages, numbered from 0, both ends included.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PrintPageRange {
+    #[prost(uint32, tag = "1")]
+    pub first: u32,
+    #[prost(uint32, tag = "2")]
+    pub last: u32,
+}
+/// An app of the caller's Android started printing, on a connection that watches print jobs.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PrintJobOffer {
     /// The service's number for the job, unique while the service runs.
@@ -624,27 +905,35 @@ pub struct PrintJobOffer {
     pub app_label: ::prost::alloc::string::String,
     #[prost(string, tag = "4")]
     pub document_name: ::prost::alloc::string::String,
-    #[prost(uint64, tag = "5")]
-    pub size: u64,
-    /// 0 when the app did not say.
-    #[prost(uint32, tag = "6")]
-    pub page_count: u32,
-    #[prost(uint32, tag = "7")]
-    pub copies: u32,
-    #[prost(bool, tag = "8")]
-    pub color: bool,
-    #[prost(bool, tag = "9")]
-    pub duplex: bool,
-    #[prost(bool, tag = "10")]
-    pub landscape: bool,
-    /// The paper's size, in thousandths of an inch; 0 when unknown.
-    #[prost(uint32, tag = "11")]
-    pub media_width_mils: u32,
-    #[prost(uint32, tag = "12")]
-    pub media_height_mils: u32,
 }
-/// One piece of a print job's document, at most 1 MiB. The piece that reaches the job's size
-/// ends it.
+/// A document the app wrote for one of the client's LayOutPrintJob requests: a PDF of `size`
+/// bytes. When `in_region` is true it lies in the memory the Android VM shares with the host for
+/// print documents, `size` bytes from `region_offset`, and no pieces follow: the client reads it
+/// there in its own view of that memory (the view's header carries `region_id`) and answers
+/// with ReleasePrintJobDocument once it reads it no more. Otherwise its PrintJobData pieces
+/// follow in order.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct PrintJobDocument {
+    #[prost(uint32, tag = "1")]
+    pub job_id: u32,
+    #[prost(uint32, tag = "2")]
+    pub layout_id: u32,
+    #[prost(uint64, tag = "3")]
+    pub size: u64,
+    /// How many pages the whole document has; 0 when the app did not say.
+    #[prost(uint32, tag = "4")]
+    pub page_count: u32,
+    /// The pages of the whole document the PDF holds, in order; empty when it holds every page.
+    #[prost(message, repeated, tag = "5")]
+    pub written: ::prost::alloc::vec::Vec<PrintPageRange>,
+    #[prost(bool, tag = "6")]
+    pub in_region: bool,
+    #[prost(uint64, tag = "7")]
+    pub region_id: u64,
+    #[prost(uint64, tag = "8")]
+    pub region_offset: u64,
+}
+/// One piece of a document, at most 1 MiB. The piece that reaches the document's size ends it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct PrintJobData {
     #[prost(uint32, tag = "1")]
@@ -653,6 +942,18 @@ pub struct PrintJobData {
     pub offset: u64,
     #[prost(bytes = "vec", tag = "3")]
     pub data: ::prost::alloc::vec::Vec<u8>,
+    #[prost(uint32, tag = "4")]
+    pub layout_id: u32,
+}
+/// The app could not lay out or write the document for a LayOutPrintJob request.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PrintJobLayoutFailed {
+    #[prost(uint32, tag = "1")]
+    pub job_id: u32,
+    #[prost(uint32, tag = "2")]
+    pub layout_id: u32,
+    #[prost(string, tag = "3")]
+    pub message: ::prost::alloc::string::String,
 }
 /// The job is gone from Android, canceled there or ended with it; it is not to be printed.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -660,8 +961,41 @@ pub struct PrintJobWithdrawn {
     #[prost(uint32, tag = "1")]
     pub job_id: u32,
 }
+/// Asks the app that prints a job of the caller's Android to lay its document out for these
+/// settings and write these pages. Answered with Done once Android was asked; the document
+/// comes on the connection that watches print jobs. A newer request for the same job replaces
+/// one still under way.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct LayOutPrintJob {
+    #[prost(uint32, tag = "1")]
+    pub job_id: u32,
+    /// The client's number for this layout, rising within the job; the document carries it.
+    #[prost(uint32, tag = "2")]
+    pub layout_id: u32,
+    /// The paper's size as it stands upright, in thousandths of an inch.
+    #[prost(uint32, tag = "3")]
+    pub media_width_mils: u32,
+    #[prost(uint32, tag = "4")]
+    pub media_height_mils: u32,
+    #[prost(bool, tag = "5")]
+    pub landscape: bool,
+    #[prost(bool, tag = "6")]
+    pub color: bool,
+    #[prost(enumeration = "PrintDuplex", tag = "7")]
+    pub duplex: i32,
+    /// The printer's resolution, in dots per inch; 0 when unknown.
+    #[prost(uint32, tag = "8")]
+    pub dpi: u32,
+    /// True while the user looks at the preview; false for the document that is printed.
+    #[prost(bool, tag = "9")]
+    pub preview: bool,
+    /// The pages to write; empty for every page.
+    #[prost(message, repeated, tag = "10")]
+    pub pages: ::prost::alloc::vec::Vec<PrintPageRange>,
+}
 /// Tells the caller's Android what became of one of its print jobs. Answered with Done, also
-/// for a job Android no longer has.
+/// for a job Android no longer has. Every document of the job the client was given in the shared
+/// memory is released with it.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ReportPrintJob {
     #[prost(uint32, tag = "1")]
@@ -670,6 +1004,16 @@ pub struct ReportPrintJob {
     pub outcome: i32,
     #[prost(string, tag = "3")]
     pub message: ::prost::alloc::string::String,
+}
+/// The client reads a document it was given in the shared memory (PrintJobDocument.in_region) no
+/// more: the service may hand that memory to the next document. Answered with Done, also for a
+/// document it no longer holds. A client whose watch ends releases every document it was given.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ReleasePrintJobDocument {
+    #[prost(uint32, tag = "1")]
+    pub job_id: u32,
+    #[prost(uint32, tag = "2")]
+    pub layout_id: u32,
 }
 /// Turns the connection into the geocoding of the caller's Android: after the answer (Done),
 /// the service sends a GeocodeQuery each time an app in the Android looks up an address. Each
@@ -1051,6 +1395,11 @@ pub struct WidgetProviders {
 pub struct AddWidget {
     #[prost(string, tag = "1")]
     pub provider: ::prost::alloc::string::String,
+    /// Above 0: the new widget joins the stack of this widget (which becomes a stack when it is in
+    /// none), takes the stack's size and is the one it shows. When the new widget cannot take that
+    /// size, it is removed again and the answer is ERROR_CODE_WIDGET_REFUSED with the reason.
+    #[prost(int32, tag = "2")]
+    pub stack_with: i32,
 }
 /// Removes a widget: Android forgets it, its window closes, and its place is forgotten.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1081,6 +1430,16 @@ pub struct WidgetPlacement {
     pub width_dp: u32,
     #[prost(uint32, tag = "4")]
     pub height_dp: u32,
+    /// The widget stack the widget is in, 0 for none. The widgets of one stack share one place
+    /// and one size, and the stack shows one of them at a time.
+    #[prost(uint32, tag = "5")]
+    pub stack: u32,
+    /// Its place in its stack, from 0.
+    #[prost(uint32, tag = "6")]
+    pub stack_order: u32,
+    /// Whether it is the widget its stack shows. A widget in no stack is always shown.
+    #[prost(bool, tag = "7")]
+    pub stack_shown: bool,
 }
 /// One widget placed on the caller's desktop.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1163,6 +1522,19 @@ pub struct PlaceWidget {
     pub height: u32,
     #[prost(uint32, tag = "5")]
     pub density_dpi: u32,
+}
+/// Changes the widget stack of `widget_id`. The service keeps the new placements, and every
+/// watch of the widgets hears each widget whose placement changed placed anew. The answer is
+/// Done, or ERROR_CODE_WIDGET_REFUSED with the reason: a widget that cannot take the stack's
+/// size, or a change that needs a stack the widget is not in.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ArrangeWidgetStack {
+    #[prost(int32, tag = "1")]
+    pub widget_id: i32,
+    #[prost(enumeration = "WidgetStackChange", tag = "2")]
+    pub change: i32,
+    #[prost(int32, tag = "3")]
+    pub other: i32,
 }
 /// Pointer input in a widget's window, in the pixels the widget is drawn at.
 #[derive(Clone, Copy, PartialEq, ::prost::Message)]
@@ -1424,6 +1796,37 @@ pub struct ImeSetComposingRegion {
     #[prost(uint32, tag = "3")]
     pub end: u32,
 }
+/// Whether a view of an app in a task holds pointer capture (the control protocol's
+/// PointerCapture). From the service, in a TaskEvent: the app took it (`captured`) or it ended.
+/// From the client, sent on a connection that streams input with `captured` clear only: the
+/// task's window lost the focus, was minimized or closed, and Android is to end the app's capture.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PointerCapture {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(bool, tag = "2")]
+    pub captured: bool,
+}
+/// The mouse in a task's window while the task holds pointer capture, sent on a connection that
+/// streams input: the mouse's own motion since the previous one, without the host's pointer
+/// acceleration (positive `dx` to the right, positive `dy` toward the user), the buttons held
+/// after it as PointerEvent.buttons counts them, and the wheel's turn in notches as
+/// PointerEvent.scroll_x and scroll_y count it.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct CapturedPointer {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(float, tag = "2")]
+    pub dx: f32,
+    #[prost(float, tag = "3")]
+    pub dy: f32,
+    #[prost(uint32, tag = "4")]
+    pub buttons: u32,
+    #[prost(float, tag = "5")]
+    pub scroll_x: f32,
+    #[prost(float, tag = "6")]
+    pub scroll_y: f32,
+}
 /// A rectangle in Android display pixels: left and top inclusive, right and bottom
 /// exclusive.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -1523,6 +1926,11 @@ pub struct Task {
     /// content begins under it.
     #[prost(bool, tag = "40")]
     pub below_title_bar: bool,
+    /// Whether the task's app has the title bar contract forced on it, as Android settled it when
+    /// the task started (see the control protocol's TaskUpdated.title_bar_contract_forced): the
+    /// window draws no icon cell, and that place is the app's controls or the drag area.
+    #[prost(bool, tag = "41")]
+    pub title_bar_contract_forced: bool,
 }
 /// An app overlay window: a window an app adds over other apps with Android's "display over
 /// other apps" permission, such as floating lyrics or a chat head. A window manager shows it in
@@ -1733,6 +2141,38 @@ pub struct SetAppRoot {
     #[prost(string, tag = "2")]
     pub level: ::prost::alloc::string::String,
 }
+/// Sets how one account's root requests are approved: "admin" (the default: the host's
+/// administrator approval, and a check that the account's owner is present only when another
+/// account gave that approval) or "owner" (only the check that the account's owner is present).
+/// Switching an account to "owner" takes one administrator approval: a caller that is an
+/// administrator gives it by asking, and a caller that is not one is asked for it in its own
+/// session, through the prompt su calls use. Switching to "admin" needs no approval. `account`
+/// names the account whose mode is set, as the service names accounts (the caller's own when
+/// empty); only an administrator may name another account. The answer is Done, or
+/// ERROR_CODE_NOT_ALLOWED when the approval was not given or the caller may not name the
+/// account, or ERROR_CODE_INVALID_SETTING for a mode that is neither.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetRootApproval {
+    #[prost(string, tag = "1")]
+    pub mode: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub account: ::prost::alloc::string::String,
+}
+/// Sets the computer's install policy: the mode ("open", "no-sideload" or "allowlist") and the
+/// whole allowlist (entries as Settings.install_allowlist writes them). Tightening (a more
+/// restricted mode, fewer entries) needs no approval. Loosening (a freer mode, or an entry the
+/// allowlist does not have) needs the approval of one of the computer's administrators: an
+/// administrator caller gives it by asking, and a caller that is not one is asked for it in
+/// its own session, as root elevation asks. A part the organization's policy decides cannot be
+/// changed. The service answers Done, or an error that says why not (NOT_ALLOWED for a refused
+/// approval or a managed part, INVALID_SETTING for a value that does not read).
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetInstallPolicy {
+    #[prost(string, tag = "1")]
+    pub mode: ::prost::alloc::string::String,
+    #[prost(string, repeated, tag = "2")]
+    pub allowlist: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
 /// The answer to SetAppRoot.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct AppRootResult {
@@ -1762,7 +2202,7 @@ pub struct InstalledApps {
 /// A change to the tasks of the caller's Android, sent after the answer to WatchTasks.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct TaskEvent {
-    #[prost(oneof = "task_event::Body", tags = "1, 2, 3, 4, 5, 7, 6, 8")]
+    #[prost(oneof = "task_event::Body", tags = "1, 2, 3, 4, 5, 7, 6, 8, 9, 10, 11")]
     pub body: ::core::option::Option<task_event::Body>,
 }
 /// Nested message and enum types in `TaskEvent`.
@@ -1789,6 +2229,17 @@ pub mod task_event {
         /// not part of the tasks a late watcher starts from.
         #[prost(message, tag = "8")]
         PinShortcut(super::PinShortcutRequest),
+        /// Whether a view of the task's app holds pointer capture now.
+        #[prost(message, tag = "9")]
+        PointerCapture(super::PointerCapture),
+        /// Keys `dsa key` presses or releases in the task's window. It is passed on as it comes
+        /// and is not part of the tasks a late watcher starts from.
+        #[prost(message, tag = "10")]
+        WindowKeys(super::WindowKeys),
+        /// An app was asked to open (LaunchApp, LaunchShortcut). It is passed on as it comes and is
+        /// not part of the tasks a late watcher starts from.
+        #[prost(message, tag = "11")]
+        AppLaunched(super::AppLaunched),
     }
 }
 /// The answer to ListTasks and WatchTasks: the tasks there are now.
@@ -1809,9 +2260,28 @@ pub struct Tasks {
     pub installed: ::core::option::Option<InstalledApps>,
 }
 /// Asks how much memory the caller's Android takes: inside the guest, as it last reported,
-/// and on the host, the processes that run it.
+/// and on the host, the processes that run it. Unless `last_report`, the service first asks
+/// the guest for a new report and waits a moment for it; with `last_report` it answers with
+/// the guest's last report as it is, as a client that follows WatchMemory does.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
-pub struct GetMemory {}
+pub struct GetMemory {
+    #[prost(bool, tag = "1")]
+    pub last_report: bool,
+}
+/// Asks for word of every change to what GetMemory answers that the service hears of, so a
+/// client that shows it live reads it then and not on a timer. The service answers Done, then
+/// sends a MemoryChanged each time the guest reports its memory, the VM's memory grows or is
+/// given back to the host, the caller's Android changes state (Doze among them), or one of
+/// its app windows opens or closes; it sends nothing while none of that happens. What no
+/// event tells (the host processes' working sets) the client reads at the rate it shows them.
+/// From the answer on, the connection carries only these frames from the service; a client
+/// that sends anything more on it is disconnected.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WatchMemory {}
+/// Something GetMemory answers changed, on a WatchMemory connection: the client reads it
+/// again, with `last_report`.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MemoryChanged {}
 /// One Android process's share of the guest's memory.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GuestProcessMemory {
@@ -2273,6 +2743,17 @@ pub struct Settings {
     /// cannot change it here: SetAppRoot with the package "com.android.shell" sets it.
     #[prost(string, tag = "38")]
     pub adb_shell_root: ::prost::alloc::string::String,
+    /// How the caller's root requests are approved: "admin" (the default) or "owner". A client
+    /// cannot change it here: SetRootApproval sets it.
+    #[prost(string, tag = "48")]
+    pub root_approval: ::prost::alloc::string::String,
+    /// Whether the computer's authorization service, at its default settings, keeps no record
+    /// of which administrator approved a root request, so a client says so and how to turn the
+    /// record on. Only a Linux service sets it: polkit after version 126 logs the authenticated
+    /// account at the INFO level, below its default threshold. The service reads polkit's
+    /// version when it starts and again when polkit is upgraded. A client cannot change it.
+    #[prost(bool, tag = "49")]
+    pub root_approver_unrecorded: bool,
     /// Whether the caller's Android restarts by itself into an Android image the service has
     /// downloaded: at once while no app window is open (Dozing), and otherwise after the user's
     /// desktop asks, or once every window is closed and Android dozes. On unless the user turned
@@ -2316,6 +2797,38 @@ pub struct Settings {
     /// change it.
     #[prost(string, tag = "46")]
     pub graphics_detail: ::prost::alloc::string::String,
+    /// Whether a window that fills its monitor shows its title bar when the pointer reaches the
+    /// top edge, for every app without its own choice (AppWindowSettings.top_edge_reveal). Off
+    /// by default, because in a game the pointer reaches the top all the time. Alt pressed and
+    /// released shows the title bar whatever this says, and Esc hides it. A client sends back
+    /// the value it read. It applies at once, to the windows open already.
+    #[prost(bool, tag = "47")]
+    pub app_top_edge_reveal: bool,
+    /// The computer's install policy: "open" (the default: every install goes through),
+    /// "no-sideload" (installs a store app makes, and APKs signed by a certificate on the
+    /// allowlist) or "allowlist" (only APKs signed by a certificate on the allowlist). The
+    /// organization's policy, when it sets one, wins. A client changes it with SetInstallPolicy;
+    /// SetSettings leaves it as it is.
+    #[prost(string, tag = "90")]
+    pub install_policy: ::prost::alloc::string::String,
+    /// The allowlist: each entry a signing certificate's SHA-256 (64 hex digits), then
+    /// optionally a space and the one package it allows. Changed with SetInstallPolicy.
+    #[prost(string, repeated, tag = "91")]
+    pub install_allowlist: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// The settings the organization's policy decides on this computer, by the names
+    /// `dsa settings set` takes ("install-policy", "install-allowlist", "root-elevation",
+    /// "root-approval", "developer-mode", "alternative-stores", "google-play"). A client shows
+    /// them locked, as managed by the organization, and the service refuses to change them.
+    #[prost(string, repeated, tag = "92")]
+    pub managed: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Whether the alternative stores and microG may be installed: true unless the
+    /// organization's policy does not allow them. A client cannot change it.
+    #[prost(bool, tag = "93")]
+    pub alternative_stores_allowed: bool,
+    /// Whether Google Play may be installed and used: true unless the organization's policy does
+    /// not allow it. A client cannot change it.
+    #[prost(bool, tag = "94")]
+    pub google_play_allowed: bool,
 }
 /// One root certificate the service found added to the computer's trust stores.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -2846,6 +3359,38 @@ pub struct GappsPackage {
     /// service from before formats were recorded.
     #[prost(uint32, tag = "9")]
     pub image_format: u32,
+    /// The build Google Play services were taken from, when they are not this build's own: on
+    /// Android 16, whose own build carries Google Play services that do not work there, they
+    /// come from LiteGapps' build for Android 17. Absent when the build's own are used.
+    #[prost(message, optional, tag = "10")]
+    pub services: ::core::option::Option<GappsServices>,
+}
+/// The LiteGapps Core build of another Android version that the installed Google apps take
+/// Google Play services from.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GappsServices {
+    /// The build's date, yyyymmdd, from its file name.
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    /// The Android version the build is for, as LiteGapps names it ("17.0").
+    #[prost(string, tag = "2")]
+    pub android_version: ::prost::alloc::string::String,
+    /// The Android API level the build is for.
+    #[prost(uint32, tag = "3")]
+    pub sdk: u32,
+    /// The file the service downloaded.
+    #[prost(string, tag = "4")]
+    pub file: ::prost::alloc::string::String,
+    /// Where it downloaded it from.
+    #[prost(string, tag = "5")]
+    pub source: ::prost::alloc::string::String,
+    /// The MD5 digest the file host published for it, which the download matched.
+    #[prost(string, tag = "6")]
+    pub md5: ::prost::alloc::string::String,
+    /// Google Play services' own version, as their manifest names it ("26.26.34"); empty when it
+    /// names none.
+    #[prost(string, tag = "7")]
+    pub services_version: ::prost::alloc::string::String,
 }
 /// Installs Google Play for the caller's Android: the service finds the newest LiteGapps Core
 /// build for the Android version and architecture the running Android reports, downloads it,
@@ -2907,8 +3452,10 @@ pub struct Gapps {
     #[prost(bool, tag = "9")]
     pub restart_needed: bool,
     /// The installed package's image was made by an older DSA, which this one no longer lays
-    /// over the system, and the downloaded package is not kept to make it again: Android starts
-    /// without Google's apps until the user installs Google Play again.
+    /// over the system, or is lost, so Android starts without Google's apps, and the service
+    /// could not make it again: no downloaded package is kept, and it could not download the
+    /// packages again (it tries again later) or make the image of them. Installing Google Play
+    /// makes it at once.
     #[prost(bool, tag = "10")]
     pub reinstall_needed: bool,
     /// The running Android still has a Google apps image a DSA from before the add-on disk sent
@@ -2916,6 +3463,14 @@ pub struct Gapps {
     /// when guest_known.
     #[prost(bool, tag = "11")]
     pub guest_left_on_data: bool,
+    /// The installed package's image holds its own Google Play services on an Android where they
+    /// do not work (Android 16), as an install from before they came from the Android 17 build
+    /// does: Google sign-in fails until the image is made again, which the service does at
+    /// Android's next start by downloading the packages again (none is kept), and an install
+    /// does at once. Until then the image stays in use, and a download that fails is tried again
+    /// later.
+    #[prost(bool, tag = "12")]
+    pub services_update_needed: bool,
 }
 /// Asks for the device identity of the caller's Android.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3274,14 +3829,14 @@ pub struct SystemSettings {
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct WatchGamepads {}
 /// A controller changed, on a connection that carries the controllers (WatchGamepads).
-#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GamepadEvent {
-    #[prost(oneof = "gamepad_event::Event", tags = "1, 2, 3")]
+    #[prost(oneof = "gamepad_event::Event", tags = "1, 2, 3, 4")]
     pub event: ::core::option::Option<gamepad_event::Event>,
 }
 /// Nested message and enum types in `GamepadEvent`.
 pub mod gamepad_event {
-    #[derive(Clone, PartialEq, Eq, Hash, ::prost::Oneof)]
+    #[derive(Clone, PartialEq, ::prost::Oneof)]
     pub enum Event {
         #[prost(message, tag = "1")]
         Connected(super::GamepadConnected),
@@ -3289,6 +3844,8 @@ pub mod gamepad_event {
         Disconnected(super::GamepadDisconnected),
         #[prost(message, tag = "3")]
         State(super::GamepadState),
+        #[prost(message, tag = "4")]
+        Inventory(super::GamepadInventory),
     }
 }
 /// A controller was connected.
@@ -3334,7 +3891,7 @@ pub struct GamepadState {
 }
 /// An app plays a rumble effect on a controller (both strengths 0 stops it), on a connection
 /// that carries the controllers.
-#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct GamepadRumble {
     #[prost(uint32, tag = "1")]
     pub pad_id: u32,
@@ -3346,6 +3903,257 @@ pub struct GamepadRumble {
     /// How long it lasts, in milliseconds; 0 until the next one.
     #[prost(uint32, tag = "4")]
     pub duration_ms: u32,
+    /// Set when the rumble is the settings app's test rather than an app's: the controller with
+    /// this key (GamepadReport.key), whether Android has it or not. pad_id is then 0.
+    #[prost(string, tag = "5")]
+    pub key: ::prost::alloc::string::String,
+}
+/// One controller the host sees, whether Android has it or not, as the Games page lists it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GamepadReport {
+    /// Names the controller while it stays connected to the computer, and keeps the user's
+    /// choice (SetGamepadAndroid) after that: the platform's own stable name for it, such as
+    /// "xinput:1" or a device's identifier.
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(string, tag = "2")]
+    pub name: ::prost::alloc::string::String,
+    /// Which of the host's interfaces reads it, as the platform names it ("XInput", "GameInput").
+    #[prost(string, tag = "3")]
+    pub interface_name: ::prost::alloc::string::String,
+    #[prost(enumeration = "GamepadLink", tag = "4")]
+    pub link: i32,
+    /// The battery's charge from 0 to 100, or -1 when the controller has no battery the host can
+    /// read (a wired controller, or one that does not say).
+    #[prost(sint32, tag = "5")]
+    pub battery_percent: i32,
+    /// Whether it can rumble.
+    #[prost(bool, tag = "6")]
+    pub rumble: bool,
+    /// Whether the user gives it to Android (SetGamepadAndroid). On by default.
+    #[prost(bool, tag = "7")]
+    pub android: bool,
+    /// The pad ID Android knows it by.
+    #[prost(uint32, tag = "8")]
+    pub pad_id: u32,
+    /// Its buttons, sticks and triggers now, read whether Android has it or not, for the input
+    /// test.
+    #[prost(message, optional, tag = "9")]
+    pub state: ::core::option::Option<GamepadState>,
+}
+/// Every controller the host sees, sent by the window manager on a connection that carries
+/// the controllers (WatchGamepads, inside a GamepadEvent) when one comes or goes, its battery
+/// changes, or, at most a few dozen times a second, its state changes. The service keeps the
+/// latest for ListGamepads.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct GamepadInventory {
+    #[prost(message, repeated, tag = "1")]
+    pub controllers: ::prost::alloc::vec::Vec<GamepadReport>,
+}
+/// What the user chose for the controllers, sent by the service on a connection that carries
+/// the controllers when it starts, each time the choice changes and each time a Games page
+/// starts watching the list (WatchGamepadList), when the window manager reads the controllers'
+/// batteries again: the keys of the
+/// controllers that are not given to Android. A controller Android has is disconnected from it
+/// when its key comes in this list, and connected again when it leaves it.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GamepadChoices {
+    #[prost(string, repeated, tag = "1")]
+    pub not_in_android: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+}
+/// Lists the controllers the caller's window manager sees, whether Android has them or not.
+/// The service answers Gamepads.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListGamepads {}
+/// Gives Android a controller, or takes it away, and keeps the choice. The service answers
+/// Gamepads, with the choice made.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetGamepadAndroid {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub android: bool,
+}
+/// Runs a controller's motors for a moment, for the Games page's test. The service answers
+/// Done, or ERROR_CODE_UNAVAILABLE when no window manager of the caller's reads controllers.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct TestGamepadRumble {
+    #[prost(string, tag = "1")]
+    pub key: ::prost::alloc::string::String,
+    /// From 0 to 65535.
+    #[prost(uint32, tag = "2")]
+    pub strong: u32,
+    #[prost(uint32, tag = "3")]
+    pub weak: u32,
+    /// At most 2000.
+    #[prost(uint32, tag = "4")]
+    pub duration_ms: u32,
+}
+/// Watches the caller's controllers, for the Games page's list and input test. The service
+/// answers Gamepads with the list as it is now, and the connection then carries a Response with
+/// id 0 and Gamepads each time it changes: when the caller's window manager tells of a change,
+/// one starts or stops reading the controllers, or the caller's choice changes. The client sends
+/// nothing more; closing the connection ends the watch.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WatchGamepadList {}
+/// The answer to ListGamepads, SetGamepadAndroid and WatchGamepadList.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct Gamepads {
+    #[prost(message, repeated, tag = "1")]
+    pub controllers: ::prost::alloc::vec::Vec<GamepadReport>,
+    /// Whether a window manager of the caller's reads the controllers now. False when none
+    /// does, as before the user signs in to their desktop; the list is then empty.
+    #[prost(bool, tag = "2")]
+    pub watched: bool,
+}
+/// One control of a key map. Positions and sizes are fractions of the window's client area
+/// (0 to 1), so a control touches the same place whatever the window's size or its monitor's
+/// scale: x and dx of the width, y and dy of the height, the radius of the smaller side.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeyControl {
+    #[prost(enumeration = "KeyControlKind", tag = "1")]
+    pub kind: i32,
+    /// The keys, as Android key codes (android.view.KeyEvent.KEYCODE_*): one for every kind but
+    /// JOYSTICK, which takes four in the order up, left, down, right. Empty when a mouse button
+    /// works the control.
+    #[prost(uint32, repeated, tag = "2")]
+    pub key_codes: ::prost::alloc::vec::Vec<u32>,
+    /// A mouse button in place of a key, for every kind but JOYSTICK: the bit of
+    /// PointerEvent.buttons (1 primary, 2 secondary, 4 middle, 8 back, 16 forward); 0 for none.
+    /// The primary (left) button works its control only while the map's mouse view is on, and
+    /// is the app's click otherwise.
+    #[prost(uint32, tag = "3")]
+    pub mouse_button: u32,
+    #[prost(float, tag = "4")]
+    pub x: f32,
+    #[prost(float, tag = "5")]
+    pub y: f32,
+    /// A joystick's reach, a mouse view's area, and the size of every control's mark on the
+    /// window.
+    #[prost(float, tag = "6")]
+    pub radius: f32,
+    /// A swipe's distance and direction.
+    #[prost(float, tag = "7")]
+    pub dx: f32,
+    #[prost(float, tag = "8")]
+    pub dy: f32,
+    /// A repeat's time between taps, in milliseconds (at least 20).
+    #[prost(uint32, tag = "9")]
+    pub interval_ms: u32,
+    /// A mouse view's touch pixels per count of the mouse's own motion (0.1 to 10); 0 for the
+    /// other kinds.
+    #[prost(float, tag = "10")]
+    pub sensitivity: f32,
+}
+/// The user's key map for one app: keys and mouse buttons that touch its windows.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeyMap {
+    #[prost(string, tag = "1")]
+    pub package_name: ::prost::alloc::string::String,
+    /// Whether the map is on for the app. Off by default; a shortcut turns it on and off while
+    /// the user plays.
+    #[prost(bool, tag = "2")]
+    pub on: bool,
+    #[prost(message, repeated, tag = "3")]
+    pub controls: ::prost::alloc::vec::Vec<KeyControl>,
+}
+/// Lists the caller's key maps. The service answers KeyMaps.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ListKeyMaps {}
+/// Replaces the caller's key map for one app; a map with no controls that is off removes it.
+/// The service answers KeyMaps with every map as it is now, or ERROR_CODE_INVALID_SETTING for a
+/// map it cannot take (a package name or a control out of range).
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct SetKeyMap {
+    #[prost(message, optional, tag = "1")]
+    pub map: ::core::option::Option<KeyMap>,
+}
+/// The caller's key maps, one for each app that has one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeyMaps {
+    #[prost(message, repeated, tag = "1")]
+    pub maps: ::prost::alloc::vec::Vec<KeyMap>,
+}
+/// Watches the caller's key maps. The service answers KeyMaps with every map as it is now, and
+/// the connection then carries a Response with id 0 and KeyMaps each time one of them changes,
+/// so the windows that show an app take its new map without asking again. The client sends
+/// nothing more; closing the connection ends the watch.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WatchKeyMaps {}
+/// Presses keys in a window of an app, as the keyboard would in that window, without moving
+/// the desktop's focus to it (`dsa key`). The keys go through the app's key map as a keyboard's
+/// do, and become touches where the map takes them; the others go to the app as key events.
+/// The key map's shortcuts are never taken from them. The keys go down together in the order
+/// given, are held for `hold_ms` (0 releases them at once), and come up in the reverse order.
+/// The window is the app's task that holds the focus in Android, else its newest. The window
+/// that shows it says how it took the keys (AnswerWindowKeys), and the service answers with
+/// KeysPressed once the keys are released. It refuses with ERROR_CODE_NO_WINDOW when the app
+/// has no open window: no task, no window manager of the caller's shows windows, or the window
+/// manager shows none for the task. ERROR_CODE_KEYS_REFUSED says the window took no key (its
+/// key map editor is open), ERROR_CODE_NOT_RUNNING that the caller's Android is not running,
+/// and ERROR_CODE_INVALID_SETTING that the keys cannot be taken. A refused press holds nothing.
+/// PressKeys takes the connection it comes on: the client sends nothing more on it. Closing the
+/// connection before the answer ends the press: the service stops waiting for the window, ends
+/// the hold, and releases what was pressed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PressKeys {
+    #[prost(string, tag = "1")]
+    pub package_name: ::prost::alloc::string::String,
+    /// The guest's key codes (android.view.KeyEvent.KEYCODE_*), each once: a modifier such as
+    /// KEYCODE_CTRL_LEFT before the key it modifies.
+    #[prost(uint32, repeated, tag = "2")]
+    pub key_codes: ::prost::alloc::vec::Vec<u32>,
+    #[prost(uint32, tag = "3")]
+    pub hold_ms: u32,
+}
+/// Keys PressKeys presses in a task's window (`down`), or releases, in a TaskEvent: only on a
+/// watch of a window manager (WatchTasks `window_manager`). The window that shows the task runs
+/// them through its app's key map as a keyboard's keys, without activating itself: released in
+/// the reverse order of `key_codes`. The window manager answers each press (`down`) with
+/// AnswerWindowKeys naming `press_id`, NO_WINDOW when it shows no window for the task.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct WindowKeys {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(uint32, repeated, tag = "2")]
+    pub key_codes: ::prost::alloc::vec::Vec<u32>,
+    #[prost(bool, tag = "3")]
+    pub down: bool,
+    #[prost(uint64, tag = "4")]
+    pub press_id: u64,
+}
+/// An app of the caller's Android was asked to open (LaunchApp or LaunchShortcut, from any
+/// caller), in a TaskEvent: only on a watch of a window manager (WatchTasks `window_manager`).
+/// Android brings a task the app has forward rather than starting a new one, so the window
+/// manager opens a window of the app's that never showed (its window program could not start)
+/// when it hears this.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AppLaunched {
+    #[prost(string, tag = "1")]
+    pub package_name: ::prost::alloc::string::String,
+}
+/// The window manager's answer to a press of WindowKeys: how its window took the keys. Sent by
+/// the caller's window manager; the service answers Done, and passes it to the PressKeys that
+/// waits for it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerWindowKeys {
+    #[prost(uint64, tag = "1")]
+    pub press_id: u64,
+    #[prost(enumeration = "WindowKeysOutcome", tag = "2")]
+    pub outcome: i32,
+    #[prost(uint32, tag = "3")]
+    pub mapped: u32,
+    #[prost(uint32, tag = "4")]
+    pub key_events: u32,
+}
+/// The answer to PressKeys once the keys are released: how many of them went through the app's
+/// key map, and how many to the app as key events.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeysPressed {
+    #[prost(uint32, tag = "1")]
+    pub mapped: u32,
+    #[prost(uint32, tag = "2")]
+    pub key_events: u32,
 }
 /// The user's window settings for one app.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -3385,6 +4193,24 @@ pub struct AppWindowSettings {
     /// window. Keys and text still go only to the window that has the focus. Off by default.
     #[prost(bool, tag = "9")]
     pub keep_focus: bool,
+    /// Whether the app's windows, in full screen, show their title bar when the pointer reaches
+    /// the top edge. DEFAULT, the default, follows the user's choice for every app
+    /// (Settings.app_top_edge_reveal, off unless the user turned it on).
+    #[prost(enumeration = "TopEdgeReveal", tag = "10")]
+    pub top_edge_reveal: i32,
+    /// Whether the user added the app to the Games page's list of apps that may keep their focus,
+    /// which otherwise holds only the games. It stays until the user removes the app from the
+    /// list. An app with keep_focus on counts as added too. Off by default.
+    #[prost(bool, tag = "11")]
+    pub in_games_list: bool,
+    /// Whether the app draws in the title bar: its tasks are treated as if the app had asked for a
+    /// transparent caption bar background, so its top bar, such as a browser's tab strip, moves
+    /// up under the window's title bar, and the empty space there drags the window. Unless the
+    /// user chose, it is what the host's built-in list says (on for Firefox); the value here is
+    /// always the one that works, the list included. It counts from the next time a window of
+    /// the app opens.
+    #[prost(bool, tag = "12")]
+    pub title_bar_contract: bool,
 }
 /// The user's full screen choices for every app, which an app's own choice overrides. Never
 /// DEFAULT in an answer from the service.
@@ -3394,6 +4220,10 @@ pub struct FullScreenDefaults {
     pub fullscreen: i32,
     #[prost(enumeration = "FullScreenPlace", tag = "2")]
     pub immersive: i32,
+    /// Whether a full screen window shows its title bar when the pointer reaches the top edge
+    /// (Settings.app_top_edge_reveal).
+    #[prost(bool, tag = "3")]
+    pub top_edge_reveal: bool,
 }
 /// Lists the caller's window settings for every app that has any. The service answers
 /// AppWindowSettingsList.
@@ -3423,7 +4253,7 @@ pub struct Request {
     pub id: u64,
     #[prost(
         oneof = "request::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 716, 70, 71, 37, 120, 121, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 740"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 800, 810, 820, 821, 840, 841, 842, 843, 844"
     )]
     pub body: ::core::option::Option<request::Body>,
 }
@@ -3511,6 +4341,10 @@ pub mod request {
         SetTaskCaption(super::SetTaskCaption),
         #[prost(message, tag = "48")]
         SetTaskFullScreen(super::SetTaskFullScreen),
+        #[prost(message, tag = "822")]
+        SetTaskReturnSize(super::SetTaskReturnSize),
+        #[prost(message, tag = "824")]
+        SetTaskTurnSize(super::SetTaskTurnSize),
         #[prost(message, tag = "716")]
         RequestTaskFrame(super::RequestTaskFrame),
         #[prost(message, tag = "70")]
@@ -3523,6 +4357,10 @@ pub mod request {
         WatchPrintJobs(super::WatchPrintJobs),
         #[prost(message, tag = "121")]
         ReportPrintJob(super::ReportPrintJob),
+        #[prost(message, tag = "122")]
+        LayOutPrintJob(super::LayOutPrintJob),
+        #[prost(message, tag = "123")]
+        ReleasePrintJobDocument(super::ReleasePrintJobDocument),
         #[prost(message, tag = "200")]
         WatchLocation(super::WatchLocation),
         #[prost(message, tag = "72")]
@@ -3577,6 +4415,10 @@ pub mod request {
         SetRunAsArm(super::SetRunAsArm),
         #[prost(message, tag = "341")]
         SetAppRoot(super::SetAppRoot),
+        #[prost(message, tag = "342")]
+        SetRootApproval(super::SetRootApproval),
+        #[prost(message, tag = "343")]
+        SetInstallPolicy(super::SetInstallPolicy),
         #[prost(message, tag = "350")]
         ReportTouchGestures(super::ReportTouchGestures),
         #[prost(message, tag = "351")]
@@ -3627,8 +4469,48 @@ pub mod request {
         LaunchPlacement(super::LaunchPlacement),
         #[prost(message, tag = "715")]
         SetCaptionCompat(super::SetCaptionCompat),
+        #[prost(message, tag = "717")]
+        SetCaptionGeometry(super::SetCaptionGeometry),
         #[prost(message, tag = "740")]
         GetWidgetPreviews(super::GetWidgetPreviews),
+        #[prost(message, tag = "741")]
+        ArrangeWidgetStack(super::ArrangeWidgetStack),
+        #[prost(message, tag = "760")]
+        ListGamepads(super::ListGamepads),
+        #[prost(message, tag = "761")]
+        SetGamepadAndroid(super::SetGamepadAndroid),
+        #[prost(message, tag = "762")]
+        TestGamepadRumble(super::TestGamepadRumble),
+        #[prost(message, tag = "763")]
+        ListKeyMaps(super::ListKeyMaps),
+        #[prost(message, tag = "764")]
+        SetKeyMap(super::SetKeyMap),
+        #[prost(message, tag = "765")]
+        WatchKeyMaps(super::WatchKeyMaps),
+        #[prost(message, tag = "766")]
+        WatchGamepadList(super::WatchGamepadList),
+        #[prost(message, tag = "767")]
+        PressKeys(super::PressKeys),
+        #[prost(message, tag = "768")]
+        AnswerWindowKeys(super::AnswerWindowKeys),
+        #[prost(message, tag = "800")]
+        ServeBluetooth(super::ServeBluetooth),
+        #[prost(message, tag = "810")]
+        ReportDevicePort(super::ReportDevicePort),
+        #[prost(message, tag = "820")]
+        WatchStatus(super::WatchStatus),
+        #[prost(message, tag = "821")]
+        WatchMemory(super::WatchMemory),
+        #[prost(message, tag = "840")]
+        GrowGraphicsMemory(super::GrowGraphicsMemory),
+        #[prost(message, tag = "841")]
+        ShrinkGraphicsMemory(super::ShrinkGraphicsMemory),
+        #[prost(message, tag = "842")]
+        ListGraphicsMemory(super::ListGraphicsMemory),
+        #[prost(message, tag = "843")]
+        GrowGraphicsTable(super::GrowGraphicsTable),
+        #[prost(message, tag = "844")]
+        ShrinkGraphicsTable(super::ShrinkGraphicsTable),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3637,7 +4519,7 @@ pub struct Response {
     pub id: u64,
     #[prost(
         oneof = "response::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 660, 700, 740"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 660, 700, 740, 760, 763, 767, 840, 841"
     )]
     pub body: ::core::option::Option<response::Body>,
 }
@@ -3713,6 +4595,16 @@ pub mod response {
         Widevine(super::Widevine),
         #[prost(message, tag = "740")]
         WidgetPreviews(super::WidgetPreviews),
+        #[prost(message, tag = "760")]
+        Gamepads(super::Gamepads),
+        #[prost(message, tag = "763")]
+        KeyMaps(super::KeyMaps),
+        #[prost(message, tag = "767")]
+        KeysPressed(super::KeysPressed),
+        #[prost(message, tag = "840")]
+        GraphicsMemoryGrowth(super::GraphicsMemoryGrowth),
+        #[prost(message, tag = "841")]
+        GraphicsMemoryPieces(super::GraphicsMemoryPieces),
     }
 }
 /// The one message type on the wire. Each frame carries exactly one.
@@ -3720,7 +4612,7 @@ pub mod response {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 333, 334, 335, 12, 13, 11, 24, 15, 16, 14, 17, 18, 19, 22, 23, 20, 50, 51, 120, 121, 122, 200, 201, 202, 21, 300, 301, 620, 470, 471, 640, 641, 660"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 333, 334, 335, 336, 337, 12, 13, 11, 24, 15, 16, 14, 17, 18, 19, 22, 23, 20, 50, 51, 120, 121, 122, 123, 124, 200, 201, 202, 21, 300, 301, 302, 620, 470, 471, 640, 641, 660, 800, 820, 821, 822, 823, 830, 831, 832, 833"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -3754,6 +4646,10 @@ pub mod envelope {
         ImeSetSelection(super::ImeSetSelection),
         #[prost(message, tag = "335")]
         ImeSetComposingRegion(super::ImeSetComposingRegion),
+        #[prost(message, tag = "336")]
+        PointerCapture(super::PointerCapture),
+        #[prost(message, tag = "337")]
+        CapturedPointer(super::CapturedPointer),
         #[prost(message, tag = "12")]
         OpenLink(super::OpenLink),
         #[prost(message, tag = "13")]
@@ -3790,6 +4686,10 @@ pub mod envelope {
         PrintJobData(super::PrintJobData),
         #[prost(message, tag = "122")]
         PrintJobWithdrawn(super::PrintJobWithdrawn),
+        #[prost(message, tag = "123")]
+        PrintJobDocument(super::PrintJobDocument),
+        #[prost(message, tag = "124")]
+        PrintJobLayoutFailed(super::PrintJobLayoutFailed),
         #[prost(message, tag = "200")]
         LocationWanted(super::LocationWanted),
         #[prost(message, tag = "201")]
@@ -3802,6 +4702,8 @@ pub mod envelope {
         GamepadEvent(super::GamepadEvent),
         #[prost(message, tag = "301")]
         GamepadRumble(super::GamepadRumble),
+        #[prost(message, tag = "302")]
+        GamepadChoices(super::GamepadChoices),
         #[prost(message, tag = "620")]
         LanguageServiceFrame(super::LanguageServiceFrame),
         #[prost(message, tag = "470")]
@@ -3814,6 +4716,24 @@ pub mod envelope {
         PasskeyCeremonyWithdrawn(super::PasskeyCeremonyWithdrawn),
         #[prost(message, tag = "660")]
         AppAudio(super::AppAudio),
+        #[prost(message, tag = "800")]
+        BluetoothServiceFrame(super::BluetoothServiceFrame),
+        #[prost(message, tag = "820")]
+        OpenSensorBuffer(super::OpenSensorBuffer),
+        #[prost(message, tag = "821")]
+        SensorBufferOpened(super::SensorBufferOpened),
+        #[prost(message, tag = "822")]
+        SensorBufferRefused(super::SensorBufferRefused),
+        #[prost(message, tag = "823")]
+        SetSensorBufferRate(super::SetSensorBufferRate),
+        #[prost(message, tag = "830")]
+        StatusChange(super::StatusChange),
+        #[prost(message, tag = "831")]
+        SettingsChanged(super::SettingsChanged),
+        #[prost(message, tag = "832")]
+        AndroidVersionsChanged(super::AndroidVersionsChanged),
+        #[prost(message, tag = "833")]
+        MemoryChanged(super::MemoryChanged),
     }
 }
 /// The protocol version. CURRENT goes up when the meaning of existing messages changes.
@@ -4035,6 +4955,51 @@ impl UninstallStatus {
         }
     }
 }
+/// Why a piece was not backed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GraphicsMemoryRefusal {
+    Unspecified = 0,
+    /// The offset or length is not whole granules, lies outside the window, or overlaps a piece.
+    Outside = 1,
+    /// The cap the user's settings set is reached.
+    CapReached = 2,
+    /// The host would not commit the memory: its commit limit is reached.
+    CommitRefused = 3,
+    /// The caller's Android runs without the window, or is not running. `detail` says why when
+    /// something refused the window this boot.
+    NoWindow = 4,
+    /// Something else, which `detail` says.
+    Failed = 5,
+}
+impl GraphicsMemoryRefusal {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "GRAPHICS_MEMORY_REFUSAL_UNSPECIFIED",
+            Self::Outside => "GRAPHICS_MEMORY_REFUSAL_OUTSIDE",
+            Self::CapReached => "GRAPHICS_MEMORY_REFUSAL_CAP_REACHED",
+            Self::CommitRefused => "GRAPHICS_MEMORY_REFUSAL_COMMIT_REFUSED",
+            Self::NoWindow => "GRAPHICS_MEMORY_REFUSAL_NO_WINDOW",
+            Self::Failed => "GRAPHICS_MEMORY_REFUSAL_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GRAPHICS_MEMORY_REFUSAL_UNSPECIFIED" => Some(Self::Unspecified),
+            "GRAPHICS_MEMORY_REFUSAL_OUTSIDE" => Some(Self::Outside),
+            "GRAPHICS_MEMORY_REFUSAL_CAP_REACHED" => Some(Self::CapReached),
+            "GRAPHICS_MEMORY_REFUSAL_COMMIT_REFUSED" => Some(Self::CommitRefused),
+            "GRAPHICS_MEMORY_REFUSAL_NO_WINDOW" => Some(Self::NoWindow),
+            "GRAPHICS_MEMORY_REFUSAL_FAILED" => Some(Self::Failed),
+            _ => None,
+        }
+    }
+}
 /// What the user wants done with a file sent to their Android.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -4136,6 +5101,36 @@ impl NotificationAction {
             "NOTIFICATION_ACTION_OPEN" => Some(Self::Open),
             "NOTIFICATION_ACTION_DISMISS" => Some(Self::Dismiss),
             "NOTIFICATION_ACTION_BUTTON" => Some(Self::Button),
+            _ => None,
+        }
+    }
+}
+/// How the printer prints on both sides of the paper.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum PrintDuplex {
+    None = 0,
+    LongEdge = 1,
+    ShortEdge = 2,
+}
+impl PrintDuplex {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::None => "PRINT_DUPLEX_NONE",
+            Self::LongEdge => "PRINT_DUPLEX_LONG_EDGE",
+            Self::ShortEdge => "PRINT_DUPLEX_SHORT_EDGE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "PRINT_DUPLEX_NONE" => Some(Self::None),
+            "PRINT_DUPLEX_LONG_EDGE" => Some(Self::LongEdge),
+            "PRINT_DUPLEX_SHORT_EDGE" => Some(Self::ShortEdge),
             _ => None,
         }
     }
@@ -4391,6 +5386,51 @@ impl WidgetPreviewSource {
             "WIDGET_PREVIEW_SOURCE_LAYOUT" => Some(Self::Layout),
             "WIDGET_PREVIEW_SOURCE_IMAGE" => Some(Self::Image),
             "WIDGET_PREVIEW_SOURCE_ICON" => Some(Self::Icon),
+            _ => None,
+        }
+    }
+}
+/// A change to a widget stack.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum WidgetStackChange {
+    Unspecified = 0,
+    /// The widget joins the stack of the widget `other` names (which becomes a stack when it is
+    /// in none), takes the stack's size and is the one it shows.
+    Join = 1,
+    /// The stack shows the widget.
+    Show = 2,
+    /// The widget moves to the place `other` names in its stack, from 0.
+    Move = 3,
+    /// The widget leaves its stack and is placed on the desktop on its own.
+    TakeOut = 4,
+    /// The widget's stack breaks up: each of its widgets is placed on its own.
+    Break = 5,
+}
+impl WidgetStackChange {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "WIDGET_STACK_CHANGE_UNSPECIFIED",
+            Self::Join => "WIDGET_STACK_CHANGE_JOIN",
+            Self::Show => "WIDGET_STACK_CHANGE_SHOW",
+            Self::Move => "WIDGET_STACK_CHANGE_MOVE",
+            Self::TakeOut => "WIDGET_STACK_CHANGE_TAKE_OUT",
+            Self::Break => "WIDGET_STACK_CHANGE_BREAK",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "WIDGET_STACK_CHANGE_UNSPECIFIED" => Some(Self::Unspecified),
+            "WIDGET_STACK_CHANGE_JOIN" => Some(Self::Join),
+            "WIDGET_STACK_CHANGE_SHOW" => Some(Self::Show),
+            "WIDGET_STACK_CHANGE_MOVE" => Some(Self::Move),
+            "WIDGET_STACK_CHANGE_TAKE_OUT" => Some(Self::TakeOut),
+            "WIDGET_STACK_CHANGE_BREAK" => Some(Self::Break),
             _ => None,
         }
     }
@@ -4962,6 +6002,9 @@ pub enum GappsStage {
     Building = 3,
     /// Putting the image on the add-on disk: `done` of `total` bytes.
     Sending = 4,
+    /// Downloading the build of the next Android version that Google Play services are taken
+    /// from: `done` of `total` bytes.
+    DownloadingServices = 5,
 }
 impl GappsStage {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4975,6 +6018,7 @@ impl GappsStage {
             Self::Downloading => "GAPPS_STAGE_DOWNLOADING",
             Self::Building => "GAPPS_STAGE_BUILDING",
             Self::Sending => "GAPPS_STAGE_SENDING",
+            Self::DownloadingServices => "GAPPS_STAGE_DOWNLOADING_SERVICES",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4985,6 +6029,7 @@ impl GappsStage {
             "GAPPS_STAGE_DOWNLOADING" => Some(Self::Downloading),
             "GAPPS_STAGE_BUILDING" => Some(Self::Building),
             "GAPPS_STAGE_SENDING" => Some(Self::Sending),
+            "GAPPS_STAGE_DOWNLOADING_SERVICES" => Some(Self::DownloadingServices),
             _ => None,
         }
     }
@@ -5090,6 +6135,12 @@ pub enum ErrorCode {
     /// Choosing an older Android major version erases user data, and the request did not agree
     /// to that. The detail says what would be lost.
     DataWouldBeLost = 10,
+    /// The request acts on a window of an app, and the app has no open window. The detail names
+    /// the app.
+    NoWindow = 11,
+    /// The window refused keys pressed in it. The detail says why, such as its key map editor
+    /// being open.
+    KeysRefused = 12,
 }
 impl ErrorCode {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5109,6 +6160,8 @@ impl ErrorCode {
             Self::InstallRefused => "ERROR_CODE_INSTALL_REFUSED",
             Self::WidgetRefused => "ERROR_CODE_WIDGET_REFUSED",
             Self::DataWouldBeLost => "ERROR_CODE_DATA_WOULD_BE_LOST",
+            Self::NoWindow => "ERROR_CODE_NO_WINDOW",
+            Self::KeysRefused => "ERROR_CODE_KEYS_REFUSED",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5125,6 +6178,165 @@ impl ErrorCode {
             "ERROR_CODE_INSTALL_REFUSED" => Some(Self::InstallRefused),
             "ERROR_CODE_WIDGET_REFUSED" => Some(Self::WidgetRefused),
             "ERROR_CODE_DATA_WOULD_BE_LOST" => Some(Self::DataWouldBeLost),
+            "ERROR_CODE_NO_WINDOW" => Some(Self::NoWindow),
+            "ERROR_CODE_KEYS_REFUSED" => Some(Self::KeysRefused),
+            _ => None,
+        }
+    }
+}
+/// How a controller is linked to the computer, as far as the host can tell.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum GamepadLink {
+    Unknown = 0,
+    /// A cable.
+    Wired = 1,
+    /// A wireless adapter of its own, or a wireless link the host cannot name.
+    Wireless = 2,
+    Bluetooth = 3,
+}
+impl GamepadLink {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unknown => "GAMEPAD_LINK_UNKNOWN",
+            Self::Wired => "GAMEPAD_LINK_WIRED",
+            Self::Wireless => "GAMEPAD_LINK_WIRELESS",
+            Self::Bluetooth => "GAMEPAD_LINK_BLUETOOTH",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "GAMEPAD_LINK_UNKNOWN" => Some(Self::Unknown),
+            "GAMEPAD_LINK_WIRED" => Some(Self::Wired),
+            "GAMEPAD_LINK_WIRELESS" => Some(Self::Wireless),
+            "GAMEPAD_LINK_BLUETOOTH" => Some(Self::Bluetooth),
+            _ => None,
+        }
+    }
+}
+/// What one control of a key map does.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum KeyControlKind {
+    Unspecified = 0,
+    /// The key touches the point once: down when the key goes down, up at once.
+    Tap = 1,
+    /// The key holds a touch at the point for as long as it is down.
+    Hold = 2,
+    /// Four keys (up, left, down, right) hold a touch that moves from the centre toward the
+    /// direction they make together, as far as the radius; all up lifts it.
+    Joystick = 3,
+    /// The key swipes from the point by (dx, dy), and lifts.
+    Swipe = 4,
+    /// The key taps the point again and again, every interval, for as long as it is down.
+    Repeat = 5,
+    /// The mouse's own motion drags a touch inside the circle of radius around (x, y): it presses
+    /// at the centre, moves by the motion times the sensitivity, and lifts at the circle's edge to
+    /// press at the centre again. A shortcut turns it on and off; it takes no key or mouse
+    /// button, and a map holds at most one.
+    MouseView = 6,
+}
+impl KeyControlKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "KEY_CONTROL_KIND_UNSPECIFIED",
+            Self::Tap => "KEY_CONTROL_KIND_TAP",
+            Self::Hold => "KEY_CONTROL_KIND_HOLD",
+            Self::Joystick => "KEY_CONTROL_KIND_JOYSTICK",
+            Self::Swipe => "KEY_CONTROL_KIND_SWIPE",
+            Self::Repeat => "KEY_CONTROL_KIND_REPEAT",
+            Self::MouseView => "KEY_CONTROL_KIND_MOUSE_VIEW",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "KEY_CONTROL_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "KEY_CONTROL_KIND_TAP" => Some(Self::Tap),
+            "KEY_CONTROL_KIND_HOLD" => Some(Self::Hold),
+            "KEY_CONTROL_KIND_JOYSTICK" => Some(Self::Joystick),
+            "KEY_CONTROL_KIND_SWIPE" => Some(Self::Swipe),
+            "KEY_CONTROL_KIND_REPEAT" => Some(Self::Repeat),
+            "KEY_CONTROL_KIND_MOUSE_VIEW" => Some(Self::MouseView),
+            _ => None,
+        }
+    }
+}
+/// How a window took the keys of a press.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum WindowKeysOutcome {
+    Unspecified = 0,
+    /// Pressed: `mapped` of them through the app's key map, `key_events` as key events.
+    Pressed = 1,
+    /// Refused: the key map editor is open over the window, and every key is the editor's.
+    EditorOpen = 2,
+    /// Refused: no window shows the task.
+    NoWindow = 3,
+}
+impl WindowKeysOutcome {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "WINDOW_KEYS_OUTCOME_UNSPECIFIED",
+            Self::Pressed => "WINDOW_KEYS_OUTCOME_PRESSED",
+            Self::EditorOpen => "WINDOW_KEYS_OUTCOME_EDITOR_OPEN",
+            Self::NoWindow => "WINDOW_KEYS_OUTCOME_NO_WINDOW",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "WINDOW_KEYS_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+            "WINDOW_KEYS_OUTCOME_PRESSED" => Some(Self::Pressed),
+            "WINDOW_KEYS_OUTCOME_EDITOR_OPEN" => Some(Self::EditorOpen),
+            "WINDOW_KEYS_OUTCOME_NO_WINDOW" => Some(Self::NoWindow),
+            _ => None,
+        }
+    }
+}
+/// Whether an app's full screen windows show their title bar when the pointer reaches the top
+/// edge of the screen.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum TopEdgeReveal {
+    /// As the user's choice for every app says (Settings.app_top_edge_reveal).
+    Default = 0,
+    /// The title bar comes out at the top edge.
+    On = 1,
+    /// The pointer never brings the title bar out; Alt pressed and released still does.
+    Off = 2,
+}
+impl TopEdgeReveal {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Default => "TOP_EDGE_REVEAL_DEFAULT",
+            Self::On => "TOP_EDGE_REVEAL_ON",
+            Self::Off => "TOP_EDGE_REVEAL_OFF",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "TOP_EDGE_REVEAL_DEFAULT" => Some(Self::Default),
+            "TOP_EDGE_REVEAL_ON" => Some(Self::On),
+            "TOP_EDGE_REVEAL_OFF" => Some(Self::Off),
             _ => None,
         }
     }
@@ -5136,8 +6348,8 @@ pub enum FullScreenPlace {
     /// As the default says: for one app, the user's choice for every app; for every app, what
     /// DSA does without a choice (SCREEN for a clear request, WINDOW for bars hidden alone).
     Default = 0,
-    /// On the whole screen: the window fills its monitor, and its title bar shows while the
-    /// pointer is at the top edge.
+    /// On the whole screen: the window fills its monitor with no title bar. Alt pressed and
+    /// released shows it, and so does the pointer at the top edge where top_edge_reveal is on.
     Screen = 1,
     /// Inside the window: it keeps its size and title bar, and the app fills it with no title
     /// band of its own.

@@ -21,7 +21,7 @@
 //! [`AudioDevice`].
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
@@ -33,7 +33,7 @@ use dsa_protocol::control::{
 };
 use dsa_protocol::handshake::{host_accept_open, local_hello};
 use dsa_protocol::{decode, encode};
-use dsa_transport::{Connection, Listener, TransportError};
+use dsa_transport::{Connection, Listener, Stop, TransportError};
 
 /// The vsock port the guest's audio HAL connects to.
 pub const AUDIO_PORT: u32 = 5568;
@@ -741,51 +741,58 @@ pub const MAX_STREAMS: usize = 16;
 
 /// Serves the audio port until `stop` is set: each connection is a stream, served on a
 /// thread of its own by [`serve_stream`], so the platform's mixer sums them. A connection
-/// past [`MAX_STREAMS`] is closed at once, and the streams already playing go on.
+/// past [`MAX_STREAMS`] is closed at once, and the streams already playing go on. A listener
+/// that fails sleeps until it can accept again ([`accept_wait::accept_until_stopped`]): for the
+/// guest's VM, until the VM changes; otherwise until one of its streams ends.
 pub fn serve_port(
     listener: &mut dyn Listener,
     device: Arc<dyn AudioDevice>,
     build: &str,
-    stop: &AtomicBool,
+    stop: &Stop,
     log: Arc<dyn Fn(&str) + Send + Sync>,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
-    while !stop.load(Ordering::Relaxed) {
-        match listener.accept(Duration::from_millis(100)) {
-            Ok(mut connection) => {
-                if active.load(Ordering::SeqCst) >= MAX_STREAMS {
-                    log(&format!(
-                        "audio port: refused a stream, {MAX_STREAMS} already play"
-                    ));
-                    connection.close();
-                    continue;
-                }
-                active.fetch_add(1, Ordering::SeqCst);
-                let device = Arc::clone(&device);
-                let stream_log = Arc::clone(&log);
-                let stream_active = Arc::clone(&active);
-                let build = build.to_string();
-                let spawned = thread::Builder::new()
-                    .name("dsa-audio-stream".into())
-                    .spawn(move || {
-                        if let Err(e) =
-                            serve_stream(connection.as_mut(), &*device, &build, &*stream_log)
-                        {
-                            stream_log(&e);
-                        }
-                        stream_active.fetch_sub(1, Ordering::SeqCst);
-                    });
-                if let Err(e) = spawned {
-                    // The connection went with the closure; the guest connects again.
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    log(&format!("audio port: no thread for a stream: {e}"));
-                }
+    let ended = crate::accept_wait::accept_until_stopped(
+        listener,
+        stop,
+        |e| log(&format!("audio port: {e}")),
+        |mut connection, hold| {
+            if active.load(Ordering::SeqCst) >= MAX_STREAMS {
+                log(&format!(
+                    "audio port: refused a stream, {MAX_STREAMS} already play"
+                ));
+                connection.close();
+                return;
             }
-            Err(TransportError::Timeout) => {}
-            Err(e) => {
-                log(&format!("audio port: {e}"));
-                thread::sleep(Duration::from_millis(50));
+            active.fetch_add(1, Ordering::SeqCst);
+            let device = Arc::clone(&device);
+            let stream_log = Arc::clone(&log);
+            let stream_active = Arc::clone(&active);
+            let build = build.to_string();
+            let spawned = thread::Builder::new()
+                .name("dsa-audio-stream".into())
+                .spawn(move || {
+                    // Dropped after the connection, which gives back what it held first.
+                    let _hold = hold;
+                    let mut connection = connection;
+                    if let Err(e) =
+                        serve_stream(connection.as_mut(), &*device, &build, &*stream_log)
+                    {
+                        stream_log(&e);
+                    }
+                    stream_active.fetch_sub(1, Ordering::SeqCst);
+                });
+            if let Err(e) = spawned {
+                // The connection went with the closure; the guest connects again.
+                active.fetch_sub(1, Ordering::SeqCst);
+                log(&format!("audio port: no thread for a stream: {e}"));
             }
-        }
+        },
+    );
+    if let Err(e) = ended {
+        log(&format!(
+            "audio port: takes no more streams: none is open whose end could give back what it \
+             lacks ({e})"
+        ));
     }
 }

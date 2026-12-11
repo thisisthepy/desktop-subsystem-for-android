@@ -19,14 +19,17 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "arrival_queue.h"
+#include "ask_until_answered.h"
 #include "bounded_thread.h"
 #include "config_rules.h"
+#include "fake_port_news.h"
 #include "host_link.h"
 #include "output_buffer.h"
 #include "output_gate.h"
@@ -270,6 +273,18 @@ TEST(fr26_a_failure_on_every_picture_is_logged_once_in_a_while) {
     throttle.reset();
     EXPECT_TRUE(throttle.shouldLog(&count));
     EXPECT_EQ(count, 1u);
+}
+
+TEST(pr4_h264_and_hevc_let_in_more_packets_than_a_full_picture_buffer_holds) {
+    // Windows' H.264 decoder without low latency gives its first picture only once its
+    // picture buffer (16 pictures) is full. Declaring 8 let the framework send about 15
+    // packets and then wait for a picture that never came: a black intro video.
+    EXPECT_EQ(kMaxOutputDelay, 16u);
+    EXPECT_EQ(outputDelay(Codec::H264), kMaxOutputDelay);
+    EXPECT_EQ(outputDelay(Codec::Hevc), kMaxOutputDelay);
+    // Formats that never put a picture out of order keep the delay they had.
+    EXPECT_EQ(outputDelay(Codec::Vp9), 8u);
+    EXPECT_EQ(outputDelay(Codec::Av1), 8u);
 }
 
 TEST(fr26_a_surface_mode_configure_takes_the_surfaces_pixel_format) {
@@ -1109,6 +1124,54 @@ TEST(pr7_a_picture_in_a_slot_is_read_from_the_shared_memory_and_its_slot_goes_ba
     link.reset();
     close(fds[1]);
     PictureRegion::instance().useForTest(nullptr, 0);
+}
+
+TEST(fr26_the_store_asks_a_missing_host_again_only_when_it_listens_and_never_on_a_timer) {
+    dsa::device_ports::FakePortNews news;
+    std::atomic<int> asks{0};
+    std::atomic<bool> serving{false};
+    std::atomic<int> missed{0};
+    std::optional<int> answer;
+    std::thread asker([&] {
+        answer = dsa::device_ports::askUntilAnswered<int>(
+            news, [] { return false; },
+            [&]() -> std::optional<int> {
+                ++asks;
+                if (serving) return 7;
+                return std::nullopt;
+            },
+            [&] { ++missed; });
+    });
+    // No host decoder: asked once, then only waits for the host's word.
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(asks.load(), 1);
+    // A host that listens but still has no answer is asked once more, and said once only.
+    news.portListening();
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(asks.load(), 2);
+    EXPECT_EQ(missed.load(), 1);
+    serving = true;
+    news.portListening();
+    asker.join();
+    EXPECT_EQ(asks.load(), 3);
+    EXPECT_TRUE(answer.has_value() && *answer == 7);
+}
+
+TEST(fr26_a_store_that_stops_ends_its_wait_for_the_host_at_once) {
+    dsa::device_ports::FakePortNews news;
+    std::atomic<bool> stopping{false};
+    std::optional<int> answer{1};
+    std::thread asker([&] {
+        answer = dsa::device_ports::askUntilAnswered<int>(
+            news, [&] { return stopping.load(); }, []() -> std::optional<int> { return std::nullopt; }, [] {});
+    });
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    stopping = true;
+    news.wake();
+    asker.join();
+    EXPECT_TRUE(!answer.has_value());
 }
 
 int main(int argc, char** argv) {

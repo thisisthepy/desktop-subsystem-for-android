@@ -57,6 +57,13 @@ data class InjectedMotion(
     val hscroll: Float = 0f,
     /** MotionEvent.FLAG_*: FLAG_CANCELED on an ACTION_CANCEL, which the framework requires. */
     val flags: Int = 0,
+    /**
+     * AXIS_RELATIVE_X and AXIS_RELATIVE_Y of every pointer: how far a captured mouse moved
+     * since its last event ([PointerCapture]); 0 leaves the axis out, as the framework's input
+     * reader does.
+     */
+    val relativeX: Float = 0f,
+    val relativeY: Float = 0f,
 )
 
 /** What puts a motion or key event into the guest's input, as a real device's would be. */
@@ -69,6 +76,48 @@ interface InputInjector {
 
     /** Dispatches [key] without waiting for an app to handle it. False when refused. */
     fun injectKey(key: InjectedKey): Boolean
+
+    /**
+     * The input device ID of the guest's mouse, a real mouse with wheel axes that the wheel's
+     * scrolls and every captured mouse event name as their device, so an app's
+     * MotionEvent.getDevice() finds a mouse, as on Android; null while the guest has none.
+     */
+    fun mouseDevice(): Int? = null
+
+    /**
+     * The input device ID of the guest's keyboard, a physical alphabetic keyboard that every
+     * key names as its device, so an app's KeyEvent.getDevice() finds a real keyboard; null
+     * while the guest has none.
+     */
+    fun keyboardDevice(): Int? = null
+}
+
+/**
+ * The guest's own touchscreen for the host's key map: an input device of its own, so the key
+ * map's touches are never one stream with the mouse, the fingers and the pen.
+ *
+ * Every event injected through InputManager is one device to the framework, whatever device
+ * ID it names: the input dispatcher counts them all as the virtual keyboard's (device -1),
+ * and refuses a mouse hover while any pointer of that device is down. A key map touch left
+ * down there kept the mouse from moving in every window until Android restarted. A real
+ * device's touches are its own, and the framework checks them apart.
+ */
+fun interface KeyMapTouchscreen {
+    /**
+     * One contact of the key map, [pointerId] (the host's ID of the key map's touch), doing
+     * [action] ([DOWN], [MOVE], [UP] or [CANCEL]) at ([x], [y]) in display pixels. False when
+     * the device did not take it.
+     */
+    fun touch(pointerId: Int, action: Int, x: Float, y: Float): Boolean
+
+    companion object {
+        const val DOWN = 0
+        const val MOVE = 1
+        const val UP = 2
+
+        /** The contact ends without completing: the app is told the touch was cancelled. */
+        const val CANCEL = 3
+    }
 }
 
 /**
@@ -86,7 +135,9 @@ interface InputInjector {
  *   (KEYCODE_BACK) and Forward (KEYCODE_FORWARD) go down and up with the button
  *   ([onNavigationKey]), as the framework's input reader makes them of a real mouse's, and
  *   they never touch what is under the pointer.
- * - The wheel is ACTION_SCROLL with AXIS_VSCROLL and AXIS_HSCROLL at the mouse's position.
+ * - The wheel is ACTION_SCROLL with AXIS_VSCROLL and AXIS_HSCROLL at the mouse's position, in
+ *   notches and the parts of a notch the host gives (half a notch is 0.5), never gathered into
+ *   whole notches. It names the guest's mouse ([InputInjector.mouseDevice]) as its device.
  * - Fingers are SOURCE_TOUCHSCREEN, and a pen is SOURCE_STYLUS. Every finger that is down
  *   goes in each event of the touch: the second finger is ACTION_POINTER_DOWN, a move carries
  *   them all, and lifting all but the last is ACTION_POINTER_UP.
@@ -109,9 +160,22 @@ interface InputInjector {
  *   was) and a press still open in another window is called off (ACTION_CANCEL). The host's
  *   HOVER_EXIT for a window can be lost or come after the next window's first move; a late
  *   one is ignored.
- * - If the framework still refuses a HOVER_ENTER or an ACTION_DOWN, the hover and the press
- *   it may hold for the device are ended and the event is sent once more, so the pointer
- *   never stays stuck. Each kind of recovery is said once.
+ * - Every event injected is one device to the framework, whatever device ID it names (the
+ *   input dispatcher counts every injected event as the virtual keyboard's), so the mouse,
+ *   the fingers and the pen are one stream there: a hover is refused while a finger or a
+ *   press is down, and a press while anything hovers. This class keeps what the framework
+ *   took for that stream, and a touch ends the mouse's or the pen's hover before it starts.
+ * - If the framework still refuses a HOVER_ENTER or an ACTION_DOWN, what it holds for the
+ *   stream is ended (exactly what it took, a guess at what it holds from before the agent
+ *   started, and at last the pointer IDs this class gives out, lowest first) and the event is
+ *   sent once more, so no pointer stays stuck. Each kind of recovery is said once.
+ * - The key map's touches (the host's pointer IDs from [KEY_MAP_POINTERS]) go to the guest's
+ *   key map touchscreen ([KeyMapTouchscreen]), a device of their own, so a key map touch can
+ *   never block the mouse or a finger, nor they it. Without that device they are fingers.
+ * - A key map contact's move or lift waits until the app has had its press in a frame of its
+ *   own, and its next press until the app has had its lift ([KeyMapPacing], on the display's
+ *   frames from [frames]); the host sends a tap's press and lift together.
+ * - A task that ends calls off what is down in it, on every device ([retainTasks]).
  *
  * Positions are relative to the task, and the task's place is where the agent last told
  * the host it is, which is where the host draws it. An event for a task the host was not
@@ -124,6 +188,13 @@ class PointerInput(
     /** Where the host was told the task is on the display; null for a task it was not told about. */
     private val boundsOf: (Int) -> TaskBounds?,
     private val log: Log,
+    /** The key map's own touchscreen; null to send the key map's touches as fingers. */
+    private val keyMap: KeyMapTouchscreen? = null,
+    /**
+     * The display's frames, on this class's thread, which pace the key map's contacts; null
+     * sends each of their events at once, as where nothing draws.
+     */
+    frames: FrameSource? = null,
     /**
      * A mouse's back or forward button went down or up over task `taskId`: the key code
      * (KEYCODE_BACK or KEYCODE_FORWARD) and whether it is down. Called on this class's thread.
@@ -166,6 +237,23 @@ class PointerInput(
 
     private val mouse = Mouse()
 
+    /** A key map touch down on the key map's touchscreen: its task, and where it last was. */
+    private class KeyMapContact(val taskId: Int, var x: Float, var y: Float)
+
+    /** The key map's touches down on its touchscreen, by the host's pointer ID. */
+    private val keyMapContacts = HashMap<Int, KeyMapContact>()
+    private var keyMapFailing = false
+
+    /** Holds a key map contact's later events back until the app has had its press or lift. */
+    private val keyMapPacing = frames?.let { source -> KeyMapPacing(source) { event, x, y -> touchEvent(event, x, y) } }
+
+    /**
+     * What the framework took for the one stream every injected pointer event belongs to: the
+     * last event it took while pointers are down (with those pointers), and the last hover.
+     */
+    private var heldDown: InjectedMotion? = null
+    private var heldHover: InjectedMotion? = null
+
     /** The mouse's back and forward buttons held over each task, as BUTTON_BACK and BUTTON_FORWARD bits. */
     private val navigationHeld = HashMap<Int, Int>()
 
@@ -193,8 +281,14 @@ class PointerInput(
         if (!x.isFinite() || !y.isFinite()) return
         when (event.tool) {
             PointerTool.POINTER_TOOL_MOUSE -> mouse(event, x, y)
-            PointerTool.POINTER_TOOL_TOUCH ->
-                contact(event, x, y, InputDevice.SOURCE_TOUCHSCREEN, TOUCH_DEVICE, MotionEvent.TOOL_TYPE_FINGER)
+            PointerTool.POINTER_TOOL_TOUCH -> {
+                val pacing = keyMapPacing
+                if (pacing != null && isKeyMapPointer(event.pointerId)) {
+                    pacing.handle(event, x, y)
+                } else {
+                    touchEvent(event, x, y)
+                }
+            }
             PointerTool.POINTER_TOOL_PEN ->
                 contact(event, x, y, InputDevice.SOURCE_STYLUS, PEN_DEVICE, MotionEvent.TOOL_TYPE_STYLUS)
             PointerTool.POINTER_TOOL_ERASER ->
@@ -203,8 +297,17 @@ class PointerInput(
         }
     }
 
+    /** A touch: a key map contact to its touchscreen, any other (or one it did not take) as a finger. */
+    private fun touchEvent(event: PointerEvent, x: Float, y: Float) {
+        if (!keyMapContact(event, x, y)) {
+            contact(event, x, y, InputDevice.SOURCE_TOUCHSCREEN, TOUCH_DEVICE, MotionEvent.TOOL_TYPE_FINGER)
+        }
+    }
+
     /** Forgets the gestures of every task not in [taskIds], as tasks end. */
     fun retainTasks(taskIds: Set<Int>) {
+        // What a key map contact on a task that ended held back goes nowhere.
+        keyMapPacing?.retainTasks(taskIds)
         // The mouse over a task that ended leaves it: its press is called off and its hover
         // ends, so the framework does not hold the mouse down or hovering where nothing is.
         mouse.taskId?.let { taskId ->
@@ -224,7 +327,64 @@ class PointerInput(
             }
         }
         penHover?.let { hover -> if (hover.taskId !in taskIds) endPenHover() }
+        // A key map touch on a task that ended is called off on its own device.
+        val ended = keyMapContacts.filterValues { it.taskId !in taskIds }
+        for ((pointerId, contact) in ended) {
+            keyMapContacts.remove(pointerId)
+            sendKeyMap(pointerId, KeyMapTouchscreen.CANCEL, contact.x, contact.y)
+        }
         unknownTasks.removeAll(taskIds)
+    }
+
+    /**
+     * Sends a key map touch to the key map's touchscreen; true when it is the key map's and the
+     * device took it. A touch the device did not take goes as a finger instead, from its down
+     * to its lift, so the key map still works without the device.
+     */
+    private fun keyMapContact(event: PointerEvent, x: Float, y: Float): Boolean {
+        if (keyMap == null || !isKeyMapPointer(event.pointerId)) return false
+        val pointerId = event.pointerId
+        val contact = keyMapContacts[pointerId]
+        when (event.action) {
+            PointerAction.POINTER_ACTION_DOWN -> {
+                if (!sendKeyMap(pointerId, KeyMapTouchscreen.DOWN, x, y)) return false
+                keyMapContacts[pointerId] = KeyMapContact(event.taskId, x, y)
+            }
+            PointerAction.POINTER_ACTION_MOVE -> {
+                if (contact == null) return false
+                contact.x = x
+                contact.y = y
+                sendKeyMap(pointerId, KeyMapTouchscreen.MOVE, x, y)
+            }
+            PointerAction.POINTER_ACTION_UP, PointerAction.POINTER_ACTION_CANCEL -> {
+                if (contact == null) return false
+                keyMapContacts.remove(pointerId)
+                val action = if (event.action == PointerAction.POINTER_ACTION_UP) {
+                    KeyMapTouchscreen.UP
+                } else {
+                    KeyMapTouchscreen.CANCEL
+                }
+                sendKeyMap(pointerId, action, x, y)
+            }
+            // A key map touch never hovers or scrolls.
+            else -> return contact != null
+        }
+        return true
+    }
+
+    /** Sends one contact to the key map's touchscreen; false when it did not take it. */
+    private fun sendKeyMap(pointerId: Int, action: Int, x: Float, y: Float): Boolean {
+        val device = keyMap ?: return false
+        val taken = try {
+            device.touch(pointerId, action, x, y)
+        } catch (e: Exception) {
+            if (!keyMapFailing) log.warn("the key map's touchscreen refused a touch; the key map touches as fingers", e)
+            keyMapFailing = true
+            return false
+        }
+        if (!taken && !keyMapFailing) log.warn("the key map's touchscreen refused a touch; the key map touches as fingers")
+        keyMapFailing = !taken
+        return taken
     }
 
     /** A motion of the mouse at ([x], [y]) on the display. */
@@ -240,7 +400,8 @@ class PointerInput(
     ) = InjectedMotion(
         action = action,
         source = InputDevice.SOURCE_MOUSE,
-        deviceId = MOUSE_DEVICE,
+        // The wheel comes from the guest's mouse; the rest is the injected stream's.
+        deviceId = if (action == MotionEvent.ACTION_SCROLL) injector.mouseDevice() ?: MOUSE_DEVICE else MOUSE_DEVICE,
         downTime = if (mouse.down) mouse.downTime else injector.now(),
         buttonState = buttons,
         actionButton = actionButton,
@@ -290,9 +451,15 @@ class PointerInput(
         val here = mouse.taskId == taskId
         fun begin() {
             // The mouse presses in one window at a time: a press still open in another window
-            // lost its release, and a hover anywhere ends before the press.
+            // lost its release, and a hover anywhere ends before the press. The fingers and the
+            // pen are the same stream to the framework, so a touch of theirs is called off.
             cancelMousePress()
             endMouseHover()
+            endPenHover()
+            touch?.let { gesture ->
+                sendTouch(gesture, MotionEvent.ACTION_CANCEL, 0)
+                touch = null
+            }
             mouse.taskId = taskId
             mouse.x = x
             mouse.y = y
@@ -301,6 +468,7 @@ class PointerInput(
             mouse.buttons = wanted
             injectRecovering(
                 motion(MotionEvent.ACTION_DOWN, wanted),
+                Owner.MOUSE,
                 "the framework would not start a mouse press; ending the hover and the press it may still " +
                     "hold for the mouse and pressing again",
                 listOf(
@@ -325,8 +493,13 @@ class PointerInput(
                     // A press in another window whose release was lost: the mouse is here now.
                     cancelMousePress()
                 }
-                // The host's HOVER_EXIT for the window the mouse left may be lost or late.
+                // The framework takes no hover while a finger or the pen touches: the mouse
+                // hovers again once the touch ends.
+                if (touch != null) return
+                // The host's HOVER_EXIT for the window the mouse left may be lost or late. The
+                // pen's hover is the same stream's, and ends too.
                 if (!here) endMouseHover()
+                endPenHover()
                 mouse.taskId = taskId
                 mouse.x = x
                 mouse.y = y
@@ -334,6 +507,7 @@ class PointerInput(
                     mouse.hovering = true
                     injectRecovering(
                         motion(MotionEvent.ACTION_HOVER_ENTER, 0),
+                        Owner.MOUSE,
                         "the framework would not start a mouse hover; ending the hover it may still hold for " +
                             "the mouse and hovering again",
                         listOf(mouseMotion(MotionEvent.ACTION_HOVER_EXIT, 0, x, y)),
@@ -474,9 +648,12 @@ class PointerInput(
         when (event.action) {
             PointerAction.POINTER_ACTION_DOWN -> {
                 if (gesture == null) {
-                    // The pen touches down from its hover, wherever it hovered; a finger is
-                    // another device, and leaves the pen's hover alone.
-                    if (pen) endPenHover()
+                    // The pen touches down from its hover, wherever it hovered. A finger is the
+                    // same stream to the framework, which takes no touch while anything hovers:
+                    // the pen's and the mouse's hovers end first, and hover again later.
+                    endPenHover()
+                    endMouseHover()
+                    if (mouse.down) cancelMousePress()
                     val started = Touch(source, deviceId, injector.now())
                     started.pointers[event.pointerId] = Contact(taskId, pointer(0, pressure))
                     touch = started
@@ -486,6 +663,7 @@ class PointerInput(
                     )
                     injectRecovering(
                         touchMotion(started, MotionEvent.ACTION_DOWN, buttons),
+                        Owner.TOUCH,
                         if (pen) {
                             "the framework would not start a pen touch; ending the hover and the touch it may " +
                                 "still hold for the pen and touching again"
@@ -530,9 +708,14 @@ class PointerInput(
                 // The pen hovers over one window at a time; the host's HOVER_EXIT for the
                 // window it left may be lost or late.
                 if (penHover?.taskId != taskId) endPenHover()
+                // The mouse is the same stream to the framework: its press keeps the pen out,
+                // and its hover ends for the pen's.
+                if (mouse.down) return
+                endMouseHover()
                 if (penHover == null) {
                     injectRecovering(
                         hoverMotion(MotionEvent.ACTION_HOVER_ENTER),
+                        Owner.PEN,
                         "the framework would not start a pen hover; ending the hover it may still hold for " +
                             "the pen and hovering again",
                         listOf(hoverMotion(MotionEvent.ACTION_HOVER_EXIT)),
@@ -566,34 +749,123 @@ class PointerInput(
         } catch (e: RuntimeException) {
             if (!failing) log.warn("the framework refused pointer input", e)
             failing = true
+            refused(motion)
             return false
         }
         if (!injected) {
             if (!failing) log.warn("the framework refused pointer input")
             failing = true
+            refused(motion)
         } else {
             failing = false
+            took(motion)
         }
         return injected
     }
 
+    /** Notes what the framework holds for the injected stream once it took [motion]. */
+    private fun took(motion: InjectedMotion) {
+        when (motion.action and MotionEvent.ACTION_MASK) {
+            MotionEvent.ACTION_DOWN -> {
+                heldDown = motion
+                heldHover = null
+            }
+            MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_MOVE -> heldDown = motion
+            MotionEvent.ACTION_POINTER_UP -> {
+                val index = (motion.action and MotionEvent.ACTION_POINTER_INDEX_MASK) shr
+                    MotionEvent.ACTION_POINTER_INDEX_SHIFT
+                heldDown = motion.copy(pointers = motion.pointers.filterIndexed { at, _ -> at != index })
+            }
+            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> heldDown = null
+            MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE -> heldHover = motion
+            MotionEvent.ACTION_HOVER_EXIT -> heldHover = null
+        }
+    }
+
     /**
-     * Sends [motion], which starts a hover or a press. When the framework refuses it, the
-     * events in [clear] end what it may still hold for the device, and [motion] goes once
-     * more, so the device never stays stuck. [what] says so, once for each kind.
+     * The framework refused [motion]. A hover it refused has not begun to the framework, so
+     * the next move starts it again and recovers then; a press it refused waits for the next.
      */
-    private fun injectRecovering(motion: InjectedMotion, what: String, clear: List<InjectedMotion>) {
+    private fun refused(motion: InjectedMotion) {
+        if (motion.action and MotionEvent.ACTION_MASK != MotionEvent.ACTION_HOVER_MOVE) return
+        if (motion.source == InputDevice.SOURCE_MOUSE) {
+            mouse.hovering = false
+        } else {
+            penHover = null
+        }
+    }
+
+    /** Whose hover or press [injectRecovering] starts: what of the agent's view it keeps. */
+    private enum class Owner { MOUSE, TOUCH, PEN }
+
+    /**
+     * Sends [motion], which starts a hover or a press of [owner]. When the framework refuses
+     * it, what the framework holds for the injected stream is ended and [motion] goes once
+     * more, so the stream never stays stuck. What is ended, in turn, until [motion] is taken:
+     *
+     * 1. exactly what the framework took from this class: the pointers down and the hover;
+     * 2. what it may hold from before the agent started: [clear];
+     * 3. the pointer IDs this class gives out, lowest first, which is what a touch the agent
+     *    left before it started holds, since each finger takes the lowest ID free.
+     *
+     * [what] says so, once for each kind.
+     */
+    private fun injectRecovering(motion: InjectedMotion, owner: Owner, what: String, clear: List<InjectedMotion>) {
         if (inject(motion)) return
         if (recoveries.add(what)) log.warn(what)
-        // Each of these is refused when the framework holds nothing for it, which is fine.
-        for (ending in clear) {
-            try {
-                injector.inject(ending)
-            } catch (e: RuntimeException) {
-                // Nothing to end, or nothing the framework takes now; the retry says which.
+        val down = heldDown
+        val hover = heldHover
+        if (down != null || hover != null) {
+            down?.let { held ->
+                quietly(held.copy(action = MotionEvent.ACTION_CANCEL, actionButton = 0, flags = FLAG_CANCELED))
             }
+            hover?.let { held -> quietly(held.copy(action = MotionEvent.ACTION_HOVER_EXIT, actionButton = 0)) }
+            forgetOthers(owner)
+            if (inject(motion)) return
         }
+        // Each of these is refused when the framework holds nothing for it, which is fine.
+        for (ending in clear) quietly(ending)
+        if (inject(motion)) return
+        // A touch left from before: the fingers took the lowest IDs, so the first of these
+        // that the framework takes is the one it holds.
+        val at = motion.pointers.first()
+        for (count in 1..MAX_POINTERS) {
+            val cancel = InjectedMotion(
+                action = MotionEvent.ACTION_CANCEL,
+                source = InputDevice.SOURCE_TOUCHSCREEN,
+                deviceId = TOUCH_DEVICE,
+                downTime = injector.now(),
+                buttonState = 0,
+                actionButton = 0,
+                pointers = (0 until count).map { id -> InjectedPointer(id, MotionEvent.TOOL_TYPE_FINGER, at.x, at.y, 0f) },
+                flags = FLAG_CANCELED,
+            )
+            if (quietly(cancel)) break
+        }
+        forgetOthers(owner)
         inject(motion)
+    }
+
+    /** Sends [motion], which the framework may well refuse, without saying so; true when taken. */
+    private fun quietly(motion: InjectedMotion): Boolean = try {
+        injector.inject(motion).also { taken -> if (taken) took(motion) }
+    } catch (e: RuntimeException) {
+        // Nothing to end, or nothing the framework takes now; the retry says which.
+        false
+    }
+
+    /**
+     * The framework holds nothing now for the stream but what [owner] starts: the agent's
+     * view of the others' hovers and presses goes too, so none of them is ended twice.
+     */
+    private fun forgetOthers(owner: Owner) {
+        if (owner != Owner.MOUSE) {
+            mouse.down = false
+            mouse.buttons = 0
+            mouse.hovering = false
+        }
+        if (owner != Owner.TOUCH) touch = null
+        if (owner != Owner.PEN) penHover = null
     }
 
     companion object {
@@ -602,6 +874,15 @@ class PointerInput(
         const val MOUSE_DEVICE = 0x44534101
         const val TOUCH_DEVICE = 0x44534102
         const val PEN_DEVICE = 0x44534103
+
+        /**
+         * The host's pointer IDs of the key map's touches: the key map gives its controls
+         * IDs from 0x4b4d0000 up, far above any finger's.
+         */
+        const val KEY_MAP_POINTERS = 0x4b4d0000
+
+        /** Whether the host's pointer [pointerId] is a touch of the key map. */
+        fun isKeyMapPointer(pointerId: Int): Boolean = pointerId ushr 16 == KEY_MAP_POINTERS ushr 16
 
         /** MotionEvent.FLAG_CANCELED, which marks an ACTION_CANCEL as one. */
         const val FLAG_CANCELED = 0x20
