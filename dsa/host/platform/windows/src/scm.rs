@@ -19,24 +19,27 @@ use std::time::{Duration, Instant};
 use dsa_transport::Stop;
 
 use windows_sys::Win32::Foundation::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
-    ERROR_SERVICE_DISABLED, ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_INSUFFICIENT_BUFFER, ERROR_SERVICE_ALREADY_RUNNING,
+    ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DISABLED, ERROR_SERVICE_DOES_NOT_EXIST,
+    ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
 };
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::{
     ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
-    NotifyServiceStatusChangeW, OpenSCManagerW, OpenServiceW, QueryServiceStatus,
-    RegisterServiceCtrlHandlerExW, SetServiceStatus, StartServiceCtrlDispatcherW, StartServiceW,
-    SC_HANDLE, SC_MANAGER_CONNECT, SERVICE_ACCEPT_PRESHUTDOWN, SERVICE_ACCEPT_SHUTDOWN,
-    SERVICE_ACCEPT_STOP, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
+    CreateServiceW, DeleteService, NotifyServiceStatusChangeW, OpenSCManagerW, OpenServiceW,
+    QueryServiceConfigW, QueryServiceStatus, RegisterServiceCtrlHandlerExW, SetServiceStatus,
+    StartServiceCtrlDispatcherW, StartServiceW, QUERY_SERVICE_CONFIGW, SC_HANDLE,
+    SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SERVICE_ACCEPT_PRESHUTDOWN,
+    SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
     SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONTINUE_PENDING, SERVICE_CONTROL_INTERROGATE,
     SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_DISABLED,
-    SERVICE_NOTIFY_2W, SERVICE_NOTIFY_CONTINUE_PENDING, SERVICE_NOTIFY_PAUSED,
+    SERVICE_ERROR_NORMAL, SERVICE_NOTIFY_2W, SERVICE_NOTIFY_CONTINUE_PENDING, SERVICE_NOTIFY_PAUSED,
     SERVICE_NOTIFY_PAUSE_PENDING, SERVICE_NOTIFY_RUNNING, SERVICE_NOTIFY_START_PENDING,
     SERVICE_NOTIFY_STATUS_CHANGE, SERVICE_NOTIFY_STOPPED, SERVICE_NOTIFY_STOP_PENDING,
     SERVICE_NO_CHANGE, SERVICE_PAUSED, SERVICE_PAUSE_PENDING, SERVICE_PRESHUTDOWN_INFO,
-    SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS,
-    SERVICE_STATUS_HANDLE, SERVICE_STOP, SERVICE_STOPPED, SERVICE_STOP_PENDING,
-    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+    SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START,
+    SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOP, SERVICE_STOPPED,
+    SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
 };
 
 /// The name DSA's service is installed under.
@@ -739,6 +742,237 @@ pub fn stop_and_wait(name: &str, timeout: Duration) -> Result<bool, String> {
     }
     drop(service);
     wait_until_stopped(name, timeout)?;
+    Ok(true)
+}
+
+/// Reads the configured binary command line of service `name`. Returns `Ok(None)` when no
+/// service with that name is registered.
+pub fn query_binary_path(name: &str) -> Result<Option<String>, String> {
+    // SAFETY: local active SCM database opened for connect only.
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    // SAFETY: valid SCM handle and NUL-terminated service name.
+    let service = unsafe { OpenServiceW(scm.0, name_w.as_ptr(), SERVICE_QUERY_CONFIG) };
+    if service.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Ok(None);
+        }
+        return Err(format!("opening service {name:?} failed: {err}"));
+    }
+    let service = OwnedScHandle(service);
+    let mut needed = 0u32;
+    // SAFETY: probes required buffer size.
+    unsafe { QueryServiceConfigW(service.0, std::ptr::null_mut(), 0, &mut needed) };
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER as i32) || needed == 0 {
+        return Err(format!("querying service {name:?} configuration failed: {err}"));
+    }
+    let mut buffer = vec![0u8; needed as usize];
+    let config_ptr = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+    // SAFETY: allocated at least `needed` bytes and aligned via QueryServiceConfigW copy.
+    if unsafe { QueryServiceConfigW(service.0, config_ptr, needed, &mut needed) } == 0 {
+        return Err(format!(
+            "reading service {name:?} configuration failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: `lpBinaryPathName` points inside `buffer` (or null) while `buffer` stays alive.
+    let binary_ptr = unsafe { std::ptr::read_unaligned(config_ptr).lpBinaryPathName };
+    if binary_ptr.is_null() {
+        return Ok(None);
+    }
+    let mut len = 0usize;
+    // SAFETY: NUL-terminated UTF-16 string inside `buffer`.
+    unsafe {
+        while *binary_ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(binary_ptr, len);
+        Ok(Some(String::from_utf16_lossy(slice)))
+    }
+}
+
+/// Registers `name` as an automatic `LocalSystem` Win32 service running `binary_path`, or
+/// stops and updates the existing service's binary path and start type if already present.
+pub fn register_or_update_service(
+    name: &str,
+    display_name: &str,
+    binary_path: &str,
+    start: StartType,
+) -> Result<(), String> {
+    // SAFETY: connect and create rights on the local active SCM database.
+    let scm = unsafe {
+        OpenSCManagerW(
+            std::ptr::null(),
+            std::ptr::null(),
+            SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE,
+        )
+    };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    let display_w = wide(display_name);
+    let binary_w = wide(binary_path);
+    let start_type = match start {
+        StartType::Automatic => SERVICE_AUTO_START,
+        StartType::Disabled => SERVICE_DISABLED,
+    };
+    // SAFETY: valid SCM handle and NUL-terminated strings.
+    let existing = unsafe {
+        OpenServiceW(
+            scm.0,
+            name_w.as_ptr(),
+            SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS | SERVICE_STOP,
+        )
+    };
+    if existing.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Err(format!("opening service {name:?} failed: {err}"));
+        }
+        // SAFETY: creating a new LocalSystem service in the local active SCM database.
+        let created = unsafe {
+            CreateServiceW(
+                scm.0,
+                name_w.as_ptr(),
+                display_w.as_ptr(),
+                SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_CHANGE_CONFIG,
+                SERVICE_WIN32_OWN_PROCESS,
+                start_type,
+                SERVICE_ERROR_NORMAL,
+                binary_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        if created.is_null() {
+            return Err(format!(
+                "creating service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let _service = OwnedScHandle(created);
+        return Ok(());
+    }
+    let service = OwnedScHandle(existing);
+    if query_state(&service, name)? != SERVICE_STOPPED {
+        drop(service);
+        let _ = stop_and_wait(name, Duration::from_secs(300));
+        let reopened = OwnedScHandle(open_service(name, SERVICE_CHANGE_CONFIG)?.0);
+        // SAFETY: updating the existing service's binary path and start type.
+        if unsafe {
+            ChangeServiceConfigW(
+                reopened.0,
+                SERVICE_NO_CHANGE,
+                start_type,
+                SERVICE_NO_CHANGE,
+                binary_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                display_w.as_ptr(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "updating service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        return Ok(());
+    }
+    // SAFETY: updating the stopped service's binary path and start type.
+    if unsafe {
+        ChangeServiceConfigW(
+            service.0,
+            SERVICE_NO_CHANGE,
+            start_type,
+            SERVICE_NO_CHANGE,
+            binary_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            display_w.as_ptr(),
+        )
+    } == 0
+    {
+        return Err(format!(
+            "updating service {name:?} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+/// Stops `name` if running and deletes its Windows service registration. Returns `Ok(true)` if
+/// deleted, or `Ok(false)` when no service with that name exists.
+pub fn unregister_service(name: &str, timeout: Duration) -> Result<bool, String> {
+    // SAFETY: local active SCM database opened for connect only.
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    // SAFETY: valid SCM handle and NUL-terminated service name.
+    let existing = unsafe {
+        OpenServiceW(
+            scm.0,
+            name_w.as_ptr(),
+            SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE,
+        )
+    };
+    if existing.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Ok(false);
+        }
+        return Err(format!("opening service {name:?} failed: {err}"));
+    }
+    let service = OwnedScHandle(existing);
+    if query_state(&service, name)? != SERVICE_STOPPED {
+        drop(service);
+        stop_and_wait(name, timeout)?;
+        let reopened = OwnedScHandle(open_service(name, DELETE)?.0);
+        // SAFETY: handle opened with DELETE right.
+        if unsafe { DeleteService(reopened.0) } == 0 {
+            return Err(format!(
+                "deleting service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        return Ok(true);
+    }
+    // SAFETY: handle opened with DELETE right.
+    if unsafe { DeleteService(service.0) } == 0 {
+        return Err(format!(
+            "deleting service {name:?} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
     Ok(true)
 }
 

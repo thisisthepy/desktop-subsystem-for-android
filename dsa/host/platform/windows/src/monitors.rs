@@ -37,18 +37,17 @@ use dsa_host_core::guest_refresh;
 /// More than any real record.
 const MAX_RECORD_BYTES: u64 = 4096;
 
-/// Opens the plain record file `path` below `local_app_data`, refusing links and hard links
+/// Opens the plain record file `path` below `root`, refusing links and hard links
 /// in the user's folder.
-fn open_record(local_app_data: &Path, path: &Path) -> Option<std::fs::File> {
+fn open_record_in(root: &crate::paths::UserRoot, path: &Path) -> Option<std::fs::File> {
     #[cfg(windows)]
     {
-        let root = crate::paths::UserRoot::in_local_app_data(local_app_data);
         if std::fs::symlink_metadata(root.dir()).is_ok() {
             crate::safe_fs::guard_files(root.dir(), &[path]).ok()?;
         }
     }
     #[cfg(not(windows))]
-    let _ = local_app_data;
+    let _ = root;
     std::fs::File::open(path).ok()
 }
 
@@ -57,28 +56,47 @@ pub fn record_path(local_app_data: &Path) -> PathBuf {
     crate::paths::UserRoot::in_local_app_data(local_app_data).monitors()
 }
 
+/// The guest display for the monitors recorded in `root`, when usable.
+pub fn recorded_display_in(root: &crate::paths::UserRoot) -> Option<(u32, u32)> {
+    display_for(&recorded_monitors_in(root)?)
+}
+
 /// The guest display for the monitors recorded below `local_app_data`, when there is a record
 /// with a usable monitor in it.
 pub fn recorded_display(local_app_data: &Path) -> Option<(u32, u32)> {
-    display_for(&recorded_monitors(local_app_data)?)
+    recorded_display_in(&crate::paths::UserRoot::in_local_app_data(local_app_data))
+}
+
+/// The monitors recorded in `root`, when there is a record.
+pub fn recorded_monitors_in(root: &crate::paths::UserRoot) -> Option<Vec<Monitor>> {
+    let path = root.monitors();
+    let file = open_record_in(root, &path)?;
+    let mut text = String::new();
+    file.take(MAX_RECORD_BYTES).read_to_string(&mut text).ok()?;
+    Some(parse_record(&text))
 }
 
 /// The monitors recorded below `local_app_data`, when there is a record. The service reads
 /// them when it starts the VM and each time a task's window opens, when the guest's display
 /// grows if they need more of it.
 pub fn recorded_monitors(local_app_data: &Path) -> Option<Vec<Monitor>> {
-    let file = open_record(local_app_data, &record_path(local_app_data))?;
-    let mut text = String::new();
-    file.take(MAX_RECORD_BYTES).read_to_string(&mut text).ok()?;
-    Some(parse_record(&text))
+    recorded_monitors_in(&crate::paths::UserRoot::in_local_app_data(local_app_data))
+}
+
+/// Writes the monitor record whole into `root`, so the service never reads half of one.
+pub fn write_record_in(root: &crate::paths::UserRoot, monitors: &[Monitor]) -> std::io::Result<()> {
+    dsa_host_core::file_write::replace_in_new_folder(
+        &root.monitors(),
+        record_text(monitors).as_bytes(),
+        "txt.new",
+    )
 }
 
 /// Writes the record whole, so the service never reads half of one.
 pub fn write_record(local_app_data: &Path, monitors: &[Monitor]) -> std::io::Result<()> {
-    dsa_host_core::file_write::replace_in_new_folder(
-        &record_path(local_app_data),
-        record_text(monitors).as_bytes(),
-        "txt.new",
+    write_record_in(
+        &crate::paths::UserRoot::in_local_app_data(local_app_data),
+        monitors,
     )
 }
 
@@ -88,18 +106,24 @@ pub fn refresh_record_path(local_app_data: &Path) -> PathBuf {
     crate::paths::UserRoot::in_local_app_data(local_app_data).monitor_refresh()
 }
 
-/// The refresh rate of the fastest monitor recorded below `local_app_data`, in hertz, when
-/// there is a record with a rate in it.
-pub fn recorded_refresh(local_app_data: &Path) -> Option<u32> {
-    let file = open_record(local_app_data, &refresh_record_path(local_app_data))?;
+/// The refresh rate of the fastest monitor recorded in `root`, in hertz, when present.
+pub fn recorded_refresh_in(root: &crate::paths::UserRoot) -> Option<u32> {
+    let path = root.monitor_refresh();
+    let file = open_record_in(root, &path)?;
     let mut text = String::new();
     file.take(MAX_RECORD_BYTES).read_to_string(&mut text).ok()?;
     guest_refresh::parse_record(&text)
 }
 
-/// Writes the refresh record whole, so the service never reads half of one.
-pub fn write_refresh_record(local_app_data: &Path, hz: u32) -> std::io::Result<()> {
-    let path = refresh_record_path(local_app_data);
+/// The refresh rate of the fastest monitor recorded below `local_app_data`, in hertz, when
+/// there is a record with a rate in it.
+pub fn recorded_refresh(local_app_data: &Path) -> Option<u32> {
+    recorded_refresh_in(&crate::paths::UserRoot::in_local_app_data(local_app_data))
+}
+
+/// Writes the refresh record whole into `root`, so the service never reads half of one.
+pub fn write_refresh_record_in(root: &crate::paths::UserRoot, hz: u32) -> std::io::Result<()> {
+    let path = root.monitor_refresh();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
@@ -108,15 +132,23 @@ pub fn write_refresh_record(local_app_data: &Path, hz: u32) -> std::io::Result<(
     std::fs::rename(&partial, &path)
 }
 
+/// Writes the refresh record whole, so the service never reads half of one.
+pub fn write_refresh_record(local_app_data: &Path, hz: u32) -> std::io::Result<()> {
+    write_refresh_record_in(
+        &crate::paths::UserRoot::in_local_app_data(local_app_data),
+        hz,
+    )
+}
+
 /// Where the main monitor's DPI is recorded, below a user's local application data.
 pub fn density_record_path(local_app_data: &Path) -> PathBuf {
     crate::paths::UserRoot::in_local_app_data(local_app_data).monitor_density()
 }
 
-/// The density Android starts at for the main monitor recorded below `local_app_data`: that
-/// monitor's, or a 100% monitor's when there is no record.
-pub fn recorded_density(local_app_data: &Path) -> u32 {
-    let dpi = open_record(local_app_data, &density_record_path(local_app_data)).and_then(|file| {
+/// The density Android starts at for the main monitor recorded in `root`.
+pub fn recorded_density_in(root: &crate::paths::UserRoot) -> u32 {
+    let path = root.monitor_density();
+    let dpi = open_record_in(root, &path).and_then(|file| {
         let mut text = String::new();
         file.take(MAX_RECORD_BYTES).read_to_string(&mut text).ok()?;
         parse_density_record(&text)
@@ -124,15 +156,29 @@ pub fn recorded_density(local_app_data: &Path) -> u32 {
     boot_density(dpi)
 }
 
-/// Writes the main monitor's DPI whole, so the service never reads half of a record.
-pub fn write_density_record(local_app_data: &Path, dpi: u32) -> std::io::Result<()> {
-    let path = density_record_path(local_app_data);
+/// The density Android starts at for the main monitor recorded below `local_app_data`: that
+/// monitor's, or a 100% monitor's when there is no record.
+pub fn recorded_density(local_app_data: &Path) -> u32 {
+    recorded_density_in(&crate::paths::UserRoot::in_local_app_data(local_app_data))
+}
+
+/// Writes the main monitor's DPI whole into `root`, so the service never reads half of a record.
+pub fn write_density_record_in(root: &crate::paths::UserRoot, dpi: u32) -> std::io::Result<()> {
+    let path = root.monitor_density();
     if let Some(dir) = path.parent() {
         std::fs::create_dir_all(dir)?;
     }
     let partial = path.with_extension("txt.new");
     std::fs::write(&partial, density_record_text(dpi))?;
     std::fs::rename(&partial, &path)
+}
+
+/// Writes the main monitor's DPI whole, so the service never reads half of a record.
+pub fn write_density_record(local_app_data: &Path, dpi: u32) -> std::io::Result<()> {
+    write_density_record_in(
+        &crate::paths::UserRoot::in_local_app_data(local_app_data),
+        dpi,
+    )
 }
 
 /// A monitor's rate from `DEVMODEW.dmDisplayFrequency`, in hertz: 0 and 1 mean the hardware's
@@ -152,8 +198,6 @@ pub use session::{
 
 #[cfg(windows)]
 mod session {
-    use std::path::PathBuf;
-
     use windows_sys::Win32::Foundation::{LPARAM, POINT, RECT, TRUE};
     use windows_sys::Win32::Graphics::Gdi::{
         EnumDisplayMonitors, EnumDisplaySettingsW, GetMonitorInfoW, MonitorFromPoint, DEVMODEW,
@@ -166,7 +210,9 @@ mod session {
     };
     use windows_sys::Win32::UI::WindowsAndMessaging::MONITORINFOF_PRIMARY;
 
-    use super::{frequency_hz, write_density_record, write_record, write_refresh_record, Monitor};
+    use super::{
+        frequency_hz, write_density_record_in, write_record_in, write_refresh_record_in, Monitor,
+    };
 
     /// The DPI of this session's main monitor (96 is 100%) as it is now. Windows' system DPI
     /// is the main monitor's as of sign-in, so it stands in only when the monitor's own cannot
@@ -288,10 +334,6 @@ mod session {
         dsa_host_core::guest_refresh::fastest(rates)
     }
 
-    fn local_app_data() -> Option<PathBuf> {
-        crate::paths::UserRoot::current().and_then(|root| root.dir().parent().map(PathBuf::from))
-    }
-
     /// Records this session's monitors for the service.
     pub fn record_current() -> Result<(), String> {
         record(&current(), current_refresh(), main_monitor_dpi())
@@ -303,12 +345,13 @@ mod session {
         if monitors.is_empty() {
             return Ok(());
         }
-        let dir = local_app_data().ok_or("this user's local application data folder is unknown")?;
-        write_record(&dir, monitors).map_err(|e| format!("recording the monitors: {e}"))?;
-        write_density_record(&dir, dpi)
+        let root = crate::paths::UserRoot::current()
+            .ok_or("this user's DSA folder is unknown")?;
+        write_record_in(&root, monitors).map_err(|e| format!("recording the monitors: {e}"))?;
+        write_density_record_in(&root, dpi)
             .map_err(|e| format!("recording the main monitor's scale: {e}"))?;
         match refresh {
-            Some(hz) => write_refresh_record(&dir, hz)
+            Some(hz) => write_refresh_record_in(&root, hz)
                 .map_err(|e| format!("recording the monitors' refresh rate: {e}")),
             None => Ok(()),
         }

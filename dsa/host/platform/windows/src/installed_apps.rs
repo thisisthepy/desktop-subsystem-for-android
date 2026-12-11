@@ -183,6 +183,11 @@ pub fn remove_all(keys: &dyn InstalledAppKeys) -> Vec<String> {
     sync(&[], keys)
 }
 
+/// Removes every DSA entry from the current user's Installed Apps registry list.
+pub fn remove_all_for_current_user() -> Vec<String> {
+    remove_all(&RegistryKeys::current_user())
+}
+
 /// The keys of the registry, under `root\path`.
 pub struct RegistryKeys {
     root: registry::Root,

@@ -30,13 +30,12 @@ use serde::Deserialize;
 
 pub use dsa_host_core::render_gpu::RenderGpu;
 
-/// The render GPU a user chose in their `compositor.json`, below their local application
-/// data folder, before the settings app kept it. `None` when the file is missing or unusable.
-pub fn previous_render_gpu(local_app_data: &Path) -> Option<String> {
-    let path = default_settings_file(Some(local_app_data));
+/// The render GPU a user chose in their `compositor.json` inside `root`, before the settings
+/// app kept it. `None` when the file is missing or unusable.
+pub fn previous_render_gpu_in(root: &crate::paths::UserRoot) -> Option<String> {
+    let path = root.compositor_settings();
     #[cfg(windows)]
     {
-        let root = crate::paths::UserRoot::in_local_app_data(local_app_data);
         if std::fs::symlink_metadata(root.dir()).is_ok() {
             crate::safe_fs::guard_files(root.dir(), &[&path]).ok()?;
         }
@@ -48,6 +47,12 @@ pub fn previous_render_gpu(local_app_data: &Path) -> Option<String> {
         (settings, None) => Some(settings.render_gpu.value()),
         (_, Some(_)) => None,
     }
+}
+
+/// The render GPU a user chose in their `compositor.json`, below their local application
+/// data folder, before the settings app kept it. `None` when the file is missing or unusable.
+pub fn previous_render_gpu(local_app_data: &Path) -> Option<String> {
+    previous_render_gpu_in(&crate::paths::UserRoot::in_local_app_data(local_app_data))
 }
 
 /// The window manager's per-user settings file, `%LOCALAPPDATA%\DSA\compositor.json`. Unknown

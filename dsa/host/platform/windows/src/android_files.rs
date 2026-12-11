@@ -94,6 +94,14 @@ pub const VERSION_VALUE: &str = "DsaVersion";
 /// The shell's folder shortcut object, which shows a folder (here a UNC path) as its own entry.
 const FOLDER_SHORTCUT_CLSID: &str = "{0E5AAE11-A475-4c5b-AB00-C66DE400274E}";
 
+/// The Explorer Desktop NameSpace key where the per-user "Android" entry is pinned.
+pub const DESKTOP_NAMESPACE_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\Desktop\NameSpace";
+
+/// The key keeping the "Android" NameSpace entry hidden from the Desktop itself.
+const HIDE_DESKTOP_ICONS_KEY: &str =
+    r"Software\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel";
+
 /// The key of the entry in a user's classes.
 pub fn navigation_key() -> String {
     format!("CLSID\\{NAVIGATION_CLSID}")
@@ -205,10 +213,11 @@ pub fn entry_is_current(
 
 #[cfg(windows)]
 mod registry {
-    use windows_sys::Win32::Foundation::ERROR_SUCCESS;
+    use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
-        RegCloseKey, RegCreateKeyExW, RegGetValueW, RegSetValueExW, HKEY, KEY_READ, KEY_WRITE,
-        REG_DWORD, REG_EXPAND_SZ, REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
+        RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegGetValueW,
+        RegOpenKeyExW, RegSetValueExW, HKEY, KEY_READ, KEY_WRITE, REG_DWORD, REG_EXPAND_SZ,
+        REG_OPTION_NON_VOLATILE, REG_SZ, RRF_RT_REG_DWORD, RRF_RT_REG_SZ,
     };
 
     fn wide(text: &str) -> Vec<u16> {
@@ -339,6 +348,47 @@ mod registry {
         }
         Ok(())
     }
+
+    pub fn delete_tree(root: HKEY, path: &str) -> Result<(), String> {
+        let path_w = wide(path);
+        // SAFETY: NUL-terminated path under `root`.
+        let code = unsafe { RegDeleteTreeW(root, path_w.as_ptr()) };
+        match code {
+            ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
+            _ => Err(format!(
+                "removing {path}: {}",
+                std::io::Error::from_raw_os_error(code as i32)
+            )),
+        }
+    }
+
+    pub fn delete_value(root: HKEY, path: &str, name: &str) -> Result<(), String> {
+        let path_w = wide(path);
+        let mut key: HKEY = std::ptr::null_mut();
+        // SAFETY: NUL-terminated key path under `root`.
+        let code = unsafe { RegOpenKeyExW(root, path_w.as_ptr(), 0, KEY_WRITE, &mut key) };
+        match code {
+            ERROR_SUCCESS => {}
+            ERROR_FILE_NOT_FOUND => return Ok(()),
+            _ => {
+                return Err(format!(
+                    "opening {path}: {}",
+                    std::io::Error::from_raw_os_error(code as i32)
+                ));
+            }
+        }
+        let key = Key(key);
+        let name_w = wide(name);
+        // SAFETY: open key and NUL-terminated value name.
+        let code = unsafe { RegDeleteValueW(key.0, name_w.as_ptr()) };
+        match code {
+            ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
+            _ => Err(format!(
+                "removing {path}\\{name}: {}",
+                std::io::Error::from_raw_os_error(code as i32)
+            )),
+        }
+    }
 }
 
 /// Puts "Android" in the current user's Explorer navigation pane, pointing at the files door
@@ -399,6 +449,50 @@ pub fn register_in_navigation_pane() -> Result<String, String> {
         )
     };
     Ok(target)
+}
+
+/// Registers "Android" in the current user's Explorer navigation pane (`HKCU` Desktop NameSpace
+/// and per-user CLSID entry, hidden from the Desktop itself), updating an existing portable
+/// icon path without requiring elevation.
+#[cfg(windows)]
+pub fn register_namespace_for_user() -> Result<String, String> {
+    use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+    let ns_path = format!("{DESKTOP_NAMESPACE_KEY}\\{NAVIGATION_CLSID}");
+    let ns = registry::create(HKEY_CURRENT_USER, &ns_path)?;
+    registry::set(&ns, None, &RegValue::Text(NAVIGATION_NAME.into()))?;
+    let hide = registry::create(HKEY_CURRENT_USER, HIDE_DESKTOP_ICONS_KEY)?;
+    registry::set(&hide, Some(NAVIGATION_CLSID), &RegValue::Dword(1))?;
+    register_in_navigation_pane()
+}
+
+/// Removes the current user's "Android" Explorer navigation pane keys (`HKCU` Desktop NameSpace,
+/// `HideDesktopIcons`, and `Software\Classes\CLSID\{6F1D4E2A-...}`).
+#[cfg(windows)]
+pub fn unregister_from_navigation_pane() -> Result<(), String> {
+    use windows_sys::Win32::System::Registry::HKEY_CURRENT_USER;
+    registry::delete_tree(
+        HKEY_CURRENT_USER,
+        &format!("{DESKTOP_NAMESPACE_KEY}\\{NAVIGATION_CLSID}"),
+    )?;
+    registry::delete_value(
+        HKEY_CURRENT_USER,
+        HIDE_DESKTOP_ICONS_KEY,
+        NAVIGATION_CLSID,
+    )?;
+    registry::delete_tree(
+        HKEY_CURRENT_USER,
+        &format!("Software\\Classes\\{}", navigation_key()),
+    )?;
+    // SAFETY: notifies Explorer that namespace entries changed.
+    unsafe {
+        windows_sys::Win32::UI::Shell::SHChangeNotify(
+            windows_sys::Win32::UI::Shell::SHCNE_ASSOCCHANGED as i32,
+            windows_sys::Win32::UI::Shell::SHCNF_IDLIST,
+            std::ptr::null(),
+            std::ptr::null(),
+        )
+    };
+    Ok(())
 }
 
 /// The user (by SID) whose key is `key`, among the users signed in: the service answers the
