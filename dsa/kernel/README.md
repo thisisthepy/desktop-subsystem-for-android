@@ -45,6 +45,19 @@ that detection into `setup_arch` and left the initcall without the check, so on 
 hypervisor it went on to Hyper-V hypercalls. On Apple's Virtualization framework the guest then
 stopped before it printed anything.
 
+One more patch changes code only the arm64 build compiles. `patches/efi-persistent-memory-not-ram.patch`
+keeps memory the UEFI memory map lists as persistent out of System RAM. Hyper-V's ARM64 firmware
+describes the memory the host shares with the guest (decoded pictures, graphics memory and its
+grants table) as write-back persistent memory right after the VM's RAM, and upstream arm64 counts
+write-back persistent memory as usable RAM. The kernel then put its first page tables in the
+shared memory and the boot ended with an SError in `paging_init`. With the patch the kernel
+still adds those ranges to memblock but marks them nomap, so it never allocates from them, maps
+them or lists them as System RAM, and the shared memory drivers `memremap()` them as before. x86
+already keeps persistent memory out of System RAM (`E820_TYPE_PMEM`). The guest's RAM is then
+exactly what the firmware lists as RAM, so the arm64 command line needs no `mem=` limit. A limit
+would not be exact anyway: `mem=` counts size from address 0, so every hole in the firmware's
+map moves the cut up into the shared memory.
+
 The host's direct-mapped mode (off by default) attaches the read-only disks as persistent
 memory: Hyper-V's virtual persistent memory, which the kernel finds through ACPI's NFIT, or
 virtio-pmem under KVM. erofs then maps their files with DAX instead of caching them.

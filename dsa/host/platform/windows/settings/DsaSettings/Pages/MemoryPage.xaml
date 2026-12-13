@@ -86,8 +86,13 @@
                     <TextBlock Text="{Binding HostTotal, Mode=OneWay}" Style="{StaticResource CardValueSubtitle}" />
                 </ui:CardControl>
                 <l:RowList ItemsSource="{Binding HostRows, Mode=OneWay}" ItemTemplate="{StaticResource MemoryRow}" />
-                <TextBlock Text="{l:Text MemoryHostNone.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HostNotRunning, Converter={StaticResource Visible}}" />
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text MemoryHostNone.Text}"
+                                Visibility="{Binding HostNotRunning, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text MemoryHostNone.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
 
                 <TextBlock Text="{l:Text MemoryGuestHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <ui:InfoBar Title="{l:Text MemoryGuestNoneBar.Title}" Message="{l:Text MemoryGuestNoneBar.Message}"

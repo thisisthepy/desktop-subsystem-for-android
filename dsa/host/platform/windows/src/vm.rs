@@ -109,24 +109,20 @@ impl GuestArch {
     }
 }
 
-/// The ARM64 kernel's view of its memory, for a VM HCS starts with `memory_mb` MiB.
+/// What the ARM64 kernel's command line adds for the firmware boot.
 ///
 /// HCS places the shared memory regions (decoded pictures, graphics memory and its grants
-/// table) right after the VM's RAM. On x86_64 the guest's memory map marks them reserved. The
-/// ARM64 guest's kernel took them for usable RAM: it allocated its first page tables at the top
-/// of them, and its first write to the grants table, which the guest may not write, ended the
-/// boot with an asynchronous SError in `paging_init` before the console was up.
+/// table) right after the VM's RAM, and the ARM64 firmware describes them as write-back
+/// persistent memory. The guest kernel keeps persistent memory out of its RAM (a patch in
+/// `dsa/kernel/patches`), as the x86_64 kernel does, so the command line needs no `mem=`
+/// limit: one could not be exact, because `mem=` counts size from address 0 and every hole in
+/// the firmware's map moves its cut up into the regions.
 ///
-/// `mem=` tells the kernel how much RAM it has, which is all of it: the kernel keeps the first
-/// `memory_mb` MiB of what the firmware described and leaves everything above, so the regions
-/// stay outside its RAM, as on x86_64 and as the guest's shared memory driver requires. Nothing
-/// is lost: ARM64's balloon driver has no memory hot-add, so the VM's RAM never grows past it.
-///
-/// `efi=debug` prints the firmware's memory map on the console at each boot. It is the only
-/// record of how the firmware describes the regions, which the console shows when a boot fails.
-pub fn arm64_ram_cmdline(memory_mb: u32) -> String {
-    format!("mem={memory_mb}M efi=debug")
-}
+/// `efi=debug` prints the firmware's memory map on the console at each boot, in release
+/// builds too. It is the only record of how the firmware describes the regions, which a failed
+/// ARM64 boot on new hardware is diagnosed from, and it costs a few dozen console lines and no
+/// memory.
+pub const ARM64_BOOT_CMDLINE: &str = "efi=debug";
 
 const PIPE_PREFIX: &str = r"\\.\pipe\";
 
@@ -738,7 +734,7 @@ impl AndroidVmConfig {
         ));
         if arch == GuestArch::Arm64 {
             cmdline.push(' ');
-            cmdline.push_str(&arm64_ram_cmdline(self.hcs_memory_mb()));
+            cmdline.push_str(ARM64_BOOT_CMDLINE);
         }
         if self.pstore_disk.is_some() {
             cmdline.push(' ');

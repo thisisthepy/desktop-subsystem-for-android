@@ -597,8 +597,13 @@
                         </StackPanel>
                     </ui:CardControl.Header>
                 </ui:CardControl>
-                <TextBlock Text="{l:Text AllowlistNone.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNoAllowlist, Converter={StaticResource Visible}}" />
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text AllowlistNone.Text}"
+                                Visibility="{Binding HasNoAllowlist, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text AllowlistNone.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
                 <l:RowList ItemsSource="{Binding AllowlistRows, Mode=OneWay}">
                     <l:RowList.ItemTemplate>
                         <DataTemplate>

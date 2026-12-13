@@ -29,8 +29,13 @@
                             IsOpen="{Binding HasMessage, Mode=OneWay}" Message="{Binding Message, Mode=OneWay}" />
 
                 <TextBlock Text="{l:Text BackgroundAppsHeader.Text}" Style="{StaticResource SectionHeader}" />
-                <TextBlock Text="{l:Text BackgroundNone.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNone, Converter={StaticResource Visible}}" />
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text BackgroundNone.Text}"
+                                Visibility="{Binding HasNone, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text BackgroundNone.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
                 <l:RowList ItemsSource="{Binding Apps, Mode=OneWay}">
                     <l:RowList.ItemTemplate>
                         <DataTemplate>

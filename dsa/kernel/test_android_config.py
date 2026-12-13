@@ -69,6 +69,20 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertEqual(sum(1 for line in body if line[:1] in " -"), old)
         self.assertEqual(sum(1 for line in body if line[:1] in " +"), new)
 
+    def test_fr27_arm64_keeps_efi_persistent_memory_out_of_system_ram(self):
+        # Hyper-V's ARM64 firmware lists the memory the host shares with the guest as
+        # write-back persistent memory right after RAM. Counted as RAM, it took the kernel's
+        # first page tables and the boot ended with an SError in paging_init.
+        patch = (PATCHES / "efi-persistent-memory-not-ram.patch").read_text()
+        self.assertIn("+++ b/drivers/firmware/efi/efi-init.c", patch)
+        self.assertIn("-\tcase EFI_PERSISTENT_MEMORY:\n", patch)
+        self.assertIn("+\tcase EFI_PERSISTENT_MEMORY:\n", patch)
+        self.assertIn("+\t\treturn false;\n", patch)
+        hunk = re.search(r"^@@ -\d+,(\d+) \+\d+,(\d+) @@.*\n((?:[ +-].*\n?)*)", patch, re.MULTILINE)
+        old, new, body = int(hunk.group(1)), int(hunk.group(2)), hunk.group(3).splitlines()
+        self.assertEqual(sum(1 for line in body if line[:1] in " -"), old)
+        self.assertEqual(sum(1 for line in body if line[:1] in " +"), new)
+
     def test_fr28_both_families_can_redirect_dns_queries_to_the_guests_stub(self):
         # dsa-channeld --dns-redirect fills a nat OUTPUT chain for IPv4 and IPv6 that sends
         # port 53 to the daemon's stub, which hands each query to the host's resolver.

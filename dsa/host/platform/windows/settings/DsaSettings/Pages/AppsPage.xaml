@@ -89,10 +89,20 @@
                     <TextBlock Grid.Column="1" Text="{Binding Count, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </Grid>
-                <TextBlock Text="{l:Text AppsNone.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNoApps, Converter={StaticResource Visible}}" />
-                <TextBlock Text="{l:Text AppsNoMatch.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNoMatches, Converter={StaticResource Visible}}" />
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text AppsNone.Text}"
+                                Visibility="{Binding HasNoApps, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text AppsNone.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text AppsNoMatch.Text}"
+                                Visibility="{Binding HasNoMatches, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text AppsNoMatch.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
                 <l:RowList x:Name="AppList" ItemsSource="{Binding Rows, Mode=OneWay}">
                     <l:RowList.ItemTemplate>
                         <DataTemplate>

@@ -381,9 +381,9 @@ fn fr27_an_arm64_boot_folder_stays_while_the_vm_runs() {
 
 #[test]
 fn fr27_an_arm64_kernel_keeps_to_its_ram_and_off_the_shared_memory() {
-    // HCS places the shared memory right after the VM's RAM. The ARM64 kernel took it for
-    // RAM and faulted writing its page tables into the grants table; told its RAM (the size
-    // HCS gives, rounded down to 2 MiB), it leaves everything above alone.
+    // HCS places the shared memory right after the VM's RAM, and the ARM64 firmware lists it
+    // as write-back persistent memory. The guest kernel keeps that out of its RAM itself, so
+    // the command line carries no limit that holes in the firmware's map could push into it.
     let mut shared = arm64_config();
     shared.graphics_region = dsa_host_windows::graphics_region::graphics_region(
         Some("S-1-5-21-1-2-3-1001"),
@@ -399,8 +399,10 @@ fn fr27_an_arm64_kernel_keeps_to_its_ram_and_off_the_shared_memory() {
         .as_str()
         .unwrap();
     let words: Vec<&str> = options.split_whitespace().collect();
-    let mem: Vec<&&str> = words.iter().filter(|w| w.starts_with("mem=")).collect();
-    assert_eq!(mem, [&"mem=4096M"], "{options}");
+    // The kernel keeps the firmware's persistent memory, which the regions are, out of its
+    // RAM, so no `mem=` limit is given: one counts size, not addresses, and every hole in the
+    // firmware's map would move its cut up into the regions.
+    assert!(!words.iter().any(|w| w.starts_with("mem=")), "{options}");
     // The firmware's memory map goes to the console, the record of how it described the
     // regions.
     assert!(words.contains(&"efi=debug"), "{options}");
