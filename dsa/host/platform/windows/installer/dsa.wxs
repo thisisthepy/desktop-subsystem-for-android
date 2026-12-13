@@ -236,6 +236,16 @@
             <?endif?>
             <Component Id="HostdExe" Guid="*">
                 <File Id="HostdExe" Source="$(SourceDir)\dsa-hostd.exe" KeyPath="yes" />
+                <!-- The program folder holds the service that runs as LocalSystem, so only
+                     SYSTEM and Administrators may change it: everyone else and the VMs read and
+                     run. The ACL is protected, so a folder chosen outside Program Files (such
+                     as D:\DSA, whose drive root lets any signed-in user change files) does not
+                     inherit write access from its parent. It sits on the service's component,
+                     which every installation has, so an upgrade or repair over an existing
+                     folder sets it again. -->
+                <CreateFolder>
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                </CreateFolder>
                 <ServiceInstall Id="DsaHost"
                                 Name="DsaHost"
                                 DisplayName="Desktop Subsystem for Android Service"
