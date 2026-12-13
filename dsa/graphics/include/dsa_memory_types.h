@@ -13,14 +13,22 @@
 // writes back at every point an app learns its work finished. An app's renderer learns that at
 // every frame, and each frame waited for the read back.
 //
-// So each type the host caches is reported twice:
+// So each host-visible type is reported twice:
 //
-// - as the host reports it, host visible and cached but not coherent. Its index is the host's,
+// - as the host reports it, host visible but not coherent. Its index is the host's,
 //   and it comes before its twin, so a driver that takes the first type that fits (ANGLE's
 //   upload staging, VMA with no preference for coherence) takes it. The device's writes come
 //   back only when the app invalidates, as Vulkan asks of a non-coherent type.
 // - as its coherent twin, after every type the host reports. The device's writes come back at
 //   every point the app learns its work finished, as coherence promises.
+//
+// A type the host does not cache gets a twin too, unless a type the host caches has every flag
+// it has: that type's twin then meets every request the uncached twin would, and comes first
+// for it as it did before (an integrated GPU's device-local host-visible cached type). A
+// discrete GPU's device-local host-visible memory (NVIDIA's and AMD's VRAM) has no cached
+// type above it, so its twin is the only type that is device local, host visible and
+// coherent. Unreal Engine on Android takes every device as unified and asks for exactly that;
+// without it the engine finds no memory type and stops.
 //
 // The host's types keep their indices, so an index or a type mask the host hands out unchanged
 // (a color buffer's memory type, an external memory's properties) still means the same type to
@@ -32,9 +40,11 @@
 // twins are in their sources' order, so they keep the sources' order among themselves.
 //
 // When the list has no room for every twin (a host that reports close to 32 types), no twin is
-// made and every cached type is reported coherent itself, as before: Vulkan's coherent type
-// comes first, the cheaper read back second. Adding coherence to every cached type keeps the
-// order too, which twins for only some of them would not.
+// made and every type that would have one is reported coherent itself: Vulkan's coherent type
+// comes first, the cheaper read back second. That keeps the order too. Whether a type gets
+// coherence depends on its flags alone, so two types with the same flags both get it; a type
+// that does not get it holds no coherence, so it is never a superset of one that does; and a
+// type that does is a superset of an earlier one only if its own flags already were.
 
 #pragma once
 
@@ -57,9 +67,12 @@ inline bool readBackAtCompletion(uint32_t guestFlags) {
 }
 
 // Whether the guest reads an allocation back the first time the app maps it: for a type the
-// host caches, so the copy, which was not kept in step before, holds what the device wrote.
+// host caches or the guest reports coherent, so the copy, which was not kept in step before,
+// holds what the device wrote. A coherent twin of a type the host does not cache needs it as
+// much as a cached one: its user never invalidates.
 inline bool readBackAtFirstMap(uint32_t guestFlags) {
-    return (guestFlags & kMemoryHostVisible) && (guestFlags & kMemoryHostCached);
+    return (guestFlags & kMemoryHostVisible) &&
+           ((guestFlags & kMemoryHostCached) || (guestFlags & kMemoryHostCoherent));
 }
 
 class MemoryTypeSplit {
@@ -73,14 +86,16 @@ class MemoryTypeSplit {
         const uint32_t hostCount = *count > kMaxMemoryTypes ? kMaxMemoryTypes : *count;
         hostCount_ = hostCount;
         twinCount_ = 0;
-        uint32_t cached = 0;
+        bool twinned[kMaxMemoryTypes] = {};
+        uint32_t twins = 0;
         for (uint32_t host = 0; host < hostCount; host++) {
-            if (needsCoherence(types[host].propertyFlags)) cached++;
+            twinned[host] = needsCoherence(types, hostCount, host);
+            if (twinned[host]) twins++;
         }
-        const bool room = hostCount + cached <= kMaxMemoryTypes;
+        const bool room = hostCount + twins <= kMaxMemoryTypes;
         for (uint32_t host = 0; host < hostCount; host++) {
             const uint32_t flags = types[host].propertyFlags;
-            if (!needsCoherence(flags)) continue;
+            if (!twinned[host]) continue;
             if (!room) {
                 types[host].propertyFlags = flags | kMemoryHostCoherent;
                 continue;
@@ -131,10 +146,22 @@ class MemoryTypeSplit {
     }
 
    private:
-    // A type the guest keeps in step both ways that the host does not report coherent.
-    static bool needsCoherence(uint32_t flags) {
-        return (flags & kMemoryHostVisible) && (flags & kMemoryHostCached) &&
-               !(flags & kMemoryHostCoherent);
+    // Whether host type `host` gets a coherent twin: a host-visible type the host does not
+    // report coherent, unless it is uncached and a cached type has every flag it has. Decided
+    // before any twin is added, from the host's flags alone.
+    template <typename MemoryType>
+    static bool needsCoherence(const MemoryType* types, uint32_t count, uint32_t host) {
+        const uint32_t flags = types[host].propertyFlags;
+        if (!(flags & kMemoryHostVisible) || (flags & kMemoryHostCoherent)) return false;
+        if (flags & kMemoryHostCached) return true;
+        for (uint32_t other = 0; other < count; other++) {
+            const uint32_t covering = types[other].propertyFlags;
+            if ((covering & kMemoryHostCached) && !(covering & kMemoryHostCoherent) &&
+                (covering & flags) == flags) {
+                return false;
+            }
+        }
+        return true;
     }
 
     uint32_t hostCount_ = 0;

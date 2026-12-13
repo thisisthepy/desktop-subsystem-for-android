@@ -15,6 +15,7 @@ uv run dsa/graphics/test_hardware_buffer_import.py
 uv run dsa/graphics/test_hardware_buffer_formats.py
 uv run dsa/graphics/test_coherent_memory_patch.py
 uv run dsa/graphics/test_noncoherent_memory_patch.py
+uv run dsa/graphics/test_coherent_twin_first_map_patch.py
 uv run dsa/graphics/test_mapped_memory_patch.py
 uv run dsa/graphics/test_readback_patch.py
 uv run dsa/graphics/test_memory_count_patch.py

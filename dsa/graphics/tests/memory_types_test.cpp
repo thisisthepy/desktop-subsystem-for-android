@@ -2,9 +2,9 @@
 // SPDX-License-Identifier: Apache-2.0
 //
 // The memory types the guest Vulkan driver reports without memory it shares with the host: each
-// type the host caches is reported as the host reports it (not coherent, read back when the app
+// host-visible type is reported as the host reports it (not coherent, read back when the app
 // invalidates) and as a coherent twin after the host's types (read back whenever the app learns
-// its work finished).
+// its work finished). An uncached type whose flags a cached type already has gets no twin.
 
 #include <cstdint>
 #include <cstdio>
@@ -112,17 +112,19 @@ void pr3_the_first_type_that_fits_a_host_visible_request_is_the_non_coherent_one
     discrete(types, &count);
     MemoryTypeSplit split;
     split.split(types, &count);
-    check(count == 5, test, "one twin, for the one cached type");
+    check(count == 6, test, "a twin for the cached type and for resizable BAR");
     check(types[4].propertyFlags == (kHV | kHC | kCoherent) && types[4].heapIndex == 1, test,
           "the twin is the cached type, coherent, in its heap");
+    check(types[5].propertyFlags == (kDeviceLocal | kHV | kCoherent) && types[5].heapIndex == 0,
+          test, "resizable BAR, which no cached type covers, has a coherent twin in its heap");
     check(types[1].propertyFlags == kHV && types[3].propertyFlags == (kDeviceLocal | kHV), test,
-          "an uncached type gets no twin and is as the host reported it");
+          "the host's types are as the host reported them");
     check(inVulkanOrder(types, count), test, "the list is in the order Vulkan asks");
     const uint32_t all = split.guestBits(0xF);
     check(firstFit(types, count, all, kHV | kHC) == 2, test,
           "cached staging takes the non-coherent type");
     check(firstFit(types, count, all, kHV | kCoherent) == 4, test,
-          "an app that needs coherence still finds it");
+          "an app that needs coherence still finds the cached twin first");
 }
 
 void pr3_twins_keep_their_sources_order_when_one_cached_type_is_a_subset_of_another() {
@@ -150,6 +152,7 @@ void pr3_a_twin_index_goes_to_the_host_as_its_sources() {
         check(split.hostIndex(i) == i, test, "a host type keeps its index");
     }
     check(split.hostIndex(4) == 2, test, "the twin allocates from its source");
+    check(split.hostIndex(5) == 3, test, "and so does the twin of an uncached type");
     check(split.hostIndex(7) == 7, test, "an index that names no type goes as it is");
 }
 
@@ -162,11 +165,13 @@ void pr3_every_mask_that_holds_a_cached_type_holds_its_twin() {
     split.split(types, &count);
     // A buffer's memoryTypeBits from the host.
     check(split.guestBits(0x6) == (0x6u | 0x10u), test, "the cached type brings its twin");
-    check(split.guestBits(0x9) == 0x9u, test, "a mask without it is as the host sent it");
+    check(split.guestBits(0x9) == (0x9u | 0x20u), test, "resizable BAR brings its twin");
+    check(split.guestBits(0x3) == 0x3u, test, "a mask with no twinned type is as the host sent it");
     check(split.guestBits(0) == 0, test, "an empty mask stays empty");
     // The other way, as a mask goes back to the host.
     check(split.hostBits(0x10) == 0x4u, test, "the twin is its source to the host");
-    check(split.hostBits(0x1F) == 0xFu, test, "every guest type is a host type to the host");
+    check(split.hostBits(0x20) == 0x8u, test, "so is the uncached type's twin");
+    check(split.hostBits(0x3F) == 0xFu, test, "every guest type is a host type to the host");
     check(split.hostBits(split.guestBits(0xF)) == 0xFu, test, "a mask goes there and back");
 }
 
@@ -249,6 +254,8 @@ void fr4_a_non_coherent_type_is_read_back_only_when_the_app_invalidates() {
     check(readBackAtFirstMap(kDeviceLocal | kHV | kHC), test,
           "its copy is read back once, at its first map, to start in step");
     check(!readBackAtFirstMap(kHV), test, "an uncached type starts as the app writes it");
+    check(!readBackAtFirstMap(kDeviceLocal | kHV), test,
+          "and so does uncached device-local memory reported as the host reports it");
 }
 
 void pr3_a_coherent_type_is_read_back_whenever_the_app_learns_its_work_finished() {
@@ -264,10 +271,94 @@ void pr3_a_coherent_type_is_read_back_whenever_the_app_learns_its_work_finished(
             atCompletion++;
             check(split.isTwin(i), test, "only the coherent twin is read back at completion");
             check(readBackAtFirstMap(types[i].propertyFlags), test,
-                  "and at its first map, as its source");
+                  "and at its first map, cached or not: its user never invalidates");
         }
     }
-    check(atCompletion == 1, test, "the twin is read back at completion");
+    check(atCompletion == 2, test, "both twins are read back at completion");
+}
+
+// The types NVIDIA's driver reports for a GeForce RTX 5070 Laptop GPU on Windows, after the host
+// took coherence off: 0x0, 0x1, 0x6, 0xe, 0x7 become 0x0, 0x1, 0x2, 0xa, 0x3.
+void rtx5070(MemoryType* types, uint32_t* count) {
+    types[0] = {0, 1};
+    types[1] = {kDeviceLocal, 0};
+    types[2] = {kHV, 1};
+    types[3] = {kHV | kHC, 1};
+    types[4] = {kDeviceLocal | kHV, 0};
+    *count = 5;
+}
+
+// The types Intel's driver reports for Intel(R) Graphics on Windows, after the host took
+// coherence off: 0x1, 0x7, 0xf become 0x1, 0x3, 0xb.
+void intelGraphics(MemoryType* types, uint32_t* count) {
+    types[0] = {kDeviceLocal, 0};
+    types[1] = {kDeviceLocal | kHV, 0};
+    types[2] = {kDeviceLocal | kHV | kHC, 0};
+    *count = 3;
+}
+
+void pr3_a_discrete_gpus_device_local_host_visible_memory_is_there_coherent() {
+    const char* test = __func__;
+    MemoryType types[kMaxMemoryTypes] = {};
+    uint32_t count = 0;
+    rtx5070(types, &count);
+    MemoryTypeSplit split;
+    split.split(types, &count);
+    check(count == 7, test, "a twin for the cached type and for VRAM");
+    check(types[5].propertyFlags == (kHV | kHC | kCoherent) && split.hostIndex(5) == 3, test,
+          "the cached type's twin is as before");
+    check(types[6].propertyFlags == (kDeviceLocal | kHV | kCoherent) && types[6].heapIndex == 0,
+          test, "VRAM's twin is device local, host visible and coherent, in VRAM's heap");
+    check(split.hostIndex(6) == 4, test, "it allocates from the host's VRAM type");
+    check(inVulkanOrder(types, count), test, "the list is in the order Vulkan asks");
+    const uint32_t all = split.guestBits(0x1F);
+    // Unreal Engine 5.6 on Android asks for exactly this for every pooled buffer.
+    check(firstFit(types, count, all, kDeviceLocal | kHV | kCoherent) == 6, test,
+          "a request for device-local host-visible coherent memory finds it");
+    check(firstFit(types, count, all, kHV | kCoherent) == 5, test,
+          "a request for host-visible coherent memory takes the cached twin, as before");
+    check(firstFit(types, count, all, kDeviceLocal | kHV) == 4, test,
+          "a request that does not ask for coherence takes VRAM as the host reports it");
+    check(readBackAtCompletion(types[6].propertyFlags) && readBackAtFirstMap(types[6].propertyFlags),
+          test, "VRAM's twin is read back at completion and at its first map");
+    check(!readBackAtCompletion(types[4].propertyFlags), test,
+          "VRAM as the host reports it is read back only when the app invalidates");
+}
+
+void pr3_an_integrated_gpu_keeps_the_list_and_the_choice_it_had() {
+    const char* test = __func__;
+    MemoryType types[kMaxMemoryTypes] = {};
+    uint32_t count = 0;
+    intelGraphics(types, &count);
+    MemoryTypeSplit split;
+    split.split(types, &count);
+    check(count == 4, test, "the uncached type has a cached type above it, so only one twin");
+    check(types[3].propertyFlags == (kDeviceLocal | kHV | kHC | kCoherent) &&
+              split.hostIndex(3) == 2,
+          test, "the twin is the cached type, coherent, as before");
+    check(inVulkanOrder(types, count), test, "the list is in the order Vulkan asks");
+    check(firstFit(types, count, split.guestBits(0x7), kDeviceLocal | kHV | kCoherent) == 3, test,
+          "a request for device-local host-visible coherent memory takes the cached twin");
+}
+
+void pr3_without_room_every_type_that_would_have_a_twin_is_coherent_itself_in_order() {
+    const char* test = __func__;
+    MemoryType types[kMaxMemoryTypes] = {};
+    uint32_t count = kMaxMemoryTypes - 1;
+    for (uint32_t i = 0; i < count; i++) types[i] = {0, 1};
+    rtx5070(types + count - 5, &count);
+    count = kMaxMemoryTypes - 1;
+    MemoryTypeSplit split;
+    split.split(types, &count);
+    const uint32_t base = kMaxMemoryTypes - 6;
+    check(count == kMaxMemoryTypes - 1, test, "no twin without room for both");
+    check(types[base + 2].propertyFlags == kHV, test,
+          "the uncached type a cached one covers stays as the host reported it");
+    check(types[base + 3].propertyFlags == (kHV | kHC | kCoherent), test,
+          "the cached type is coherent where it is");
+    check(types[base + 4].propertyFlags == (kDeviceLocal | kHV | kCoherent), test,
+          "and so is VRAM");
+    check(inVulkanOrder(types, count), test, "the list is in the order Vulkan asks");
 }
 
 }  // namespace
@@ -284,6 +375,9 @@ int main() {
     pr3_the_same_host_list_gives_the_same_guest_list_every_time();
     fr4_a_non_coherent_type_is_read_back_only_when_the_app_invalidates();
     pr3_a_coherent_type_is_read_back_whenever_the_app_learns_its_work_finished();
+    pr3_a_discrete_gpus_device_local_host_visible_memory_is_there_coherent();
+    pr3_an_integrated_gpu_keeps_the_list_and_the_choice_it_had();
+    pr3_without_room_every_type_that_would_have_a_twin_is_coherent_itself_in_order();
     if (failures != 0) {
         std::fprintf(stderr, "%d failed\n", failures);
         return EXIT_FAILURE;

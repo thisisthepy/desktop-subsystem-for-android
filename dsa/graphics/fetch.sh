@@ -81,7 +81,9 @@ fi
 # window buffer's host ColorBuffer is closed when the last image made on it is destroyed,
 # a read back asks in pieces and takes only what the device changed, keeping what the
 # app wrote, and that coherent memory is then reported twice: as the host reports it, read
-# back only when the app invalidates, before a coherent twin read back at completion. A
+# back only when the app invalidates, before a coherent twin read back at completion (every
+# host-visible type has one unless a cached type covers it, and a twin is read back at its
+# first map too, cached or not). A
 # flush then compares only the pages the kernel saw the app write (dsa_dirty_pages.h). A
 # command recorded into no command buffer (VK_NULL_HANDLE) is dropped and logged once rather
 # than followed to address 0, and a failed vkAllocateCommandBuffers leaves no handle behind.
