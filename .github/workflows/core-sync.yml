@@ -1,0 +1,103 @@
+# Carries the shared core (dsx/) and AGENTS.md to the other repository.
+#
+# DSA (desktop-subsystem-for-android) and DSX (desktop-subsystem-for-everything) keep dsx/
+# and AGENTS.md identical ("Repositories" 5 in AGENTS.md). When a change to them reaches
+# develop here, this workflow replays those commits on the peer's develop and opens a pull
+# request there. The same file runs in both repositories.
+#
+# It needs the CORE_SYNC_TOKEN secret: a token that can push branches to and open pull
+# requests in both repositories. Without it the job stops and says so.
+name: Core sync
+
+on:
+  # develop on purpose: this carries what landed, like Release sync.
+  push:
+    branches: [develop]
+    paths: ['dsx/**', 'AGENTS.md']
+  workflow_dispatch:
+    inputs:
+      before:
+        description: First commit to leave out (empty means the parent of the tip)
+        required: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: core-sync
+  cancel-in-progress: false
+
+jobs:
+  sync:
+    name: Open the sync pull request in the other repository
+    if: >-
+      github.repository == 'thisisthepy/desktop-subsystem-for-android' ||
+      github.repository == 'thisisthepy/desktop-subsystem-for-everything'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Pick the peer
+        id: peer
+        run: |
+          if [[ "$GITHUB_REPOSITORY" == thisisthepy/desktop-subsystem-for-android ]]; then
+            echo "self=dsa" >> "$GITHUB_OUTPUT"
+            echo "repo=thisisthepy/desktop-subsystem-for-everything" >> "$GITHUB_OUTPUT"
+          else
+            echo "self=dsx" >> "$GITHUB_OUTPUT"
+            echo "repo=thisisthepy/desktop-subsystem-for-android" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Clone the peer
+        env:
+          TOKEN: ${{ secrets.CORE_SYNC_TOKEN }}
+          PEER: ${{ steps.peer.outputs.repo }}
+        run: |
+          if [[ -z "$TOKEN" ]]; then
+            echo "::error::CORE_SYNC_TOKEN is not set, so the other repository cannot be updated."
+            exit 1
+          fi
+          git clone -q --branch develop "https://x-access-token:${TOKEN}@github.com/${PEER}.git" "$RUNNER_TEMP/peer"
+          git -C "$RUNNER_TEMP/peer" config user.name "github-actions[bot]"
+          git -C "$RUNNER_TEMP/peer" config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+      - name: Replay the core commits
+        id: replay
+        env:
+          BEFORE: ${{ github.event.before || inputs.before }}
+          SELF: ${{ steps.peer.outputs.self }}
+        run: |
+          set +e
+          branch="$(./.github/scripts/core-sync/core-sync.sh "$BEFORE" "$GITHUB_SHA" "$RUNNER_TEMP/peer" "$SELF" 2>"$RUNNER_TEMP/failed.txt")"
+          status=$?
+          set -e
+          echo "branch=$branch" >> "$GITHUB_OUTPUT"
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          cat "$RUNNER_TEMP/failed.txt"
+          if (( status != 0 && status != 2 )); then exit "$status"; fi
+
+      - name: Open the pull request
+        if: steps.replay.outputs.branch != ''
+        env:
+          GH_TOKEN: ${{ secrets.CORE_SYNC_TOKEN }}
+          PEER: ${{ steps.peer.outputs.repo }}
+          BRANCH: ${{ steps.replay.outputs.branch }}
+          SELF: ${{ steps.peer.outputs.self }}
+        run: |
+          git -C "$RUNNER_TEMP/peer" push -q origin "$BRANCH"
+          body="Commits that changed the shared core or AGENTS.md in ${GITHUB_REPOSITORY}, up to ${GITHUB_SHA}. Each keeps its author and carries a Core-Sync-From trailer, so it is not sent back."
+          if [[ -s "$RUNNER_TEMP/failed.txt" ]]; then
+            body="$body"$'\n\n'"These did not apply and need to be carried by hand:"$'\n'"$(cat "$RUNNER_TEMP/failed.txt")"
+          fi
+          gh pr create --repo "$PEER" --base develop --head "$BRANCH" \
+            --title "Chore: Sync the shared core from ${SELF^^}" --body "$body"
+
+      - name: Report commits that did not apply
+        if: steps.replay.outputs.status == '2'
+        run: |
+          echo "::error::Some core commits did not apply on the other repository."
+          cat "$RUNNER_TEMP/failed.txt"
+          exit 1
