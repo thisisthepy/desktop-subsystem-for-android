@@ -62,9 +62,7 @@ pub fn attributes(purpose: KeyPurpose) -> [(&'static str, &'static str); 2] {
 
 /// The purpose whose [`KeyPurpose::name`] is `name`.
 pub fn purpose_named(name: &str) -> Option<KeyPurpose> {
-    [KeyPurpose::Backup, KeyPurpose::KeyMintRoot]
-        .into_iter()
-        .find(|purpose| purpose.name() == name)
+    KeyPurpose::named(name)
 }
 
 /// A secret as the Secret Service passes it: `(oayays)`.

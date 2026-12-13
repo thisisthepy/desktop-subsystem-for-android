@@ -90,8 +90,17 @@ pub fn serve(
     let sealers = HardwareOrStore::new(
         enclave,
         Box::new(crate::secure_enclave::usable),
-        Arc::new(StoredSealer::new("keychain", KEYCHAIN, keychain)),
+        Arc::new(StoredSealer::new(
+            "keychain",
+            KEYCHAIN,
+            Arc::clone(&keychain),
+        )),
     );
+    // The account's sign-in is Android's lock; its credential is kept in the login keychain.
+    session.serve_host_lock(Arc::new(dsa_host_core::host_lock::HostLock::new(
+        Arc::new(crate::host_lock::MacSignIn),
+        Arc::clone(&keychain),
+    )));
     session.set_keymint_keys(Arc::new(SealedKeys::new(
         keys_dir(settings_dir),
         Arc::new(sealers),

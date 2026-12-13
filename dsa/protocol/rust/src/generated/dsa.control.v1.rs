@@ -4550,6 +4550,77 @@ pub struct KeyMintRootKey {
     #[prost(string, tag = "2")]
     pub message: ::prost::alloc::string::String,
 }
+/// Guest to host, from the agent each time it connects: how Android's lock is to be set for
+/// this boot. The host's sign-in is Android's lock: Android shows no lock screen of its own.
+/// Answered with HostLock.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HostLockRequest {
+    /// Pairs the request with its HostLock; unique while the agent runs.
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+}
+/// Host to guest, to the agent: whether the host account has a sign-in lock (a password, a PIN,
+/// Windows Hello, Touch ID), and the credential Android's lock is set with. With a lock, the
+/// agent sets the credential where Android has none and unlocks the user's credential
+/// encrypted storage with it at boot; without one, it removes the lock it set. Only the agent
+/// knows the credential: the host keeps it in the user's credential store.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HostLock {
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+    /// True when the host account has a sign-in lock, so Android is a secured device.
+    #[prost(bool, tag = "2")]
+    pub secured: bool,
+    /// 32 random bytes; empty when the host cannot give it, with the reason in message.
+    #[prost(bytes = "vec", tag = "3")]
+    pub credential: ::prost::alloc::vec::Vec<u8>,
+    #[prost(string, tag = "4")]
+    pub message: ::prost::alloc::string::String,
+}
+/// Guest to host, from the agent: an app asked Android to confirm the user is there. The host
+/// asks the account's owner through its own authenticator (Windows Hello, Touch ID or the
+/// login password, polkit), the same owner check root requests use, and answers with
+/// UserAuthResult.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UserAuthRequest {
+    /// Pairs the request with its UserAuthResult; unique while the agent runs.
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+    /// The app that asked, from Android's own record of the call.
+    #[prost(string, tag = "2")]
+    pub package: ::prost::alloc::string::String,
+    #[prost(uint32, tag = "3")]
+    pub uid: u32,
+    /// The title and the description the app gave its prompt; empty when it gave none.
+    #[prost(string, tag = "4")]
+    pub title: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub description: ::prost::alloc::string::String,
+    #[prost(enumeration = "UserAuthKind", tag = "6")]
+    pub kind: i32,
+}
+/// Host to guest, to the agent: whether the account's owner confirmed it is them.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct UserAuthResult {
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+    #[prost(bool, tag = "2")]
+    pub approved: bool,
+    /// Why not, in words a person can act on; empty when approved.
+    #[prost(string, tag = "3")]
+    pub reason: ::prost::alloc::string::String,
+}
+/// Host to guest, to the fingerprint HAL (every listener hears it, only the HAL acts on it): the
+/// account's owner confirmed it is them for a UserAuthRequest of kind BIOMETRIC, so the guest's
+/// fingerprint sensor reports its one enrolled finger as touched. The HAL answers the
+/// authentication it is running, signing the token with KeyMint's shared HMAC key; with none
+/// running it does nothing. Only the host sends it: the daemon never passes a guest's copy on.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct FingerprintTouch {
+    /// The UserAuthRequest it answers.
+    #[prost(uint64, tag = "1")]
+    pub request_id: u64,
+}
 /// Guest to host, on the DNS port, from the control daemon after the handshake: one DNS query
 /// that a program in the guest made, as a whole DNS message (RFC 1035) with one question. The
 /// host answers it with its operating system's resolver, so the host's hosts file, its name
@@ -4778,7 +4849,7 @@ pub struct SpellingResult {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 407, 416, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 291, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 407, 416, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 291, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -5300,6 +5371,16 @@ pub mod envelope {
         DevicePortListening(super::DevicePortListening),
         #[prost(message, tag = "836")]
         PowerOff(super::PowerOff),
+        #[prost(message, tag = "900")]
+        HostLockRequest(super::HostLockRequest),
+        #[prost(message, tag = "901")]
+        HostLock(super::HostLock),
+        #[prost(message, tag = "902")]
+        UserAuthRequest(super::UserAuthRequest),
+        #[prost(message, tag = "903")]
+        UserAuthResult(super::UserAuthResult),
+        #[prost(message, tag = "904")]
+        FingerprintTouch(super::FingerprintTouch),
     }
 }
 /// The protocol version. CURRENT goes up when the meaning of existing messages changes.
@@ -7238,6 +7319,39 @@ impl PasskeyStatus {
             "PASSKEY_STATUS_UNAVAILABLE" => Some(Self::Unavailable),
             "PASSKEY_STATUS_ERROR" => Some(Self::Error),
             "PASSKEY_STATUS_NOT_ALLOWED" => Some(Self::NotAllowed),
+            _ => None,
+        }
+    }
+}
+/// What an app asked Android to confirm.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum UserAuthKind {
+    Unspecified = 0,
+    /// The device credential (BiometricPrompt with DEVICE_CREDENTIAL, KeyguardManager's confirm
+    /// credential).
+    Credential = 1,
+    /// A biometric (fingerprint, face).
+    Biometric = 2,
+}
+impl UserAuthKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "USER_AUTH_KIND_UNSPECIFIED",
+            Self::Credential => "USER_AUTH_KIND_CREDENTIAL",
+            Self::Biometric => "USER_AUTH_KIND_BIOMETRIC",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "USER_AUTH_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "USER_AUTH_KIND_CREDENTIAL" => Some(Self::Credential),
+            "USER_AUTH_KIND_BIOMETRIC" => Some(Self::Biometric),
             _ => None,
         }
     }

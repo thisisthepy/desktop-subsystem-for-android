@@ -31,6 +31,7 @@ DSA Settings'in **General** (genel) sayfası aynı durumu gösterir.
 | Bir uygulama yanlış boyutta açılıyor | `dsa app-window <package> reset` |
 | Bir görüntü güncellemesinden sonra Android önyükleme yapmıyor | Hiçbir şey. DSA kendi başına bir önceki görüntüye döner ve `dsa status` bunu bildirir |
 | Android'in ağı yok | DSA Settings'in **Network** sayfasını açın veya `dsa network` komutunu çalıştırın. Modu, adresi, DNS sunucularını ve varsa sorunu gösterir |
+| Android içinde ekran kilidi ayarlandıktan sonra Android yeniden başladığında yalnızca birkaç uygulama görünüyor | Artık PC'de oturum açmak Android'in kilididir ve daha önce Android içinde ayarlanan kilit kilitli kalır. Android'in verilerini sıfırlayın (aşağıda) veya DSA'yı yeniden yükleyin |
 | Android bozuk ve başka hiçbir şey işe yaramıyor | Android'in verilerini sıfırlayın (aşağıda) |
 
 ### Android'in verilerini sıfırlama

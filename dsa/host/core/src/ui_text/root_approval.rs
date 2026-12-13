@@ -150,6 +150,9 @@ pub struct AskedWords {
     pub command: String,
     pub language: UiLanguage,
     pub seconds: u64,
+    /// The owner check confirms the user for an Android app's own prompt, not a root
+    /// request, so its sentence is [`OwnerWords::confirm`].
+    pub confirm: bool,
 }
 
 impl AskedWords {
@@ -162,6 +165,7 @@ impl AskedWords {
             command: request.command_text_in(language),
             language,
             seconds: 0,
+            confirm: request.purpose == crate::root_approval::Purpose::ConfirmUser,
         }
     }
 
@@ -184,16 +188,23 @@ pub struct OwnerWords {
     pub mode: &'static str,
     /// What the switch asks for, on a line of its own.
     pub mode_command: &'static str,
+    /// The owner check's sentence when an Android app asked Android to confirm the user is
+    /// there: `{who}` is the app, `{command}` what its prompt says.
+    pub confirm: &'static str,
+    /// What such a prompt says when the app gave it no title.
+    pub confirm_default: &'static str,
 }
 
 /// The owner check's words in `language`.
 pub fn owner_words(language: UiLanguage) -> OwnerWords {
-    let [check, mode, mode_command] = match language {
+    let [check, mode, mode_command, confirm, confirm_default] = match language {
         UiLanguage::English => [
             "Confirm it is you. {who} wants to run this as root in Android: {command}",
             "Desktop Subsystem for Android wants this account's root requests to ask only the \
              account's owner to confirm it is them, without an administrator.",
             "owner-only approval of root requests",
+            "Confirm it is you. {who} asks Android to confirm it is you: {command}",
+            "Use your screen lock",
         ],
         UiLanguage::Korean => [
             "본인인지 확인합니다. {who}에서 다음을 Android의 루트 권한으로 실행하려고 \
@@ -201,6 +212,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android에서 이 계정의 루트 권한 요청을 관리자 대신 계정 \
              주인의 본인 확인만으로 승인하려고 합니다.",
             "루트 권한 요청을 본인 확인만으로 승인",
+            "본인인지 확인합니다. {who}에서 Android에 본인 확인을 요청했습니다: {command}",
+            "화면 잠금 사용",
         ],
         UiLanguage::Japanese => [
             "本人であることを確認してください。{who} が Android で次のコマンドを root として\
@@ -208,24 +221,32 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android が、このアカウントの root 要求を管理者ではなく\
              アカウントの所有者の本人確認だけで承認しようとしています。",
             "root 要求を本人確認だけで承認",
+            "本人であることを確認してください。{who} が Android に本人確認を求めています: {command}",
+            "画面ロックを使用",
         ],
         UiLanguage::ChineseSimplified => [
             "请验证是你本人。{who} 想要在 Android 中以 root 身份运行以下内容：{command}",
             "Desktop Subsystem for Android 想要让此帐户的 root 请求只需帐户所有者验证身份，\
              而不再需要管理员批准。",
             "仅凭本人验证批准 root 请求",
+            "请验证是你本人。{who} 请求 Android 验证你的身份：{command}",
+            "使用屏幕锁定",
         ],
         UiLanguage::ChineseTraditional => [
             "請驗證是您本人。{who} 想要在 Android 中以 root 身分執行以下內容：{command}",
             "Desktop Subsystem for Android 想要讓此帳戶的 root 要求只需帳戶擁有者驗證身分，\
              而不再需要系統管理員核准。",
             "僅憑本人驗證核准 root 要求",
+            "請驗證是您本人。{who} 要求 Android 驗證您的身分：{command}",
+            "使用螢幕鎖定",
         ],
         UiLanguage::Spanish => [
             "Confirme que es usted. {who} quiere ejecutar esto como root en Android: {command}",
             "Desktop Subsystem for Android quiere que las solicitudes de root de esta cuenta \
              solo pidan a su propietario que confirme su identidad, sin un administrador.",
             "aprobar las solicitudes de root solo con la verificación del propietario",
+            "Confirme que es usted. {who} pide a Android que confirme su identidad: {command}",
+            "Usar el bloqueo de pantalla",
         ],
         UiLanguage::French => [
             "Confirmez qu'il s'agit bien de vous. {who} souhaite exécuter ceci en tant que root \
@@ -234,6 +255,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
              demandent seulement à son propriétaire de confirmer son identité, sans \
              administrateur.",
             "approuver les demandes root par la seule vérification du propriétaire",
+            "Confirmez qu'il s'agit bien de vous. {who} demande à Android de confirmer votre identité\u{a0}: {command}",
+            "Utiliser le verrouillage de l'écran",
         ],
         UiLanguage::German => [
             "Bestätigen Sie, dass Sie es sind. {who} möchte dies in Android als root ausführen: \
@@ -242,12 +265,16 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
              den Besitzer des Kontos bitten, seine Identität zu bestätigen, statt einen \
              Administrator.",
             "root-Anfragen nur mit der Identitätsbestätigung des Besitzers genehmigen",
+            "Bestätigen Sie, dass Sie es sind. {who} bittet Android, Ihre Identität zu bestätigen: {command}",
+            "Displaysperre verwenden",
         ],
         UiLanguage::PortugueseBrazil => [
             "Confirme que é você. {who} quer executar isto como root no Android: {command}",
             "Desktop Subsystem for Android quer que as solicitações de root desta conta peçam \
              apenas ao proprietário da conta que confirme sua identidade, sem um administrador.",
             "aprovar solicitações de root apenas com a verificação do proprietário",
+            "Confirme que é você. {who} pede ao Android que confirme sua identidade: {command}",
+            "Usar o bloqueio de tela",
         ],
         UiLanguage::Russian => [
             "Подтвердите, что это вы. {who} хочет выполнить это в Android от имени root: \
@@ -255,6 +282,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android хочет, чтобы запросы root этой учётной записи \
              требовали только подтверждения личности её владельца, без администратора.",
             "одобрение запросов root только подтверждением личности владельца",
+            "Подтвердите, что это вы. {who} просит Android подтвердить вашу личность: {command}",
+            "Использовать блокировку экрана",
         ],
         UiLanguage::Italian => [
             "Conferma che sei tu. {who} vuole eseguire questo come root in Android: {command}",
@@ -262,6 +291,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
              chiedano solo al proprietario dell'account di confermare la propria identità, \
              senza un amministratore.",
             "approvare le richieste root solo con la verifica del proprietario",
+            "Conferma che sei tu. {who} chiede ad Android di confermare la tua identità: {command}",
+            "Usa il blocco schermo",
         ],
         UiLanguage::Vietnamese => [
             "Xác minh đó là bạn. {who} muốn chạy nội dung sau với quyền root trong Android: \
@@ -269,6 +300,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android muốn các yêu cầu root của tài khoản này chỉ cần chủ \
              tài khoản xác minh danh tính, không cần quản trị viên.",
             "phê duyệt yêu cầu root chỉ bằng xác minh của chủ tài khoản",
+            "Xác minh đó là bạn. {who} yêu cầu Android xác minh danh tính của bạn: {command}",
+            "Dùng phương thức khóa màn hình",
         ],
         UiLanguage::Indonesian => [
             "Konfirmasi bahwa ini Anda. {who} ingin menjalankan ini sebagai root di Android: \
@@ -276,6 +309,8 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android ingin permintaan root akun ini hanya meminta pemilik \
              akun mengonfirmasi identitasnya, tanpa administrator.",
             "menyetujui permintaan root hanya dengan verifikasi pemilik",
+            "Konfirmasi bahwa ini Anda. {who} meminta Android mengonfirmasi identitas Anda: {command}",
+            "Gunakan kunci layar",
         ],
         UiLanguage::Turkish => [
             "Siz olduğunuzu doğrulayın. {who}, Android'de şunu root olarak çalıştırmak \
@@ -283,12 +318,16 @@ pub fn owner_words(language: UiLanguage) -> OwnerWords {
             "Desktop Subsystem for Android, bu hesabın root isteklerinin yönetici yerine \
              yalnızca hesap sahibinden kimliğini doğrulamasını istemesini istiyor.",
             "root isteklerini yalnızca hesap sahibinin doğrulamasıyla onaylama",
+            "Siz olduğunuzu doğrulayın. {who}, Android'den kimliğinizi doğrulamasını istiyor: {command}",
+            "Ekran kilidini kullan",
         ],
     };
     OwnerWords {
         check,
         mode,
         mode_command,
+        confirm,
+        confirm_default,
     }
 }
 
@@ -299,8 +338,13 @@ pub fn owner_check_text_for(words: &AskedWords) -> String {
         "" => request_words(words.language).unnamed,
         label => label,
     };
+    let owner = owner_words(words.language);
     let mut text = fill(
-        owner_words(words.language).check,
+        if words.confirm {
+            owner.confirm
+        } else {
+            owner.check
+        },
         &[("who", label), ("command", &words.command)],
     );
     if let Some(limit) = time_limit_text(words.seconds, words.language) {

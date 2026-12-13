@@ -122,10 +122,20 @@ pub const LANGUAGE_ARGUMENT: &str = "--root-language";
 /// says in its text.
 pub const TIME_ARGUMENT: &str = "--root-time";
 
+/// Says the owner check confirms the user for an Android app's own prompt (a device credential
+/// or a biometric), not a root request, so its dialog says so.
+pub const CONFIRM_ARGUMENT: &str = "--root-confirm-user";
+
 /// The argument the service starts the window program with in the user's session to learn
 /// whether a screen reader runs there. It answers with [`exit::SCREEN_READER_RUNNING`] or
 /// [`exit::NO_SCREEN_READER`] and shows nothing.
 pub const SCREEN_READER_ARGUMENT: &str = "--screen-reader-query";
+
+/// The argument the service starts the window program with in the user's session to learn
+/// whether Windows Hello or a PIN is enrolled for that user. Windows answers only for the
+/// signed-in user, and the service runs as LocalSystem. The program answers with
+/// [`exit::HELLO_ENROLLED`] or [`exit::NO_HELLO`] and shows nothing.
+pub const HELLO_ENROLLED_ARGUMENT: &str = "--hello-enrolled-query";
 
 /// The folder, among the apps' own, of the program the developer shell (`adb shell`) asks
 /// under. It is not an Android package's, so no app's program is ever replaced by it.
@@ -217,6 +227,24 @@ pub mod exit {
     /// Asked with [`super::OWNER_ARGUMENT`]: neither Windows Hello nor the credential prompt
     /// could be shown.
     pub const OWNER_CHECK_UNAVAILABLE: u32 = 9;
+    /// Asked with [`super::HELLO_ENROLLED_ARGUMENT`]: Windows Hello or a PIN is enrolled.
+    pub const HELLO_ENROLLED: u32 = 10;
+    /// Asked with [`super::HELLO_ENROLLED_ARGUMENT`]: neither is enrolled.
+    pub const NO_HELLO: u32 = 11;
+}
+
+/// What the window program's exit `code`, asked with [`HELLO_ENROLLED_ARGUMENT`], says:
+/// whether Windows Hello or a PIN is enrolled, or why that is not known. Any code other than
+/// the two answers (the program failed, or is older than the question) is not an answer, so
+/// the caller never takes it for "no lock".
+pub fn hello_enrolled_of_exit(code: u32) -> Result<bool, String> {
+    match code {
+        exit::HELLO_ENROLLED => Ok(true),
+        exit::NO_HELLO => Ok(false),
+        other => Err(format!(
+            "the Windows Hello check ended with code {other} instead of an answer"
+        )),
+    }
 }
 
 /// Whether the window program's exit `code`, asked with [`SCREEN_READER_ARGUMENT`], says a
@@ -278,7 +306,7 @@ pub fn owner_arguments(pipe: &str, words: &AskedWords) -> String {
 }
 
 fn arguments_with(mode: &str, pipe: &str, words: &AskedWords) -> String {
-    format!(
+    let mut arguments = format!(
         "{mode} {pipe} {LABEL_ARGUMENT} {} {DETAIL_ARGUMENT} {} \
          {COMMAND_ARGUMENT} {} {LANGUAGE_ARGUMENT} {} {TIME_ARGUMENT} {}",
         argument_hex(&words.label),
@@ -286,7 +314,12 @@ fn arguments_with(mode: &str, pipe: &str, words: &AskedWords) -> String {
         argument_hex(&words.command),
         words.language.tag(),
         words.seconds,
-    )
+    );
+    if words.confirm {
+        arguments.push(' ');
+        arguments.push_str(CONFIRM_ARGUMENT);
+    }
+    arguments
 }
 
 /// `text` hex-encoded for the command line; `-` for nothing, so every flag keeps a value.
@@ -312,6 +345,9 @@ pub enum HelperMode {
     Invalid,
     /// Asked whether a screen reader runs in this session: answer with the exit code.
     ScreenReader,
+    /// Asked whether Windows Hello or a PIN is enrolled for this user: answer with the exit
+    /// code.
+    HelloEnrolled,
 }
 
 /// What `args` ask of the window program, when they ask for an approval.
@@ -331,6 +367,9 @@ pub fn helper_mode(args: &[String]) -> Option<HelperMode> {
     if args.iter().any(|arg| arg == SCREEN_READER_ARGUMENT) {
         return Some(HelperMode::ScreenReader);
     }
+    if args.iter().any(|arg| arg == HELLO_ENROLLED_ARGUMENT) {
+        return Some(HelperMode::HelloEnrolled);
+    }
     if args.iter().any(|arg| arg == APPROVED_ARGUMENT) {
         return Some(match value(APPROVED_ARGUMENT) {
             Some(pipe) if is_pipe_name(&pipe) => HelperMode::Deliver { pipe },
@@ -347,6 +386,7 @@ pub fn helper_mode(args: &[String]) -> Option<HelperMode> {
         seconds: value(TIME_ARGUMENT)
             .and_then(|seconds| seconds.parse().ok())
             .unwrap_or(0),
+        confirm: args.iter().any(|arg| arg == CONFIRM_ARGUMENT),
     };
     if args.iter().any(|arg| arg == OWNER_ARGUMENT) {
         return Some(match value(OWNER_ARGUMENT) {
@@ -634,7 +674,9 @@ pub fn owner_pipe_sddl(sid: &str) -> String {
 }
 
 #[cfg(windows)]
-pub use self::os::{run_helper, screen_reader_running, UacPrompt, WindowsOwnerKeys};
+pub use self::os::{
+    hello_enrolled, run_helper, screen_reader_running, UacPrompt, WindowsOwnerKeys,
+};
 
 #[cfg(windows)]
 mod os {
@@ -652,10 +694,11 @@ mod os {
     };
 
     use super::{
-        admin_approval_with, approval_arguments, elevates_without_dialog, exit, helper_mode,
-        owner_arguments, owner_pipe_sddl, pipe_name, prompt_program, screen_reader_of_exit, uac_on,
-        wait_for_delivery, wait_for_owner_proof, AskedWords, HelperMode, PromptProcess,
-        APPROVAL_PIPE_SDDL, APPROVED_ARGUMENT, NO_DIALOG, RECEIVED, SCREEN_READER_ARGUMENT,
+        admin_approval_with, approval_arguments, elevates_without_dialog, exit,
+        hello_enrolled_of_exit, helper_mode, owner_arguments, owner_pipe_sddl, pipe_name,
+        prompt_program, screen_reader_of_exit, uac_on, wait_for_delivery, wait_for_owner_proof,
+        AskedWords, HelperMode, PromptProcess, APPROVAL_PIPE_SDDL, APPROVED_ARGUMENT,
+        HELLO_ENROLLED_ARGUMENT, NO_DIALOG, RECEIVED, SCREEN_READER_ARGUMENT,
     };
     use crate::pipe::{token_user_sid, wide, NamedPipeConnector, NamedPipeListener, OwnedHandle};
     use crate::stop_event::CloseOnSignal;
@@ -664,10 +707,11 @@ mod os {
     /// How long the elevated copy tries to reach the service.
     const DELIVER_WAIT: Duration = Duration::from_secs(5);
 
-    /// How long the service waits for the window program to say whether a screen reader runs.
+    /// How long the service waits for the window program to answer a question about the
+    /// user's session (whether a screen reader runs, whether Windows Hello is enrolled).
     /// Starting a small program takes well under a second; one that hangs past this is ended,
-    /// and the prompt opens with its default time rather than not at all.
-    const SCREEN_READER_WAIT: Duration = Duration::from_secs(5);
+    /// and the question counts as not answered.
+    const SESSION_QUESTION_WAIT: Duration = Duration::from_secs(5);
 
     /// The installed window host, which every app's program is a copy of.
     fn window_host() -> Result<PathBuf, String> {
@@ -694,20 +738,35 @@ mod os {
     /// can be started or stopped at any time. No when it cannot tell, which leaves the prompt
     /// its default time.
     pub fn screen_reader_running(sid: &str) -> bool {
-        let asked = window_host().and_then(|program| {
-            crate::window_manager::start_as_user(sid, &program, SCREEN_READER_ARGUMENT)
-        });
-        let process = match asked {
-            Ok(process) => process,
+        match answer_in_session(sid, SCREEN_READER_ARGUMENT) {
+            Ok(code) => screen_reader_of_exit(code),
             Err(why) => {
                 eprintln!(
                     "root: cannot tell whether a screen reader runs for {sid}, so the prompt \
                      has its usual time: {why}"
                 );
-                return false;
+                false
             }
-        };
-        let deadline = crate::stop_event::deadline_after(Some(SCREEN_READER_WAIT));
+        }
+    }
+
+    /// Whether Windows Hello or a PIN is enrolled for the user with SID `sid`, as
+    /// `KeyCredentialManager.IsSupportedAsync` says in that user's session. Windows answers
+    /// that question only for the user who asks, and the service runs as LocalSystem, so the
+    /// installed window host is started in the user's session to ask it and answer with its
+    /// exit code. No logon is tried and no account database is read. An error when it cannot
+    /// tell, such as when the user has no session.
+    pub fn hello_enrolled(sid: &str) -> Result<bool, String> {
+        hello_enrolled_of_exit(answer_in_session(sid, HELLO_ENROLLED_ARGUMENT)?)
+    }
+
+    /// Starts the installed window host in the session of the user with SID `sid` with
+    /// `argument`, and returns its exit code. The process's end wakes the wait, with no
+    /// polling; one that hangs past [`SESSION_QUESTION_WAIT`] is ended and is an error.
+    fn answer_in_session(sid: &str, argument: &str) -> Result<u32, String> {
+        let process = window_host()
+            .and_then(|program| crate::window_manager::start_as_user(sid, &program, argument))?;
+        let deadline = crate::stop_event::deadline_after(Some(SESSION_QUESTION_WAIT));
         let ended = crate::stop_event::wait_until_deadline(deadline, |millis| {
             // SAFETY: a process handle the call above returned and `process` owns.
             unsafe { WaitForSingleObject(process.0, millis) }
@@ -715,18 +774,19 @@ mod os {
         if ended != WAIT_OBJECT_0 {
             // SAFETY: the same handle; ending an ended process does nothing.
             unsafe { TerminateProcess(process.0, exit::FAILED) };
-            eprintln!(
-                "root: the screen reader check for {sid} did not answer in time, so the \
-                 prompt has its usual time"
-            );
-            return false;
+            return Err(format!(
+                "the window program for {sid} did not answer in time"
+            ));
         }
         let mut code = exit::FAILED;
         // SAFETY: the same handle, and an out pointer that outlives the call.
         if unsafe { GetExitCodeProcess(process.0, &mut code) } == 0 {
-            return false;
+            return Err(format!(
+                "the window program's answer cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
         }
-        screen_reader_of_exit(code)
+        Ok(code)
     }
 
     /// Whether a screen reader runs in this process's session: the flag Narrator, NVDA, JAWS
@@ -1184,6 +1244,14 @@ mod os {
                     exit::NO_SCREEN_READER
                 }
             }
+            HelperMode::HelloEnrolled => match owner_check::hello_enrolled_here() {
+                Ok(true) => exit::HELLO_ENROLLED,
+                Ok(false) => exit::NO_HELLO,
+                Err(why) => {
+                    eprintln!("root: Windows Hello cannot be asked: {why}");
+                    exit::FAILED
+                }
+            },
             HelperMode::Deliver { pipe } => deliver(&pipe, pipe.as_bytes()),
             HelperMode::Ask { pipe, words: _ } => {
                 if uac_enabled() {
@@ -1493,6 +1561,16 @@ mod os {
                     "Windows Hello answered with status {}",
                     status.0
                 )))
+            }
+        }
+
+        /// Whether Windows Hello or a PIN is enrolled for the user this program runs as, or
+        /// why Windows cannot say.
+        pub(super) fn hello_enrolled_here() -> Result<bool, String> {
+            match finish(KeyCredentialManager::IsSupportedAsync()) {
+                Ok(supported) => Ok(supported),
+                Err(Ended::Unavailable(why)) => Err(why),
+                Err(Ended::Refused) => Err("the question was cancelled".to_string()),
             }
         }
 

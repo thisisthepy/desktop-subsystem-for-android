@@ -123,6 +123,11 @@ pub enum Purpose {
     /// added to the allowlist. Asked of an administrator once, by DSA itself; `command` holds
     /// what changes, in words.
     InstallPolicy,
+    /// An Android app asked Android to confirm the user is there (BiometricPrompt, the device
+    /// credential, KeyguardManager's confirm credential). Only the account's owner is asked,
+    /// through the owner check, whatever the root settings say; `command` holds the title and
+    /// the description the app gave its prompt.
+    ConfirmUser,
 }
 
 /// What the administrator prompt is asked about, with what the prompt shows.
@@ -273,6 +278,31 @@ impl ApprovalRequest {
         .with_language(language)
     }
 
+    /// The request of an Android app that asked Android to confirm the user is there. `app` is
+    /// the app as the guest last listed it; `title` and `description` are what the app gave
+    /// its prompt, empty when it gave nothing.
+    pub fn confirm_user(
+        request_id: u64,
+        app: AppInfo,
+        uid: u32,
+        title: &str,
+        description: &str,
+    ) -> ApprovalRequest {
+        ApprovalRequest {
+            request_id,
+            app,
+            uid,
+            command: [title, description]
+                .iter()
+                .map(|text| text.trim())
+                .filter(|text| !text.is_empty())
+                .map(str::to_string)
+                .collect(),
+            purpose: Purpose::ConfirmUser,
+            ..Default::default()
+        }
+    }
+
     /// Whether DSA asks this itself, under its own name and icon, rather than an app.
     pub fn asked_by_dsa(&self) -> bool {
         matches!(self.purpose, Purpose::OwnerMode | Purpose::InstallPolicy)
@@ -281,8 +311,13 @@ impl ApprovalRequest {
     /// The sentence of the owner check in `language`: the account's owner confirms it is them
     /// before who asks runs what it asks for.
     pub fn owner_check_text_in(&self, language: UiLanguage) -> String {
+        let words = crate::ui_text::root_approval::owner_words(language);
         fill(
-            crate::ui_text::root_approval::owner_words(language).check,
+            if self.purpose == Purpose::ConfirmUser {
+                words.confirm
+            } else {
+                words.check
+            },
             &[
                 ("who", &self.name_in(language)),
                 ("command", &self.command_text_in(language)),
@@ -429,6 +464,12 @@ impl ApprovalRequest {
             Purpose::InstallPolicy => crate::ui_text::install_policy::words(language)
                 .loosen_command
                 .to_string(),
+            Purpose::ConfirmUser if self.command.is_empty() => {
+                crate::ui_text::root_approval::owner_words(language)
+                    .confirm_default
+                    .to_string()
+            }
+            Purpose::ConfirmUser => self.command.join(": "),
         }
     }
 
@@ -451,6 +492,7 @@ impl ApprovalRequest {
                 "loosening the app install policy ({})",
                 self.command.join(", ")
             ),
+            Purpose::ConfirmUser => "to confirm the user is there".to_string(),
             Purpose::Run if self.command.is_empty() => command_text(&[], self.interactive),
             Purpose::Run => format!("`{}`", self.command_line()),
         }
@@ -476,6 +518,9 @@ impl ApprovalRequest {
                 &[("what", &self.command.join(", "))],
             );
         }
+        if self.purpose == Purpose::ConfirmUser {
+            return self.owner_check_text_in(language);
+        }
         let words = prompt_words(language);
         // Only a command is named in the sentence; a shell and keeping root have sentences of
         // their own.
@@ -500,9 +545,10 @@ impl ApprovalRequest {
                 .collect::<Vec<_>>()
                 .join(", ");
             let sentence = match self.purpose {
-                Purpose::KeepRoot | Purpose::OwnerMode | Purpose::InstallPolicy => {
-                    words.shared_keep_root
-                }
+                Purpose::KeepRoot
+                | Purpose::OwnerMode
+                | Purpose::InstallPolicy
+                | Purpose::ConfirmUser => words.shared_keep_root,
                 Purpose::Run if self.command.is_empty() => words.shared_shell,
                 Purpose::Run => words.shared_run,
             };
@@ -520,7 +566,10 @@ impl ApprovalRequest {
             _ => fill(words.android_app, &[("app", &named(&self.app))]),
         };
         let sentence = match self.purpose {
-            Purpose::KeepRoot | Purpose::OwnerMode | Purpose::InstallPolicy => words.keep_root,
+            Purpose::KeepRoot
+            | Purpose::OwnerMode
+            | Purpose::InstallPolicy
+            | Purpose::ConfirmUser => words.keep_root,
             Purpose::Run if self.command.is_empty() => words.open_shell,
             Purpose::Run => words.run,
         };
@@ -2012,6 +2061,47 @@ impl RootApproval {
         approver.ok_or_else(|| outcome.reason())
     }
 
+    /// Asks the account's owner to confirm it is them for an Android app that asked Android to
+    /// confirm the user is there ([`Purpose::ConfirmUser`]): the owner check alone, by the same
+    /// prompt and the same proof as root requests, whatever the root settings and the approval
+    /// mode say. Blocks at most the prompt's time. `Ok` names the account that confirmed;
+    /// `Err` says why not, in words for the app's user.
+    pub fn confirm_user(&self, request: ApprovalRequest) -> Result<String, String> {
+        let timeout = self.prompt_time();
+        let deadline = Instant::now() + timeout;
+        let mut approvers = Approvers::default();
+        let result = match self.wait_for_turn(deadline) {
+            None => Err((
+                Outcome::TimedOut.owner_reason(),
+                Outcome::TimedOut.owner_how(timeout),
+            )),
+            Some(_turn) => match self.owner_check(&request, deadline) {
+                Ok(proof) => {
+                    approvers.owner = self.owner_shown();
+                    let passed = Outcome::Approved.owner_how(timeout);
+                    Ok(match proof {
+                        Some(proof) => format!("{passed} ({proof})"),
+                        None => passed,
+                    })
+                }
+                Err(OwnerRefusal::Ended(outcome)) => {
+                    Err((outcome.owner_reason(), outcome.owner_how(timeout)))
+                }
+                Err(OwnerRefusal::NoProof(why)) => {
+                    Err((Outcome::Denied.owner_reason(), format!("refused: {why}")))
+                }
+            },
+        };
+        let how = match &result {
+            Ok(how) => how.clone(),
+            Err((_, how)) => how.clone(),
+        };
+        self.write_with(&request, &how, ApprovalMode::Owner, &approvers);
+        result
+            .map(|_| approvers.owner)
+            .map_err(|(reason, _)| reason)
+    }
+
     /// One line in the host log about `request`, with the time, the user, the app, how it went,
     /// the approval mode, and who gave the administrator approval and passed the owner check.
     fn write_with(
@@ -2049,6 +2139,19 @@ impl RootApproval {
                 "root: {} {}: switching to owner-only approval of root requests: {how}",
                 utc_stamp(since_epoch),
                 self.user,
+            ));
+            return;
+        }
+        if request.purpose == Purpose::ConfirmUser {
+            (self.log)(&format!(
+                "user check: {} {}: {} ({}, uid {}) asked {} (request {}): {how}",
+                utc_stamp(since_epoch),
+                self.user,
+                request.app_name(),
+                request.package(),
+                request.uid,
+                request.what(),
+                request.request_id,
             ));
             return;
         }

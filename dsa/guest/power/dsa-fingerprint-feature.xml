@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The guest has a fingerprint sensor: dsa-fingerprint, whose one finger is the host's owner
+     check. With the feature, system_server starts the fingerprint and biometric services, so an
+     app's biometric prompt reaches the host. -->
+<permissions>
+    <feature name="android.hardware.fingerprint" />
+</permissions>

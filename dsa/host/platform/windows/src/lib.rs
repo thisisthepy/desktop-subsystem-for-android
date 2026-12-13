@@ -127,6 +127,8 @@ pub mod hcs;
 #[cfg(windows)]
 pub mod host_certificates;
 pub mod host_config;
+#[cfg(windows)]
+pub mod host_lock;
 pub mod host_memory;
 pub mod host_virtualization;
 #[cfg(windows)]

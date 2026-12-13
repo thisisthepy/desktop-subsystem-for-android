@@ -11,11 +11,11 @@ use dsa_host_core::root_approval::{Account, ApprovalRequest, Approver, PromptAns
 use dsa_host_core::tasks::AppInfo;
 use dsa_host_core::ui_text::root_approval::AskedWords;
 use dsa_host_windows::root_approval::{
-    admin_approval, answer_of_exit, approval_arguments, exit, helper_mode, is_pipe_name,
-    owner_arguments, owner_pipe_sddl, pipe_name, prompt_program, screen_reader_of_exit, uac_on,
-    wait_for_answer, wait_for_delivery, Delivered, HelperMode, PromptProcess, APPROVAL_ARGUMENT,
-    APPROVED_ARGUMENT, NO_DIALOG, RECEIVED, SCREEN_READER_ARGUMENT, SHARED_PROGRAM_KEY,
-    SHELL_PROGRAM_KEY, SYSTEM_PROGRAM_KEY,
+    admin_approval, answer_of_exit, approval_arguments, exit, hello_enrolled_of_exit, helper_mode,
+    is_pipe_name, owner_arguments, owner_pipe_sddl, pipe_name, prompt_program,
+    screen_reader_of_exit, uac_on, wait_for_answer, wait_for_delivery, Delivered, HelperMode,
+    PromptProcess, APPROVAL_ARGUMENT, APPROVED_ARGUMENT, HELLO_ENROLLED_ARGUMENT, NO_DIALOG,
+    RECEIVED, SCREEN_READER_ARGUMENT, SHARED_PROGRAM_KEY, SHELL_PROGRAM_KEY, SYSTEM_PROGRAM_KEY,
 };
 use dsa_host_windows::ui_language::UiLanguage;
 use dsa_transport::local::{self, Peer};
@@ -215,6 +215,7 @@ fn fr35_the_window_program_reads_what_the_service_asks() {
         command: "sh -c 'echo hi'".into(),
         language: UiLanguage::Korean,
         seconds: 55,
+        confirm: false,
     };
     let line = approval_arguments(&pipe, &words);
     let args: Vec<String> = line.split(' ').map(str::to_string).collect();
@@ -348,6 +349,28 @@ fn fr35_the_root_prompt_names_a_shared_user_id_by_its_apps() {
     assert_eq!(folder, SHARED_PROGRAM_KEY);
     assert_eq!(app.label, "하나, 둘");
     assert_eq!(app.icon_png, icon);
+}
+
+#[test]
+fn fr36_the_window_program_answers_whether_windows_hello_is_enrolled() {
+    // The service runs as LocalSystem, and Windows says whether Hello or a PIN is enrolled
+    // only to the user who asks, so the window program asks it in the user's session.
+    assert_eq!(
+        helper_mode(&[HELLO_ENROLLED_ARGUMENT.to_string()]),
+        Some(HelperMode::HelloEnrolled)
+    );
+    assert_eq!(hello_enrolled_of_exit(exit::HELLO_ENROLLED), Ok(true));
+    assert_eq!(hello_enrolled_of_exit(exit::NO_HELLO), Ok(false));
+    // A program that failed, or one too old to know the question, gives no answer, so the
+    // account is never taken for one without a lock.
+    for code in [
+        exit::FAILED,
+        exit::BAD_ARGUMENTS,
+        exit::SCREEN_READER_RUNNING,
+        77,
+    ] {
+        assert!(hello_enrolled_of_exit(code).is_err(), "code {code}");
+    }
 }
 
 #[test]
@@ -552,6 +575,7 @@ fn fr35_the_owner_check_answers_only_as_the_session_user() {
         command: "id".into(),
         language: UiLanguage::Korean,
         seconds: 55,
+        confirm: false,
     };
     let args: Vec<String> = owner_arguments(&pipe, &words)
         .split(' ')
@@ -584,6 +608,39 @@ fn fr35_the_owner_check_answers_only_as_the_session_user() {
         PromptAnswer::Unavailable(_)
     ));
     assert_eq!(answer_of_exit(exit::REFUSED), PromptAnswer::Denied);
+}
+
+#[test]
+fn fr36_device_credential_prompts_are_answered_by_the_host_owner_check() {
+    // An Android app's own prompt reaches the window program as an owner check that says it
+    // confirms the user, so Windows Hello shows the app's words, not a root command.
+    let pipe = secret();
+    let request = ApprovalRequest::confirm_user(
+        7,
+        AppInfo {
+            package_name: "com.mercadopago.wallet".into(),
+            label: "Mercado Pago".into(),
+            ..Default::default()
+        },
+        10_123,
+        "Unlock Mercado Pago",
+        "",
+    )
+    .with_language("en");
+    let words = AskedWords::of(&request);
+    assert!(words.confirm);
+    let args: Vec<String> = owner_arguments(&pipe, &words)
+        .split(' ')
+        .map(str::to_string)
+        .collect();
+    let Some(HelperMode::Owner { words: read, .. }) = helper_mode(&args) else {
+        panic!("the program was not asked for the owner check");
+    };
+    assert_eq!(read, words);
+    let text = dsa_host_core::ui_text::root_approval::owner_check_text_for(&read);
+    assert!(text.contains("Mercado Pago"), "{text}");
+    assert!(text.contains("Unlock Mercado Pago"), "{text}");
+    assert!(!text.contains("root"), "{text}");
 }
 
 /// A platform whose administrator approval is the one the test gives and whose owner check

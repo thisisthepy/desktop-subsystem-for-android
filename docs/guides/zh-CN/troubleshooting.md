@@ -31,6 +31,7 @@ DSA Settings 的 **General**（常规）页面会显示相同的状态。
 | 应用打开时大小不对 | `dsa app-window <package> reset` |
 | 映像更新后 Android 无法启动 | 无需任何操作。DSA 会自行回到上一个映像，`dsa status` 会提示这一点 |
 | Android 无法联网 | 打开 DSA Settings 的 **Network**（网络）页面，或运行 `dsa network`。它会显示模式、地址、DNS 服务器以及出现的问题 |
+| 在 Android 中设置屏幕锁定后，Android 再次启动时只显示少数应用 | 现在电脑的登录就是 Android 的锁定，之前在 Android 中设置的锁定会保持锁定。重置 Android 的数据（见下文）或重新安装 DSA |
 | Android 出现故障，其他方法都无效 | 重置 Android 的数据（见下文） |
 
 ### 重置 Android 的数据

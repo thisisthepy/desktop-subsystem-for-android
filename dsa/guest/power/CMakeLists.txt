@@ -1,12 +1,13 @@
 # Copyright 2026 The DSA Authors
 # SPDX-License-Identifier: Apache-2.0
 #
-# dsa-power and dsa-health for x86_64 Android, built with the NDK by build.sh, which fetches
+# dsa-power, dsa-health and dsa-fingerprint for x86_64 Android, built with the NDK by build.sh, which fetches
 # the pinned sources into SCRATCH_DIR and generates the binder code into AIDL_GEN_DIR first.
 #
-# They are two programs because each HAL runs in its own SELinux domain (hal_power_default,
-# hal_health_default). Each links nothing but the platform's C libraries (libc,
-# libbinder_ndk, liblog): C++ is the NDK's, linked in statically, as for the hwcomposer.
+# They are three programs because each HAL runs in its own SELinux domain (hal_power_default,
+# hal_health_default, hal_fingerprint_default). Each links nothing but the platform's C
+# libraries (libc, libbinder_ndk, liblog, and for the fingerprint HAL libcrypto): C++ is the
+# NDK's, linked in statically, as for the hwcomposer.
 
 cmake_minimum_required(VERSION 3.22)
 project(dsa_power LANGUAGES C CXX)
@@ -70,11 +71,22 @@ set_target_properties(binder_ndk_stub PROPERTIES
     LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/platform-stubs")
 target_compile_options(binder_ndk_stub PRIVATE -Wno-builtin-requires-header -Wno-incompatible-library-redeclaration)
 
+# A link-time libcrypto.so for the platform's BoringSSL, whose headers fetch.sh pins. Only the
+# names matter: on the device the fingerprint HAL loads the vendor partition's libcrypto.so.
+add_library(crypto_stub SHARED libcrypto_stub.c)
+set_target_properties(crypto_stub PROPERTIES
+    OUTPUT_NAME "crypto"
+    LIBRARY_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}/platform-stubs")
+
 # Each HAL's generated binder code, and the control channel's, which both use.
 file(GLOB_RECURSE POWER_AIDL_SOURCES CONFIGURE_DEPENDS "${AIDL_GEN_DIR}/src/android/hardware/power/*.cpp")
 file(GLOB_RECURSE HEALTH_AIDL_SOURCES CONFIGURE_DEPENDS "${AIDL_GEN_DIR}/src/android/hardware/health/*.cpp")
 file(GLOB_RECURSE COMMON_AIDL_SOURCES CONFIGURE_DEPENDS "${AIDL_GEN_DIR}/src/android/hardware/common/*.cpp")
 file(GLOB_RECURSE CHANNEL_AIDL_SOURCES CONFIGURE_DEPENDS "${AIDL_GEN_DIR}/src/io/*.cpp")
+file(GLOB_RECURSE FINGERPRINT_AIDL_SOURCES CONFIGURE_DEPENDS
+    "${AIDL_GEN_DIR}/src/android/hardware/biometrics/*.cpp"
+    "${AIDL_GEN_DIR}/src/android/hardware/keymaster/*.cpp"
+    "${AIDL_GEN_DIR}/src/android/hardware/security/sharedsecret/*.cpp")
 
 add_library(dsa_power_common STATIC
     src/power_messages.cpp
@@ -90,7 +102,11 @@ add_executable(dsa-power src/power_main.cpp src/power_service.cpp ${CHANNEL_CLIE
     ${POWER_AIDL_SOURCES} ${COMMON_AIDL_SOURCES})
 add_executable(dsa-health src/health_main.cpp src/health_service.cpp ${CHANNEL_CLIENT}
     ${HEALTH_AIDL_SOURCES})
+add_executable(dsa-fingerprint src/fingerprint_main.cpp src/fingerprint_service.cpp src/fingerprint_core.cpp
+    ${CHANNEL_CLIENT} ${FINGERPRINT_AIDL_SOURCES})
 target_compile_definitions(dsa-power PRIVATE LOG_TAG="dsa-power")
+target_compile_definitions(dsa-fingerprint PRIVATE LOG_TAG="dsa-fingerprint")
+target_include_directories(dsa-fingerprint SYSTEM PRIVATE ${SCRATCH_DIR}/boringssl/src/include)
 target_compile_definitions(dsa-health PRIVATE LOG_TAG="dsa-health")
 
 # DSA's own sources build without warnings; the fetched and generated ones are not ours to fix.
@@ -98,7 +114,7 @@ file(GLOB DSA_POWER_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 list(APPEND DSA_POWER_SOURCES ${CHANNEL_LINK} ${CHANNEL_CLIENT})
 set_source_files_properties(${DSA_POWER_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
 
-foreach(target dsa_power_common dsa-power dsa-health)
+foreach(target dsa_power_common dsa-power dsa-health dsa-fingerprint)
     target_include_directories(${target} PRIVATE src ${CHANNEL_LINK_DIR})
     target_include_directories(${target} SYSTEM PRIVATE
         ${AIDL_GEN_DIR}/include
@@ -122,7 +138,8 @@ foreach(target dsa_power_common dsa-power dsa-health)
     )
 endforeach()
 
-foreach(target dsa-power dsa-health)
+foreach(target dsa-power dsa-health dsa-fingerprint)
     target_link_options(${target} PRIVATE -Wl,--gc-sections -Wl,--as-needed -s)
     target_link_libraries(${target} PRIVATE dsa_power_common libprotobuf-lite binder_ndk_stub log)
 endforeach()
+target_link_libraries(dsa-fingerprint PRIVATE crypto_stub)

@@ -133,6 +133,11 @@ pub fn serve(
     // The root certificates an administrator added to the system's store.
     session.serve_host_certificates(Arc::new(crate::host_certificates::LinuxRootStore::system()));
 
+    // The account's sign-in is Android's lock; its credential is kept by the Secret Service.
+    session.serve_host_lock(Arc::new(dsa_host_core::host_lock::HostLock::new(
+        Arc::new(crate::host_lock::ShadowSignIn::new(&account.name)),
+        Arc::clone(&keyring),
+    )));
     session.set_keymint_keys(Arc::new(keymint_keys(settings_dir, account.uid, keyring)));
     let listener = VsockHub::shared(KEYMINT_PORT)
         .map_err(|e| format!("vsock port {KEYMINT_PORT}: {e}"))?

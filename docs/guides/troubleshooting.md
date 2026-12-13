@@ -30,6 +30,7 @@ The **General** page of DSA Settings shows the same state.
 | An app opens at a bad size | `dsa app-window <package> reset` |
 | Android does not boot after an image update | Nothing. DSA goes back to the previous image on its own, and `dsa status` says so |
 | Android has no network | Open the **Network** page of DSA Settings, or run `dsa network`. It shows the mode, address, DNS servers and any problem |
+| After a screen lock was set inside Android, only a few apps appear after Android starts again | The PC's sign-in is Android's lock now, and a lock set inside Android earlier stays locked. Reset Android's data (below) or install DSA again |
 | Android is broken and nothing else helps | Reset Android's data (below) |
 
 ### Reset Android's data

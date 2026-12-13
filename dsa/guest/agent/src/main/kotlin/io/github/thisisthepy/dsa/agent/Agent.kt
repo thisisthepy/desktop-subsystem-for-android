@@ -290,6 +290,9 @@ class Agent(
     /** Where the framework's mouse pointer is, which the guest's mouse starts from. */
     cursorPosition: io.github.thisisthepy.dsa.agent.input.CursorPosition =
         io.github.thisisthepy.dsa.agent.input.CursorPosition { null },
+    /** User 0's lock, which follows the host's sign-in ([HostLock]). */
+    lockSettings: io.github.thisisthepy.dsa.agent.lock.LockCalls =
+        io.github.thisisthepy.dsa.agent.lock.LockCalls.NONE,
 ) {
     private val network = NetworkSetup(wifi, log, privateDns)
     private val channel = ChannelClient(
@@ -565,6 +568,12 @@ class Agent(
 
     /** The credential provider's half on the host's side ([HostPasskeys]). */
     val passkeys = HostPasskeys(hostCalls, log)
+
+    /**
+     * Android's lock, which is the host's sign-in, and the check of the user apps ask for,
+     * which is the host's own ([io.github.thisisthepy.dsa.agent.lock.HostLock]).
+     */
+    val hostLock = io.github.thisisthepy.dsa.agent.lock.HostLock(hostCalls, lockSettings, log)
     private val backupRuns = BackupRuns(
         backupManager,
         hostBackup,
@@ -1162,6 +1171,9 @@ class Agent(
         apkInstaller.connected()
         printer.connected()
         hostCalls.connected()
+        // Android's lock follows the host's sign-in, which opens the user's storage at boot.
+        // The host answers on this thread, so the wait for it runs on a thread of its own.
+        Thread({ hostLock.follow() }, "dsa-host-lock").apply { isDaemon = true }.start()
         installVerification.connected()
         language.connected()
         networkLocation.connected()

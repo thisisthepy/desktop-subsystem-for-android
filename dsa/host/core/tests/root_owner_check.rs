@@ -362,6 +362,18 @@ fn fr17_the_owner_check_reads_in_every_language() {
         }
         assert!(request.owner_check_text_in(language).contains("Backup"));
         assert!(request.owner_check_text_in(language).contains("id"));
+        // An app's own prompt, with its title and without one.
+        for confirm in [
+            ApprovalRequest::confirm_user(1, backup_app(), 10_123, "Unlock Backup", ""),
+            ApprovalRequest::confirm_user(1, backup_app(), 10_123, "", ""),
+        ] {
+            let text = confirm.owner_check_text_in(language);
+            assert!(!text.trim().is_empty(), "{language:?}");
+            assert!(!text.contains(dash), "{language:?}: {text}");
+            assert!(!text.contains('{'), "{language:?}: {text}");
+            assert!(text.contains("Backup"), "{language:?}: {text}");
+            assert_eq!(confirm.purpose, Purpose::ConfirmUser);
+        }
     }
 }
 
@@ -591,6 +603,65 @@ mod proof {
                 }
             }
         }
+    }
+
+    /// An app's device credential prompt is the owner check alone, with the same proof, even
+    /// where root is off and the account asks an administrator for root.
+    #[test]
+    fn fr36_device_credential_prompts_are_answered_by_the_host_owner_check() {
+        let service = Service::new();
+        service
+            .store
+            .set_machine(MachineSettings::default())
+            .unwrap();
+        service
+            .store
+            .set_root_approval(USER, ApprovalMode::Admin)
+            .unwrap();
+        let request = || {
+            ApprovalRequest::confirm_user(
+                7,
+                backup_app(),
+                10_123,
+                "Unlock Backup",
+                "Confirm to restore",
+            )
+        };
+
+        // A bare "it passed" from a program in the session is no proof.
+        service.platform.answering(|_, _| OwnerProof::Passed);
+        assert!(service.approval.confirm_user(request()).is_err());
+
+        // The account's first key, after its credentials passed, confirms the user. The fake
+        // platform refuses any administrator prompt, so this passed by the owner check alone.
+        service
+            .platform
+            .answering(service.credentials_then_key("right", ANN_KEY));
+        let confirmed = service.approval.confirm_user(request());
+        assert!(confirmed.is_ok(), "{confirmed:?}");
+        assert_eq!(service.key().as_deref(), Some(ANN_KEY));
+
+        // Later: a signature of a fresh challenge by that key; another key's is refused.
+        service.platform.answering(|c, _| OwnerProof::Signed {
+            challenge: c.message.clone(),
+            signature: sign(ANN_KEY, &c.message),
+        });
+        assert!(service.approval.confirm_user(request()).is_ok());
+        service.platform.answering(|c, _| OwnerProof::Signed {
+            challenge: c.message.clone(),
+            signature: sign(BOB_KEY, &c.message),
+        });
+        assert!(service.approval.confirm_user(request()).is_err());
+
+        // A dismissed check is refused with its reason, and every check is in the log.
+        service
+            .platform
+            .answering(|_, _| OwnerProof::Failed(PromptAnswer::Cancelled));
+        let refused = service.approval.confirm_user(request()).unwrap_err();
+        assert!(refused.contains("dismissed"), "{refused}");
+        let line = service.last_line();
+        assert!(line.starts_with("user check: "), "{line}");
+        assert!(line.contains(ASK_APP), "{line}");
     }
 
     #[test]

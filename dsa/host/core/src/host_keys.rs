@@ -40,6 +40,9 @@ pub enum KeyPurpose {
     Backup,
     /// The root key the guest's KeyMint wraps every key it makes with.
     KeyMintRoot,
+    /// The credential Android's lock is set with while the host account has a sign-in lock
+    /// ([`crate::host_lock`]). Only the guest's agent is given it.
+    GuestLock,
 }
 
 impl KeyPurpose {
@@ -48,6 +51,7 @@ impl KeyPurpose {
         match self {
             KeyPurpose::Backup => "backup-key",
             KeyPurpose::KeyMintRoot => "keymint-root-key",
+            KeyPurpose::GuestLock => "guest-lock-credential",
         }
     }
 
@@ -56,20 +60,26 @@ impl KeyPurpose {
         match self {
             KeyPurpose::Backup => "Desktop Subsystem for Android backup key",
             KeyPurpose::KeyMintRoot => "Desktop Subsystem for Android KeyMint root key",
+            KeyPurpose::GuestLock => "Desktop Subsystem for Android lock credential",
         }
     }
 
     /// Whether the computer's hardware seals this secret where it can. Only the KeyMint root
-    /// key: the backup key has to open on another computer with its recovery key.
+    /// key: the backup key has to open on another computer with its recovery key, and the
+    /// lock credential is kept by the credential store, as the lock's own decision says.
     pub fn sealed_by_hardware(self) -> bool {
         self == KeyPurpose::KeyMintRoot
     }
 
     /// The purpose whose [`KeyPurpose::name`] is `name`.
     pub fn named(name: &str) -> Option<KeyPurpose> {
-        [KeyPurpose::Backup, KeyPurpose::KeyMintRoot]
-            .into_iter()
-            .find(|purpose| purpose.name() == name)
+        [
+            KeyPurpose::Backup,
+            KeyPurpose::KeyMintRoot,
+            KeyPurpose::GuestLock,
+        ]
+        .into_iter()
+        .find(|purpose| purpose.name() == name)
     }
 }
 

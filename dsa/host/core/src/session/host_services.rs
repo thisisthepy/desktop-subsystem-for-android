@@ -25,6 +25,7 @@ use crate::backup::{
 };
 use crate::host_certificates::{self, FoundCertificate, HostRootStore, ImportedCertificate};
 use crate::host_keys::{HostKeyStore, KeyProtection, KeyPurpose};
+use crate::host_lock::HostLock;
 use crate::keymint_root::{self, KEYMINT_WAIT};
 use crate::passkeys::{CeremonyResult, PasskeyEvent, PasskeyService};
 
@@ -37,6 +38,8 @@ pub(super) struct HostServices {
     backup: Option<Arc<BackupService>>,
     passkeys: Option<Arc<PasskeyService>>,
     keymint_keys: Option<Arc<dyn HostKeyStore>>,
+    /// Whether the host account has a sign-in lock, and Android's lock credential.
+    host_lock: Option<Arc<HostLock>>,
     /// Whether the running boot has had its root key.
     keymint_given: bool,
     /// Why the latest boot that asked got no root key; `None` when it got one.
@@ -146,6 +149,19 @@ impl Shared {
                     }
                 }
             }
+            Body::HostLockRequest(request) => {
+                let lock = self.services().host_lock.clone();
+                reply(Body::HostLock(match lock {
+                    Some(lock) => lock.answer(request.request_id),
+                    None => control::HostLock {
+                        request_id: request.request_id,
+                        secured: false,
+                        credential: Vec::new(),
+                        message: "this computer does not lend Android its sign-in lock".into(),
+                    },
+                }));
+                true
+            }
             Body::PasskeyRequest(request) => {
                 let passkeys = self.services().passkeys.clone();
                 match passkeys {
@@ -246,6 +262,13 @@ impl Session {
             .iter()
             .map(host_certificates::imported)
             .collect()
+    }
+
+    /// Makes the host account's sign-in Android's lock: `lock` says whether the account has
+    /// one and keeps Android's lock credential. Without it, the agent is told the host lends
+    /// no lock, and leaves Android's as it is.
+    pub fn serve_host_lock(&self, lock: Arc<HostLock>) {
+        self.shared.services().host_lock = Some(lock);
     }
 
     /// Keeps the root key of the guest's KeyMint in `store`, made there on first use.

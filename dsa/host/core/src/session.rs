@@ -6887,6 +6887,50 @@ impl Worker {
         }
     }
 
+    /// An app asked Android to confirm the user is there: the host's owner check answers it, on
+    /// a thread of its own, through the same prompt and proof as root requests. A host with no
+    /// such prompt refuses it at once.
+    fn user_auth_request(&mut self, request: control::UserAuthRequest) {
+        let approval = self
+            .shared
+            .root_approval
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        let app = self.shared.installed_app(&request.package);
+        let asked =
+            crate::host_lock::user_auth_request(&request, app, &self.shared.prompt_language());
+        let Some((approval, commands)) = approval else {
+            eprintln!(
+                "user check: refused {}'s request {}: this host cannot check its user",
+                request.package, request.request_id
+            );
+            self.send_body(Body::UserAuthResult(crate::host_lock::confirm_user(
+                None, asked,
+            )));
+            return;
+        };
+        let shared = Arc::clone(&self.shared);
+        let request_id = request.request_id;
+        let kind = request.kind();
+        let spawned = thread::Builder::new()
+            .name("dsa-user-check".into())
+            .spawn(move || {
+                let result = crate::host_lock::confirm_user(Some(&approval), asked);
+                for body in crate::host_lock::user_auth_answers(kind, result) {
+                    send_quietly(&shared, &commands, body);
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("user check: refused request {request_id}: no thread to ask on: {error}");
+            self.send_body(Body::UserAuthResult(control::UserAuthResult {
+                request_id,
+                approved: false,
+                reason: "the computer could not check that its user is at it".to_string(),
+            }));
+        }
+    }
+
     /// Takes a notification the guest posted or changed, and hands it to the watchers when its
     /// turn comes. One the same as what the watchers have is not handed again.
     fn guest_notification(&mut self, message: control::GuestNotification) {
@@ -9458,6 +9502,7 @@ impl Worker {
                 self.shared.set_location(Wanted::from_control(&request))
             }
             Some(Body::SuRequest(request)) => self.su_request(request),
+            Some(Body::UserAuthRequest(request)) => self.user_auth_request(request),
             Some(Body::InstallCheck(check)) => self.install_check(check),
             Some(
                 body @ (Body::BackupUpload(_)
@@ -9467,7 +9512,8 @@ impl Worker {
                 | Body::BackupQuery(_)
                 | Body::BackupFetch(_)
                 | Body::BackupRunResult(_)
-                | Body::PasskeyRequest(_)),
+                | Body::PasskeyRequest(_)
+                | Body::HostLockRequest(_)),
             ) => {
                 let (shared, commands) = (Arc::clone(&self.shared), self.own_commands.clone());
                 let reply = move |body| send_quietly(&shared, &commands, body);
@@ -9623,6 +9669,9 @@ impl Worker {
             | Some(Body::BackupRun(_))
             | Some(Body::BackupRestore(_))
             | Some(Body::PasskeyResponse(_))
+            | Some(Body::HostLock(_))
+            | Some(Body::UserAuthResult(_))
+            | Some(Body::FingerprintTouch(_))
             | Some(Body::KeymintRootKey(_))
             | Some(Body::BackupSetting(_))
             | Some(Body::HostCertificates(_))

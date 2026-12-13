@@ -1,7 +1,8 @@
 # guest/power
 
 `dsa-power` and `dsa-health` are the guest's power HAL (`android.hardware.power`, version 5)
-and health HAL (`android.hardware.health`, version 3). They replace Cuttlefish's example power
+and health HAL (`android.hardware.health`, version 3). `dsa-fingerprint`, built beside them, is
+its fingerprint HAL (`android.hardware.biometrics.fingerprint`, version 4). They replace Cuttlefish's example power
 HAL and its made-up battery. Both reach the host through `dsa-channeld`'s binder service, with
 the client the GNSS and Bluetooth HALs share (`dsa/guest/channel_link/`): each subscribes each
 time the service manager reports the daemon registered, and never looks for it on a timer.
@@ -36,18 +37,42 @@ service's `battery set` command would stop the service from following the HAL un
 `battery reset`. The agent hears the same `PowerState` and follows only its battery saver, which
 the health HAL has no way to turn on or off.
 
+## Fingerprint
+
+The guest's one fingerprint sensor has one finger per user, and that finger is the host's owner
+check (Windows Hello, Touch ID or the login password, polkit). DSA's agent enrols it once
+Android's lock is the host's sign-in, with the gatekeeper token of the host's credential, and
+Android removes it with the lock. An app's biometric prompt reaches the agent, which asks the
+host; once the host's owner confirmed it is them, the host sends `FingerprintTouch`, and the HAL
+answers the authentication BiometricService runs. The sensor never touches on its own and
+never polls: an authentication waits for that message or for the framework to cancel it.
+
+Its tokens are signed with KeyMint's shared HMAC key, so keys bound to biometric
+authentication work. The HAL is a party of the shared secret keystore2 agrees at boot
+(`ISharedSecret/fingerprint`) and derives the key as KeyMint does: CKDF over AES-256-CMAC of
+the nonsecure KeyMint's key agreement key (32 zero bytes) under `KeymasterSharedMac`, over
+every party's seed and nonce. An enrolment is taken only with a gatekeeper token signed with
+that key, for a challenge the HAL gave. Each user's finger, their secure ID and the
+authenticator ID keys are bound to live in `/data/vendor/dsa_fingerprint`.
+
+The HAL agrees the key only at boot, as keystore2 negotiates only then: a HAL that restarted
+answers with an error until the next boot.
+
 ## Building and testing
 
-- `build.sh [scratch] [out]` fetches the pinned AIDL definitions, binder headers and protobuf
-  runtime (`fetch.sh`) and builds both programs with the NDK.
+- `build.sh [scratch] [out]` fetches the pinned AIDL definitions, binder headers, BoringSSL
+  headers and protobuf runtime (`fetch.sh`) and builds the three programs with the NDK.
 - `test.sh` builds and runs the rules on the build machine: the messages against the protocol
-  vectors, the battery for each host power, and the modes and boosts taken.
+  vectors, the battery for each host power, the modes and boosts taken, and the fingerprint
+  HAL's shared HMAC key and tokens against values computed apart from it.
 - `dsa/guest/channel_link/test.sh` tests how they reach `dsa-channeld`, against fake daemons.
 
 `make-image.py --power-hal <out>` installs them, with their init scripts, VINTF fragments and
-labels (`hal_power_default`, `hal_health_default`), and removes Cuttlefish's power and health
-APEXes. `sepolicy/power.cil` lets both reach the daemon, and lets the service manager tell them
-it is registered.
+labels (`hal_power_default`, `hal_health_default`, `hal_fingerprint_default`), declares the
+fingerprint feature the image otherwise withdraws, labels `ISharedSecret/fingerprint` a shared
+secret service, and removes Cuttlefish's power and health APEXes. `sepolicy/power.cil` lets the
+three reach the daemon, lets the service manager tell them it is registered, makes the
+fingerprint HAL a shared secret server, and keeps its folder to it.
 
 ## Checking on a running guest
 

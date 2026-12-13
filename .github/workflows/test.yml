@@ -861,7 +861,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # OpenSSL's libcrypto stands in for the guest's BoringSSL in the Bluetooth HAL's tests.
+      # OpenSSL's libcrypto stands in for the guest's BoringSSL in the Bluetooth and fingerprint
+      # HALs' tests.
       - name: Install the protobuf runtime and libcrypto
         run: |
           sudo apt-get update
@@ -880,7 +881,7 @@ jobs:
         if: ${{ !cancelled() && needs.changes.outputs.codec2 == 'true' }}
         run: dsa/guest/codec2/test.sh
 
-      - name: Test the guest power and health HALs' rules
+      - name: Test the guest power, health and fingerprint HALs' rules
         if: ${{ !cancelled() && needs.changes.outputs.power == 'true' }}
         run: dsa/guest/power/test.sh
 

@@ -328,14 +328,14 @@ jobs:
           if-no-files-found: error
 
       # aidl comes from the runner's Android SDK build-tools.
-      - name: Build dsa-power and dsa-health for the guest
+      - name: Build dsa-power, dsa-health and dsa-fingerprint for the guest
         id: power
         if: ${{ !cancelled() }}
         env:
           ANDROID_NDK_HOME: ${{ steps.ndk26.outputs.ndk-path }}
         run: bash dsa/guest/power/build.sh .scratch .scratch/build-power
 
-      - name: Verify the power and health HALs link only the platform's C libraries
+      - name: Verify the power, health and fingerprint HALs link only the platform's C libraries
         id: power-verify
         if: ${{ !cancelled() && steps.power.outcome == 'success' }}
         run: |
@@ -345,8 +345,15 @@ jobs:
             echo "$target needs: $needed"
             test "$needed" = "libbinder_ndk.so libc.so libdl.so liblog.so"
           done
+          # The fingerprint HAL also takes the platform's BoringSSL, which every supported
+          # vendor partition carries.
+          target=.scratch/build-power/dsa-fingerprint
+          readelf -h "$target" | grep -Fq "$GUEST_MACHINE"
+          needed=$(readelf -d "$target" | sed -nE 's/.*NEEDED.*\[(.*)\]/\1/p' | sort | xargs)
+          echo "$target needs: $needed"
+          test "$needed" = "libbinder_ndk.so libc.so libcrypto.so libdl.so liblog.so"
 
-      - name: Keep the power and health HALs
+      - name: Keep the power, health and fingerprint HALs
         if: ${{ !cancelled() && steps.power-verify.outcome == 'success' }}
         uses: actions/upload-artifact@v4
         with:
@@ -354,6 +361,7 @@ jobs:
           path: |
             .scratch/build-power/dsa-power
             .scratch/build-power/dsa-health
+            .scratch/build-power/dsa-fingerprint
           if-no-files-found: error
 
       # aidl comes from the runner's Android SDK build-tools.
@@ -939,9 +947,9 @@ jobs:
           name: guest-power-hal${{ matrix.arch == 'arm64' && '-arm64' || '' }}
           path: .scratch/power-hal
 
-      - name: Check the power and health HALs start on the image
+      - name: Check the power, health and fingerprint HALs start on the image
         run: |
-          for hal in dsa-power dsa-health; do
+          for hal in dsa-power dsa-health dsa-fingerprint; do
             uv run dsa/graphics/check-guest-driver.py --executable ".scratch/power-hal/$hal" .scratch/aosp-inputs/*/*target_files*.zip
           done
 

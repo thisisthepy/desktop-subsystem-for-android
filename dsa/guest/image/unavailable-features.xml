@@ -12,7 +12,8 @@
      face or fingerprint sensor, no infrared blaster and no sensor hub, and their HALs are
      removed: without the features, system_server starts neither the biometric services nor
      the context hub's, and the consumer IR service, which refuses to start with the feature
-     but no HAL, starts without one. The guest's Wi-Fi is virt_wifi over the host's network,
+     but no HAL, starts without one. With DSA's fingerprint HAL, whose one finger is the
+     host's owner check, the image builder leaves the fingerprint line out. The guest's Wi-Fi is virt_wifi over the host's network,
      a station that joins one network and has no radio of its own: no Wi-Fi Direct, Wi-Fi
      Aware or round-trip timing, and no Thread radio (its HAL APEX is removed). Declared,
      system_server starts a service for each, with its own threads, state machine and Java

@@ -4211,6 +4211,72 @@ message KeyMintRootKey {
   string message = 2;
 }
 
+// Guest to host, from the agent each time it connects: how Android's lock is to be set for
+// this boot. The host's sign-in is Android's lock: Android shows no lock screen of its own.
+// Answered with HostLock.
+message HostLockRequest {
+  // Pairs the request with its HostLock; unique while the agent runs.
+  uint64 request_id = 1;
+}
+
+// Host to guest, to the agent: whether the host account has a sign-in lock (a password, a PIN,
+// Windows Hello, Touch ID), and the credential Android's lock is set with. With a lock, the
+// agent sets the credential where Android has none and unlocks the user's credential
+// encrypted storage with it at boot; without one, it removes the lock it set. Only the agent
+// knows the credential: the host keeps it in the user's credential store.
+message HostLock {
+  uint64 request_id = 1;
+  // True when the host account has a sign-in lock, so Android is a secured device.
+  bool secured = 2;
+  // 32 random bytes; empty when the host cannot give it, with the reason in message.
+  bytes credential = 3;
+  string message = 4;
+}
+
+// What an app asked Android to confirm.
+enum UserAuthKind {
+  USER_AUTH_KIND_UNSPECIFIED = 0;
+  // The device credential (BiometricPrompt with DEVICE_CREDENTIAL, KeyguardManager's confirm
+  // credential).
+  USER_AUTH_KIND_CREDENTIAL = 1;
+  // A biometric (fingerprint, face).
+  USER_AUTH_KIND_BIOMETRIC = 2;
+}
+
+// Guest to host, from the agent: an app asked Android to confirm the user is there. The host
+// asks the account's owner through its own authenticator (Windows Hello, Touch ID or the
+// login password, polkit), the same owner check root requests use, and answers with
+// UserAuthResult.
+message UserAuthRequest {
+  // Pairs the request with its UserAuthResult; unique while the agent runs.
+  uint64 request_id = 1;
+  // The app that asked, from Android's own record of the call.
+  string package = 2;
+  uint32 uid = 3;
+  // The title and the description the app gave its prompt; empty when it gave none.
+  string title = 4;
+  string description = 5;
+  UserAuthKind kind = 6;
+}
+
+// Host to guest, to the agent: whether the account's owner confirmed it is them.
+message UserAuthResult {
+  uint64 request_id = 1;
+  bool approved = 2;
+  // Why not, in words a person can act on; empty when approved.
+  string reason = 3;
+}
+
+// Host to guest, to the fingerprint HAL (every listener hears it, only the HAL acts on it): the
+// account's owner confirmed it is them for a UserAuthRequest of kind BIOMETRIC, so the guest's
+// fingerprint sensor reports its one enrolled finger as touched. The HAL answers the
+// authentication it is running, signing the token with KeyMint's shared HMAC key; with none
+// running it does nothing. Only the host sends it: the daemon never passes a guest's copy on.
+message FingerprintTouch {
+  // The UserAuthRequest it answers.
+  uint64 request_id = 1;
+}
+
 // Guest to host, on the DNS port, from the control daemon after the handshake: one DNS query
 // that a program in the guest made, as a whole DNS message (RFC 1035) with one question. The
 // host answers it with its operating system's resolver, so the host's hosts file, its name
@@ -4703,5 +4769,10 @@ message Envelope {
     GuestDiskRoom guest_disk_room = 832;
     DevicePortListening device_port_listening = 833;
     PowerOff power_off = 836;
+    HostLockRequest host_lock_request = 900;
+    HostLock host_lock = 901;
+    UserAuthRequest user_auth_request = 902;
+    UserAuthResult user_auth_result = 903;
+    FingerprintTouch fingerprint_touch = 904;
   }
 }

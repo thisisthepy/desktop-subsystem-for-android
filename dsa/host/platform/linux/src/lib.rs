@@ -59,6 +59,7 @@ pub mod crosvm_control;
 pub mod devices;
 pub mod fetch;
 pub mod host_certificates;
+pub mod host_lock;
 #[cfg(target_os = "linux")]
 pub mod host_services;
 pub mod iio_scan;

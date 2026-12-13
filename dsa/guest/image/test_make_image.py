@@ -2827,6 +2827,7 @@ class ImageLayoutTests(unittest.TestCase):
             hal.mkdir()
             (hal / "dsa-power").write_bytes(b"\x7fELF power")
             (hal / "dsa-health").write_bytes(b"\x7fELF health")
+            (hal / "dsa-fingerprint").write_bytes(b"\x7fELF fingerprint")
             channeld = root / "dsa-channeld"
             channeld.write_bytes(b"\x7fELF channeld")
             with zipfile.ZipFile(source, "w") as archive:
@@ -2883,6 +2884,32 @@ class ImageLayoutTests(unittest.TestCase):
                 # Both subscribe when servicemanager calls them back with the daemon's registration.
                 self.assertIn("(allow servicemanager hal_power_server (binder (call transfer)))", policy)
                 self.assertIn("(allow servicemanager hal_health_server (binder (call transfer)))", policy)
+
+                # The fingerprint HAL comes with them: its finger is the host's owner check.
+                self.assertEqual(archive.read("VENDOR/bin/hw/dsa-fingerprint"), b"\x7fELF fingerprint")
+                self.assertIn("service vendor.dsa-fingerprint /vendor/bin/hw/dsa-fingerprint",
+                              archive.read("VENDOR/etc/init/dsa-fingerprint.rc").decode())
+                fingerprint = archive.read("VENDOR/etc/vintf/manifest/dsa-fingerprint.xml").decode()
+                self.assertIn("<fqname>IFingerprint/default</fqname>", fingerprint)
+                self.assertIn("<fqname>ISharedSecret/fingerprint</fqname>", fingerprint)
+                self.assertIn('<feature name="android.hardware.fingerprint" />',
+                              archive.read("VENDOR/etc/permissions/dsa-fingerprint.xml").decode())
+                self.assertIn("/vendor/bin/hw/dsa-fingerprint u:object_r:hal_fingerprint_default_exec:s0", contexts)
+                self.assertIn("/data/vendor/dsa_fingerprint(/.*)? u:object_r:dsa_fingerprint_data_file:s0", contexts)
+                self.assertIn(make_image.FINGERPRINT_SECRET_CONTEXT,
+                              archive.read("VENDOR/etc/selinux/vendor_service_contexts").decode())
+                self.assertIn("(typeattributeset hal_sharedsecret_server (hal_fingerprint_default))", policy)
+                self.assertNotIn('<unavailable-feature name="android.hardware.fingerprint" />',
+                                 archive.read("VENDOR/etc/permissions/dsa-unavailable-features.xml").decode())
+
+    def test_fr36_without_the_fingerprint_hal_the_feature_stays_withdrawn(self):
+        self.assertIn(b'<unavailable-feature name="android.hardware.fingerprint" />',
+                      make_image.unavailable_features())
+        self.assertNotIn(b'<unavailable-feature name="android.hardware.fingerprint" />',
+                         make_image.unavailable_features(fingerprint=True))
+        # Bluetooth's lines go only with its own HAL.
+        self.assertIn(b'<unavailable-feature name="android.hardware.bluetooth" />',
+                      make_image.unavailable_features(fingerprint=True))
 
     def test_pr4_the_power_hals_need_the_channel_daemon(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -5534,6 +5561,7 @@ def dex_code(dex, method):
 
 
 EMERGENCY_GESTURE_SHOWN = "config_show_emergency_gesture_settings"
+SCREEN_LOCK_SHOWN = "config_show_unlock_set_or_change"
 EMERGENCY_UTILS = "Lcom/android/settingslib/emergencynumber/EmergencyNumberUtils;"
 EMERGENCY_GESTURE_ENABLED = EMERGENCY_UTILS + "->getEmergencyGestureEnabled"
 EMERGENCY_SOUND_ENABLED = EMERGENCY_UTILS + "->getEmergencyGestureSoundEnabled"
@@ -5622,6 +5650,27 @@ class SettingsWithoutRemovedAppsTests(unittest.TestCase):
                          [(EMERGENCY_GESTURE_SHOWN, "false")])
         self.assertIn((f"bool/{EMERGENCY_GESTURE_SHOWN}", f"@bool/{EMERGENCY_GESTURE_SHOWN}"),
                       [(item.get("target"), item.get("value")) for item in overlay_map.findall("item")])
+
+    def test_fr36_settings_says_the_pc_sign_in_is_the_screen_lock(self):
+        # The entry stays shown, and its summary names the PC's sign-in for every kind of lock.
+        self.assertNotIn(SCREEN_LOCK_SHOWN, make_image.SETTINGS_OVERLAY_BOOLEANS)
+        self.assertEqual(len(make_image.SETTINGS_LOCK_SUMMARY_TEXT), 14)
+        for name in make_image.SETTINGS_LOCK_SUMMARIES:
+            self.assertEqual(make_image.settings_overlay_map()[f"string/{name}"], f"string/{name}")
+        with tempfile.TemporaryDirectory() as tmp:
+            make_image.settings_overlay_sources(Path(tmp))
+            for folder, text in make_image.SETTINGS_LOCK_SUMMARY_TEXT.items():
+                values = ET.fromstring((Path(tmp) / f"res/{folder}/dsa_lock.xml").read_text(encoding="utf-8"))
+                self.assertEqual([(item.get("name"), item.text.replace("\\'", "'"))
+                                  for item in values.findall("string")],
+                                 [(name, text) for name in make_image.SETTINGS_LOCK_SUMMARIES])
+        self.assertEqual(make_image.SETTINGS_LOCK_SUMMARY_TEXT["values"], "Uses your PC sign-in")
+        # Clicking it opens neither the lock chooser nor the lock's settings, and it has no gear.
+        utils = "Lcom/android/settings/security/ScreenLockPreferenceDetailsUtils;"
+        self.assertEqual(make_image.SETTINGS_CODE[utils + "->openChooseLockGenericFragment"], ("return false", None))
+        self.assertEqual(make_image.SETTINGS_CODE[utils + "->shouldShowGearMenu"], ("return false", None))
+        self.assertEqual(make_image.SETTINGS_CODE[utils + "->openScreenLockSettings"],
+                         [("skip call", "Landroid/content/Context;->startActivity")])
 
     def test_fr1_an_overlay_for_a_settings_without_the_emergency_switch_is_not_built(self):
         # A Settings build that names the switch otherwise would keep the entry, and the crash.

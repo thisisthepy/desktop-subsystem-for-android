@@ -255,6 +255,11 @@ fn serve_host_services(
         }
     };
     session.set_keymint_keys(Arc::clone(&keys));
+    // The account's sign-in is Android's lock; its credential is kept with the other keys.
+    session.serve_host_lock(Arc::new(dsa_host_core::host_lock::HostLock::new(
+        Arc::new(crate::host_lock::WindowsSignIn::new(sid)),
+        Arc::clone(&keys),
+    )));
     session.serve_keymint_port(Box::new(keymint), build);
     match crate::profile::profile_folder(sid) {
         Ok(home) => {

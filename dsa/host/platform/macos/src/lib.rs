@@ -77,6 +77,8 @@ pub mod gfx;
 #[cfg(target_os = "macos")]
 pub mod host_certificates;
 #[cfg(target_os = "macos")]
+pub mod host_lock;
+#[cfg(target_os = "macos")]
 pub mod host_memory;
 #[cfg(target_os = "macos")]
 pub mod host_services;

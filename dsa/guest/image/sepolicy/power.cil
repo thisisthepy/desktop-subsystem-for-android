@@ -21,3 +21,35 @@
 ; second rule keeps it from depending on how that macro is written.
 (allow servicemanager hal_power_server (binder (call transfer)))
 (allow servicemanager hal_health_server (binder (call transfer)))
+
+; The fingerprint HAL (/vendor/bin/hw/dsa-fingerprint) runs in the platform's fingerprint HAL
+; domain, labelled by vendor_file_contexts, which already lets it serve
+; android.hardware.biometrics.fingerprint.IFingerprint/default and call system_server back. It
+; hears the host's FingerprintTouch from dsa-channeld, as the other HALs hear the host.
+(allow hal_fingerprint_server dsa_channel_service (service_manager (find)))
+(allow hal_fingerprint_server dsa_channeld (binder (call transfer)))
+(allow dsa_channeld hal_fingerprint_server (binder (call transfer)))
+(allow servicemanager hal_fingerprint_server (binder (call transfer)))
+
+; It is also a party of KeyMint's shared secret (ISharedSecret/fingerprint, which
+; vendor_service_contexts labels hal_sharedsecret_service), so keystore2 negotiates the shared
+; HMAC key with it at boot and the tokens it signs are ones KeyMint trusts. Being a shared
+; secret server gives it that service and keystore2's calls.
+(typeattributeset hal_sharedsecret (hal_fingerprint_default))
+(typeattributeset hal_sharedsecret_server (hal_fingerprint_default))
+(allow hal_fingerprint_default hal_sharedsecret_service (service_manager (add find)))
+
+; Each user's finger, in /data/vendor/dsa_fingerprint (made by dsa-fingerprint.rc as the system
+; user, labelled by vendor_file_contexts). The folder is the fingerprint HAL's alone: vendor_init
+; makes it (init is allowed the same for an image whose init runs the vendor rc files itself),
+; and the HAL writes each file by writing a new one and renaming it over the old.
+(type dsa_fingerprint_data_file)
+(roletype object_r dsa_fingerprint_data_file)
+(typeattributeset file_type (dsa_fingerprint_data_file))
+(typeattributeset data_file_type (dsa_fingerprint_data_file))
+(allow init dsa_fingerprint_data_file (dir (create search getattr setattr open read write add_name remove_name relabelto)))
+(allow vendor_init dsa_fingerprint_data_file (dir (create search getattr setattr open read write add_name remove_name)))
+(allow hal_fingerprint_default system_data_root_file (dir (search)))
+(allow hal_fingerprint_default vendor_data_file (dir (search)))
+(allow hal_fingerprint_default dsa_fingerprint_data_file (dir (search getattr open read write add_name remove_name)))
+(allow hal_fingerprint_default dsa_fingerprint_data_file (file (create read write open getattr setattr unlink rename)))

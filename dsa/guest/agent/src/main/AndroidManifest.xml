@@ -58,6 +58,13 @@
     -->
     <uses-permission android:name="android.permission.STATUS_BAR_SERVICE" />
     <!--
+      Android's lock is the host's sign-in: the agent sets it with the host's credential, opens
+      it at each boot (which unlocks the user's credential encrypted storage, as no lock screen
+      can in a guest without SystemUI), removes it when the host has none, and proves a check
+      of the user the host made to Android's Keystore. A permission of the platform's signature.
+    -->
+    <uses-permission android:name="android.permission.ACCESS_KEYGUARD_SECURE_STORAGE" />
+    <!--
       Drawing the apps' text toasts, which the notification manager sends to the status bar:
       the toast's accessibility event names the app that showed it, not the agent that drew
       it, so a screen reader hears it in that app's window. The accessibility manager lets
