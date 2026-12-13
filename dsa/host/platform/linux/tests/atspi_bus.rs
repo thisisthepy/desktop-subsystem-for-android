@@ -158,7 +158,7 @@ fn fr18_a_client_reads_the_settings_window_and_activates_its_nodes_and_buttons()
     let model = Toplevel::new(TASK, "com.android.settings", "Settings", (400, 600));
     let mut bar = TitleBar::default();
     bar.set_back(true);
-    shared.sync(TASK, window_facts(&model, &bar));
+    shared.sync(TASK, window_facts(&model, &bar, None));
     shared.lock().apply(TASK, settings_screen()).unwrap();
     let (actions, requests) = mpsc::channel();
     shared.lock().attach_actions(TASK, actions);
@@ -333,7 +333,7 @@ fn fr18_a_client_reads_the_settings_window_and_activates_its_nodes_and_buttons()
     let events = MessageIterator::from(&client);
     let mut model = model;
     model.states.maximized = true;
-    shared.sync(TASK, window_facts(&model, &bar));
+    shared.sync(TASK, window_facts(&model, &bar, None));
     let (sender, received) = mpsc::channel();
     std::thread::spawn(move || {
         for message in events {

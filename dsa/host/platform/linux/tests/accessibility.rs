@@ -129,7 +129,7 @@ fn model(scale: u32) -> Toplevel {
 fn facts_of(model: &Toplevel, back: bool) -> WindowFacts {
     let mut bar = TitleBar::default();
     bar.set_back(back);
-    window_facts(model, &bar)
+    window_facts(model, &bar, None)
 }
 
 fn settings(scale: u32) -> Access {
