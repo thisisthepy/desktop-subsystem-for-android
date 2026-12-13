@@ -1100,15 +1100,10 @@ pub fn activate(uri: &str, connector: &mut dyn Connector) -> Result<(), String> 
     }
     let action =
         parse_activation(uri).ok_or_else(|| format!("{uri:?} is not a DSA notification"))?;
-    // The app's window comes from the window manager, which may bring it to the front: the
-    // click gave this process that right, which it passes on.
-    #[cfg(windows)]
-    // SAFETY: a plain call with no pointers.
-    unsafe {
-        windows_sys::Win32::UI::WindowsAndMessaging::AllowSetForegroundWindow(
-            windows_sys::Win32::UI::WindowsAndMessaging::ASFW_ANY,
-        );
-    }
+    // The app's window comes from the window manager, which passes the right to take the
+    // foreground to the window host that opens it: the click gave this process that right,
+    // which it passes to the window manager.
+    crate::foreground::pass_to_window_manager();
     // DSA's own news about an update opens the settings where the updates are.
     if is_update_key(action.key()) {
         return match action {
@@ -1132,10 +1127,14 @@ pub fn activate(uri: &str, connector: &mut dyn Connector) -> Result<(), String> 
 pub fn open_update_settings() -> Result<(), String> {
     let program =
         crate::start_menu::default_uninstaller().ok_or("the settings app's place is not known")?;
+    // The click gave this process the right to take the foreground, which the settings app
+    // gets.
     std::process::Command::new(&program)
         .args(UPDATE_PAGE_ARGUMENTS)
         .spawn()
-        .map(drop)
+        .map(|child| {
+            crate::foreground::pass_to(child.id());
+        })
         .map_err(|e| format!("could not start {}: {e}", program.display()))
 }
 

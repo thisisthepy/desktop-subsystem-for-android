@@ -125,7 +125,7 @@ fn open_app_page(package: &str) -> Result<(), String> {
     let program = std::env::current_exe()
         .map_err(|e| format!("this program's place is not known: {e}"))?
         .with_file_name("dsa-settings");
-    dsa_host_core::links::open_app_page_with(&program, package)
+    dsa_host_core::links::open_app_page_with(&program, package).map(drop)
 }
 
 /// Opens DSA Settings on the Widgets page as the picker of a widget that joins the stack of
@@ -134,7 +134,7 @@ pub(crate) fn open_widget_picker(stack_with: i32) -> Result<(), String> {
     let program = std::env::current_exe()
         .map_err(|e| format!("this program's place is not known: {e}"))?
         .with_file_name("dsa-settings");
-    dsa_host_core::links::open_widget_picker_with(&program, stack_with)
+    dsa_host_core::links::open_widget_picker_with(&program, stack_with).map(drop)
 }
 
 /// Opens DSA Settings on the Updates page, as a click on DSA's news about an update does.

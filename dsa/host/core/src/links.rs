@@ -49,12 +49,12 @@ pub fn stack_with_of(args: &[String]) -> Option<i32> {
 }
 
 /// Starts the settings app `program` as the picker of a widget that joins the stack of widget
-/// `stack_with` ([`widget_picker_arguments`]). It is not waited for.
-pub fn open_widget_picker_with(program: &std::path::Path, stack_with: i32) -> Result<(), String> {
+/// `stack_with` ([`widget_picker_arguments`]). It is not waited for; its process ID is returned.
+pub fn open_widget_picker_with(program: &std::path::Path, stack_with: i32) -> Result<u32, String> {
     std::process::Command::new(program)
         .args(widget_picker_arguments(stack_with))
         .spawn()
-        .map(drop)
+        .map(|child| child.id())
         .map_err(|e| format!("could not start {}: {e}", program.display()))
 }
 
@@ -123,12 +123,13 @@ impl LinkGate {
 }
 
 /// Starts the settings app `program` on its Apps page with `package`'s row in view
-/// ([`app_page_arguments`]). The program is the host's own; it is not waited for.
-pub fn open_app_page_with(program: &std::path::Path, package: &str) -> Result<(), String> {
+/// ([`app_page_arguments`]). The program is the host's own; it is not waited for; its
+/// process ID is returned.
+pub fn open_app_page_with(program: &std::path::Path, package: &str) -> Result<u32, String> {
     std::process::Command::new(program)
         .args(app_page_arguments(package))
         .spawn()
-        .map(drop)
+        .map(|child| child.id())
         .map_err(|e| format!("could not start {}: {e}", program.display()))
 }
 

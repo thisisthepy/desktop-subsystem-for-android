@@ -2626,6 +2626,7 @@ fn widgets(
             })
         }
         WidgetAction::Add(provider, stack_with) => {
+            allow_foreground();
             let widget = client
                 .add_widget_to_stack(
                     &provider,
@@ -3070,6 +3071,7 @@ fn apps(
             })
         }
         AppsAction::Settings(package) => {
+            allow_foreground();
             client
                 .open_app_settings(package.as_deref())
                 .map_err(|e| e.to_string())?;
@@ -3515,6 +3517,7 @@ fn background(invocation: &Invocation, mut client: HostApiClient) -> Result<Stri
             })
         }
         BackgroundAction::Open(package) => {
+            allow_foreground();
             client
                 .act_on_background(&package, BackgroundCommand::Open)
                 .map_err(|e| e.to_string())?;
@@ -7056,6 +7059,14 @@ pub fn first_frame_json(package: &str, frame: &FirstFrame) -> Value {
 #[cfg(windows)]
 const SHOWN_WAIT: Duration = Duration::from_secs(2);
 
+/// On Windows, passes the right to take the foreground that this command has from the user's
+/// terminal or launch to the window manager alone, which passes it to the window host that
+/// opens the window this command asks for.
+fn allow_foreground() {
+    #[cfg(windows)]
+    dsa_host_windows::foreground::pass_to_window_manager();
+}
+
 /// Launches `package` and waits until a window of it opened after this started has presented
 /// its first frame and that frame was shown.
 ///
@@ -7079,6 +7090,7 @@ fn launch_and_wait_first_frame(
     let marks = MarksChanged::new()?;
     let before: Vec<isize> = task_windows().into_iter().map(|(hwnd, _)| hwnd).collect();
     let start = host_clock();
+    allow_foreground();
     client.launch_app(package).map_err(|e| e.to_string())?;
     let answered = host_clock();
     let deadline = Instant::now() + invocation.timeout;
@@ -7236,6 +7248,7 @@ pub fn run_with_starter(
             if invocation.wait_first_frame {
                 return launch_and_wait_first_frame(invocation, client, package);
             }
+            allow_foreground();
             client.launch_app(package).map_err(|e| e.to_string())?;
             return Ok(format!("Launching {package}"));
         }

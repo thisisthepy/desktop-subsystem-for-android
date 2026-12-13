@@ -211,6 +211,9 @@ fn main() -> std::process::ExitCode {
                     )
                 },
             )?;
+            // The file opens in a window the window manager opens or tells a window host to
+            // open: the right the user's click gave this program goes to the window manager.
+            dsa_host_windows::foreground::pass_to_window_manager();
             let sent = host_file::send(
                 &mut NamedPipeConnector {
                     name: api_pipe.into(),
@@ -461,6 +464,12 @@ fn main() -> std::process::ExitCode {
             }) as Box<dyn dsa_transport::Connector>
         })),
     };
+    // The app may already have a window host, which then opens the window: the right the
+    // user's click gave this program goes to the window manager, which passes it to the window
+    // host that opens the window.
+    if launch {
+        dsa_host_windows::foreground::pass_to_window_manager();
+    }
     match run(setup) {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(why) => {

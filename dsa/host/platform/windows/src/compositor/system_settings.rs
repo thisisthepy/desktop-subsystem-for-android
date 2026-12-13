@@ -31,8 +31,9 @@ use crate::sensors::ScreenWatch;
 /// The build the window manager names itself by when it gives the settings.
 const BUILD: &str = "dsa-wm system settings";
 
-/// The window class of the hidden window that hears of changes.
-const CLASS: &str = "DsaSystemSettings";
+/// The window class of the hidden window that hears of changes, which also names the window
+/// manager's process to the programs that pass it the right to take the foreground.
+const CLASS: &str = crate::foreground::WINDOW_MANAGER_CLASS;
 
 /// `WM_DWMCOLORIZATIONCOLORCHANGED`: the accent color changed.
 const WM_DWMCOLORIZATIONCOLORCHANGED: u32 = 0x0320;

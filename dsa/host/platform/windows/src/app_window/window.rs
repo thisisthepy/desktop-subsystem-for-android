@@ -139,7 +139,9 @@ use super::pointer::PointerWindow;
 use super::system_menu::{self, SystemMenuItem};
 use super::tsf;
 use super::window_menu::{self, MenuMessage};
-use windows_sys::Win32::UI::WindowsAndMessaging::{GetForegroundWindow, SendMessageW, SC_CLOSE};
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    GetForegroundWindow, SendMessageW, SetForegroundWindow, SC_CLOSE,
+};
 
 /// A task window that is open, as tests and logs see it.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -901,6 +903,15 @@ unsafe fn key_map_view_lock(hwnd: HWND, on: bool) {
     }
 }
 
+/// The registered message the window manager sends the task window in front before it opens
+/// a focused window in another window host.
+fn pass_foreground_message() -> u32 {
+    thread_local! {
+        static MESSAGE: u32 = crate::foreground::pass_to_window_manager_message();
+    }
+    MESSAGE.with(|message| *message)
+}
+
 /// Draws a task window's title bar again for its key map cells.
 ///
 /// # Safety
@@ -1065,6 +1076,12 @@ unsafe extern "system" fn task_window_proc(
     }
     if message == trace_press_message() {
         return trace_press(hwnd, wparam, lparam);
+    }
+    if message == pass_foreground_message() {
+        // The window manager is about to open, in another window host, a window that input
+        // here asked for (an app this one opened). This window, in front, passes its right to
+        // take the foreground to the window manager, which passes it to that window host.
+        return crate::foreground::pass_to_window_manager() as LRESULT;
     }
     if message == WM_APP_DRAG_OUT {
         // An app's drag out of this window: the host's drag runs here until it is dropped.
@@ -1690,7 +1707,6 @@ unsafe fn open_window_menu(hwnd: HWND, data: &WindowData, opening: window_menu::
 /// The user chose `item` in `hwnd`'s system menu. The screenshot is taken here; the window
 /// manager carries out the rest.
 unsafe fn menu_chosen(hwnd: HWND, data: &WindowData, item: SystemMenuItem) {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
     if item == SystemMenuItem::FullScreen {
         toggle_full_screen(hwnd, data);
         return;
@@ -1712,9 +1728,10 @@ unsafe fn menu_chosen(hwnd: HWND, data: &WindowData, item: SystemMenuItem) {
     }
     if let Some(action) = system_menu::action(item) {
         // Each of these opens a window in another program (the app's new task, Android's
-        // settings, DSA's settings). The user asked for it here, so that window may come to
-        // the front rather than only flash on the taskbar.
-        AllowSetForegroundWindow(ASFW_ANY);
+        // settings, DSA's settings), which the window manager opens or starts. The user asked
+        // for it here, so this window passes its right to take the foreground to the window
+        // manager, which passes it to the program that opens the window.
+        crate::foreground::pass_to_window_manager();
         (data.report)(FromHost::MenuChosen {
             task_id: data.task_id,
             action,
@@ -3397,6 +3414,9 @@ impl Ui {
                     SW_SHOWNOACTIVATE
                 },
             );
+        }
+        if focused {
+            SetForegroundWindow(hwnd);
         }
         self.open.insert(task_id, hwnd);
     }

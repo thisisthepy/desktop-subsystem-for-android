@@ -1300,14 +1300,6 @@ fn wait_for_a_running_copy_to_end(copies: &[crate::pipe::OwnedHandle], deadline:
     (woke as usize) < handles.len()
 }
 
-/// Lets the program this process runs next take the foreground, as the user's click gave this
-/// one the right to.
-fn allow_foreground() {
-    use windows_sys::Win32::UI::WindowsAndMessaging::{AllowSetForegroundWindow, ASFW_ANY};
-    // SAFETY: no pointers; it fails harmlessly when this process may not give the right.
-    unsafe { AllowSetForegroundWindow(ASFW_ANY) };
-}
-
 /// In an app's program the user started (from a shortcut, a pin or Windows search) with
 /// `args`: when it was made from another window host than the installed one, which happens
 /// only when it was started before the window manager made it again after an update, runs
@@ -1323,13 +1315,17 @@ pub fn hand_over_if_outdated(program: &Path, args: &[String]) -> Option<Result<(
     if !is_outdated(&template, program) {
         return None;
     }
-    allow_foreground();
     let spawned = std::process::Command::new(&template)
         .arg(REFRESH_ARGUMENT)
         .arg(std::process::id().to_string())
         .arg(program)
         .args(args)
         .spawn();
+    // The user's click gave this process the right to take the foreground, which the copy it
+    // runs gets.
+    if let Ok(child) = &spawned {
+        crate::foreground::pass_to(child.id());
+    }
     Some(
         spawned
             .map(drop)
@@ -1415,13 +1411,17 @@ pub fn run_hand_over(args: &[String], template: &Path, note: &dyn Fn(&str)) -> O
             program.display()
         )),
     }
-    allow_foreground();
     match std::process::Command::new(&program)
         .args(rest)
         .arg(REFRESHED_ARGUMENT)
         .spawn()
     {
-        Ok(_) => Some(0),
+        Ok(child) => {
+            // The right to take the foreground the user's click gave the copy that handed
+            // over, and it this process, goes to the app's program.
+            crate::foreground::pass_to(child.id());
+            Some(0)
+        }
         Err(e) => {
             note(&format!("could not run {}: {e}", program.display()));
             Some(1)

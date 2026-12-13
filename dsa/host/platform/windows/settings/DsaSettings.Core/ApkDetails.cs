@@ -270,6 +270,7 @@ public sealed class ProcessDsaRunner : IDsaRunner
 
     public async Task<CliResult> RunAsync(IReadOnlyList<string> args, Action<string>? onLine, CancellationToken cancel = default)
     {
+        ForegroundHandoff.AllowIfOpeningWindow(args);
         var start = new ProcessStartInfo(_path)
         {
             UseShellExecute = false,

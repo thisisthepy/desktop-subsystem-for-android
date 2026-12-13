@@ -120,6 +120,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
 
     public async Task<CliResult> RunAsync(IReadOnlyList<string> args, CancellationToken cancel = default)
     {
+        ForegroundHandoff.AllowIfOpeningWindow(args);
         var start = new ProcessStartInfo(_path)
         {
             UseShellExecute = false,

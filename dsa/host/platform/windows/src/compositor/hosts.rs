@@ -93,7 +93,10 @@ pub fn pipe_name(session: u32) -> String {
 pub(crate) fn open_app_page(package: &str) -> Result<(), String> {
     let program =
         crate::start_menu::default_uninstaller().ok_or("the settings app's place is not known")?;
-    dsa_host_core::links::open_app_page_with(&program, package)
+    // The user asked for it in a window, which passed its right to take the foreground here.
+    dsa_host_core::links::open_app_page_with(&program, package).map(|process| {
+        crate::foreground::pass_to(process);
+    })
 }
 
 /// Opens DSA's settings on the Widgets page as the picker of a widget that joins the stack of
@@ -102,7 +105,11 @@ pub(crate) fn open_app_page(package: &str) -> Result<(), String> {
 pub(crate) fn open_widget_picker(stack_with: i32) -> Result<(), String> {
     let program =
         crate::start_menu::default_uninstaller().ok_or("the settings app's place is not known")?;
-    dsa_host_core::links::open_widget_picker_with(&program, stack_with)
+    // The user asked for it in a widget or a window, which passed its right to take the
+    // foreground here.
+    dsa_host_core::links::open_widget_picker_with(&program, stack_with).map(|process| {
+        crate::foreground::pass_to(process);
+    })
 }
 
 /// What the other threads tell the manager.
@@ -355,6 +362,9 @@ pub struct HostLink {
     closer: Closer,
     /// The window host's process, which textures' handles are placed in.
     process: Option<ProcessHandle>,
+    /// The ID of the window host's process, which a focused window it opens may bring to the
+    /// front ([`crate::foreground`]).
+    process_id: u32,
     /// The last frame each task's window host has copied out, by task.
     presented: Mutex<HashMap<i32, u64>>,
     progress: Condvar,
@@ -388,6 +398,7 @@ impl HostLink {
             sender: Mutex::new(Some(sender)),
             closer,
             process: (!process.is_null()).then_some(ProcessHandle(process)),
+            process_id,
             presented: Mutex::new(HashMap::new()),
             progress: Condvar::new(),
             closed: AtomicBool::new(false),
@@ -399,6 +410,11 @@ impl HostLink {
 
     pub fn id(&self) -> HostId {
         self.id
+    }
+
+    /// The ID of the window host's process.
+    pub fn process_id(&self) -> u32 {
+        self.process_id
     }
 
     /// Sends `body` to the window host. False when the connection is gone.
@@ -2106,6 +2122,20 @@ impl Manager {
                     // A window whose task drew before its window host connected: its frames
                     // are handed over once the window host has the window.
                     let mut waiting = None;
+                    // A window that opens focused may come to the front: the window host that
+                    // opens it gets the right to take the foreground from this window manager,
+                    // once, now. The right came from the program the user acted in (DSA
+                    // Settings, `dsa`, an app's shortcut), or, when an app window in front
+                    // opened it, from that window, which is asked for it first.
+                    if let ToHost::Show { focused: true, .. } = &message {
+                        let opener = link.process_id();
+                        crate::foreground::take_from_foreground_task_window(opener, |process| {
+                            self.links
+                                .values()
+                                .any(|other| other.process_id() == process)
+                        });
+                        crate::foreground::pass_to(opener);
+                    }
                     match &message {
                         ToHost::Show { task_id, .. } => match self.remotes.get(task_id) {
                             Some(remote) if remote.is_waiting() => {

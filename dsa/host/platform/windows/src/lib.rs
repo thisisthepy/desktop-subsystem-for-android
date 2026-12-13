@@ -116,6 +116,8 @@ pub mod dns_resolver;
 #[cfg(windows)]
 pub mod file_share;
 #[cfg(windows)]
+pub mod foreground;
+#[cfg(windows)]
 pub mod graphics_device;
 pub mod graphics_region;
 pub mod guest_performance;
