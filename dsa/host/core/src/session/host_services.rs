@@ -44,6 +44,9 @@ pub(super) struct HostServices {
     keymint_given: bool,
     /// Why the latest boot that asked got no root key; `None` when it got one.
     keymint_problem: Option<String>,
+    /// Whether Android must not start while the kept KeyMint root key cannot be opened here:
+    /// data carried from another computer, as portable mode does.
+    keymint_required: bool,
     /// The root certificates added on the host, as the platform's stores last held them.
     host_certificates: Vec<FoundCertificate>,
     /// Whether the user turned off Android's trust in them. On unless they did.
@@ -271,6 +274,14 @@ impl Session {
         self.shared.services().host_lock = Some(lock);
     }
 
+    /// Makes the kept KeyMint root key a condition of starting Android: while it cannot be
+    /// opened on this computer (sealed by another computer's hardware, as data carried in a
+    /// portable folder is), Android does not start. Without it Android starts with the reason
+    /// reported, as an installation always has.
+    pub fn require_keymint_key(&self, required: bool) {
+        self.shared.services().keymint_required = required;
+    }
+
     /// Keeps the root key of the guest's KeyMint in `store`, made there on first use.
     pub fn set_keymint_keys(&self, store: Arc<dyn HostKeyStore>) {
         self.shared.services().keymint_keys = Some(store);
@@ -325,6 +336,55 @@ impl Session {
             protection,
             problem: problem.or(read_problem).unwrap_or_default(),
         })
+    }
+
+    /// The KeyMint root key, encrypted under the user's backup key so that their recovery key
+    /// opens it on another computer ([`crate::key_transfer`]).
+    pub fn export_keys(&self) -> Result<Vec<u8>, String> {
+        let backup = self
+            .backup()
+            .ok_or("this computer keeps no backup key, which the keys are moved with")?;
+        let recovery = backup.recovery_key().map_err(|why| why.0)?;
+        let backup_key = crate::backup::crypto::parse_recovery_key(&recovery)?;
+        let store = self
+            .shared
+            .services()
+            .keymint_keys
+            .clone()
+            .ok_or("this Android's KeyMint takes no root key from the host")?;
+        let root = store
+            .load(KeyPurpose::KeyMintRoot)
+            .map_err(|why| why.to_string())?
+            .ok_or("this Android has no KeyMint root key yet")?;
+        crate::key_transfer::seal(&root, &backup_key)
+    }
+
+    /// Takes the KeyMint root key from `data`, a key backup [`Session::export_keys`] made on
+    /// another computer, opened with `recovery_key`, which also becomes the backup key here.
+    /// It replaces a root key this computer cannot open, as one sealed by another computer's
+    /// TPM is; Android must be stopped, since it is read as Android starts.
+    pub fn import_keys(&self, recovery_key: &str, data: &[u8]) -> Result<(), String> {
+        if !matches!(self.state(), SessionState::Stopped) {
+            return Err("stop Android first: the key is read as Android starts".into());
+        }
+        let backup_key = crate::backup::crypto::parse_recovery_key(recovery_key)?;
+        let root = crate::key_transfer::open(data, &backup_key)?;
+        if let Some(backup) = self.backup() {
+            backup.use_recovery_key(recovery_key)?;
+        }
+        let store = self
+            .shared
+            .services()
+            .keymint_keys
+            .clone()
+            .ok_or("this Android's KeyMint takes no root key from the host")?;
+        let _ = store.remove(KeyPurpose::KeyMintRoot);
+        store
+            .store(KeyPurpose::KeyMintRoot, &root)
+            .map_err(|why| why.to_string())?;
+        self.shared.services().keymint_problem = None;
+        eprintln!("keymint: the root key was taken from a key backup");
+        Ok(())
     }
 
     /// Lets go of the KeyMint root key after the user's Android data was reset: the fresh
@@ -605,4 +665,32 @@ fn serve_keymint(mut connection: Box<dyn Connection>, shared: &Shared, hello: &c
         eprintln!("keymint: a root key request failed; the guest goes on");
     }
     connection.close();
+}
+
+/// Why Android must not start, when the platform requires the key ([`Session::require_keymint_key`],
+/// portable mode) and the user's KeyMint root key is kept but cannot be opened on this computer:
+/// it was sealed by another computer's hardware, or by hardware that was cleared. Android started without it would
+/// find every key and its encrypted storage unreadable, so it does not start until the key is
+/// restored from a key backup, or Android's data is reset. `None` lets it start.
+pub(super) fn keymint_start_block(shared: &Shared) -> Option<String> {
+    let store = {
+        let services = shared.services();
+        if !services.keymint_required {
+            return None;
+        }
+        services.keymint_keys.clone()?
+    };
+    match store.load(KeyPurpose::KeyMintRoot) {
+        Err(error @ crate::host_keys::KeyError::Unreadable(_)) => {
+            let why = format!(
+                "Android was not started: {}. To use this data here, restore its keys from the \
+                 key backup first (dsa backup key restore <file> <recovery key>; dsa-portable.exe \
+                 does it when it runs)",
+                crate::keymint_root::root_key_problem(&error)
+            );
+            shared.services().keymint_problem = Some(why.clone());
+            Some(why)
+        }
+        _ => None,
+    }
 }

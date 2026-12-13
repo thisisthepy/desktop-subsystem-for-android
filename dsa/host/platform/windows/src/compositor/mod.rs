@@ -1458,7 +1458,12 @@ impl Compositor {
             );
         }
         // "Android" in Explorer's navigation pane, kept pointing at this user's files door.
-        if let Err(why) = crate::android_files::register_in_navigation_pane() {
+        // A portable installation registers nothing in Explorer.
+        let portable = crate::paths::app_shortcuts_folder().is_some();
+        if let Err(why) = (!portable)
+            .then(crate::android_files::register_in_navigation_pane)
+            .unwrap_or(Ok(String::new()))
+        {
             note(
                 self.logger.as_deref(),
                 &format!("Android is not in Explorer's navigation pane: {why}"),

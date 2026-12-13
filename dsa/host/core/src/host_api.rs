@@ -563,6 +563,17 @@ pub trait UserAndroid: Send + Sync {
     fn keymint_key_state(&self) -> Option<KeyMintKeyState> {
         None
     }
+    /// This Android's KeyMint root key, encrypted under the user's backup key, to carry to
+    /// another computer.
+    fn export_keys(&self) -> Result<Vec<u8>, String> {
+        Err("this Android's KeyMint takes no root key from the host".into())
+    }
+    /// Takes the KeyMint root key from a key backup made on another computer, opened with the
+    /// user's recovery key.
+    fn import_keys(&self, recovery_key: &str, data: &[u8]) -> Result<(), String> {
+        let _ = (recovery_key, data);
+        Err("this Android's KeyMint takes no root key from the host".into())
+    }
     /// This Android's data was reset: its KeyMint root key goes, and the next start makes a
     /// new one.
     fn forget_keymint_root_key(&self) {}
@@ -1325,6 +1336,12 @@ impl UserAndroid for Session {
     }
     fn keymint_key_state(&self) -> Option<KeyMintKeyState> {
         Session::keymint_key_state(self)
+    }
+    fn export_keys(&self) -> Result<Vec<u8>, String> {
+        Session::export_keys(self)
+    }
+    fn import_keys(&self, recovery_key: &str, data: &[u8]) -> Result<(), String> {
+        Session::import_keys(self, recovery_key, data)
     }
     fn forget_keymint_root_key(&self) {
         Session::forget_keymint_root_key(self)
@@ -7131,6 +7148,8 @@ impl HostApiService {
             }
             Some(request::Body::SetBackup(set)) => self.set_backup(peer, &set),
             Some(request::Body::GetKeyProtection(_)) => self.key_protection(peer),
+            Some(request::Body::ExportKeys(_)) => self.export_keys(peer),
+            Some(request::Body::ImportKeys(import)) => self.import_keys(peer, &import),
             Some(request::Body::ReportPasskeyCeremony(report)) => {
                 self.report_passkey_ceremony(peer, report)
             }
@@ -7581,6 +7600,8 @@ impl HostApiService {
                         | request::Body::SetBackupRecoveryKey(_)
                         | request::Body::SetBackup(_)
                         | request::Body::GetKeyProtection(_)
+                        | request::Body::ExportKeys(_)
+                        | request::Body::ImportKeys(_)
                         | request::Body::WatchPasskeys(_)
                         | request::Body::ReportPasskeyCeremony(_)
                         | request::Body::ReportTouchGestures(_)

@@ -1744,6 +1744,7 @@ jobs:
       - name: Publish the installer
         env:
           PRESET_MAJORS: ${{ needs.list.outputs.preset_majors || needs.published.outputs.preset_majors }}
+          PROGRAM_KEY: ${{ needs.list.outputs.public_key || needs.published.outputs.public_key }}
         run: |
           $version = '${{ inputs.installer_version }}'
           # The asset says what it is, its version, and what it runs on. "win" names the
@@ -1765,6 +1766,24 @@ jobs:
             $assets += (Join-Path $out $presetAsset)
             $presetRows += "| ``a$major`` | **$presetAsset** | Android $major fixed: stays on Android $major and takes its security and image updates, never a newer Android on its own |`n"
           }
+          # The portable zip: dsa-portable.exe, this setup.exe and portable.json, with the empty
+          # folders it keeps everything in. Extracted to an NTFS drive and run, it installs DSA
+          # with its data in that folder.
+          $portableAsset = "dsa-portable-$version.zip"
+          $portable = New-Item -ItemType Directory -Force dsa\target\portable\DSA
+          Copy-Item dsa/target/installer/dsa-portable.exe $portable
+          Copy-Item (Join-Path $out $asset) $portable
+          foreach ($folder in @('apps', 'configs', 'datas', 'images')) {
+            New-Item -ItemType Directory -Force (Join-Path $portable $folder) | Out-Null
+            Set-Content -NoNewline -Encoding ascii (Join-Path $portable "$folder\.keep") ''
+          }
+          $portableJson = [ordered]@{ apps = 'apps'; configs = 'configs'; datas = 'datas'; images = 'images'; users = @(); lastDsaVersion = ''; setup = $asset; setupVersion = $version
+            update = [ordered]@{ programList = "https://github.com/$env:OFFICIAL_REPOSITORY/releases/download/images/program-stable.json"; prereleaseProgramList = "https://github.com/$env:OFFICIAL_REPOSITORY/releases/download/images/program-prerelease.json"; channel = $env:CHANNEL; trustedKeys = @($env:PROGRAM_KEY) } } | ConvertTo-Json -Depth 4
+          Set-Content -Encoding utf8NoBOM (Join-Path $portable portable.json) $portableJson
+          Compress-Archive -Path $portable -DestinationPath (Join-Path $out $portableAsset) -Force
+          $portableHash = (Get-FileHash (Join-Path $out $portableAsset) -Algorithm SHA256).Hash.ToLowerInvariant()
+          $sums += "$portableHash  $portableAsset`n"
+          $assets += (Join-Path $out $portableAsset)
           Set-Content -NoNewline -Encoding ascii (Join-Path $out SHA256SUMS.txt) $sums
           # Only setup.exe: it carries the package (dsa-<version>.msi) inside, and
           # wix burn extract takes it out for msiexec-based deployments.
@@ -1785,6 +1804,11 @@ jobs:
           | --- | --- | --- |
           | (none) | **$asset** | The newest Android, moving up when a new one ships |
           $presetRows
+
+          ### Portable
+
+          **$portableAsset** runs DSA from one folder that holds its images, settings and each account's Android. Extract it to an NTFS drive and run ``DSA\dsa-portable.exe``: it installs DSA on the computer and points it at the folder. The same folder works on another computer; the first run there asks for the backup's recovery key.
+
           Android is a trademark of Google LLC.
           "@
           gh release view "v$version" *> $null

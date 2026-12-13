@@ -282,6 +282,11 @@ pub struct Desktop {
 impl Desktop {
     /// The user's own desktop and note. `None` when either cannot be told.
     pub fn default_for_user() -> Option<Desktop> {
+        // A portable installation puts nothing on the desktop: its shortcuts are in the
+        // portable folder's `apps`.
+        if crate::paths::app_shortcuts_folder().is_some() {
+            return None;
+        }
         Some(Desktop {
             dir: default_desktop()?,
             note: default_note()?,

@@ -1542,6 +1542,12 @@ impl UserAndroid for WithProgramStatus {
     fn forget_keymint_root_key(&self) {
         UserAndroid::forget_keymint_root_key(&*self.android)
     }
+    fn export_keys(&self) -> Result<Vec<u8>, String> {
+        UserAndroid::export_keys(&*self.android)
+    }
+    fn import_keys(&self, recovery_key: &str, data: &[u8]) -> Result<(), String> {
+        UserAndroid::import_keys(&*self.android, recovery_key, data)
+    }
     fn serve_language(&self) -> Option<crate::language::relay::Served> {
         UserAndroid::serve_language(&*self.android)
     }

@@ -256,7 +256,7 @@ impl UserRoot {
     /// environment and SID.
     pub fn current_at(location: &UserDataLocation) -> Result<UserRoot, String> {
         let sid = match location {
-            UserDataLocation::Shared(_) => current_sid()?,
+            UserDataLocation::Shared(_) | UserDataLocation::PerSid(_) => current_sid()?,
             UserDataLocation::PerUser { .. } => String::new(),
         };
         location.root_with(&sid, &|variable| {
@@ -385,6 +385,9 @@ pub enum UserDataLocation {
     PerUser { variable: String, rest: String },
     /// A folder all users share. Each user's folder is `users\<SID>` in it.
     Shared(PathBuf),
+    /// A folder whose folders are the users' own, one named after each user's SID: recorded as
+    /// the folder followed by `\%USERSID%`. Portable mode keeps each account's folder so.
+    PerSid(PathBuf),
 }
 
 impl Default for UserDataLocation {
@@ -420,21 +423,18 @@ impl UserDataLocation {
             }
             return Ok(UserDataLocation::PerUser { variable, rest });
         }
+        if let Some(base) = strip_suffix_ignore_case(text, SID_FOLDER_SUFFIX) {
+            let base = base.trim_end_matches(['\\', '/']);
+            if base.contains('%') {
+                return Err(format!("{text:?} names a second variable"));
+            }
+            check_full_path(base)?;
+            return Ok(UserDataLocation::PerSid(PathBuf::from(base)));
+        }
         if text.contains('%') {
             return Err(format!("{text:?} names a variable after its start"));
         }
-        let bytes = text.as_bytes();
-        let drive = bytes.len() >= 3
-            && bytes[0].is_ascii_alphabetic()
-            && bytes[1] == b':'
-            && (bytes[2] == b'\\' || bytes[2] == b'/');
-        let share = text.starts_with(r"\\") && text.len() > 2;
-        if !drive && !share {
-            return Err(format!("{text:?} is not a full path"));
-        }
-        if drive && bytes.len() == 3 {
-            return Err(format!("{text:?} is a drive, not a folder"));
-        }
+        check_full_path(text)?;
         Ok(UserDataLocation::Shared(PathBuf::from(text)))
     }
 
@@ -446,6 +446,9 @@ impl UserDataLocation {
             }
             UserDataLocation::PerUser { variable, rest } => format!("%{variable}%\\{rest}"),
             UserDataLocation::Shared(dir) => dir.to_string_lossy().into_owned(),
+            UserDataLocation::PerSid(dir) => {
+                format!("{}{SID_FOLDER_SUFFIX}", dir.to_string_lossy())
+            }
         }
     }
 
@@ -485,6 +488,7 @@ impl UserDataLocation {
     pub fn users_dir(&self) -> Option<PathBuf> {
         match self {
             UserDataLocation::Shared(dir) => Some(join(dir, &["users"])),
+            UserDataLocation::PerSid(dir) => Some(dir.clone()),
             UserDataLocation::PerUser { .. } => None,
         }
     }
@@ -516,6 +520,12 @@ impl UserDataLocation {
                 }
                 Ok(UserRoot(join(dir, &["users", sid])))
             }
+            UserDataLocation::PerSid(dir) => {
+                if !is_sid_text(sid) {
+                    return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
+                }
+                Ok(UserRoot(join(dir, &[sid])))
+            }
         }
     }
 
@@ -538,13 +548,77 @@ impl UserDataLocation {
 
 /// The SID of the user this process runs as.
 #[cfg(windows)]
-fn current_sid() -> Result<String, String> {
+pub fn current_sid() -> Result<String, String> {
     crate::pipe::current_user_sid().map_err(|e| format!("reading this user's SID: {e}"))
 }
 
 #[cfg(not(windows))]
-fn current_sid() -> Result<String, String> {
+pub fn current_sid() -> Result<String, String> {
     Err("a user's SID can only be read on Windows".into())
+}
+
+/// The registry value (beside [`USER_DATA_FOLDER_VALUE`]) naming the folder the apps'
+/// shortcuts go in instead of the Start menu. Only a portable installation records it.
+pub const APP_SHORTCUTS_FOLDER_VALUE: &str = "AppShortcutsFolder";
+/// The registry value naming the Android image store when it is not the data folder's
+/// `images`. Only a portable installation records it.
+pub const IMAGES_FOLDER_VALUE: &str = "ImagesFolder";
+/// The registry value naming the portable folder this installation points into.
+pub const PORTABLE_FOLDER_VALUE: &str = "PortableFolder";
+
+/// A folder the installer recorded under `name`, as a full path, or `None`.
+#[cfg(windows)]
+fn recorded_folder(name: &str) -> Option<PathBuf> {
+    let text = read_dsa_value(name)?;
+    let text = text.trim().trim_end_matches(['\\', '/']);
+    check_full_path(text).ok()?;
+    Some(PathBuf::from(text))
+}
+
+#[cfg(not(windows))]
+fn recorded_folder(_name: &str) -> Option<PathBuf> {
+    None
+}
+
+/// Where the apps' shortcuts go in portable mode, in place of the Start menu, the desktop and
+/// Windows' list of installed apps; `None` for every other installation.
+pub fn app_shortcuts_folder() -> Option<PathBuf> {
+    recorded_folder(APP_SHORTCUTS_FOLDER_VALUE)
+}
+
+/// The Android image store the installer recorded, when it is not the data folder's `images`.
+pub fn images_folder() -> Option<PathBuf> {
+    recorded_folder(IMAGES_FOLDER_VALUE)
+}
+
+/// The portable folder this installation points into, if any.
+pub fn portable_folder() -> Option<PathBuf> {
+    recorded_folder(PORTABLE_FOLDER_VALUE)
+}
+
+/// What ends a location whose folders are named after the users' SIDs.
+pub const SID_FOLDER_SUFFIX: &str = r"\%USERSID%";
+
+fn strip_suffix_ignore_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
+    let at = text.len().checked_sub(suffix.len())?;
+    (text.is_char_boundary(at) && text[at..].eq_ignore_ascii_case(suffix)).then(|| &text[..at])
+}
+
+/// Refuses what is not a full path to a folder: a drive and a folder, or a network share.
+fn check_full_path(text: &str) -> Result<(), String> {
+    let bytes = text.as_bytes();
+    let drive = bytes.len() >= 3
+        && bytes[0].is_ascii_alphabetic()
+        && bytes[1] == b':'
+        && (bytes[2] == b'\\' || bytes[2] == b'/');
+    let share = text.starts_with(r"\\") && text.len() > 2;
+    if !drive && !share {
+        return Err(format!("{text:?} is not a full path"));
+    }
+    if drive && bytes.len() == 3 {
+        return Err(format!("{text:?} is a drive, not a folder"));
+    }
+    Ok(())
 }
 
 /// Whether `text` reads as a SID (`S-1-` and then numbers separated by `-`), so it can be a
@@ -560,7 +634,7 @@ fn is_sid_text(text: &str) -> bool {
 
 /// A string value of `HKLM\SOFTWARE\thisisthepy\DSA`, unexpanded, or `None`.
 #[cfg(windows)]
-fn read_dsa_value(name: &str) -> Option<String> {
+pub fn read_dsa_value(name: &str) -> Option<String> {
     use windows_sys::Win32::System::Registry::{
         RegGetValueW, HKEY_LOCAL_MACHINE, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ, RRF_RT_REG_SZ,
     };
@@ -666,6 +740,9 @@ pub fn start_menu_programs() -> Option<PathBuf> {
 /// and `ImplicitAppShortcuts` beside it. Nothing is made there; a copy of an app's shortcut is
 /// only pointed at the app's program when it runs one of the app's older names.
 pub fn taskbar_pins() -> Vec<PathBuf> {
+    if app_shortcuts_folder().is_some() {
+        return Vec::new();
+    }
     let Some(dir) = std::env::var_os("APPDATA") else {
         return Vec::new();
     };
@@ -894,7 +971,7 @@ impl HostPaths for WindowsHostPaths {
         self.machine.dir().to_path_buf()
     }
     fn images(&self) -> PathBuf {
-        self.machine.images()
+        images_folder().unwrap_or_else(|| self.machine.images())
     }
     fn updates(&self) -> PathBuf {
         self.machine.updates()

@@ -8403,6 +8403,18 @@ impl Worker {
         if !self.wait_for_prerequisite() {
             return;
         }
+        // Every way of starting (an app, the tray, dsa start) comes through here.
+        if let Some(why) = host_services::keymint_start_block(&self.shared) {
+            eprintln!("session: {why}");
+            self.shared.set(
+                SessionState::Stopped,
+                Some(StopReason::HostFailed {
+                    why,
+                    diagnostics: None,
+                }),
+            );
+            return;
+        }
         let secret = match BootSecret::generate() {
             Ok(secret) => secret,
             Err(why) => {

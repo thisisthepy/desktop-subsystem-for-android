@@ -61,6 +61,15 @@ namespace Dsa.Setup
                 return rest.Length == 0 ? "%" + name + "%" : "%" + name + "%\\" + rest;
             }
 
+            // A folder whose folders are named after each user's SID, as portable mode keeps
+            // them: the folder followed by \%USERSID%.
+            const string sidSuffix = @"\%USERSID%";
+            if (text.EndsWith(sidSuffix, StringComparison.OrdinalIgnoreCase))
+            {
+                var parent = Normalize(text.Substring(0, text.Length - sidSuffix.Length));
+                return parent == null || parent.StartsWith("%", StringComparison.Ordinal) ? null : parent + sidSuffix;
+            }
+
             if (text.Contains("%"))
             {
                 return null;

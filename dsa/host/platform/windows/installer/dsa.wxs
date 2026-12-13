@@ -101,6 +101,21 @@
         </Property>
         <SetProperty Id="USERDATAFOLDER" Value="[INSTALLEDUSERDATAFOLDER]" After="AppSearch" Sequence="both"
                      Condition="NOT USERDATAFOLDER AND INSTALLEDUSERDATAFOLDER" />
+        <!-- Portable mode (dsa-portable.exe): the portable folder, where the apps' shortcuts go
+             instead of the Start menu (APPSHORTCUTSFOLDER), and the image store beside the data
+             folder (IMAGESFOLDER). The installation puts nothing in the Start menu or Explorer
+             then. dsa-portable.exe passes them on its first installation and updates the
+             recorded values when the folder moves; an upgrade keeps them. -->
+        <Property Id="PORTABLEFOLDER" Secure="yes">
+            <RegistrySearch Id="InstalledPortableFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="PortableFolder" Type="raw" Bitness="always64" />
+        </Property>
+        <Property Id="APPSHORTCUTSFOLDER" Secure="yes">
+            <RegistrySearch Id="InstalledAppShortcutsFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="AppShortcutsFolder" Type="raw" Bitness="always64" />
+        </Property>
+        <Property Id="IMAGESFOLDER" Secure="yes">
+            <RegistrySearch Id="InstalledImagesFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="ImagesFolder" Type="raw" Bitness="always64" />
+        </Property>
+        <SetDirectory Id="IMAGESTORE" Value="[IMAGESFOLDER]" Sequence="both" Condition="IMAGESFOLDER" />
 
         <?if $(Arch) = arm64 ?>
         <!-- The machine's own processor, read from the registry rather than from the
@@ -220,15 +235,19 @@
                 <File Id="ApkInstallerExe" Source="$(SettingsDir)\DsaApkInstaller.exe" KeyPath="yes" />
             </Component>
             <Component Id="SettingsExe" Guid="*">
-                <File Id="SettingsExe" Source="$(SettingsDir)\DsaSettings.exe" KeyPath="yes">
-                    <Shortcut Id="SettingsShortcut"
-                              Directory="ProgramMenuFolder"
-                              Name="DSA Settings"
-                              Description="!(loc.SettingsShortcutDescription)"
-                              DescriptionResourceDll="[INSTALLFOLDER]dsa-app-window.exe"
-                              DescriptionResourceId="104"
-                              WorkingDirectory="SETTINGSFOLDER" />
-                </File>
+                <File Id="SettingsExe" Source="$(SettingsDir)\DsaSettings.exe" KeyPath="yes" />
+            </Component>
+            <!-- A portable installation puts nothing in the Start menu. -->
+            <Component Id="SettingsShortcut" Guid="6a0d2c9e-41f3-4b7a-9e58-2d1c7f4a9b36" Condition="NOT PORTABLEFOLDER">
+                <Shortcut Id="SettingsShortcut"
+                          Directory="ProgramMenuFolder"
+                          Name="DSA Settings"
+                          Description="!(loc.SettingsShortcutDescription)"
+                          DescriptionResourceDll="[INSTALLFOLDER]dsa-app-window.exe"
+                          DescriptionResourceId="104"
+                          Target="[#SettingsExe]"
+                          WorkingDirectory="SETTINGSFOLDER" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="SettingsShortcut" Type="integer" Value="1" KeyPath="yes" />
             </Component>
         </ComponentGroup>
 
@@ -443,7 +462,7 @@
                  takes the entry out of every user's navigation pane at once. Explorer sorts the
                  pane by SortOrderIndex: WSL's "Linux" has 119, so 120 puts this directly below
                  it. -->
-            <Component Id="AndroidNavigationPane" Guid="3d7a1f52-8b6e-4c09-a5d4-6e2f9b0c1a87">
+            <Component Id="AndroidNavigationPane" Guid="3d7a1f52-8b6e-4c09-a5d4-6e2f9b0c1a87" Condition="NOT PORTABLEFOLDER">
                 <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\CLSID\{6F1D4E2A-3B7C-4D85-9A1E-7C2B5D8F0A43}"
                                Type="string" Value="Android" KeyPath="yes" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\Classes\CLSID\{6F1D4E2A-3B7C-4D85-9A1E-7C2B5D8F0A43}"
@@ -514,13 +533,20 @@
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="DataFolder" Type="string" Value="[DATAFOLDER]" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="UserDataFolder" Type="string" Value="[USERDATAFOLDER]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="Version" Type="string" Value="[ProductVersion]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="PortableFolder" Type="string" Value="[PORTABLEFOLDER]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="AppShortcutsFolder" Type="string" Value="[APPSHORTCUTSFOLDER]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="ImagesFolder" Type="string" Value="[IMAGESFOLDER]" />
             </Component>
             <!-- Folders alone cannot have a generated GUID, so these two have fixed ones. -->
             <Component Id="LogFolder" Directory="LOGFOLDER" Guid="3881831f-c7d6-4709-9747-1f68e230d7e4">
                 <CreateFolder />
             </Component>
             <Component Id="ImageStore" Directory="IMAGESTORE" Guid="bd8a3e82-b7f2-4af5-a110-fc9722072f5f">
-                <CreateFolder />
+                <CreateFolder>
+                    <!-- Its own access list too, for when it is not inside the data folder. -->
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                </CreateFolder>
             </Component>
         </ComponentGroup>
 

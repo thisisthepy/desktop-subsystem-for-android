@@ -170,7 +170,7 @@ Push-Location $dsa
 try {
     # The renderer's folder is in the environment for this one cargo command only.
     if ($gfxstreamDir) { $env:DSA_GFX_BACKEND_DIR = $gfxstreamDir }
-    cargo build --release --target $rustTarget -p dsa-host-windows --bin dsa-hostd --bin dsa-wm --bin dsa-tray --bin dsa-gfx --bin dsa-app-window -p dsa-cli --bin dsa @rendererFeature
+    cargo build --release --target $rustTarget -p dsa-host-windows --bin dsa-hostd --bin dsa-wm --bin dsa-tray --bin dsa-gfx --bin dsa-app-window --bin dsa-portable -p dsa-cli --bin dsa @rendererFeature
     if ($LASTEXITCODE -ne 0) { throw "cargo build for $rustTarget failed (rustup target add $rustTarget adds the target)" }
 } finally {
     Remove-Item Env:DSA_GFX_BACKEND_DIR -ErrorAction SilentlyContinue
@@ -180,6 +180,10 @@ $built = Join-Path $dsa "target\$rustTarget\release"
 foreach ($program in @("dsa-hostd.exe", "dsa-wm.exe", "dsa-tray.exe", "dsa-gfx.exe", "dsa-app-window.exe", "dsa.exe")) {
     Copy-Item (Join-Path $built $program) $stage
 }
+# dsa-portable.exe is not in the package: the release packs it with setup.exe into the
+# portable zip, so it goes beside setup.exe.
+New-Item -ItemType Directory -Force $out | Out-Null
+Copy-Item (Join-Path $built "dsa-portable.exe") $out
 
 # Generate the licence bundle for all shipped components and dependencies.
 $python = if (Get-Command python3 -ErrorAction SilentlyContinue) { "python3" } else { "python" }

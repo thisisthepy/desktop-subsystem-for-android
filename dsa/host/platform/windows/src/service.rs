@@ -252,6 +252,9 @@ fn serve_host_services(
         }
     };
     session.set_keymint_keys(Arc::clone(&keys));
+    // A portable folder carries Android's data between computers: its key, sealed by the
+    // last one, must be restored before Android starts here.
+    session.require_keymint_key(crate::paths::portable_folder().is_some());
     // The account's sign-in is Android's lock; its credential is kept with the other keys.
     session.serve_host_lock(Arc::new(dsa_host_core::host_lock::HostLock::new(
         Arc::new(crate::host_lock::WindowsSignIn::new(sid)),

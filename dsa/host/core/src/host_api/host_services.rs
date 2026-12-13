@@ -353,6 +353,33 @@ impl HostApiService {
         }
     }
 
+    pub(super) fn export_keys(&self, peer: &Peer) -> response::Body {
+        let android = match self.androids.android(&peer.user) {
+            Ok(android) => android,
+            Err(why) => return error(ErrorCode::Unavailable, why),
+        };
+        eprintln!("local API: {} makes a key backup", peer.user);
+        match android.export_keys() {
+            Ok(data) => response::Body::KeyBackup(types::KeyBackup { data }),
+            Err(why) => error(ErrorCode::Unavailable, why),
+        }
+    }
+
+    pub(super) fn import_keys(&self, peer: &Peer, import: &types::ImportKeys) -> response::Body {
+        let android = match self.androids.android(&peer.user) {
+            Ok(android) => android,
+            Err(why) => return error(ErrorCode::Unavailable, why),
+        };
+        eprintln!(
+            "local API: {} restores their keys from a key backup",
+            peer.user
+        );
+        match android.import_keys(&import.recovery_key, &import.data) {
+            Ok(()) => response::Body::Done(types::Done {}),
+            Err(why) => error(ErrorCode::InvalidSetting, why),
+        }
+    }
+
     pub(super) fn set_backup_recovery_key(&self, peer: &Peer, key: &str) -> response::Body {
         match self.user_backup(peer) {
             Ok((_, backup)) => match backup.use_recovery_key(key) {
@@ -530,6 +557,35 @@ impl HostApiClient {
             response::Body::KeyProtection(wire) => Ok(protection_from_wire(wire)),
             _ => Err(ClientError::Malformed(
                 "expected how the KeyMint root key is protected".into(),
+            )),
+        }
+    }
+
+    /// The caller's KeyMint root key, encrypted under their backup key, to carry to another
+    /// computer.
+    pub fn export_keys(&mut self) -> Result<Vec<u8>, ClientError> {
+        match self.exchange(
+            request::Body::ExportKeys(types::ExportKeys {}),
+            self.timeout,
+        )? {
+            response::Body::KeyBackup(backup) => Ok(backup.data),
+            _ => Err(ClientError::Malformed("expected a key backup".into())),
+        }
+    }
+
+    /// Takes the caller's KeyMint root key from `data`, a key backup made on another
+    /// computer, opened with `recovery_key`.
+    pub fn import_keys(&mut self, recovery_key: &str, data: &[u8]) -> Result<(), ClientError> {
+        match self.exchange(
+            request::Body::ImportKeys(types::ImportKeys {
+                recovery_key: recovery_key.to_string(),
+                data: data.to_vec(),
+            }),
+            self.timeout,
+        )? {
+            response::Body::Done(_) => Ok(()),
+            _ => Err(ClientError::Malformed(
+                "expected the keys to be taken".into(),
             )),
         }
     }

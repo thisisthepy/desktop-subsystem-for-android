@@ -48,6 +48,10 @@
              setup screens turn a folder picked in the installing user's profile into the
              variable form. -->
         <Variable Name="UserDataFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <!-- Portable mode: dsa-portable.exe passes these; the package records them. -->
+        <Variable Name="PortableFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <Variable Name="AppShortcutsFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <Variable Name="ImagesFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
         <!-- Whether to turn virtualization on (Virtual Machine Platform, hypervisorlaunchtype
              Auto) where it reads as off. The setup screens set it when the user agrees, to the
              causes they approved. An unattended installation changes nothing unless the command
@@ -73,6 +77,9 @@
                 <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
                 <MsiProperty Name="DATAFOLDER" Value="[DataFolder]" />
                 <MsiProperty Name="USERDATAFOLDER" Value="[UserDataFolder]" />
+                <MsiProperty Name="PORTABLEFOLDER" Value="[PortableFolder]" />
+                <MsiProperty Name="APPSHORTCUTSFOLDER" Value="[AppShortcutsFolder]" />
+                <MsiProperty Name="IMAGESFOLDER" Value="[ImagesFolder]" />
                 <MsiProperty Name="DSA_ENABLE_VIRTUALIZATION" Value="[DSA_ENABLE_VIRTUALIZATION]" />
             </MsiPackage>
         </Chain>
