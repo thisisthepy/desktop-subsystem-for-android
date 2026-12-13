@@ -2546,6 +2546,12 @@ Its app windows close. Open the apps again once it has started.</value>
     <value>Restarts Android into a downloaded update at once when no app window is open. Otherwise DSA asks first, or waits until you close them.
 On by default. Off, an update is used the next time you start Android.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Start Android at sign-in</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Device specifications</value>
   </data>

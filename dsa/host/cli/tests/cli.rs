@@ -4204,6 +4204,24 @@ fn fr24_stopping_without_asking_is_a_setting_off_by_default() {
 }
 
 #[test]
+fn fr2_cli_sets_start_at_sign_in() {
+    let ((listener, _, _), endpoint) = local_pair();
+    let _service = settings_service(listener);
+    let settings = json_of(&dsa(&endpoint, "settings --json"));
+    assert_eq!(settings["start_at_sign_in"], true);
+    let shown = stdout(&dsa(&endpoint, "settings"));
+    assert!(
+        shown.contains("Start Android when you sign in: on"),
+        "{shown}"
+    );
+    let changed = json_of(&dsa(&endpoint, "settings set start-at-sign-in off --json"));
+    assert_eq!(changed["start_at_sign_in"], false);
+    let again = json_of(&dsa(&endpoint, "settings --json"));
+    assert_eq!(again["start_at_sign_in"], false);
+    assert!(parse(&args("settings set start-at-sign-in maybe")).is_err());
+}
+
+#[test]
 fn fr30_dsa_app_window_is_parsed() {
     use dsa_cli::AppWindowAction;
     let list = parse(&args("app-window --json")).unwrap();

@@ -9291,6 +9291,7 @@ impl HostApiService {
             advanced_networking: wanted.advanced_networking,
             touch_gestures_off: wanted.touch_gestures_off,
             image_auto_restart: wanted.image_auto_restart,
+            start_at_sign_in: wanted.start_at_sign_in,
             host_certificates: wanted.host_certificates,
             app_full_screen: app_full_screen_from_wire(
                 wanted.app_fullscreen,
@@ -9552,6 +9553,7 @@ fn settings_to_wire(settings: &Settings, facts: &ServiceFacts) -> types::Setting
         advanced_networking: settings.advanced_networking,
         touch_gestures_off: settings.touch_gestures_off,
         image_auto_restart: settings.image_auto_restart,
+        start_at_sign_in: settings.start_at_sign_in,
         host_certificates: settings.host_certificates,
         app_fullscreen: settings.app_full_screen.resolved().fullscreen.to_wire(),
         app_immersive: settings.app_full_screen.resolved().immersive.to_wire(),
@@ -9606,6 +9608,7 @@ fn settings_from_wire(settings: types::Settings) -> SettingsReport {
             advanced_networking: settings.advanced_networking,
             touch_gestures_off: settings.touch_gestures_off,
             image_auto_restart: settings.image_auto_restart,
+            start_at_sign_in: settings.start_at_sign_in,
             host_certificates: settings.host_certificates,
             app_full_screen: app_full_screen_from_wire(
                 settings.app_fullscreen,

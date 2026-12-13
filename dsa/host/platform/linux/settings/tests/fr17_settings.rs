@@ -1534,3 +1534,10 @@ fn fr23_apps_list_of_a_stopped_android_is_the_kept_one() {
         vec!["com.example.clock"]
     );
 }
+
+#[test]
+fn fr2_start_at_sign_in_is_on_unless_the_service_says_off() {
+    let settings = |value: serde_json::Value| dsa_settings_linux::model::Settings::read(&value);
+    assert!(settings(json!({"render_gpu": "display"})).start_at_sign_in);
+    assert!(!settings(json!({"start_at_sign_in": false})).start_at_sign_in);
+}

@@ -34,6 +34,9 @@ pub const START: u32 = 2;
 pub const STATE: u32 = 3;
 /// The menu item that opens DSA's settings app. It can always be chosen.
 pub const OPEN_SETTINGS: u32 = 4;
+/// The check item that says whether Android starts when the user signs in, and turns it on or
+/// off. It is the user's own setting, the one the settings app and `dsa settings` change.
+pub const START_AT_SIGN_IN: u32 = 5;
 
 /// One item of the icon's menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -43,6 +46,8 @@ pub struct TrayMenuItem {
     pub label: &'static str,
     /// False for an item that cannot apply in the current state.
     pub enabled: bool,
+    /// For a check item, whether it is checked; `None` for an item that is not one.
+    pub checked: Option<bool>,
 }
 
 /// What the menu needs to know besides the words.
@@ -54,16 +59,20 @@ pub struct MenuFacts {
     pub window_manager_runs: bool,
     /// Whether a [Stop all] or a [Start] chosen earlier is still under way.
     pub busy: bool,
+    /// The user's setting to start Android at sign-in, as the service last said it; `None` while
+    /// it cannot be read, which leaves its item unchecked and disabled.
+    pub start_at_sign_in: Option<bool>,
 }
 
 /// The icon's menu: the state Android is in (a line that cannot be chosen), [Stop all] and
-/// [Start], each enabled only when it can apply, and [Open settings], always enabled.
+/// [Start], each enabled only when it can apply, the check item [Start Android at sign-in], and
+/// [Open settings], always enabled.
 ///
 /// [Stop all] applies while Android runs in any state but `Stopping`, and while it is stopped
 /// but the window manager still runs (it started at sign-in), since there is still something
 /// to end. [Start] applies once Android is stopped. While the service cannot be reached,
 /// while Android is stopping, and while an earlier choice is under way, neither applies.
-pub fn menu(facts: MenuFacts, words: &StackTrayWords) -> [TrayMenuItem; 4] {
+pub fn menu(facts: MenuFacts, words: &StackTrayWords) -> [TrayMenuItem; 5] {
     let (stop_all, start) = if facts.busy {
         (false, false)
     } else {
@@ -84,21 +93,31 @@ pub fn menu(facts: MenuFacts, words: &StackTrayWords) -> [TrayMenuItem; 4] {
             id: STATE,
             label: state_words(facts.state, words),
             enabled: false,
+            checked: None,
         },
         TrayMenuItem {
             id: STOP_ALL,
             label: words.stop_all,
             enabled: stop_all,
+            checked: None,
         },
         TrayMenuItem {
             id: START,
             label: words.start,
             enabled: start,
+            checked: None,
+        },
+        TrayMenuItem {
+            id: START_AT_SIGN_IN,
+            label: words.start_at_sign_in,
+            enabled: facts.start_at_sign_in.is_some(),
+            checked: Some(facts.start_at_sign_in.unwrap_or(false)),
         },
         TrayMenuItem {
             id: OPEN_SETTINGS,
             label: words.open_settings,
             enabled: true,
+            checked: None,
         },
     ]
 }
@@ -162,6 +181,11 @@ pub trait Stack {
     fn start_window_manager(&mut self) -> Result<(), String>;
     /// Asks the service to start Android.
     fn start_android(&mut self) -> Result<(), String>;
+    /// The user's setting to start Android at sign-in, as the service has it.
+    fn start_at_sign_in(&mut self) -> Result<bool, String>;
+    /// Asks the service to keep `on` as the user's setting to start Android at sign-in, and
+    /// returns what the service kept.
+    fn set_start_at_sign_in(&mut self, on: bool) -> Result<bool, String>;
 }
 
 /// How a [Stop all] ended.
@@ -258,4 +282,36 @@ impl StatusBoard {
             ))
         }
     }
+}
+
+/// [Start Android at sign-in]: turns the user's setting the other way from what the service
+/// has now, and returns what the service kept. Android itself is left as it is: the setting
+/// only decides what the next sign-in does.
+pub fn toggle_start_at_sign_in(stack: &mut dyn Stack) -> Result<bool, String> {
+    let now = stack.start_at_sign_in()?;
+    stack.set_start_at_sign_in(!now)
+}
+
+/// The user's setting to start Android at sign-in, read through `client`. Every host's
+/// [`Stack::start_at_sign_in`] reads it this way.
+pub fn read_start_at_sign_in(client: &mut crate::host_api::HostApiClient) -> Result<bool, String> {
+    client
+        .settings()
+        .map(|report| report.settings.start_at_sign_in)
+        .map_err(|e| e.to_string())
+}
+
+/// Keeps `on` as the user's setting to start Android at sign-in through `client`, leaving every
+/// other setting as the service has it. Every host's [`Stack::set_start_at_sign_in`] writes it
+/// this way.
+pub fn write_start_at_sign_in(
+    client: &mut crate::host_api::HostApiClient,
+    on: bool,
+) -> Result<bool, String> {
+    let mut settings = client.settings().map_err(|e| e.to_string())?.settings;
+    settings.start_at_sign_in = on;
+    client
+        .set_settings(&settings)
+        .map(|report| report.settings.start_at_sign_in)
+        .map_err(|e| e.to_string())
 }

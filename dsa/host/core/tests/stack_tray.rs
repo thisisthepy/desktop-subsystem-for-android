@@ -4,9 +4,10 @@
 use std::sync::Arc;
 
 use dsa_host_core::session::SessionState;
+use dsa_host_core::stack_tray::toggle_start_at_sign_in;
 use dsa_host_core::stack_tray::{
     menu, question, start, stop_all, tooltip, MenuFacts, Stack, StatusBoard, StopAll,
-    OPEN_SETTINGS, START, STATE, STOP_ALL,
+    OPEN_SETTINGS, START, START_AT_SIGN_IN, STATE, STOP_ALL,
 };
 use dsa_host_core::ui_language::{placeholders, UiLanguage};
 use dsa_host_core::ui_text::stack_tray::stack_tray_words;
@@ -26,6 +27,7 @@ const ALL_STATES: [SessionState; 7] = [
 struct FakeStack {
     windows: usize,
     wm_runs: bool,
+    at_sign_in: bool,
     done: Vec<&'static str>,
 }
 
@@ -59,6 +61,15 @@ impl Stack for FakeStack {
         self.done.push("start android");
         Ok(())
     }
+    fn start_at_sign_in(&mut self) -> Result<bool, String> {
+        Ok(self.at_sign_in)
+    }
+    fn set_start_at_sign_in(&mut self, on: bool) -> Result<bool, String> {
+        self.at_sign_in = on;
+        self.done
+            .push(if on { "sign-in on" } else { "sign-in off" });
+        Ok(on)
+    }
 }
 
 fn enabled(facts: MenuFacts) -> (bool, bool) {
@@ -67,7 +78,7 @@ fn enabled(facts: MenuFacts) -> (bool, bool) {
     assert_eq!(items[2].id, START);
     // The state line can never be chosen; [Open settings] always can.
     assert_eq!((items[0].id, items[0].enabled), (STATE, false));
-    assert_eq!((items[3].id, items[3].enabled), (OPEN_SETTINGS, true));
+    assert_eq!((items[4].id, items[4].enabled), (OPEN_SETTINGS, true));
     (items[1].enabled, items[2].enabled)
 }
 
@@ -77,6 +88,7 @@ fn fr2_tray_items_that_cannot_apply_are_disabled() {
         state,
         window_manager_runs,
         busy,
+        start_at_sign_in: Some(true),
     };
     // Stopped with the stack down: only Start.
     assert_eq!(
@@ -213,6 +225,7 @@ fn fr2_tray_words_read_in_every_language() {
             words.stop_all,
             words.start,
             words.open_settings,
+            words.start_at_sign_in,
             words.stopped,
             words.starting,
             words.active,
@@ -251,19 +264,58 @@ fn fr2_tray_menu_says_the_state_and_opens_the_settings() {
             state: Some(SessionState::Active),
             window_manager_runs: true,
             busy: false,
+            start_at_sign_in: Some(true),
         },
         &words,
     );
     assert_eq!(items[0].label, "실행 중");
-    assert_eq!(items[3].label, "DSA 설정 열기…");
+    assert_eq!(items[4].label, "DSA 설정 열기…");
     let unreachable = menu(
         MenuFacts {
             state: None,
             window_manager_runs: false,
             busy: true,
+            start_at_sign_in: None,
         },
         &words,
     );
     assert_eq!(unreachable[0].label, words.unreachable);
-    assert!(unreachable[3].enabled);
+    assert!(unreachable[4].enabled);
+}
+
+#[test]
+fn fr2_tray_toggles_start_at_sign_in() {
+    let words = stack_tray_words(UiLanguage::English);
+    let facts = |start_at_sign_in| MenuFacts {
+        state: Some(SessionState::Stopped),
+        window_manager_runs: true,
+        busy: false,
+        start_at_sign_in,
+    };
+    // The check item shows the setting the service has, whatever Android's state.
+    let on = menu(facts(Some(true)), &words);
+    assert_eq!(on[3].id, START_AT_SIGN_IN);
+    assert_eq!(on[3].label, "Start Android at sign-in");
+    assert_eq!((on[3].enabled, on[3].checked), (true, Some(true)));
+    let off = menu(facts(Some(false)), &words);
+    assert_eq!((off[3].enabled, off[3].checked), (true, Some(false)));
+    // A setting that cannot be read is neither shown checked nor changed.
+    let unknown = menu(facts(None), &words);
+    assert_eq!(
+        (unknown[3].enabled, unknown[3].checked),
+        (false, Some(false))
+    );
+    // The other items are not check items.
+    for item in [&on[0], &on[1], &on[2], &on[4]] {
+        assert_eq!(item.checked, None, "{}", item.label);
+    }
+
+    // Choosing it flips the setting through the service and leaves Android alone.
+    let mut stack = FakeStack {
+        at_sign_in: true,
+        ..FakeStack::default()
+    };
+    assert_eq!(toggle_start_at_sign_in(&mut stack), Ok(false));
+    assert_eq!(toggle_start_at_sign_in(&mut stack), Ok(true));
+    assert_eq!(stack.done, ["sign-in off", "sign-in on"]);
 }

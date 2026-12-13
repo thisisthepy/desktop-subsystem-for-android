@@ -2546,6 +2546,12 @@ Android сейчас остановится, а при следующем зап
     <value>Сразу перезапускает Android с загруженным обновлением, если нет открытых окон приложений. Иначе DSA спросит или дождётся их закрытия.
 Включено по умолчанию. Если выключить, обновление применится при следующем запуске Android.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Запускать Android при входе в систему</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания. Если выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить». Уведомления и виджеты работают только после запуска Android.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Характеристики устройства</value>
   </data>

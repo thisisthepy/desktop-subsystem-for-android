@@ -2120,3 +2120,12 @@ msgstr "Android çalışmıyor.\nYüklü uygulamaları görüntülemek ve yönet
 
 msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
 msgstr "Android çalışmıyor.\nWidget'ları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+
+msgid "Sign-in"
+msgstr "Oturum açma"
+
+msgid "Start Android at sign-in"
+msgstr "Oturum açılınca Android'i başlat"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır."

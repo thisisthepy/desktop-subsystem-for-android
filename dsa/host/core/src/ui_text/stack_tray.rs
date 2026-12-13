@@ -18,6 +18,9 @@ pub struct StackTrayWords {
     pub start: &'static str,
     /// The menu item that opens the settings app.
     pub open_settings: &'static str,
+    /// The check item that says, and turns on or off, whether Android starts when the user
+    /// signs in.
+    pub start_at_sign_in: &'static str,
     pub stopped: &'static str,
     pub starting: &'static str,
     pub active: &'static str,
@@ -48,6 +51,7 @@ pub fn stack_tray_words(language: UiLanguage) -> StackTrayWords {
             stop_all,
             start,
             open_settings: "",
+            start_at_sign_in: "",
             stopped,
             starting,
             active,
@@ -302,6 +306,7 @@ pub fn stack_tray_words(language: UiLanguage) -> StackTrayWords {
     };
     StackTrayWords {
         open_settings: open_settings(language),
+        start_at_sign_in: start_at_sign_in(language),
         ..chosen
     }
 }
@@ -323,5 +328,25 @@ fn open_settings(language: UiLanguage) -> &'static str {
         UiLanguage::Vietnamese => "Mở Cài đặt DSA…",
         UiLanguage::Indonesian => "Buka Pengaturan DSA…",
         UiLanguage::Turkish => "DSA Ayarları'nı aç…",
+    }
+}
+
+/// The check item that turns starting Android at sign-in on or off.
+fn start_at_sign_in(language: UiLanguage) -> &'static str {
+    match language {
+        UiLanguage::English => "Start Android at sign-in",
+        UiLanguage::Korean => "로그인할 때 Android 시작",
+        UiLanguage::Japanese => "サインイン時に Android を開始",
+        UiLanguage::ChineseSimplified => "登录时启动 Android",
+        UiLanguage::ChineseTraditional => "登入時啟動 Android",
+        UiLanguage::Spanish => "Iniciar Android al iniciar sesión",
+        UiLanguage::French => "Démarrer Android à l'ouverture de session",
+        UiLanguage::German => "Android bei der Anmeldung starten",
+        UiLanguage::PortugueseBrazil => "Iniciar o Android ao entrar",
+        UiLanguage::Russian => "Запускать Android при входе в систему",
+        UiLanguage::Italian => "Avvia Android all'accesso",
+        UiLanguage::Vietnamese => "Khởi động Android khi đăng nhập",
+        UiLanguage::Indonesian => "Mulai Android saat masuk",
+        UiLanguage::Turkish => "Oturum açılınca Android'i başlat",
     }
 }

@@ -2546,6 +2546,12 @@ Các cửa sổ ứng dụng sẽ đóng. Hãy mở lại ứng dụng khi Andro
     <value>Khởi động lại Android vào bản cập nhật đã tải ngay khi không có cửa sổ ứng dụng nào mở. Nếu có, DSA hỏi trước hoặc chờ bạn đóng chúng.
 Bật theo mặc định. Khi tắt, bản cập nhật được dùng vào lần tiếp theo bạn khởi động Android.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Khởi động Android khi đăng nhập</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Thông số thiết bị</value>
   </data>

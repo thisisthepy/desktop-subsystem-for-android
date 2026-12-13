@@ -121,6 +121,13 @@ fn item_properties(item: &TrayMenuItem) -> HashMap<String, Value<'static>> {
     let mut properties = HashMap::new();
     properties.insert("label".to_string(), Value::from(item.label.to_string()));
     properties.insert("enabled".to_string(), Value::from(item.enabled));
+    if let Some(checked) = item.checked {
+        properties.insert(
+            "toggle-type".to_string(),
+            Value::from("checkmark".to_string()),
+        );
+        properties.insert("toggle-state".to_string(), Value::from(i32::from(checked)));
+    }
     properties
 }
 

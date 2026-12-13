@@ -2546,6 +2546,12 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>沒有開啟任何應用程式視窗時，會立即重新啟動 Android 以套用已下載的更新。否則 DSA 會先詢問，或等到您關閉視窗。
 預設為開啟。關閉時，更新會在您下次啟動 Android 時使用。</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>登入時啟動 Android</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>登入時在背景啟動 Android，開啟應用程式不必等待。關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。通知和小工具只會在 Android 啟動後執行。</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>裝置規格</value>
   </data>

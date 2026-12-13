@@ -2120,3 +2120,12 @@ msgstr "Android 未运行。\n在“常规”页面启动 Android 以查看和�
 
 msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
 msgstr "Android 未运行。\n在“常规”页面启动 Android 以查看和管理小部件。"
+
+msgid "Sign-in"
+msgstr "登录"
+
+msgid "Start Android at sign-in"
+msgstr "登录时启动 Android"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "登录时在后台启动 Android，打开应用无需等待。关闭后，Android 会在你打开应用或按“启动”时启动。通知和小组件只在 Android 启动后运行。"

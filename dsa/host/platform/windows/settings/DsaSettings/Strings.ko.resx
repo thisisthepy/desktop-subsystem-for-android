@@ -2546,6 +2546,12 @@ ARM 앱에서 ARM 번역을 켜고 Android를 다시 시작한 뒤 앱을 다시
     <value>열린 앱 창이 없으면 내려받은 업데이트로 Android를 바로 다시 시작합니다. 창이 있으면 먼저 묻거나, 다 닫을 때까지 기다립니다.
 기본값은 켬입니다. 끄면 다음에 Android를 시작할 때 업데이트를 적용합니다.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>로그인할 때 Android 시작</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>로그인하면 Android를 백그라운드에서 시작해 앱이 기다리지 않고 열립니다. 끄면 앱을 열거나 [시작]을 누를 때 Android가 시작됩니다. 알림과 위젯은 Android가 시작된 뒤에만 동작합니다.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>기기 사양</value>
   </data>

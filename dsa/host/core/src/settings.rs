@@ -143,6 +143,9 @@ pub struct Settings {
     /// downloaded: at once while no app window is open, else after asking, or once every
     /// window is closed. On by default; off, a downloaded image waits for the next start.
     pub image_auto_restart: bool,
+    /// Whether the user's window manager starts Android when the user signs in. On by
+    /// default; off, Android starts when an app opens, from Start or from `dsa start`.
+    pub start_at_sign_in: bool,
     /// Whether the user's Android trusts, as system certificates, the root certificates a user
     /// or an administrator added to the computer. On by default; it applies at once.
     pub host_certificates: bool,
@@ -184,6 +187,7 @@ impl Default for Settings {
             shared_folders: file_share::all_folders(),
             touch_gestures_off: true,
             image_auto_restart: true,
+            start_at_sign_in: true,
             host_certificates: true,
             root_elevation: false,
             app_full_screen: FullScreenDefaults::default(),
@@ -311,6 +315,8 @@ pub struct UserSettings {
     #[serde(default = "yes")]
     pub image_auto_restart: bool,
     #[serde(default = "yes")]
+    pub start_at_sign_in: bool,
+    #[serde(default = "yes")]
     pub host_certificates: bool,
     #[serde(default)]
     pub app_full_screen: FullScreenDefaults,
@@ -337,6 +343,7 @@ impl Default for UserSettings {
             advanced_networking: false,
             touch_gestures_off: true,
             image_auto_restart: true,
+            start_at_sign_in: true,
             host_certificates: true,
             app_full_screen: FullScreenDefaults::default(),
         }
@@ -367,6 +374,7 @@ impl UserSettings {
             advanced_networking: settings.advanced_networking,
             touch_gestures_off: settings.touch_gestures_off,
             image_auto_restart: settings.image_auto_restart,
+            start_at_sign_in: settings.start_at_sign_in,
             host_certificates: settings.host_certificates,
             app_full_screen: settings.app_full_screen.resolved(),
             // Checked by the caller; a value that does not check is kept as the default.
@@ -883,6 +891,7 @@ fn combine(mine: UserSettings, machine: MachineSettings) -> Settings {
             .unwrap_or_else(|_| file_share::known_folders(&mine.shared_folders)),
         touch_gestures_off: mine.touch_gestures_off,
         image_auto_restart: mine.image_auto_restart,
+        start_at_sign_in: mine.start_at_sign_in,
         host_certificates: mine.host_certificates,
         app_full_screen: mine.app_full_screen.resolved(),
         // A value a later release no longer knows reads as the default.
@@ -1617,6 +1626,7 @@ mod tests {
                     shared_folders: vec!["Pictures".into()],
                     touch_gestures_off: false,
                     image_auto_restart: true,
+                    start_at_sign_in: true,
                     host_certificates: true,
                     root_elevation: false,
                     app_full_screen: crate::app_windows::FullScreenDefaults::default(),
@@ -2030,6 +2040,30 @@ mod tests {
         assert!(!again.get("uid:1000").unwrap().image_auto_restart);
         assert!(
             again.get("uid:1001").unwrap().image_auto_restart,
+            "the user's own"
+        );
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr2_start_at_sign_in_is_on_by_default_and_kept_per_user() {
+        let dir = scratch("start-at-sign-in");
+        let store = FileSettings::new(&dir);
+        assert!(store.get("uid:1000").unwrap().start_at_sign_in);
+        let saved = store
+            .set(
+                "uid:1000",
+                &Settings {
+                    start_at_sign_in: false,
+                    ..Settings::default()
+                },
+            )
+            .unwrap();
+        assert!(!saved.start_at_sign_in);
+        let again = FileSettings::new(&dir);
+        assert!(!again.get("uid:1000").unwrap().start_at_sign_in);
+        assert!(
+            again.get("uid:1001").unwrap().start_at_sign_in,
             "the user's own"
         );
         let _ = std::fs::remove_dir_all(&dir);

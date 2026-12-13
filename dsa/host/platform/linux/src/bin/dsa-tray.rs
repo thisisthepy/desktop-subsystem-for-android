@@ -112,6 +112,8 @@ mod linux {
         board: Arc<StatusBoard>,
         busy: Busy,
         words: StackTrayWords,
+        socket: PathBuf,
+        build: String,
     }
 
     impl ItemFacts for Facts {
@@ -125,6 +127,12 @@ mod linux {
                     state: self.board.get(),
                     window_manager_runs: Compositor.runs(),
                     busy: self.busy.get(),
+                    // Read when the menu is asked for, so it shows what the settings app or
+                    // `dsa settings` last chose.
+                    start_at_sign_in: dsa_host_unix::stack_tray::start_at_sign_in(
+                        &self.socket,
+                        &self.build,
+                    ),
                 },
                 &self.words,
             )
@@ -250,6 +258,8 @@ mod linux {
                 board: board.clone(),
                 busy: busy.clone(),
                 words,
+                socket: socket.clone(),
+                build: build.clone(),
             }),
             events.clone(),
         )?;
@@ -305,6 +315,21 @@ mod linux {
                     item.changed();
                 }
                 ItemEvent::Chosen(stack_tray::OPEN_SETTINGS) => open_settings(),
+                ItemEvent::Chosen(stack_tray::START_AT_SIGN_IN) => {
+                    let stack = UnixStack {
+                        socket: socket.clone(),
+                        board: board.clone(),
+                        window_manager: Compositor,
+                        build: build.clone(),
+                    };
+                    let done = events.clone();
+                    dsa_host_unix::stack_tray::toggle_start_at_sign_in(stack, move |result| {
+                        if let Err(why) = result {
+                            eprintln!("dsa-tray: the setting to start Android at sign-in did not change: {why}");
+                        }
+                        let _ = done.send(ItemEvent::Changed);
+                    });
+                }
                 ItemEvent::Chosen(_) => {}
             }
         }

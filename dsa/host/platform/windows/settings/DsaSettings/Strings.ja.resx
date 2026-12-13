@@ -2546,6 +2546,12 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>アプリ ウィンドウが開いていなければ、ダウンロードした更新ですぐに Android を再起動します。開いていれば先に確認するか、閉じるまで待ちます。
 既定でオンです。オフの場合、更新は次に Android を開始したときに使われます。</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>サインイン時に Android を開始</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。オフにすると、アプリを開くか [開始] を押したときに Android が開始します。通知とウィジェットは Android の開始後にのみ動作します。</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>デバイスの仕様</value>
   </data>

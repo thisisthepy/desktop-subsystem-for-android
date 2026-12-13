@@ -291,6 +291,9 @@ pub struct Settings {
     /// Whether Android restarts by itself into an Android image the service downloaded. On
     /// by default; off, the image is used the next time the user starts Android.
     pub image_auto_restart: bool,
+    /// Whether Android starts when the user signs in. On by default; off, Android starts when
+    /// an app opens or from Start.
+    pub start_at_sign_in: bool,
     pub network: Option<Network>,
     pub file_sharing: bool,
     pub shared_folders: Vec<String>,
@@ -433,6 +436,7 @@ impl Settings {
             stop_without_asking: flag(json, "stop_without_asking", false),
             advanced_networking: flag(json, "advanced_networking", false),
             image_auto_restart: flag(json, "image_auto_restart", true),
+            start_at_sign_in: flag(json, "start_at_sign_in", true),
             network: json
                 .get("network")
                 .filter(|n| n.is_object())

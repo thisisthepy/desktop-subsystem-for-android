@@ -378,6 +378,9 @@
 //! pointer reaches the top edge of the screen; off, the pointer never does, as a game keeps it
 //! there, and Alt pressed and released still shows the bar and Esc hides it. An app's own
 //! choice (`dsa app-window --top-edge-reveal`) wins over it.
+//! `start-at-sign-in` (on by default) starts the user's Android when they sign in, so the first
+//! app opens without waiting for a boot; off, the window manager and the notification area icon
+//! still start, and Android starts when an app opens, from Start or from `dsa start`.
 //! `image-auto-restart` (on by default) restarts the user's running Android by itself into an
 //! Android image the service downloaded: at once while no app window is open, and otherwise
 //! after the desktop asks ([Restart now] or [Later], which waits until every window is closed);
@@ -937,6 +940,7 @@ pub enum Change {
     /// Whether every app's full screen title bar comes out at the top edge.
     AppTopEdgeReveal(bool),
     ImageAutoRestart(bool),
+    StartAtSignIn(bool),
     HostCertificates(bool),
     RootElevation(bool),
     /// How the account's root requests are approved: "admin" or "owner".
@@ -1020,6 +1024,7 @@ impl Change {
             "app-immersive" => parse_full_screen_place(name, value).map(Change::AppImmersive),
             "app-top-edge-reveal" => switch().map(Change::AppTopEdgeReveal),
             "image-auto-restart" => switch().map(Change::ImageAutoRestart),
+            "start-at-sign-in" => switch().map(Change::StartAtSignIn),
             "host-certificates" => switch().map(Change::HostCertificates),
             "adb-port" => match value.parse::<u16>() {
                 Ok(port) if port > 0 => Ok(Change::AdbPort(port)),
@@ -1035,7 +1040,8 @@ impl Change {
                  install-allowlist-remove, memory-limit, developer-mode, adb-port, adb-auto-connect, \
                  arm-translation, stop-without-asking, file-sharing, shared-folders, \
                  advanced-networking, touch-gestures-off, app-fullscreen, app-immersive, \
-                 app-top-edge-reveal, image-auto-restart, host-certificates, vulkan-driver and \
+                 app-top-edge-reveal, image-auto-restart, start-at-sign-in, host-certificates, \
+                 vulkan-driver and \
                  device.<field>"
             )),
         }
@@ -3653,6 +3659,7 @@ pub fn settings_json(report: &SettingsReport) -> Value {
     settings["managed"] = Value::from(report.install.managed.clone());
     settings["alternative_stores_allowed"] = Value::from(report.install.alternative_stores_allowed);
     settings["google_play_allowed"] = Value::from(report.install.google_play_allowed);
+    settings["start_at_sign_in"] = Value::from(report.settings.start_at_sign_in);
     settings
 }
 
@@ -4595,6 +4602,10 @@ pub fn describe_settings(report: &SettingsReport) -> String {
             on_off(settings.image_auto_restart)
         ),
         format!(
+            "Start Android when you sign in: {} (start-at-sign-in)",
+            on_off(settings.start_at_sign_in)
+        ),
+        format!(
             "An app's full screen: {} (app-fullscreen); bars hidden alone: {} (app-immersive)",
             describe_full_screen_place(settings.app_full_screen.fullscreen),
             describe_full_screen_place(settings.app_full_screen.immersive)
@@ -5042,6 +5053,7 @@ fn settings(invocation: &Invocation, client: &mut HostApiClient) -> Result<Strin
             Change::AppImmersive(place) => wanted.app_full_screen.immersive = *place,
             Change::AppTopEdgeReveal(on) => wanted.app_full_screen.top_edge_reveal = *on,
             Change::ImageAutoRestart(on) => wanted.image_auto_restart = *on,
+            Change::StartAtSignIn(on) => wanted.start_at_sign_in = *on,
             Change::HostCertificates(on) => wanted.host_certificates = *on,
             Change::RootElevation(on) => wanted.root_elevation = *on,
             Change::RootApproval(_) => {}

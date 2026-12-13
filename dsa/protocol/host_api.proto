@@ -2545,6 +2545,11 @@ message Settings {
   // it off; a client sends back the value it read. Off, a downloaded image is used from the
   // next time the user starts Android.
   bool image_auto_restart = 39;
+  // Whether the caller's window manager starts Android when the caller signs in, so the first
+  // app opens without waiting for a boot. On unless the user turned it off; a client sends back
+  // the value it read. Off, the window manager and the notification area icon still start at
+  // sign-in, and Android starts when an app opens, from [Start] or from `dsa start`.
+  bool start_at_sign_in = 95;
   // Whether the caller's Android trusts, as system certificates, the root certificates a user
   // or an administrator added to this computer (imported_certificates). On unless the user
   // turned it off; a client sends back the value it read. It applies at once, without

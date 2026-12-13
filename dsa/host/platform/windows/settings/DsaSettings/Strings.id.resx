@@ -2546,6 +2546,12 @@ Jendela aplikasinya tertutup. Buka lagi aplikasinya setelah Android dimulai.</va
     <value>Bila tak ada jendela aplikasi terbuka, Android langsung dimulai ulang ke pembaruan. Jika ada, DSA bertanya atau menunggu jendela ditutup.
 Aktif secara bawaan. Jika nonaktif, pembaruan dipakai saat Anda memulai Android berikutnya.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Mulai Android saat masuk</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Spesifikasi perangkat</value>
   </data>

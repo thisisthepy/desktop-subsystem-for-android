@@ -163,6 +163,14 @@ impl Stack for WindowsStack {
             .map(drop)
             .map_err(|e| format!("Android could not be started: {e}"))
     }
+
+    fn start_at_sign_in(&mut self) -> Result<bool, String> {
+        stack_tray::read_start_at_sign_in(&mut connect(&self.build)?)
+    }
+
+    fn set_start_at_sign_in(&mut self, on: bool) -> Result<bool, String> {
+        stack_tray::write_start_at_sign_in(&mut connect(&self.build)?, on)
+    }
 }
 
 /// What the icon's thread keeps.
@@ -516,10 +524,21 @@ fn show_menu(hwnd: HWND, x: i32, y: i32, keyboard: bool) {
         state: board().get(),
         window_manager_runs: window_manager_runs(),
         busy: BUSY.load(Ordering::SeqCst),
+        // Read when the menu opens, so it shows what the settings app or `dsa settings` last
+        // chose.
+        start_at_sign_in: connect(&format!("dsa-tray {}", crate::VERSION))
+            .and_then(|mut client| stack_tray::read_start_at_sign_in(&mut client))
+            .ok(),
     };
     let entries: Vec<MenuEntry> = stack_tray::menu(facts, &words)
         .into_iter()
-        .map(|item| MenuEntry::Item(MenuItem::new(item.id, item.label).with_enabled(item.enabled)))
+        .map(|item| {
+            let entry = MenuItem::new(item.id, item.label).with_enabled(item.enabled);
+            MenuEntry::Item(match item.checked {
+                Some(checked) => entry.with_check(checked),
+                None => entry,
+            })
+        })
         .collect();
     let (x, y) = if x == 0 && y == 0 {
         let mut point = POINT { x: 0, y: 0 };
@@ -541,7 +560,35 @@ fn show_menu(hwnd: HWND, x: i32, y: i32, keyboard: bool) {
         Some(stack_tray::STOP_ALL) => run_in_worker(true),
         Some(stack_tray::START) => run_in_worker(false),
         Some(stack_tray::OPEN_SETTINGS) => open_settings(),
+        Some(stack_tray::START_AT_SIGN_IN) => toggle_start_at_sign_in(),
         _ => {}
+    }
+}
+
+/// Turns the user's setting to start Android at sign-in the other way, on a worker thread so
+/// the icon keeps answering while the service writes it.
+fn toggle_start_at_sign_in() {
+    let mut stack = WindowsStack {
+        board: board(),
+        build: format!("dsa-tray {}", crate::VERSION),
+    };
+    let spawned = std::thread::Builder::new()
+        .name("dsa-tray-setting".into())
+        .spawn(
+            move || match stack_tray::toggle_start_at_sign_in(&mut stack) {
+                Ok(on) => log(&format!(
+                    "starting Android at sign-in is now {}",
+                    if on { "on" } else { "off" }
+                )),
+                Err(why) => log(&format!(
+                    "the setting to start Android at sign-in did not change: {why}"
+                )),
+            },
+        );
+    if let Err(why) = spawned {
+        log(&format!(
+            "the setting to start Android at sign-in did not change: {why}"
+        ));
     }
 }
 

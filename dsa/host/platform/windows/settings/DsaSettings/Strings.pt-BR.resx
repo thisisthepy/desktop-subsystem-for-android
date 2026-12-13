@@ -2546,6 +2546,12 @@ As janelas dos apps fecham. Abra os apps novamente depois que ele iniciar.</valu
     <value>Reinicia o Android na atualização baixada quando não há janelas de app abertas. Senão, o DSA pergunta antes ou espera você fechá-las.
 Ativado por padrão. Desativado, a atualização é usada na próxima vez que você iniciar o Android.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Iniciar o Android ao entrar</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Inicia o Android em segundo plano quando você entra, para que os aplicativos abram sem espera. Desativado, o Android inicia quando você abre um aplicativo ou toca em Iniciar. Notificações e widgets só funcionam depois que o Android inicia.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Especificações do dispositivo</value>
   </data>

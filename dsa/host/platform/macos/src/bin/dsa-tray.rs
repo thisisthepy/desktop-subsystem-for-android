@@ -174,6 +174,12 @@ mod mac {
                     state: tray.board.get(),
                     window_manager_runs: tray.window_manager().runs(),
                     busy: tray.busy.get(),
+                    // Read as the menu fills, so it shows what the settings app or `dsa settings`
+                    // last chose.
+                    start_at_sign_in: dsa_host_unix::stack_tray::start_at_sign_in(
+                        &tray.host_api,
+                        &tray.build,
+                    ),
                 },
                 &tray.words,
             );
@@ -185,6 +191,11 @@ mod mac {
                 }
                 let _: () = msg_send![menu_item, setTitle: &*ns_string(entry.label)];
                 let _: () = msg_send![menu_item, setEnabled: entry.enabled];
+                if let Some(checked) = entry.checked {
+                    // NSControlStateValueOn and NSControlStateValueOff.
+                    let state: isize = if checked { 1 } else { 0 };
+                    let _: () = msg_send![menu_item, setState: state];
+                }
             }
         });
     }
@@ -240,6 +251,17 @@ mod mac {
         let id = tag as u32;
         if id == stack_tray::OPEN_SETTINGS {
             open_settings();
+            return;
+        }
+        if id == stack_tray::START_AT_SIGN_IN {
+            dsa_host_unix::stack_tray::toggle_start_at_sign_in(tray.stack(), |result| {
+                if let Err(why) = result {
+                    eprintln!(
+                        "dsa-tray: the setting to start Android at sign-in did not change: {why}"
+                    );
+                }
+                on_main(|| unsafe { refresh() });
+            });
             return;
         }
         if id != stack_tray::STOP_ALL && id != stack_tray::START {
@@ -313,6 +335,7 @@ mod mac {
             (stack_tray::STATE, words.unreachable),
             (stack_tray::STOP_ALL, words.stop_all),
             (stack_tray::START, words.start),
+            (stack_tray::START_AT_SIGN_IN, words.start_at_sign_in),
             (stack_tray::OPEN_SETTINGS, words.open_settings),
         ] {
             let entry: Retained<AnyObject> = msg_send![class(c"NSMenuItem")?, new];

@@ -12,11 +12,13 @@ public partial class GeneralPage : Page
     {
         InitializeComponent();
         DataContext = ViewModel;
+        StartAtSignInCard.DataContext = App.Settings;
         // The status as the watch says it, at each change; nothing is asked on a timer.
         StatusFollow.Attach(this, StatusFollow.Once(ViewModel.FollowAsync));
         Loaded += async (_, _) =>
         {
             await ViewModel.RefreshAsync();
+            await App.Settings.LoadAsync();
         };
     }
 
@@ -33,6 +35,10 @@ public partial class GeneralPage : Page
     }
 
     private async void OnStop(object sender, RoutedEventArgs e) => await ViewModel.StopAsync();
+
+    // Only a click sends a change; the switch shows what the service keeps once it answers.
+    private async void OnStartAtSignInToggled(object sender, RoutedEventArgs e) =>
+        await App.Settings.SetStartAtSignInAsync(StartAtSignInSwitch.IsChecked == true);
 
     /// <summary>[Fix and restart]: the view model shows what changes, runs the change through
     /// Windows' administrator prompt, and asks whether to restart.</summary>

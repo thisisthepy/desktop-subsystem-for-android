@@ -127,10 +127,12 @@ pub fn coalesce(reports: Vec<WindowReport>) -> Vec<WindowReport> {
     out
 }
 
-/// Whether the window manager starts Android at sign-in, seeing it in `state`: when it is not
-/// running. One that is starting, running or dozing is left as it is.
-pub fn starts_android_at_sign_in(state: SessionState) -> bool {
-    state == SessionState::Stopped
+/// Whether the window manager starts Android at sign-in, seeing it in `state`: when the user
+/// wants it started at sign-in (`wanted`, their own setting, on by default) and it is not
+/// running. One that is starting, running or dozing is left as it is. Off, Android starts
+/// when an app opens, from Start or from `dsa start`.
+pub fn starts_android_at_sign_in(state: SessionState, wanted: bool) -> bool {
+    wanted && state == SessionState::Stopped
 }
 
 /// Asks the service, through a connection of its own, to open the setup of widget
@@ -233,12 +235,19 @@ pub fn sync(
         // the widgets the service remembers come back once it runs.
         if !started_android {
             started_android = true;
+            // A setting that cannot be read counts as on, the default.
+            let wanted = requests
+                .settings()
+                .map_or(true, |report| report.settings.start_at_sign_in);
             match requests.status() {
-                Ok(status) if starts_android_at_sign_in(status.state) => {
+                Ok(status) if starts_android_at_sign_in(status.state, wanted) => {
                     log("starting Android at sign-in");
                     if let Err(why) = requests.start() {
                         log(&format!("Android did not start at sign-in: {why}"));
                     }
+                }
+                Ok(status) if status.state == SessionState::Stopped => {
+                    log("Android waits to be started: the user turned off starting it at sign-in");
                 }
                 Ok(_) => {}
                 Err(why) => log(&format!("widgets: {why}")),

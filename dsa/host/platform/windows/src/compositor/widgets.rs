@@ -3404,14 +3404,27 @@ mod tests {
 
     #[test]
     fn fr10_the_window_manager_starts_a_stopped_android_at_sign_in() {
-        assert!(starts_android_at_sign_in(SessionState::Stopped));
+        assert!(starts_android_at_sign_in(SessionState::Stopped, true));
         for running in [
             SessionState::Starting,
             SessionState::Active,
             SessionState::Dozing,
             SessionState::Frozen,
         ] {
-            assert!(!starts_android_at_sign_in(running), "{running:?}");
+            assert!(!starts_android_at_sign_in(running, true), "{running:?}");
+        }
+    }
+
+    #[test]
+    fn fr2_sign_in_starts_android_only_when_the_user_wants_it() {
+        assert!(starts_android_at_sign_in(SessionState::Stopped, true));
+        assert!(!starts_android_at_sign_in(SessionState::Stopped, false));
+        for running in [
+            SessionState::Starting,
+            SessionState::Active,
+            SessionState::Dozing,
+        ] {
+            assert!(!starts_android_at_sign_in(running, false), "{running:?}");
         }
     }
     use dsa_host_core::widgets::WidgetProvider;

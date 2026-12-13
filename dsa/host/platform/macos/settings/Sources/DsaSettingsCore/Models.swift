@@ -266,6 +266,9 @@ public struct SettingsInfo: Equatable, Sendable {
     /// Whether Android restarts by itself into an Android image the service downloaded. On by
     /// default; off, the image is used the next time the user starts Android.
     public var imageAutoRestart = true
+    /// Whether Android starts when the user signs in. On by default; off, the window manager and
+    /// the menu bar item still start, and Android starts when an app opens or from Start.
+    public var startAtSignIn = true
     /// Whether Android trusts, as system certificates, the root certificates a user or an
     /// administrator added to this Mac. On by default; a change applies at once.
     public var hostCertificates = true

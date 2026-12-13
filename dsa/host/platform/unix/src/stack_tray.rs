@@ -93,6 +93,14 @@ impl<W: WindowManagerControl> Stack for UnixStack<W> {
             .map(drop)
             .map_err(|e| format!("Android could not be started: {e}"))
     }
+
+    fn start_at_sign_in(&mut self) -> Result<bool, String> {
+        stack_tray::read_start_at_sign_in(&mut connect(&self.socket, &self.build)?)
+    }
+
+    fn set_start_at_sign_in(&mut self, on: bool) -> Result<bool, String> {
+        stack_tray::write_start_at_sign_in(&mut connect(&self.socket, &self.build)?, on)
+    }
 }
 
 /// Fills `board` from a watch of the status of the service at `socket` until `stop`, and calls
@@ -167,5 +175,28 @@ pub fn run_in_worker<W: WindowManagerControl + 'static>(
         });
     if spawned.is_err() {
         busy.0.store(false, Ordering::SeqCst);
+    }
+}
+
+/// The user's setting to start Android at sign-in, read from the service at `socket` when the
+/// menu opens, so the check item shows what the settings app or `dsa settings` last chose.
+/// `None` while the service cannot be reached.
+pub fn start_at_sign_in(socket: &PathBuf, build: &str) -> Option<bool> {
+    connect(socket, build)
+        .and_then(|mut client| stack_tray::read_start_at_sign_in(&mut client))
+        .ok()
+}
+
+/// Turns the user's setting to start Android at sign-in the other way on a thread of its own,
+/// so the icon keeps answering while the service writes it. `done` gets what the service kept.
+pub fn toggle_start_at_sign_in<W: WindowManagerControl + 'static>(
+    mut stack: UnixStack<W>,
+    done: impl FnOnce(Result<bool, String>) + Send + 'static,
+) {
+    let spawned = std::thread::Builder::new()
+        .name("dsa-tray-setting".into())
+        .spawn(move || done(stack_tray::toggle_start_at_sign_in(&mut stack)));
+    if let Err(why) = spawned {
+        eprintln!("the setting to start Android at sign-in did not change: {why}");
     }
 }

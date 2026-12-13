@@ -6768,6 +6768,184 @@
         }
       }
     },
+    "StartAtSignInCard.Description": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Startet Android bei der Anmeldung im Hintergrund, damit Apps ohne Wartezeit öffnen. Aus startet Android, wenn Sie eine App öffnen oder auf Starten klicken. Benachrichtigungen und Widgets laufen erst, nachdem Android gestartet ist."
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia Android en segundo plano al iniciar sesión, para que las aplicaciones se abran sin esperar. Desactivado, Android se inicia al abrir una aplicación o al pulsar Iniciar. Las notificaciones y los widgets solo funcionan después de que Android se inicie."
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarre Android en arrière-plan à l'ouverture de session, pour que les applications s'ouvrent sans attendre. Désactivé, Android démarre quand vous ouvrez une application ou appuyez sur Démarrer. Les notifications et les widgets ne fonctionnent qu'après le démarrage d'Android."
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai."
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia Android in background quando accedi, così le app si aprono senza attesa. Se disattivato, Android si avvia quando apri un'app o premi Avvia. Notifiche e widget funzionano solo dopo l'avvio di Android."
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。オフにすると、アプリを開くか [開始] を押したときに Android が開始します。通知とウィジェットは Android の開始後にのみ動作します。"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인하면 Android를 백그라운드에서 시작해 앱이 기다리지 않고 열립니다. 끄면 앱을 열거나 [시작]을 누를 때 Android가 시작됩니다. 알림과 위젯은 Android가 시작된 뒤에만 동작합니다."
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Inicia o Android em segundo plano quando você entra, para que os aplicativos abram sem espera. Desativado, o Android inicia quando você abre um aplicativo ou toca em Iniciar. Notificações e widgets só funcionam depois que o Android inicia."
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания. Если выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить». Уведомления и виджеты работают только после запуска Android."
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır."
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động."
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时在后台启动 Android，打开应用无需等待。关闭后，Android 会在你打开应用或按“启动”时启动。通知和小组件只在 Android 启动后运行。"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入時在背景啟動 Android，開啟應用程式不必等待。關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。通知和小工具只會在 Android 啟動後執行。"
+          }
+        }
+      }
+    },
+    "StartAtSignInCard.Header": {
+      "extractionState": "manual",
+      "localizations": {
+        "de": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Android bei der Anmeldung starten"
+          }
+        },
+        "en": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Start Android at sign-in"
+          }
+        },
+        "es": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar Android al iniciar sesión"
+          }
+        },
+        "fr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Démarrer Android à l'ouverture de session"
+          }
+        },
+        "id": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Mulai Android saat masuk"
+          }
+        },
+        "it": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Avvia Android all'accesso"
+          }
+        },
+        "ja": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "サインイン時に Android を開始"
+          }
+        },
+        "ko": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "로그인할 때 Android 시작"
+          }
+        },
+        "pt-BR": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Iniciar o Android ao entrar"
+          }
+        },
+        "ru": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Запускать Android при входе в систему"
+          }
+        },
+        "tr": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Oturum açılınca Android'i başlat"
+          }
+        },
+        "vi": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "Khởi động Android khi đăng nhập"
+          }
+        },
+        "zh-Hans": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登录时启动 Android"
+          }
+        },
+        "zh-Hant": {
+          "stringUnit": {
+            "state": "translated",
+            "value": "登入時啟動 Android"
+          }
+        }
+      }
+    },
     "ImageAutoRestartCard.Header": {
       "extractionState": "manual",
       "localizations": {

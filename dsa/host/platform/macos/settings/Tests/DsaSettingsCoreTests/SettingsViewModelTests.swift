@@ -81,6 +81,18 @@ final class SettingsViewModelTests: XCTestCase {
         XCTAssertFalse(settings.imageAutoRestart)
     }
 
+    func test_fr2_start_at_sign_in_is_on_by_default_and_turned_off_through_the_service() async {
+        let (cli, service) = make()
+        cli.answer("settings --json", #"{"render_gpu":"display"}"#)
+        cli.answer("settings set start-at-sign-in off --json", #"{"render_gpu":"display","start_at_sign_in":false}"#)
+        let settings = SettingsViewModel(service: service, text: KeyText())
+        await settings.load()
+        XCTAssertTrue(settings.startAtSignIn, "on when the service does not say")
+        await settings.setStartAtSignIn(false)
+        XCTAssertTrue(cli.called("settings set start-at-sign-in off --json"))
+        XCTAssertFalse(settings.startAtSignIn)
+    }
+
     func test_fr17_a_gpu_name_chosen_before_still_shows_as_chosen() async {
         let (cli, service) = make()
         cli.answer("settings --json", #"{"render_gpu":"Radeon"}"#)

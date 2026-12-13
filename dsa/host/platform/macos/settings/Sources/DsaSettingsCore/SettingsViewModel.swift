@@ -699,6 +699,15 @@ public final class SettingsViewModel: ObservableObject {
         await change { try await service.setImageAutoRestart(on) }
     }
 
+    /// Whether Android starts when the user signs in. On by default. The menu bar item and
+    /// `dsa settings set start-at-sign-in` change the same setting.
+    public var startAtSignIn: Bool { settings?.startAtSignIn ?? true }
+
+    public func setStartAtSignIn(_ on: Bool) async {
+        if on == startAtSignIn && loaded { return }
+        await change { try await service.setStartAtSignIn(on) }
+    }
+
     public func setPrereleaseUpdates(_ on: Bool) async {
         if on == prereleaseUpdates && loaded { return }
         await change { try await service.setPrereleaseUpdates(on) }

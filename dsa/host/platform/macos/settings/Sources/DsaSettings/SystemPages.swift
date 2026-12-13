@@ -47,6 +47,11 @@ struct GeneralPage: View {
                 }
             }
             Section {
+                // The user's own setting, kept by the service; the menu bar item changes the same one.
+                SwitchRow(title: T("StartAtSignInCard.Header"), detail: T("StartAtSignInCard.Description"),
+                          isOn: settings.startAtSignIn, enabled: settings.canChange) { await settings.setStartAtSignIn($0) }
+            }
+            Section {
                 ButtonRow(title: T("FreezeNowCard.Header"), detail: T("FreezeNowCard.Description"),
                           action: T("FreezeNowButton.Content"), enabled: vm.canFreeze) {
                     Task { await vm.freeze() }

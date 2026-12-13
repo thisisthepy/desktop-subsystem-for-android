@@ -2120,3 +2120,12 @@ msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan
 
 msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
 msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan mengelola widget."
+
+msgid "Sign-in"
+msgstr "Masuk"
+
+msgid "Start Android at sign-in"
+msgstr "Mulai Android saat masuk"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai."

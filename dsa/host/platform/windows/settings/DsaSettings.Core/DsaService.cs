@@ -198,7 +198,8 @@ public sealed partial class DsaService
         Strings(json, "install_allowlist"),
         Strings(json, "managed"),
         Bool(json, "alternative_stores_allowed", missing: true),
-        Bool(json, "google_play_allowed", missing: true));
+        Bool(json, "google_play_allowed", missing: true),
+        Bool(json, "start_at_sign_in", missing: true));
 
     /// <summary>The graphics state a name stands for. An empty or unknown name, as an older
     /// service gives, is unknown.</summary>
@@ -334,6 +335,8 @@ public sealed partial class DsaService
     /// <summary>Whether Android restarts by itself into an Android image the service
     /// downloaded.</summary>
     public Task<SettingsInfo> SetImageAutoRestartAsync(bool on) => SetAsync("image-auto-restart", on ? "on" : "off");
+
+    public Task<SettingsInfo> SetStartAtSignInAsync(bool on) => SetAsync("start-at-sign-in", on ? "on" : "off");
 
     /// <summary>Whether stopping an app from the notification area skips the question that
     /// confirms it.</summary>

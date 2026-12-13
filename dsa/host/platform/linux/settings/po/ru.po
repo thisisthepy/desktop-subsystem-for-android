@@ -2120,3 +2120,12 @@ msgstr "Android не запущен.\nЗапустите Android на стран
 
 msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
 msgstr "Android не запущен.\nЗапустите Android на странице «Общие», чтобы просматривать виджеты и управлять ими."
+
+msgid "Sign-in"
+msgstr "Вход в систему"
+
+msgid "Start Android at sign-in"
+msgstr "Запускать Android при входе в систему"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания. Если выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить». Уведомления и виджеты работают только после запуска Android."

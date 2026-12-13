@@ -2802,6 +2802,12 @@ pub struct Settings {
     /// next time the user starts Android.
     #[prost(bool, tag = "39")]
     pub image_auto_restart: bool,
+    /// Whether the caller's window manager starts Android when the caller signs in, so the first
+    /// app opens without waiting for a boot. On unless the user turned it off; a client sends back
+    /// the value it read. Off, the window manager and the notification area icon still start at
+    /// sign-in, and Android starts when an app opens, from \[Start\] or from `dsa start`.
+    #[prost(bool, tag = "95")]
+    pub start_at_sign_in: bool,
     /// Whether the caller's Android trusts, as system certificates, the root certificates a user
     /// or an administrator added to this computer (imported_certificates). On unless the user
     /// turned it off; a client sends back the value it read. It applies at once, without

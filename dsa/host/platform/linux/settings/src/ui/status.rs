@@ -41,6 +41,40 @@ pub fn general(ctx: &Shared) -> gtk::Widget {
     }
     page.add(&state);
 
+    // The user's own setting, kept by the service; the panel icon changes the same one.
+    let sign_in = group(&tr("Sign-in"), None);
+    let start_at_sign_in = {
+        let (ctx, page) = (ctx.clone(), page.clone());
+        Switch::new(
+            &tr("Start Android at sign-in"),
+            &tr("Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."),
+            move |on| {
+                let page = page.clone();
+                request(
+                    &ctx,
+                    move |c| c.switch("start-at-sign-in", on),
+                    move |r| {
+                        page.show_failure(&tr("The setting was not changed"), r.as_ref().err());
+                    },
+                );
+            },
+        )
+    };
+    sign_in.add(&start_at_sign_in.row);
+    {
+        let start_at_sign_in = start_at_sign_in.clone();
+        request(
+            ctx,
+            |c| c.settings(),
+            move |r| {
+                if let Ok(settings) = r {
+                    start_at_sign_in.set(settings.start_at_sign_in);
+                }
+            },
+        );
+    }
+    page.add(&sign_in);
+
     let more = group(&tr("More"), None);
     let (freeze_row, freeze) = button_row(
         &tr("Freeze Android now"),

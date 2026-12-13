@@ -2120,3 +2120,12 @@ msgstr "O Android não está em execução.\nInicie o Android na página Geral p
 
 msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
 msgstr "O Android não está em execução.\nInicie o Android na página Geral para ver e gerenciar os widgets."
+
+msgid "Sign-in"
+msgstr "Entrada"
+
+msgid "Start Android at sign-in"
+msgstr "Iniciar o Android ao entrar"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Inicia o Android em segundo plano quando você entra, para que os aplicativos abram sem espera. Desativado, o Android inicia quando você abre um aplicativo ou toca em Iniciar. Notificações e widgets só funcionam depois que o Android inicia."

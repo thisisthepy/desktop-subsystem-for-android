@@ -2546,6 +2546,12 @@ Seine App-Fenster werden geschlossen. Öffnen Sie die Apps erneut, wenn es gesta
     <value>Startet Android sofort in ein geladenes Update neu, wenn kein App-Fenster offen ist. Sonst fragt DSA erst oder wartet, bis alle zu sind.
 Standardmäßig ein. Aus: Ein Update wird beim nächsten Start von Android verwendet.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Android bei der Anmeldung starten</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Startet Android bei der Anmeldung im Hintergrund, damit Apps ohne Wartezeit öffnen. Aus startet Android, wenn Sie eine App öffnen oder auf Starten klicken. Benachrichtigungen und Widgets laufen erst, nachdem Android gestartet ist.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Gerätespezifikationen</value>
   </data>

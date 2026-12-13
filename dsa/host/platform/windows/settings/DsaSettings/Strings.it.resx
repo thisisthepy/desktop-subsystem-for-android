@@ -2546,6 +2546,12 @@ Le sue finestre delle app si chiudono. Riapri le app al termine dell'avvio.</val
     <value>Senza finestre di app aperte, riavvia subito Android con l'aggiornamento scaricato. Altrimenti DSA chiede prima, o attende che le chiudi.
 Attivo per impostazione predefinita. Se disattivato, un aggiornamento viene usato al prossimo avvio di Android.</value>
   </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Avvia Android all'accesso</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Avvia Android in background quando accedi, così le app si aprono senza attesa. Se disattivato, Android si avvia quando apri un'app o premi Avvia. Notifiche e widget funzionano solo dopo l'avvio di Android.</value>
+  </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Specifiche del dispositivo</value>
   </data>
