@@ -105,11 +105,18 @@ class AndroidTaskActions(
             // Settings' UserAspectRatioAppActivity, which takes the package as its data.
             SettingsPage.ASPECT_RATIO -> ACTION_MANAGE_USER_ASPECT_RATIO_SETTINGS
             SettingsPage.OPEN_BY_DEFAULT -> Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
+            SettingsPage.NOTIFICATIONS -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
         }
         val data = Uri.fromParts("package", packageName, null)
         if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) return startSettings(Intent(action, data), packageName)
+        // The app's notification settings take the package as an extra, not as data.
+        val intent = if (page == SettingsPage.NOTIFICATIONS) {
+            Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(action, data)
+        }
         return try {
-            startSettings(Intent(action, data), packageName, rethrowMissing = true)
+            startSettings(intent, packageName, rethrowMissing = true)
         } catch (e: ActivityNotFoundException) {
             // A Settings without this page still has the app's info, where the user finds it.
             if (missingPages.add(action)) log.warn("Settings has no $action page; the app's info opens instead", e)

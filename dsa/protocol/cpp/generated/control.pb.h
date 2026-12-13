@@ -1390,12 +1390,13 @@ enum AppSettingsPage : int {
   APP_SETTINGS_PAGE_DETAILS = 0,
   APP_SETTINGS_PAGE_ASPECT_RATIO = 1,
   APP_SETTINGS_PAGE_OPEN_BY_DEFAULT = 2,
+  APP_SETTINGS_PAGE_NOTIFICATIONS = 3,
   AppSettingsPage_INT_MIN_SENTINEL_DO_NOT_USE_ = std::numeric_limits<int32_t>::min(),
   AppSettingsPage_INT_MAX_SENTINEL_DO_NOT_USE_ = std::numeric_limits<int32_t>::max()
 };
 bool AppSettingsPage_IsValid(int value);
 constexpr AppSettingsPage AppSettingsPage_MIN = APP_SETTINGS_PAGE_DETAILS;
-constexpr AppSettingsPage AppSettingsPage_MAX = APP_SETTINGS_PAGE_OPEN_BY_DEFAULT;
+constexpr AppSettingsPage AppSettingsPage_MAX = APP_SETTINGS_PAGE_NOTIFICATIONS;
 constexpr int AppSettingsPage_ARRAYSIZE = AppSettingsPage_MAX + 1;
 
 const std::string& AppSettingsPage_Name(AppSettingsPage value);
@@ -18646,10 +18647,23 @@ class GuestNotification final :
     kTitleFieldNumber = 4,
     kTextFieldNumber = 5,
     kIconPngFieldNumber = 6,
+    kAppIconPngFieldNumber = 15,
+    kSubTextFieldNumber = 16,
+    kGroupFieldNumber = 18,
+    kGroupTitleFieldNumber = 19,
+    kPictureJpegFieldNumber = 20,
+    kCategoryFieldNumber = 24,
     kImportanceFieldNumber = 7,
+    kProgressFieldNumber = 12,
+    kWhenMillisFieldNumber = 10,
     kHighPriorityFieldNumber = 8,
     kClearableFieldNumber = 9,
-    kWhenMillisFieldNumber = 10,
+    kProgressIndeterminateFieldNumber = 14,
+    kAlertOnceFieldNumber = 17,
+    kProgressMaxFieldNumber = 13,
+    kIconIsPersonFieldNumber = 21,
+    kOngoingFieldNumber = 22,
+    kSilencedFieldNumber = 23,
   };
   // repeated .dsa.control.v1.NotificationButton buttons = 11;
   int buttons_size() const;
@@ -18753,6 +18767,90 @@ class GuestNotification final :
   std::string* _internal_mutable_icon_png();
   public:
 
+  // bytes app_icon_png = 15;
+  void clear_app_icon_png();
+  const std::string& app_icon_png() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_app_icon_png(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_app_icon_png();
+  PROTOBUF_NODISCARD std::string* release_app_icon_png();
+  void set_allocated_app_icon_png(std::string* app_icon_png);
+  private:
+  const std::string& _internal_app_icon_png() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_app_icon_png(const std::string& value);
+  std::string* _internal_mutable_app_icon_png();
+  public:
+
+  // string sub_text = 16;
+  void clear_sub_text();
+  const std::string& sub_text() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_sub_text(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_sub_text();
+  PROTOBUF_NODISCARD std::string* release_sub_text();
+  void set_allocated_sub_text(std::string* sub_text);
+  private:
+  const std::string& _internal_sub_text() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_sub_text(const std::string& value);
+  std::string* _internal_mutable_sub_text();
+  public:
+
+  // string group = 18;
+  void clear_group();
+  const std::string& group() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_group(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_group();
+  PROTOBUF_NODISCARD std::string* release_group();
+  void set_allocated_group(std::string* group);
+  private:
+  const std::string& _internal_group() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_group(const std::string& value);
+  std::string* _internal_mutable_group();
+  public:
+
+  // string group_title = 19;
+  void clear_group_title();
+  const std::string& group_title() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_group_title(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_group_title();
+  PROTOBUF_NODISCARD std::string* release_group_title();
+  void set_allocated_group_title(std::string* group_title);
+  private:
+  const std::string& _internal_group_title() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_group_title(const std::string& value);
+  std::string* _internal_mutable_group_title();
+  public:
+
+  // bytes picture_jpeg = 20;
+  void clear_picture_jpeg();
+  const std::string& picture_jpeg() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_picture_jpeg(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_picture_jpeg();
+  PROTOBUF_NODISCARD std::string* release_picture_jpeg();
+  void set_allocated_picture_jpeg(std::string* picture_jpeg);
+  private:
+  const std::string& _internal_picture_jpeg() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_picture_jpeg(const std::string& value);
+  std::string* _internal_mutable_picture_jpeg();
+  public:
+
+  // string category = 24;
+  void clear_category();
+  const std::string& category() const;
+  template <typename ArgT0 = const std::string&, typename... ArgT>
+  void set_category(ArgT0&& arg0, ArgT... args);
+  std::string* mutable_category();
+  PROTOBUF_NODISCARD std::string* release_category();
+  void set_allocated_category(std::string* category);
+  private:
+  const std::string& _internal_category() const;
+  inline PROTOBUF_ALWAYS_INLINE void _internal_set_category(const std::string& value);
+  std::string* _internal_mutable_category();
+  public:
+
   // int32 importance = 7;
   void clear_importance();
   int32_t importance() const;
@@ -18760,6 +18858,24 @@ class GuestNotification final :
   private:
   int32_t _internal_importance() const;
   void _internal_set_importance(int32_t value);
+  public:
+
+  // int32 progress = 12;
+  void clear_progress();
+  int32_t progress() const;
+  void set_progress(int32_t value);
+  private:
+  int32_t _internal_progress() const;
+  void _internal_set_progress(int32_t value);
+  public:
+
+  // int64 when_millis = 10;
+  void clear_when_millis();
+  int64_t when_millis() const;
+  void set_when_millis(int64_t value);
+  private:
+  int64_t _internal_when_millis() const;
+  void _internal_set_when_millis(int64_t value);
   public:
 
   // bool high_priority = 8;
@@ -18780,13 +18896,58 @@ class GuestNotification final :
   void _internal_set_clearable(bool value);
   public:
 
-  // int64 when_millis = 10;
-  void clear_when_millis();
-  int64_t when_millis() const;
-  void set_when_millis(int64_t value);
+  // bool progress_indeterminate = 14;
+  void clear_progress_indeterminate();
+  bool progress_indeterminate() const;
+  void set_progress_indeterminate(bool value);
   private:
-  int64_t _internal_when_millis() const;
-  void _internal_set_when_millis(int64_t value);
+  bool _internal_progress_indeterminate() const;
+  void _internal_set_progress_indeterminate(bool value);
+  public:
+
+  // bool alert_once = 17;
+  void clear_alert_once();
+  bool alert_once() const;
+  void set_alert_once(bool value);
+  private:
+  bool _internal_alert_once() const;
+  void _internal_set_alert_once(bool value);
+  public:
+
+  // int32 progress_max = 13;
+  void clear_progress_max();
+  int32_t progress_max() const;
+  void set_progress_max(int32_t value);
+  private:
+  int32_t _internal_progress_max() const;
+  void _internal_set_progress_max(int32_t value);
+  public:
+
+  // bool icon_is_person = 21;
+  void clear_icon_is_person();
+  bool icon_is_person() const;
+  void set_icon_is_person(bool value);
+  private:
+  bool _internal_icon_is_person() const;
+  void _internal_set_icon_is_person(bool value);
+  public:
+
+  // bool ongoing = 22;
+  void clear_ongoing();
+  bool ongoing() const;
+  void set_ongoing(bool value);
+  private:
+  bool _internal_ongoing() const;
+  void _internal_set_ongoing(bool value);
+  public:
+
+  // bool silenced = 23;
+  void clear_silenced();
+  bool silenced() const;
+  void set_silenced(bool value);
+  private:
+  bool _internal_silenced() const;
+  void _internal_set_silenced(bool value);
   public:
 
   // @@protoc_insertion_point(class_scope:dsa.control.v1.GuestNotification)
@@ -18804,10 +18965,23 @@ class GuestNotification final :
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr title_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr text_;
     ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr icon_png_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr app_icon_png_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr sub_text_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr group_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr group_title_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr picture_jpeg_;
+    ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr category_;
     int32_t importance_;
+    int32_t progress_;
+    int64_t when_millis_;
     bool high_priority_;
     bool clearable_;
-    int64_t when_millis_;
+    bool progress_indeterminate_;
+    bool alert_once_;
+    int32_t progress_max_;
+    bool icon_is_person_;
+    bool ongoing_;
+    bool silenced_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -68122,6 +68296,446 @@ inline const ::PROTOBUF_NAMESPACE_ID::RepeatedPtrField< ::dsa::control::v1::Noti
 GuestNotification::buttons() const {
   // @@protoc_insertion_point(field_list:dsa.control.v1.GuestNotification.buttons)
   return _impl_.buttons_;
+}
+
+// int32 progress = 12;
+inline void GuestNotification::clear_progress() {
+  _impl_.progress_ = 0;
+}
+inline int32_t GuestNotification::_internal_progress() const {
+  return _impl_.progress_;
+}
+inline int32_t GuestNotification::progress() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.progress)
+  return _internal_progress();
+}
+inline void GuestNotification::_internal_set_progress(int32_t value) {
+  
+  _impl_.progress_ = value;
+}
+inline void GuestNotification::set_progress(int32_t value) {
+  _internal_set_progress(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.progress)
+}
+
+// int32 progress_max = 13;
+inline void GuestNotification::clear_progress_max() {
+  _impl_.progress_max_ = 0;
+}
+inline int32_t GuestNotification::_internal_progress_max() const {
+  return _impl_.progress_max_;
+}
+inline int32_t GuestNotification::progress_max() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.progress_max)
+  return _internal_progress_max();
+}
+inline void GuestNotification::_internal_set_progress_max(int32_t value) {
+  
+  _impl_.progress_max_ = value;
+}
+inline void GuestNotification::set_progress_max(int32_t value) {
+  _internal_set_progress_max(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.progress_max)
+}
+
+// bool progress_indeterminate = 14;
+inline void GuestNotification::clear_progress_indeterminate() {
+  _impl_.progress_indeterminate_ = false;
+}
+inline bool GuestNotification::_internal_progress_indeterminate() const {
+  return _impl_.progress_indeterminate_;
+}
+inline bool GuestNotification::progress_indeterminate() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.progress_indeterminate)
+  return _internal_progress_indeterminate();
+}
+inline void GuestNotification::_internal_set_progress_indeterminate(bool value) {
+  
+  _impl_.progress_indeterminate_ = value;
+}
+inline void GuestNotification::set_progress_indeterminate(bool value) {
+  _internal_set_progress_indeterminate(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.progress_indeterminate)
+}
+
+// bytes app_icon_png = 15;
+inline void GuestNotification::clear_app_icon_png() {
+  _impl_.app_icon_png_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::app_icon_png() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.app_icon_png)
+  return _internal_app_icon_png();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_app_icon_png(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.app_icon_png_.SetBytes(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.app_icon_png)
+}
+inline std::string* GuestNotification::mutable_app_icon_png() {
+  std::string* _s = _internal_mutable_app_icon_png();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.app_icon_png)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_app_icon_png() const {
+  return _impl_.app_icon_png_.Get();
+}
+inline void GuestNotification::_internal_set_app_icon_png(const std::string& value) {
+  
+  _impl_.app_icon_png_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_app_icon_png() {
+  
+  return _impl_.app_icon_png_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_app_icon_png() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.app_icon_png)
+  return _impl_.app_icon_png_.Release();
+}
+inline void GuestNotification::set_allocated_app_icon_png(std::string* app_icon_png) {
+  if (app_icon_png != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.app_icon_png_.SetAllocated(app_icon_png, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.app_icon_png_.IsDefault()) {
+    _impl_.app_icon_png_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.app_icon_png)
+}
+
+// string sub_text = 16;
+inline void GuestNotification::clear_sub_text() {
+  _impl_.sub_text_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::sub_text() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.sub_text)
+  return _internal_sub_text();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_sub_text(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.sub_text_.Set(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.sub_text)
+}
+inline std::string* GuestNotification::mutable_sub_text() {
+  std::string* _s = _internal_mutable_sub_text();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.sub_text)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_sub_text() const {
+  return _impl_.sub_text_.Get();
+}
+inline void GuestNotification::_internal_set_sub_text(const std::string& value) {
+  
+  _impl_.sub_text_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_sub_text() {
+  
+  return _impl_.sub_text_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_sub_text() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.sub_text)
+  return _impl_.sub_text_.Release();
+}
+inline void GuestNotification::set_allocated_sub_text(std::string* sub_text) {
+  if (sub_text != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.sub_text_.SetAllocated(sub_text, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.sub_text_.IsDefault()) {
+    _impl_.sub_text_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.sub_text)
+}
+
+// bool alert_once = 17;
+inline void GuestNotification::clear_alert_once() {
+  _impl_.alert_once_ = false;
+}
+inline bool GuestNotification::_internal_alert_once() const {
+  return _impl_.alert_once_;
+}
+inline bool GuestNotification::alert_once() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.alert_once)
+  return _internal_alert_once();
+}
+inline void GuestNotification::_internal_set_alert_once(bool value) {
+  
+  _impl_.alert_once_ = value;
+}
+inline void GuestNotification::set_alert_once(bool value) {
+  _internal_set_alert_once(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.alert_once)
+}
+
+// string group = 18;
+inline void GuestNotification::clear_group() {
+  _impl_.group_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::group() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.group)
+  return _internal_group();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_group(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.group_.Set(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.group)
+}
+inline std::string* GuestNotification::mutable_group() {
+  std::string* _s = _internal_mutable_group();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.group)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_group() const {
+  return _impl_.group_.Get();
+}
+inline void GuestNotification::_internal_set_group(const std::string& value) {
+  
+  _impl_.group_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_group() {
+  
+  return _impl_.group_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_group() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.group)
+  return _impl_.group_.Release();
+}
+inline void GuestNotification::set_allocated_group(std::string* group) {
+  if (group != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.group_.SetAllocated(group, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.group_.IsDefault()) {
+    _impl_.group_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.group)
+}
+
+// string group_title = 19;
+inline void GuestNotification::clear_group_title() {
+  _impl_.group_title_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::group_title() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.group_title)
+  return _internal_group_title();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_group_title(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.group_title_.Set(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.group_title)
+}
+inline std::string* GuestNotification::mutable_group_title() {
+  std::string* _s = _internal_mutable_group_title();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.group_title)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_group_title() const {
+  return _impl_.group_title_.Get();
+}
+inline void GuestNotification::_internal_set_group_title(const std::string& value) {
+  
+  _impl_.group_title_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_group_title() {
+  
+  return _impl_.group_title_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_group_title() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.group_title)
+  return _impl_.group_title_.Release();
+}
+inline void GuestNotification::set_allocated_group_title(std::string* group_title) {
+  if (group_title != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.group_title_.SetAllocated(group_title, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.group_title_.IsDefault()) {
+    _impl_.group_title_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.group_title)
+}
+
+// bytes picture_jpeg = 20;
+inline void GuestNotification::clear_picture_jpeg() {
+  _impl_.picture_jpeg_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::picture_jpeg() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.picture_jpeg)
+  return _internal_picture_jpeg();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_picture_jpeg(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.picture_jpeg_.SetBytes(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.picture_jpeg)
+}
+inline std::string* GuestNotification::mutable_picture_jpeg() {
+  std::string* _s = _internal_mutable_picture_jpeg();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.picture_jpeg)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_picture_jpeg() const {
+  return _impl_.picture_jpeg_.Get();
+}
+inline void GuestNotification::_internal_set_picture_jpeg(const std::string& value) {
+  
+  _impl_.picture_jpeg_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_picture_jpeg() {
+  
+  return _impl_.picture_jpeg_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_picture_jpeg() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.picture_jpeg)
+  return _impl_.picture_jpeg_.Release();
+}
+inline void GuestNotification::set_allocated_picture_jpeg(std::string* picture_jpeg) {
+  if (picture_jpeg != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.picture_jpeg_.SetAllocated(picture_jpeg, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.picture_jpeg_.IsDefault()) {
+    _impl_.picture_jpeg_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.picture_jpeg)
+}
+
+// bool icon_is_person = 21;
+inline void GuestNotification::clear_icon_is_person() {
+  _impl_.icon_is_person_ = false;
+}
+inline bool GuestNotification::_internal_icon_is_person() const {
+  return _impl_.icon_is_person_;
+}
+inline bool GuestNotification::icon_is_person() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.icon_is_person)
+  return _internal_icon_is_person();
+}
+inline void GuestNotification::_internal_set_icon_is_person(bool value) {
+  
+  _impl_.icon_is_person_ = value;
+}
+inline void GuestNotification::set_icon_is_person(bool value) {
+  _internal_set_icon_is_person(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.icon_is_person)
+}
+
+// bool ongoing = 22;
+inline void GuestNotification::clear_ongoing() {
+  _impl_.ongoing_ = false;
+}
+inline bool GuestNotification::_internal_ongoing() const {
+  return _impl_.ongoing_;
+}
+inline bool GuestNotification::ongoing() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.ongoing)
+  return _internal_ongoing();
+}
+inline void GuestNotification::_internal_set_ongoing(bool value) {
+  
+  _impl_.ongoing_ = value;
+}
+inline void GuestNotification::set_ongoing(bool value) {
+  _internal_set_ongoing(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.ongoing)
+}
+
+// bool silenced = 23;
+inline void GuestNotification::clear_silenced() {
+  _impl_.silenced_ = false;
+}
+inline bool GuestNotification::_internal_silenced() const {
+  return _impl_.silenced_;
+}
+inline bool GuestNotification::silenced() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.silenced)
+  return _internal_silenced();
+}
+inline void GuestNotification::_internal_set_silenced(bool value) {
+  
+  _impl_.silenced_ = value;
+}
+inline void GuestNotification::set_silenced(bool value) {
+  _internal_set_silenced(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.silenced)
+}
+
+// string category = 24;
+inline void GuestNotification::clear_category() {
+  _impl_.category_.ClearToEmpty();
+}
+inline const std::string& GuestNotification::category() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.GuestNotification.category)
+  return _internal_category();
+}
+template <typename ArgT0, typename... ArgT>
+inline PROTOBUF_ALWAYS_INLINE
+void GuestNotification::set_category(ArgT0&& arg0, ArgT... args) {
+ 
+ _impl_.category_.Set(static_cast<ArgT0 &&>(arg0), args..., GetArenaForAllocation());
+  // @@protoc_insertion_point(field_set:dsa.control.v1.GuestNotification.category)
+}
+inline std::string* GuestNotification::mutable_category() {
+  std::string* _s = _internal_mutable_category();
+  // @@protoc_insertion_point(field_mutable:dsa.control.v1.GuestNotification.category)
+  return _s;
+}
+inline const std::string& GuestNotification::_internal_category() const {
+  return _impl_.category_.Get();
+}
+inline void GuestNotification::_internal_set_category(const std::string& value) {
+  
+  _impl_.category_.Set(value, GetArenaForAllocation());
+}
+inline std::string* GuestNotification::_internal_mutable_category() {
+  
+  return _impl_.category_.Mutable(GetArenaForAllocation());
+}
+inline std::string* GuestNotification::release_category() {
+  // @@protoc_insertion_point(field_release:dsa.control.v1.GuestNotification.category)
+  return _impl_.category_.Release();
+}
+inline void GuestNotification::set_allocated_category(std::string* category) {
+  if (category != nullptr) {
+    
+  } else {
+    
+  }
+  _impl_.category_.SetAllocated(category, GetArenaForAllocation());
+#ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (_impl_.category_.IsDefault()) {
+    _impl_.category_.Set("", GetArenaForAllocation());
+  }
+#endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.GuestNotification.category)
 }
 
 // -------------------------------------------------------------------

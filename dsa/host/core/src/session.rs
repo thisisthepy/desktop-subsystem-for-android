@@ -4871,6 +4871,7 @@ impl Session {
             AppSettingsPage::Details => control::AppSettingsPage::Details,
             AppSettingsPage::AspectRatio => control::AppSettingsPage::AspectRatio,
             AppSettingsPage::OpenByDefault => control::AppSettingsPage::OpenByDefault,
+            AppSettingsPage::Notifications => control::AppSettingsPage::Notifications,
         };
         self.send(dsa_protocol::encode(&control::Envelope {
             body: Some(Body::OpenAppSettings(control::OpenAppSettings {

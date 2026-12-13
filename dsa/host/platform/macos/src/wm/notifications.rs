@@ -11,7 +11,7 @@
 //! An app's request to pin a shortcut is asked the same way, with [Add to desktop] and
 //! [Cancel]; the answer goes to Android, and on yes the shortcut goes on the Desktop.
 
-use std::collections::HashSet;
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{channel, Receiver, RecvTimeoutError, Sender};
 use std::sync::{Arc, Mutex};
@@ -299,8 +299,9 @@ pub fn show(
                     log(&format!("could not start the notifications' watch: {why}"));
                 }
             }
-            // Android's notifications shown, to take out when the watch ends.
-            let mut posted: HashSet<String> = HashSet::new();
+            // Android's notifications shown, by key, to alert for a new version only as
+            // Android would, and to take out when the watch ends.
+            let mut posted: HashMap<String, Notification> = HashMap::new();
             while !stop.is_stopped() {
                 let due = pins.lock().unwrap_or_else(|e| e.into_inner()).next_expiry();
                 let next = match due {
@@ -328,10 +329,12 @@ pub fn show(
                     Ok(Work::Watched(NotificationEvent::Posted(notification))) => {
                         let notification =
                             in_user_language(notification, crate::ui_language::current());
-                        if let Err(why) = center.post(&notification) {
+                        if let Err(why) =
+                            center.post_after(posted.get(&notification.key), &notification)
+                        {
                             log(&format!("a notification was not shown: {why}"));
                         } else if !is_update_key(&notification.key) {
-                            posted.insert(notification.key);
+                            posted.insert(notification.key.clone(), notification);
                         }
                     }
                     Ok(Work::Watched(NotificationEvent::Removed { key })) => {
@@ -341,7 +344,7 @@ pub fn show(
                     // Android's notifications are news no longer once the service is gone;
                     // DSA's news about updates stays.
                     Ok(Work::WatchEnded) => {
-                        for key in posted.drain() {
+                        for (key, _) in posted.drain() {
                             center.remove(&key);
                         }
                     }

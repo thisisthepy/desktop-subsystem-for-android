@@ -1548,10 +1548,23 @@ PROTOBUF_CONSTEXPR GuestNotification::GuestNotification(
   , /*decltype(_impl_.title_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
   , /*decltype(_impl_.text_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
   , /*decltype(_impl_.icon_png_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.app_icon_png_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.sub_text_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.group_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.group_title_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.picture_jpeg_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.category_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
   , /*decltype(_impl_.importance_)*/0
+  , /*decltype(_impl_.progress_)*/0
+  , /*decltype(_impl_.when_millis_)*/int64_t{0}
   , /*decltype(_impl_.high_priority_)*/false
   , /*decltype(_impl_.clearable_)*/false
-  , /*decltype(_impl_.when_millis_)*/int64_t{0}
+  , /*decltype(_impl_.progress_indeterminate_)*/false
+  , /*decltype(_impl_.alert_once_)*/false
+  , /*decltype(_impl_.progress_max_)*/0
+  , /*decltype(_impl_.icon_is_person_)*/false
+  , /*decltype(_impl_.ongoing_)*/false
+  , /*decltype(_impl_.silenced_)*/false
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct GuestNotificationDefaultTypeInternal {
   PROTOBUF_CONSTEXPR GuestNotificationDefaultTypeInternal()
@@ -5055,29 +5068,33 @@ bool AppSettingsPage_IsValid(int value) {
     case 0:
     case 1:
     case 2:
+    case 3:
       return true;
     default:
       return false;
   }
 }
 
-static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> AppSettingsPage_strings[3] = {};
+static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> AppSettingsPage_strings[4] = {};
 
 static const char AppSettingsPage_names[] =
   "APP_SETTINGS_PAGE_ASPECT_RATIO"
   "APP_SETTINGS_PAGE_DETAILS"
+  "APP_SETTINGS_PAGE_NOTIFICATIONS"
   "APP_SETTINGS_PAGE_OPEN_BY_DEFAULT";
 
 static const ::PROTOBUF_NAMESPACE_ID::internal::EnumEntry AppSettingsPage_entries[] = {
   { {AppSettingsPage_names + 0, 30}, 1 },
   { {AppSettingsPage_names + 30, 25}, 0 },
-  { {AppSettingsPage_names + 55, 33}, 2 },
+  { {AppSettingsPage_names + 55, 31}, 3 },
+  { {AppSettingsPage_names + 86, 33}, 2 },
 };
 
 static const int AppSettingsPage_entries_by_number[] = {
   1, // 0 -> APP_SETTINGS_PAGE_DETAILS
   0, // 1 -> APP_SETTINGS_PAGE_ASPECT_RATIO
-  2, // 2 -> APP_SETTINGS_PAGE_OPEN_BY_DEFAULT
+  3, // 2 -> APP_SETTINGS_PAGE_OPEN_BY_DEFAULT
+  2, // 3 -> APP_SETTINGS_PAGE_NOTIFICATIONS
 };
 
 const std::string& AppSettingsPage_Name(
@@ -5086,12 +5103,12 @@ const std::string& AppSettingsPage_Name(
       ::PROTOBUF_NAMESPACE_ID::internal::InitializeEnumStrings(
           AppSettingsPage_entries,
           AppSettingsPage_entries_by_number,
-          3, AppSettingsPage_strings);
+          4, AppSettingsPage_strings);
   (void) dummy;
   int idx = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumName(
       AppSettingsPage_entries,
       AppSettingsPage_entries_by_number,
-      3, value);
+      4, value);
   return idx == -1 ? ::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString() :
                      AppSettingsPage_strings[idx].get();
 }
@@ -5099,7 +5116,7 @@ bool AppSettingsPage_Parse(
     ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, AppSettingsPage* value) {
   int int_value;
   bool success = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumValue(
-      AppSettingsPage_entries, 3, name, &int_value);
+      AppSettingsPage_entries, 4, name, &int_value);
   if (success) {
     *value = static_cast<AppSettingsPage>(int_value);
   }
@@ -34597,10 +34614,23 @@ GuestNotification::GuestNotification(const GuestNotification& from)
     , decltype(_impl_.title_){}
     , decltype(_impl_.text_){}
     , decltype(_impl_.icon_png_){}
+    , decltype(_impl_.app_icon_png_){}
+    , decltype(_impl_.sub_text_){}
+    , decltype(_impl_.group_){}
+    , decltype(_impl_.group_title_){}
+    , decltype(_impl_.picture_jpeg_){}
+    , decltype(_impl_.category_){}
     , decltype(_impl_.importance_){}
+    , decltype(_impl_.progress_){}
+    , decltype(_impl_.when_millis_){}
     , decltype(_impl_.high_priority_){}
     , decltype(_impl_.clearable_){}
-    , decltype(_impl_.when_millis_){}
+    , decltype(_impl_.progress_indeterminate_){}
+    , decltype(_impl_.alert_once_){}
+    , decltype(_impl_.progress_max_){}
+    , decltype(_impl_.icon_is_person_){}
+    , decltype(_impl_.ongoing_){}
+    , decltype(_impl_.silenced_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
@@ -34652,9 +34682,57 @@ GuestNotification::GuestNotification(const GuestNotification& from)
     _this->_impl_.icon_png_.Set(from._internal_icon_png(), 
       _this->GetArenaForAllocation());
   }
+  _impl_.app_icon_png_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.app_icon_png_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_app_icon_png().empty()) {
+    _this->_impl_.app_icon_png_.Set(from._internal_app_icon_png(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.sub_text_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.sub_text_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_sub_text().empty()) {
+    _this->_impl_.sub_text_.Set(from._internal_sub_text(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.group_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.group_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_group().empty()) {
+    _this->_impl_.group_.Set(from._internal_group(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.group_title_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.group_title_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_group_title().empty()) {
+    _this->_impl_.group_title_.Set(from._internal_group_title(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.picture_jpeg_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.picture_jpeg_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_picture_jpeg().empty()) {
+    _this->_impl_.picture_jpeg_.Set(from._internal_picture_jpeg(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.category_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.category_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_category().empty()) {
+    _this->_impl_.category_.Set(from._internal_category(), 
+      _this->GetArenaForAllocation());
+  }
   ::memcpy(&_impl_.importance_, &from._impl_.importance_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.when_millis_) -
-    reinterpret_cast<char*>(&_impl_.importance_)) + sizeof(_impl_.when_millis_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.silenced_) -
+    reinterpret_cast<char*>(&_impl_.importance_)) + sizeof(_impl_.silenced_));
   // @@protoc_insertion_point(copy_constructor:dsa.control.v1.GuestNotification)
 }
 
@@ -34670,10 +34748,23 @@ inline void GuestNotification::SharedCtor(
     , decltype(_impl_.title_){}
     , decltype(_impl_.text_){}
     , decltype(_impl_.icon_png_){}
+    , decltype(_impl_.app_icon_png_){}
+    , decltype(_impl_.sub_text_){}
+    , decltype(_impl_.group_){}
+    , decltype(_impl_.group_title_){}
+    , decltype(_impl_.picture_jpeg_){}
+    , decltype(_impl_.category_){}
     , decltype(_impl_.importance_){0}
+    , decltype(_impl_.progress_){0}
+    , decltype(_impl_.when_millis_){int64_t{0}}
     , decltype(_impl_.high_priority_){false}
     , decltype(_impl_.clearable_){false}
-    , decltype(_impl_.when_millis_){int64_t{0}}
+    , decltype(_impl_.progress_indeterminate_){false}
+    , decltype(_impl_.alert_once_){false}
+    , decltype(_impl_.progress_max_){0}
+    , decltype(_impl_.icon_is_person_){false}
+    , decltype(_impl_.ongoing_){false}
+    , decltype(_impl_.silenced_){false}
     , /*decltype(_impl_._cached_size_)*/{}
   };
   _impl_.key_.InitDefault();
@@ -34700,6 +34791,30 @@ inline void GuestNotification::SharedCtor(
   #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
     _impl_.icon_png_.Set("", GetArenaForAllocation());
   #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.app_icon_png_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.app_icon_png_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.sub_text_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.sub_text_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.group_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.group_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.group_title_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.group_title_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.picture_jpeg_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.picture_jpeg_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.category_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.category_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
 }
 
 GuestNotification::~GuestNotification() {
@@ -34720,6 +34835,12 @@ inline void GuestNotification::SharedDtor() {
   _impl_.title_.Destroy();
   _impl_.text_.Destroy();
   _impl_.icon_png_.Destroy();
+  _impl_.app_icon_png_.Destroy();
+  _impl_.sub_text_.Destroy();
+  _impl_.group_.Destroy();
+  _impl_.group_title_.Destroy();
+  _impl_.picture_jpeg_.Destroy();
+  _impl_.category_.Destroy();
 }
 
 void GuestNotification::SetCachedSize(int size) const {
@@ -34739,9 +34860,15 @@ void GuestNotification::Clear() {
   _impl_.title_.ClearToEmpty();
   _impl_.text_.ClearToEmpty();
   _impl_.icon_png_.ClearToEmpty();
+  _impl_.app_icon_png_.ClearToEmpty();
+  _impl_.sub_text_.ClearToEmpty();
+  _impl_.group_.ClearToEmpty();
+  _impl_.group_title_.ClearToEmpty();
+  _impl_.picture_jpeg_.ClearToEmpty();
+  _impl_.category_.ClearToEmpty();
   ::memset(&_impl_.importance_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.when_millis_) -
-      reinterpret_cast<char*>(&_impl_.importance_)) + sizeof(_impl_.when_millis_));
+      reinterpret_cast<char*>(&_impl_.silenced_) -
+      reinterpret_cast<char*>(&_impl_.importance_)) + sizeof(_impl_.silenced_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -34852,6 +34979,120 @@ const char* GuestNotification::_InternalParse(const char* ptr, ::_pbi::ParseCont
             CHK_(ptr);
             if (!ctx->DataAvailable(ptr)) break;
           } while (::PROTOBUF_NAMESPACE_ID::internal::ExpectTag<90>(ptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // int32 progress = 12;
+      case 12:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 96)) {
+          _impl_.progress_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // int32 progress_max = 13;
+      case 13:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 104)) {
+          _impl_.progress_max_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool progress_indeterminate = 14;
+      case 14:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 112)) {
+          _impl_.progress_indeterminate_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bytes app_icon_png = 15;
+      case 15:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 122)) {
+          auto str = _internal_mutable_app_icon_png();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // string sub_text = 16;
+      case 16:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 130)) {
+          auto str = _internal_mutable_sub_text();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // bool alert_once = 17;
+      case 17:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 136)) {
+          _impl_.alert_once_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // string group = 18;
+      case 18:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 146)) {
+          auto str = _internal_mutable_group();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // string group_title = 19;
+      case 19:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 154)) {
+          auto str = _internal_mutable_group_title();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // bytes picture_jpeg = 20;
+      case 20:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 162)) {
+          auto str = _internal_mutable_picture_jpeg();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool icon_is_person = 21;
+      case 21:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 168)) {
+          _impl_.icon_is_person_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool ongoing = 22;
+      case 22:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 176)) {
+          _impl_.ongoing_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool silenced = 23;
+      case 23:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 184)) {
+          _impl_.silenced_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // string category = 24;
+      case 24:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 194)) {
+          auto str = _internal_mutable_category();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
         } else
           goto handle_unusual;
         continue;
@@ -34972,6 +35213,100 @@ uint8_t* GuestNotification::_InternalSerialize(
         InternalWriteMessage(11, repfield, repfield.GetCachedSize(), target, stream);
   }
 
+  // int32 progress = 12;
+  if (this->_internal_progress() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteInt32ToArray(12, this->_internal_progress(), target);
+  }
+
+  // int32 progress_max = 13;
+  if (this->_internal_progress_max() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteInt32ToArray(13, this->_internal_progress_max(), target);
+  }
+
+  // bool progress_indeterminate = 14;
+  if (this->_internal_progress_indeterminate() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(14, this->_internal_progress_indeterminate(), target);
+  }
+
+  // bytes app_icon_png = 15;
+  if (!this->_internal_app_icon_png().empty()) {
+    target = stream->WriteBytesMaybeAliased(
+        15, this->_internal_app_icon_png(), target);
+  }
+
+  // string sub_text = 16;
+  if (!this->_internal_sub_text().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_sub_text().data(), static_cast<int>(this->_internal_sub_text().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.GuestNotification.sub_text");
+    target = stream->WriteStringMaybeAliased(
+        16, this->_internal_sub_text(), target);
+  }
+
+  // bool alert_once = 17;
+  if (this->_internal_alert_once() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(17, this->_internal_alert_once(), target);
+  }
+
+  // string group = 18;
+  if (!this->_internal_group().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_group().data(), static_cast<int>(this->_internal_group().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.GuestNotification.group");
+    target = stream->WriteStringMaybeAliased(
+        18, this->_internal_group(), target);
+  }
+
+  // string group_title = 19;
+  if (!this->_internal_group_title().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_group_title().data(), static_cast<int>(this->_internal_group_title().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.GuestNotification.group_title");
+    target = stream->WriteStringMaybeAliased(
+        19, this->_internal_group_title(), target);
+  }
+
+  // bytes picture_jpeg = 20;
+  if (!this->_internal_picture_jpeg().empty()) {
+    target = stream->WriteBytesMaybeAliased(
+        20, this->_internal_picture_jpeg(), target);
+  }
+
+  // bool icon_is_person = 21;
+  if (this->_internal_icon_is_person() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(21, this->_internal_icon_is_person(), target);
+  }
+
+  // bool ongoing = 22;
+  if (this->_internal_ongoing() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(22, this->_internal_ongoing(), target);
+  }
+
+  // bool silenced = 23;
+  if (this->_internal_silenced() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(23, this->_internal_silenced(), target);
+  }
+
+  // string category = 24;
+  if (!this->_internal_category().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_category().data(), static_cast<int>(this->_internal_category().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.GuestNotification.category");
+    target = stream->WriteStringMaybeAliased(
+        24, this->_internal_category(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -35037,9 +35372,61 @@ size_t GuestNotification::ByteSizeLong() const {
         this->_internal_icon_png());
   }
 
+  // bytes app_icon_png = 15;
+  if (!this->_internal_app_icon_png().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+        this->_internal_app_icon_png());
+  }
+
+  // string sub_text = 16;
+  if (!this->_internal_sub_text().empty()) {
+    total_size += 2 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_sub_text());
+  }
+
+  // string group = 18;
+  if (!this->_internal_group().empty()) {
+    total_size += 2 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_group());
+  }
+
+  // string group_title = 19;
+  if (!this->_internal_group_title().empty()) {
+    total_size += 2 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_group_title());
+  }
+
+  // bytes picture_jpeg = 20;
+  if (!this->_internal_picture_jpeg().empty()) {
+    total_size += 2 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+        this->_internal_picture_jpeg());
+  }
+
+  // string category = 24;
+  if (!this->_internal_category().empty()) {
+    total_size += 2 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_category());
+  }
+
   // int32 importance = 7;
   if (this->_internal_importance() != 0) {
     total_size += ::_pbi::WireFormatLite::Int32SizePlusOne(this->_internal_importance());
+  }
+
+  // int32 progress = 12;
+  if (this->_internal_progress() != 0) {
+    total_size += ::_pbi::WireFormatLite::Int32SizePlusOne(this->_internal_progress());
+  }
+
+  // int64 when_millis = 10;
+  if (this->_internal_when_millis() != 0) {
+    total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(this->_internal_when_millis());
   }
 
   // bool high_priority = 8;
@@ -35052,9 +35439,34 @@ size_t GuestNotification::ByteSizeLong() const {
     total_size += 1 + 1;
   }
 
-  // int64 when_millis = 10;
-  if (this->_internal_when_millis() != 0) {
-    total_size += ::_pbi::WireFormatLite::Int64SizePlusOne(this->_internal_when_millis());
+  // bool progress_indeterminate = 14;
+  if (this->_internal_progress_indeterminate() != 0) {
+    total_size += 1 + 1;
+  }
+
+  // bool alert_once = 17;
+  if (this->_internal_alert_once() != 0) {
+    total_size += 2 + 1;
+  }
+
+  // int32 progress_max = 13;
+  if (this->_internal_progress_max() != 0) {
+    total_size += ::_pbi::WireFormatLite::Int32SizePlusOne(this->_internal_progress_max());
+  }
+
+  // bool icon_is_person = 21;
+  if (this->_internal_icon_is_person() != 0) {
+    total_size += 2 + 1;
+  }
+
+  // bool ongoing = 22;
+  if (this->_internal_ongoing() != 0) {
+    total_size += 2 + 1;
+  }
+
+  // bool silenced = 23;
+  if (this->_internal_silenced() != 0) {
+    total_size += 2 + 1;
   }
 
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
@@ -35097,8 +35509,32 @@ void GuestNotification::MergeFrom(const GuestNotification& from) {
   if (!from._internal_icon_png().empty()) {
     _this->_internal_set_icon_png(from._internal_icon_png());
   }
+  if (!from._internal_app_icon_png().empty()) {
+    _this->_internal_set_app_icon_png(from._internal_app_icon_png());
+  }
+  if (!from._internal_sub_text().empty()) {
+    _this->_internal_set_sub_text(from._internal_sub_text());
+  }
+  if (!from._internal_group().empty()) {
+    _this->_internal_set_group(from._internal_group());
+  }
+  if (!from._internal_group_title().empty()) {
+    _this->_internal_set_group_title(from._internal_group_title());
+  }
+  if (!from._internal_picture_jpeg().empty()) {
+    _this->_internal_set_picture_jpeg(from._internal_picture_jpeg());
+  }
+  if (!from._internal_category().empty()) {
+    _this->_internal_set_category(from._internal_category());
+  }
   if (from._internal_importance() != 0) {
     _this->_internal_set_importance(from._internal_importance());
+  }
+  if (from._internal_progress() != 0) {
+    _this->_internal_set_progress(from._internal_progress());
+  }
+  if (from._internal_when_millis() != 0) {
+    _this->_internal_set_when_millis(from._internal_when_millis());
   }
   if (from._internal_high_priority() != 0) {
     _this->_internal_set_high_priority(from._internal_high_priority());
@@ -35106,8 +35542,23 @@ void GuestNotification::MergeFrom(const GuestNotification& from) {
   if (from._internal_clearable() != 0) {
     _this->_internal_set_clearable(from._internal_clearable());
   }
-  if (from._internal_when_millis() != 0) {
-    _this->_internal_set_when_millis(from._internal_when_millis());
+  if (from._internal_progress_indeterminate() != 0) {
+    _this->_internal_set_progress_indeterminate(from._internal_progress_indeterminate());
+  }
+  if (from._internal_alert_once() != 0) {
+    _this->_internal_set_alert_once(from._internal_alert_once());
+  }
+  if (from._internal_progress_max() != 0) {
+    _this->_internal_set_progress_max(from._internal_progress_max());
+  }
+  if (from._internal_icon_is_person() != 0) {
+    _this->_internal_set_icon_is_person(from._internal_icon_is_person());
+  }
+  if (from._internal_ongoing() != 0) {
+    _this->_internal_set_ongoing(from._internal_ongoing());
+  }
+  if (from._internal_silenced() != 0) {
+    _this->_internal_set_silenced(from._internal_silenced());
   }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
@@ -35153,9 +35604,33 @@ void GuestNotification::InternalSwap(GuestNotification* other) {
       &_impl_.icon_png_, lhs_arena,
       &other->_impl_.icon_png_, rhs_arena
   );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.app_icon_png_, lhs_arena,
+      &other->_impl_.app_icon_png_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.sub_text_, lhs_arena,
+      &other->_impl_.sub_text_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.group_, lhs_arena,
+      &other->_impl_.group_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.group_title_, lhs_arena,
+      &other->_impl_.group_title_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.picture_jpeg_, lhs_arena,
+      &other->_impl_.picture_jpeg_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.category_, lhs_arena,
+      &other->_impl_.category_, rhs_arena
+  );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(GuestNotification, _impl_.when_millis_)
-      + sizeof(GuestNotification::_impl_.when_millis_)
+      PROTOBUF_FIELD_OFFSET(GuestNotification, _impl_.silenced_)
+      + sizeof(GuestNotification::_impl_.silenced_)
       - PROTOBUF_FIELD_OFFSET(GuestNotification, _impl_.importance_)>(
           reinterpret_cast<char*>(&_impl_.importance_),
           reinterpret_cast<char*>(&other->_impl_.importance_));

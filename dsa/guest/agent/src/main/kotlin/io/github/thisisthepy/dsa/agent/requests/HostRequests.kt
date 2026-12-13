@@ -226,6 +226,9 @@ enum class SettingsPage {
 
     /** Whether the links the app supports open in the app or in the browser. */
     OPEN_BY_DEFAULT,
+
+    /** The app's notifications: which it may post, and how each kind sounds and shows. */
+    NOTIFICATIONS,
 }
 
 /** What the framework took of a resize. */
@@ -464,6 +467,7 @@ class HostRequests(
     private fun pageOf(page: AppSettingsPage): SettingsPage = when (page) {
         AppSettingsPage.APP_SETTINGS_PAGE_ASPECT_RATIO -> SettingsPage.ASPECT_RATIO
         AppSettingsPage.APP_SETTINGS_PAGE_OPEN_BY_DEFAULT -> SettingsPage.OPEN_BY_DEFAULT
+        AppSettingsPage.APP_SETTINGS_PAGE_NOTIFICATIONS -> SettingsPage.NOTIFICATIONS
         else -> SettingsPage.DETAILS
     }
 

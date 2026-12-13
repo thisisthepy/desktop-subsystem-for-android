@@ -825,6 +825,43 @@ pub struct Notification {
     /// ActOnNotification.
     #[prost(message, repeated, tag = "11")]
     pub buttons: ::prost::alloc::vec::Vec<NotificationButton>,
+    /// Its progress: `progress` of `progress_max`; none when `progress_max` is 0 and it is not
+    /// `progress_indeterminate`.
+    #[prost(int32, tag = "12")]
+    pub progress: i32,
+    #[prost(int32, tag = "13")]
+    pub progress_max: i32,
+    #[prost(bool, tag = "14")]
+    pub progress_indeterminate: bool,
+    /// The app's own icon, a PNG image; empty for none. `icon_png` is the notification's own.
+    #[prost(bytes = "vec", tag = "15")]
+    pub app_icon_png: ::prost::alloc::vec::Vec<u8>,
+    /// The line Android shows beside the app's name; empty for none.
+    #[prost(string, tag = "16")]
+    pub sub_text: ::prost::alloc::string::String,
+    /// A new version of it replaces the old one without a sound or a pop-up.
+    #[prost(bool, tag = "17")]
+    pub alert_once: bool,
+    /// The app's group of notifications and the group's title; empty for none.
+    #[prost(string, tag = "18")]
+    pub group: ::prost::alloc::string::String,
+    #[prost(string, tag = "19")]
+    pub group_title: ::prost::alloc::string::String,
+    /// A big picture, a JPEG image; empty for none.
+    #[prost(bytes = "vec", tag = "20")]
+    pub picture_jpeg: ::prost::alloc::vec::Vec<u8>,
+    /// Whether `icon_png` is a person's picture, shown round.
+    #[prost(bool, tag = "21")]
+    pub icon_is_person: bool,
+    /// Whether the app keeps it until its work ends.
+    #[prost(bool, tag = "22")]
+    pub ongoing: bool,
+    /// Whether Android's Do Not Disturb holds it back: no sound and no pop-up.
+    #[prost(bool, tag = "23")]
+    pub silenced: bool,
+    /// What it is about, as Android names it ("call", "alarm", "msg"); empty for none.
+    #[prost(string, tag = "24")]
+    pub category: ::prost::alloc::string::String,
 }
 /// One action button of a notification.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4888,6 +4925,8 @@ pub enum AppSettingsPage {
     AspectRatio = 1,
     /// Whether the links the app supports open in the app or in the browser.
     OpenByDefault = 2,
+    /// The app's notifications: which it may post, and how each kind sounds and shows.
+    Notifications = 3,
 }
 impl AppSettingsPage {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -4899,6 +4938,7 @@ impl AppSettingsPage {
             Self::Details => "APP_SETTINGS_PAGE_DETAILS",
             Self::AspectRatio => "APP_SETTINGS_PAGE_ASPECT_RATIO",
             Self::OpenByDefault => "APP_SETTINGS_PAGE_OPEN_BY_DEFAULT",
+            Self::Notifications => "APP_SETTINGS_PAGE_NOTIFICATIONS",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -4907,6 +4947,7 @@ impl AppSettingsPage {
             "APP_SETTINGS_PAGE_DETAILS" => Some(Self::Details),
             "APP_SETTINGS_PAGE_ASPECT_RATIO" => Some(Self::AspectRatio),
             "APP_SETTINGS_PAGE_OPEN_BY_DEFAULT" => Some(Self::OpenByDefault),
+            "APP_SETTINGS_PAGE_NOTIFICATIONS" => Some(Self::Notifications),
             _ => None,
         }
     }

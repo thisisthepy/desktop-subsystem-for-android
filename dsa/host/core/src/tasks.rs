@@ -207,6 +207,8 @@ pub enum AppSettingsPage {
     AspectRatio,
     /// Whether the links the app supports open in the app or in the browser.
     OpenByDefault,
+    /// The app's notifications: which it may post, and how each kind sounds and shows.
+    Notifications,
 }
 
 /// The name and launcher icon of an app the guest has a task of.
@@ -646,6 +648,7 @@ impl TaskRequest {
                     AppSettingsPage::Details => "info",
                     AppSettingsPage::AspectRatio => "aspect ratio",
                     AppSettingsPage::OpenByDefault => "open by default",
+                    AppSettingsPage::Notifications => "notifications",
                 };
                 format!("open Android's {page} page of {package_name}")
             }

@@ -214,6 +214,7 @@ impl UpdateAlert {
                 .map(|since| since.as_millis() as i64)
                 .unwrap_or(0),
             buttons: Vec::new(),
+            ..Notification::default()
         }
     }
 

@@ -876,11 +876,11 @@ pub trait UserAndroid: Send + Sync {
     ) -> Result<(), TaskRequestError> {
         match page {
             AppSettingsPage::Details => self.open_app_settings(package),
-            AppSettingsPage::AspectRatio | AppSettingsPage::OpenByDefault => {
-                Err(TaskRequestError::Failed(
-                    "this Android cannot open that settings page of an app".into(),
-                ))
-            }
+            AppSettingsPage::AspectRatio
+            | AppSettingsPage::OpenByDefault
+            | AppSettingsPage::Notifications => Err(TaskRequestError::Failed(
+                "this Android cannot open that settings page of an app".into(),
+            )),
         }
     }
     /// Uninstalls the user app `package` and says how it went.
@@ -7208,6 +7208,7 @@ impl HostApiService {
                     types::AppSettingsPage::Details => AppSettingsPage::Details,
                     types::AppSettingsPage::AspectRatio => AppSettingsPage::AspectRatio,
                     types::AppSettingsPage::OpenByDefault => AppSettingsPage::OpenByDefault,
+                    types::AppSettingsPage::Notifications => AppSettingsPage::Notifications,
                 };
                 self.open_app_settings(peer, &open.package_name, page)
             }
@@ -10665,6 +10666,7 @@ impl HostApiClient {
             AppSettingsPage::Details => types::AppSettingsPage::Details,
             AppSettingsPage::AspectRatio => types::AppSettingsPage::AspectRatio,
             AppSettingsPage::OpenByDefault => types::AppSettingsPage::OpenByDefault,
+            AppSettingsPage::Notifications => types::AppSettingsPage::Notifications,
         };
         self.done(request::Body::OpenAppSettings(types::OpenAppSettings {
             package_name: package.unwrap_or_default().to_string(),
@@ -12834,6 +12836,21 @@ impl NotificationStream {
                         semantic_action: b.semantic_action,
                     })
                     .collect(),
+                progress: crate::notifications::Progress::of(
+                    n.progress,
+                    n.progress_max,
+                    n.progress_indeterminate,
+                ),
+                app_icon_png: n.app_icon_png,
+                sub_text: n.sub_text,
+                alert_once: n.alert_once,
+                group: n.group,
+                group_title: n.group_title,
+                picture_jpeg: n.picture_jpeg,
+                icon_is_person: n.icon_is_person,
+                ongoing: n.ongoing,
+                silenced: n.silenced,
+                category: n.category,
             }))),
             Ok(Envelope {
                 body: Some(Body::NotificationRemoved(removed)),
@@ -13474,6 +13491,19 @@ fn notification_to_wire(event: NotificationEvent) -> Body {
                     semantic_action: b.semantic_action,
                 })
                 .collect(),
+            progress: n.progress.map_or(0, |p| p.value),
+            progress_max: n.progress.map_or(0, |p| p.max),
+            progress_indeterminate: n.progress.is_some_and(|p| p.indeterminate),
+            app_icon_png: n.app_icon_png,
+            sub_text: n.sub_text,
+            alert_once: n.alert_once,
+            group: n.group,
+            group_title: n.group_title,
+            picture_jpeg: n.picture_jpeg,
+            icon_is_person: n.icon_is_person,
+            ongoing: n.ongoing,
+            silenced: n.silenced,
+            category: n.category,
         }),
         NotificationEvent::Removed { key } => {
             Body::NotificationRemoved(types::NotificationRemoved { key })

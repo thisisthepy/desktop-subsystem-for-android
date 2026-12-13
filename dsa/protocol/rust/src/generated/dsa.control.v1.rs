@@ -1774,7 +1774,8 @@ pub struct InstallPolicyState {
 /// posted before under the same key, which replaces it. Only notifications a person would see
 /// come: not the ongoing notice of a foreground service, and not a group's summary, whose
 /// members come one by one. The icon is a PNG image of at most 96 pixels on a side and 64 KiB;
-/// a larger one is left out.
+/// a larger one is left out. The text is what Android's shade shows expanded: the big text,
+/// an inbox's lines, or a conversation's latest messages with their senders.
 #[derive(Clone, PartialEq, ::prost::Message)]
 pub struct GuestNotification {
     /// Android's key of the notification: unique in the guest while it is posted.
@@ -1790,7 +1791,8 @@ pub struct GuestNotification {
     pub title: ::prost::alloc::string::String,
     #[prost(string, tag = "5")]
     pub text: ::prost::alloc::string::String,
-    /// The notification's large icon, else the app's icon, as a PNG image; empty for none.
+    /// The notification's large icon (a contact's picture, an album's cover), or the latest
+    /// sender's picture in a conversation, as a PNG image; empty for none.
     #[prost(bytes = "vec", tag = "6")]
     pub icon_png: ::prost::alloc::vec::Vec<u8>,
     /// The importance of its channel, as Android numbers it (NotificationManager.IMPORTANCE_*):
@@ -1812,6 +1814,52 @@ pub struct GuestNotification {
     /// shows them on its own notification, so a person can act from the notification centre.
     #[prost(message, repeated, tag = "11")]
     pub buttons: ::prost::alloc::vec::Vec<NotificationButton>,
+    /// How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+    /// of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+    /// `progress_indeterminate` says the work goes on with no known end.
+    #[prost(int32, tag = "12")]
+    pub progress: i32,
+    #[prost(int32, tag = "13")]
+    pub progress_max: i32,
+    #[prost(bool, tag = "14")]
+    pub progress_indeterminate: bool,
+    /// The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+    /// its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+    /// none. `icon_png` is the notification's own large icon only.
+    #[prost(bytes = "vec", tag = "15")]
+    pub app_icon_png: ::prost::alloc::vec::Vec<u8>,
+    /// The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+    /// account); empty for none.
+    #[prost(string, tag = "16")]
+    pub sub_text: ::prost::alloc::string::String,
+    /// Whether the app asked for it to sound and pop up only the first time
+    /// (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+    #[prost(bool, tag = "17")]
+    pub alert_once: bool,
+    /// The app's group of notifications (Notification.getGroup()), and the group's title, from
+    /// its summary or its conversation; empty for none.
+    #[prost(string, tag = "18")]
+    pub group: ::prost::alloc::string::String,
+    #[prost(string, tag = "19")]
+    pub group_title: ::prost::alloc::string::String,
+    /// The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+    /// pixels and 512 KiB; empty for none.
+    #[prost(bytes = "vec", tag = "20")]
+    pub picture_jpeg: ::prost::alloc::vec::Vec<u8>,
+    /// Whether `icon_png` is a person (the sender of a message), which the host shows round.
+    #[prost(bool, tag = "21")]
+    pub icon_is_person: bool,
+    /// Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+    #[prost(bool, tag = "22")]
+    pub ongoing: bool,
+    /// Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+    /// pop up.
+    #[prost(bool, tag = "23")]
+    pub silenced: bool,
+    /// What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+    /// ...); empty for none.
+    #[prost(string, tag = "24")]
+    pub category: ::prost::alloc::string::String,
 }
 /// One action button of a notification (Notification.Action).
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5534,6 +5582,8 @@ pub enum AppSettingsPage {
     /// Whether the links the app supports open in the app or in the browser
     /// (Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS).
     OpenByDefault = 2,
+    /// The app's notifications: which it may post, and how each kind sounds and shows.
+    Notifications = 3,
 }
 impl AppSettingsPage {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -5545,6 +5595,7 @@ impl AppSettingsPage {
             Self::Details => "APP_SETTINGS_PAGE_DETAILS",
             Self::AspectRatio => "APP_SETTINGS_PAGE_ASPECT_RATIO",
             Self::OpenByDefault => "APP_SETTINGS_PAGE_OPEN_BY_DEFAULT",
+            Self::Notifications => "APP_SETTINGS_PAGE_NOTIFICATIONS",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -5553,6 +5604,7 @@ impl AppSettingsPage {
             "APP_SETTINGS_PAGE_DETAILS" => Some(Self::Details),
             "APP_SETTINGS_PAGE_ASPECT_RATIO" => Some(Self::AspectRatio),
             "APP_SETTINGS_PAGE_OPEN_BY_DEFAULT" => Some(Self::OpenByDefault),
+            "APP_SETTINGS_PAGE_NOTIFICATIONS" => Some(Self::Notifications),
             _ => None,
         }
     }

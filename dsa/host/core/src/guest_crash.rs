@@ -372,6 +372,7 @@ pub fn notification(why: &str, lang: UiLanguage) -> Notification {
             .map(|since| since.as_millis() as i64)
             .unwrap_or(0),
         buttons: Vec::new(),
+        ..Notification::default()
     }
 }
 

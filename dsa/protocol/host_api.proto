@@ -180,6 +180,8 @@ enum AppSettingsPage {
   APP_SETTINGS_PAGE_ASPECT_RATIO = 1;
   // Whether the links the app supports open in the app or in the browser.
   APP_SETTINGS_PAGE_OPEN_BY_DEFAULT = 2;
+  // The app's notifications: which it may post, and how each kind sounds and shows.
+  APP_SETTINGS_PAGE_NOTIFICATIONS = 3;
 }
 
 // Uninstalls an app the user installed in the caller's Android. Android must be running. The
@@ -813,6 +815,30 @@ message Notification {
   // for the reply beside one that takes a reply, and passes the one chosen with
   // ActOnNotification.
   repeated NotificationButton buttons = 11;
+  // Its progress: `progress` of `progress_max`; none when `progress_max` is 0 and it is not
+  // `progress_indeterminate`.
+  int32 progress = 12;
+  int32 progress_max = 13;
+  bool progress_indeterminate = 14;
+  // The app's own icon, a PNG image; empty for none. `icon_png` is the notification's own.
+  bytes app_icon_png = 15;
+  // The line Android shows beside the app's name; empty for none.
+  string sub_text = 16;
+  // A new version of it replaces the old one without a sound or a pop-up.
+  bool alert_once = 17;
+  // The app's group of notifications and the group's title; empty for none.
+  string group = 18;
+  string group_title = 19;
+  // A big picture, a JPEG image; empty for none.
+  bytes picture_jpeg = 20;
+  // Whether `icon_png` is a person's picture, shown round.
+  bool icon_is_person = 21;
+  // Whether the app keeps it until its work ends.
+  bool ongoing = 22;
+  // Whether Android's Do Not Disturb holds it back: no sound and no pop-up.
+  bool silenced = 23;
+  // What it is about, as Android names it ("call", "alarm", "msg"); empty for none.
+  string category = 24;
 }
 
 // One action button of a notification.

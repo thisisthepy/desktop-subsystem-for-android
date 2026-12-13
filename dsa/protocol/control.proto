@@ -732,6 +732,8 @@ enum AppSettingsPage {
   // Whether the links the app supports open in the app or in the browser
   // (Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS).
   APP_SETTINGS_PAGE_OPEN_BY_DEFAULT = 2;
+  // The app's notifications: which it may post, and how each kind sounds and shows.
+  APP_SETTINGS_PAGE_NOTIFICATIONS = 3;
 }
 
 // Whether an app was uninstalled, and if not, why. The reasons are stable, so the host can say
@@ -1724,7 +1726,8 @@ message InstallPolicyState {
 // posted before under the same key, which replaces it. Only notifications a person would see
 // come: not the ongoing notice of a foreground service, and not a group's summary, whose
 // members come one by one. The icon is a PNG image of at most 96 pixels on a side and 64 KiB;
-// a larger one is left out.
+// a larger one is left out. The text is what Android's shade shows expanded: the big text,
+// an inbox's lines, or a conversation's latest messages with their senders.
 message GuestNotification {
   // Android's key of the notification: unique in the guest while it is posted.
   string key = 1;
@@ -1734,7 +1737,8 @@ message GuestNotification {
   string app_label = 3;
   string title = 4;
   string text = 5;
-  // The notification's large icon, else the app's icon, as a PNG image; empty for none.
+  // The notification's large icon (a contact's picture, an album's cover), or the latest
+  // sender's picture in a conversation, as a PNG image; empty for none.
   bytes icon_png = 6;
   // The importance of its channel, as Android numbers it (NotificationManager.IMPORTANCE_*):
   // 1 minimum, 2 low, 3 default, 4 high.
@@ -1750,6 +1754,39 @@ message GuestNotification {
   // Its action buttons ("Reply", "Mark as read"), in the app's order, at most 5. The host
   // shows them on its own notification, so a person can act from the notification centre.
   repeated NotificationButton buttons = 11;
+  // How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+  // of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+  // `progress_indeterminate` says the work goes on with no known end.
+  int32 progress = 12;
+  int32 progress_max = 13;
+  bool progress_indeterminate = 14;
+  // The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+  // its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+  // none. `icon_png` is the notification's own large icon only.
+  bytes app_icon_png = 15;
+  // The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+  // account); empty for none.
+  string sub_text = 16;
+  // Whether the app asked for it to sound and pop up only the first time
+  // (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+  bool alert_once = 17;
+  // The app's group of notifications (Notification.getGroup()), and the group's title, from
+  // its summary or its conversation; empty for none.
+  string group = 18;
+  string group_title = 19;
+  // The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+  // pixels and 512 KiB; empty for none.
+  bytes picture_jpeg = 20;
+  // Whether `icon_png` is a person (the sender of a message), which the host shows round.
+  bool icon_is_person = 21;
+  // Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+  bool ongoing = 22;
+  // Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+  // pop up.
+  bool silenced = 23;
+  // What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+  // ...); empty for none.
+  string category = 24;
 }
 
 // One action button of a notification (Notification.Action).

@@ -475,6 +475,16 @@ class HostRequestsTest {
     }
 
     @Test
+    fun fr8_manage_notifications_opens_the_apps_notification_settings() {
+        val store = "com.android.vending"
+        assertEquals(
+            RequestResult.SettingsOpened(store, SettingsPage.NOTIFICATIONS),
+            requests.handle(settings(store, AppSettingsPage.APP_SETTINGS_PAGE_NOTIFICATIONS)),
+        )
+        assertEquals(listOf(SettingsPage.NOTIFICATIONS), actions.settingsPages)
+    }
+
+    @Test
     fun fr22_a_settings_page_this_build_does_not_know_opens_the_apps_info() {
         val unknown = Envelope.newBuilder()
             .setOpenAppSettings(OpenAppSettings.newBuilder().setPackageName("com.example.notes").setPageValue(99))

@@ -269,6 +269,7 @@ pub fn notification(state: &GraphicsState, language: UiLanguage) -> Option<Notif
             .duration_since(UNIX_EPOCH)
             .map(|since| since.as_millis() as i64)
             .unwrap_or(0),
+        ..Notification::default()
     })
 }
 

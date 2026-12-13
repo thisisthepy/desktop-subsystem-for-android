@@ -6404,6 +6404,7 @@ fn sample_notification(key: &str, title: &str) -> Notification {
         clearable: true,
         when_millis: 1_700_000_000_000,
         buttons: Vec::new(),
+        ..Notification::default()
     }
 }
 

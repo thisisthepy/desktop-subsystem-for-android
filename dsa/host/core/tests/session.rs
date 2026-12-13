@@ -5200,6 +5200,7 @@ fn guest_notification(key: &str, title: &str) -> dsa_protocol::control::GuestNot
         clearable: true,
         when_millis: 1_700_000_000_000,
         buttons: Vec::new(),
+        ..Notification::default()
     }
 }
 
@@ -5216,6 +5217,7 @@ fn posted(key: &str, title: &str) -> NotificationEvent {
         clearable: true,
         when_millis: 1_700_000_000_000,
         buttons: Vec::new(),
+        ..Notification::default()
     })
 }
 

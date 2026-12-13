@@ -38,6 +38,14 @@ public enum AppSettingsPage
    * <code>APP_SETTINGS_PAGE_OPEN_BY_DEFAULT = 2;</code>
    */
   APP_SETTINGS_PAGE_OPEN_BY_DEFAULT(2),
+  /**
+   * <pre>
+   * The app's notifications: which it may post, and how each kind sounds and shows.
+   * </pre>
+   *
+   * <code>APP_SETTINGS_PAGE_NOTIFICATIONS = 3;</code>
+   */
+  APP_SETTINGS_PAGE_NOTIFICATIONS(3),
   UNRECOGNIZED(-1),
   ;
 
@@ -67,6 +75,14 @@ public enum AppSettingsPage
    * <code>APP_SETTINGS_PAGE_OPEN_BY_DEFAULT = 2;</code>
    */
   public static final int APP_SETTINGS_PAGE_OPEN_BY_DEFAULT_VALUE = 2;
+  /**
+   * <pre>
+   * The app's notifications: which it may post, and how each kind sounds and shows.
+   * </pre>
+   *
+   * <code>APP_SETTINGS_PAGE_NOTIFICATIONS = 3;</code>
+   */
+  public static final int APP_SETTINGS_PAGE_NOTIFICATIONS_VALUE = 3;
 
 
   @java.lang.Override
@@ -93,6 +109,7 @@ public enum AppSettingsPage
       case 0: return APP_SETTINGS_PAGE_DETAILS;
       case 1: return APP_SETTINGS_PAGE_ASPECT_RATIO;
       case 2: return APP_SETTINGS_PAGE_OPEN_BY_DEFAULT;
+      case 3: return APP_SETTINGS_PAGE_NOTIFICATIONS;
       default: return null;
     }
   }

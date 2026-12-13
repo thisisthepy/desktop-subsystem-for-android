@@ -47,6 +47,29 @@
 //!   service sends a notification again whenever the app changes it, which replaces the
 //!   toast with one the running window manager keeps, so that is the rare case.
 //!
+//! A toast looks as WSA's did. Its header is the app's name and icon. Windows takes them for
+//! an unpackaged program's AppUserModelID from one of two places. When a Start menu shortcut
+//! carries the AppUserModelID, the header shows the shortcut's name and the icon it points at
+//! (the app's window program, whose icon is the app's launcher icon, plate and all). Only an
+//! AppUserModelID no shortcut carries is named by its registration under
+//! `HKCU\Software\Classes\AppUserModelId\<id>` (`DisplayName`, and `IconUri`, the path of a
+//! PNG file; a registration takes no scale-qualified files, so one PNG serves every scale).
+//! Both are written with the same icon, drawn in the guest from the app's adaptive icon with
+//! its background and mask at 96 pixels, sharp up to the 32 pixels a header has at 200 %, so
+//! the header shows the app's own icon whichever Windows reads. Windows keeps an icon it read
+//! by its path, so the registration's file is named after a hash of the image
+//! ([`app_icon_path`]): an app whose icon changes gets a new path, Windows reads the new file,
+//! and the old one is removed. Under the
+//! title and the text comes the line that names DSA ([`ATTRIBUTION`] with Android's sub
+//! text), and the notification's own large icon, round for a person's picture, sits beside
+//! them; a big picture is the toast's hero image. Work in progress (a download, an install)
+//! has a progress bar with the text beside it, and the bar moves in place: a new version that
+//! changes only the progress updates the toast's data ([`Toasts::update`]), so it neither
+//! pops up again nor sounds, as Android redraws the bar in place. An app's notifications in
+//! one group share a header with the group's title. Every app notification has, after the
+//! app's own buttons, [Manage notifications], which opens Android's settings of the app's
+//! notifications ([`settings_uri`]), as WSA's did.
+//!
 //! The same watch carries DSA's own news about updates: that an update of Android or of DSA
 //! is ready, was applied, or failed. Those toasts are DSA's ([`DSA_APP_ID`], under the
 //! settings app's logo), one per kind of update, so the news that an update was applied
@@ -65,7 +88,11 @@ use dsa_host_core::compositor::frame_stall::is_recovery_key;
 use dsa_host_core::follower::{Reconnect, ServiceStarts};
 use dsa_host_core::host_api::{HostApiClient, UNTIL_CLOSED};
 use dsa_host_core::native_abi::in_user_language;
-use dsa_host_core::notifications::{Notification, NotificationAction, NotificationEvent};
+pub use dsa_host_core::notifications::ATTRIBUTION;
+use dsa_host_core::notifications::{
+    alerts, attribution, iso_time, manage_label, moves_in_place, offers_settings, progress_status,
+    progress_text, Notification, NotificationAction, NotificationEvent,
+};
 use dsa_host_core::queue::{self, Bell, Bells, Receiver, Sender};
 use dsa_host_core::ui_language::UiLanguage;
 use dsa_host_core::update::alerts::{buttons_of, is_update_key, thread_of, RESTART_NOW};
@@ -170,6 +197,36 @@ pub fn reply_uri(key: &str, button: usize, title: &str) -> String {
         percent_encode(key),
         percent_encode(title)
     )
+}
+
+/// The URI the [Manage notifications] button of a notification of `package` with `key`
+/// launches: it opens Android's settings of the app's notifications.
+pub fn settings_uri(key: &str, package: &str) -> String {
+    format!(
+        "{PROTOCOL}:settings?key={}&package={}",
+        percent_encode(key),
+        percent_encode(package)
+    )
+}
+
+/// The package whose notification settings a launched URI asks to open, or `None` for a URI
+/// that is not a [Manage notifications] button's, or names no package Android could have.
+pub fn settings_package(uri: &str) -> Option<String> {
+    let launched = launched(uri)?;
+    if launched.verb != "settings" {
+        return None;
+    }
+    let query = uri.trim().trim_matches('"').split_once('?')?.1;
+    let package = query.split('&').find_map(|pair| {
+        pair.strip_prefix("package=")
+            .map(dsa_host_core::percent::decode_text)
+    })??;
+    let valid = !package.is_empty()
+        && package.len() <= 255
+        && package
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '_');
+    valid.then_some(package)
 }
 
 /// The id of the reply field beside the button at place `button`, which names its value in
@@ -278,23 +335,105 @@ pub fn user_language() -> UiLanguage {
     crate::ui_language::user_language()
 }
 
+/// The names of the values a progress toast binds, which [`progress_data`] fills and
+/// [`Toasts::update`] changes in place.
+pub const PROGRESS_VALUE: &str = "progressValue";
+pub const PROGRESS_TEXT: &str = "progressValueString";
+pub const PROGRESS_STATUS: &str = "progressStatus";
+/// The title of a toast with a bar, bound too, so work that changes its title ("Downloading",
+/// then "Installing") stays the same toast.
+pub const PROGRESS_TITLE: &str = "progressTitle";
+
+/// The values of the toast's progress bar: the part done (0.0 to 1.0, or `indeterminate`),
+/// the percent beside it, and the text under it. Empty for a notification with no progress.
+pub fn progress_data(notification: &Notification) -> Vec<(String, String)> {
+    let Some(progress) = &notification.progress else {
+        return Vec::new();
+    };
+    let value = progress
+        .fraction()
+        .map(|fraction| format!("{fraction:.4}"))
+        .unwrap_or_else(|| "indeterminate".to_string());
+    vec![
+        (
+            PROGRESS_TITLE.to_string(),
+            dsa_host_core::notifications::shown_title(notification).to_string(),
+        ),
+        (PROGRESS_VALUE.to_string(), value),
+        (PROGRESS_TEXT.to_string(), progress_text(progress)),
+        (
+            PROGRESS_STATUS.to_string(),
+            progress_status(notification).to_string(),
+        ),
+    ]
+}
+
+/// The pictures a toast shows besides its words, as files Windows reads.
+#[derive(Debug, Clone, Copy, Default)]
+pub struct Images<'a> {
+    /// The notification's own large icon, beside the words.
+    pub icon: Option<&'a Path>,
+    /// Its big picture, above the words.
+    pub picture: Option<&'a Path>,
+}
+
 /// The toast's XML for `notification`, with its icon at `icon` when it has one. A
 /// notification of low importance or below makes no sound, as in Android.
 pub fn toast_xml(notification: &Notification, icon: Option<&Path>) -> String {
+    toast_xml_with(
+        notification,
+        Images {
+            icon,
+            picture: None,
+        },
+        user_language(),
+    )
+}
+
+/// The toast's XML for `notification` with its `images`, its DSA buttons labelled in
+/// `language`.
+pub fn toast_xml_with(notification: &Notification, images: Images, language: UiLanguage) -> String {
     let mut lines = String::new();
-    let title = if notification.title.trim().is_empty() {
-        &notification.app_label
+    let ours = dsa_thread(&notification.key).is_some();
+    if notification.progress.is_some() {
+        lines.push_str(&format!("<text>{{{PROGRESS_TITLE}}}</text>"));
     } else {
-        &notification.title
-    };
-    lines.push_str(&format!("<text>{}</text>", xml(title)));
-    if !notification.text.trim().is_empty() {
+        lines.push_str(&format!(
+            "<text>{}</text>",
+            xml(dsa_host_core::notifications::shown_title(notification))
+        ));
+    }
+    // Work in progress shows its text under the bar, as Android does; the bar's values are
+    // bound, so a new version moves the bar in place.
+    if notification.progress.is_none() && !notification.text.trim().is_empty() {
         lines.push_str(&format!("<text>{}</text>", xml(&notification.text)));
     }
-    if let Some(icon) = icon {
+    if let Some(icon) = images.icon {
+        let crop = if notification.icon_is_person {
+            " hint-crop=\"circle\""
+        } else {
+            ""
+        };
         lines.push_str(&format!(
-            "<image placement=\"appLogoOverride\" src=\"{}\"/>",
+            "<image placement=\"appLogoOverride\" src=\"{}\"{crop}/>",
             xml(&file_uri(icon))
+        ));
+    }
+    if let Some(picture) = images.picture {
+        lines.push_str(&format!(
+            "<image placement=\"hero\" src=\"{}\"/>",
+            xml(&file_uri(picture))
+        ));
+    }
+    if notification.progress.is_some() {
+        lines.push_str(&format!(
+            "<progress value=\"{{{PROGRESS_VALUE}}}\" valueStringOverride=\"{{{PROGRESS_TEXT}}}\" status=\"{{{PROGRESS_STATUS}}}\"/>"
+        ));
+    }
+    if !ours {
+        lines.push_str(&format!(
+            "<text placement=\"attribution\">{}</text>",
+            xml(&attribution(notification))
         ));
     }
     let audio = if quiet(notification) {
@@ -322,12 +461,50 @@ pub fn toast_xml(notification: &Notification, icon: Option<&Path>) -> String {
     }
     let (inputs, buttons) = button_xml(notification);
     actions.push_str(&buttons);
+    if !ours && offers_settings(notification) {
+        actions.push_str(&format!(
+            "<action content=\"{}\" arguments=\"{}\" activationType=\"protocol\"/>",
+            xml(manage_label(language)),
+            xml(&settings_uri(&notification.key, &notification.package_name))
+        ));
+    }
     if !actions.is_empty() {
         actions = format!("<actions>{inputs}{actions}</actions>");
     }
-    format!(
-        "<toast launch=\"{}\" activationType=\"protocol\"><visual><binding template=\"ToastGeneric\">{lines}</binding></visual>{actions}{audio}</toast>",
+    let mut attributes = format!(
+        " launch=\"{}\" activationType=\"protocol\"",
         xml(&activation_uri(&notification.key))
+    );
+    if let Some(time) = iso_time(notification.when_millis) {
+        attributes.push_str(&format!(" displayTimestamp=\"{time}\""));
+    }
+    // A call or an alarm stays on screen until it is answered, as Android shows it full
+    // screen; Windows keeps such a toast only when it has a button to answer with.
+    if !buttons.is_empty() {
+        match notification.category.as_str() {
+            "call" => attributes.push_str(" scenario=\"incomingCall\""),
+            "alarm" => attributes.push_str(" scenario=\"alarm\""),
+            "reminder" | "event" => attributes.push_str(" scenario=\"reminder\""),
+            _ => {}
+        }
+    }
+    // The app's notifications in one group share a header with the group's title.
+    let header =
+        if !ours && !notification.group.is_empty() && !notification.group_title.trim().is_empty() {
+            format!(
+                "<header id=\"{}\" title=\"{}\" arguments=\"{}\" activationType=\"protocol\"/>",
+                tag_of(&format!(
+                    "{}\n{}",
+                    notification.package_name, notification.group
+                )),
+                xml(&notification.group_title),
+                xml(&activation_uri(&notification.key))
+            )
+        } else {
+            String::new()
+        };
+    format!(
+        "<toast{attributes}>{header}<visual><binding template=\"ToastGeneric\">{lines}</binding></visual>{actions}{audio}</toast>"
     )
 }
 
@@ -485,6 +662,11 @@ pub struct Toast {
     pub quiet: bool,
     /// The key of its notification.
     pub key: String,
+    /// The values its XML binds: its progress bar's ([`progress_data`]).
+    pub data: Vec<(String, String)>,
+    /// The app's icon, which the AppUserModelID's registration names for the toast's header;
+    /// `None` keeps what Windows has.
+    pub app_icon: Option<PathBuf>,
 }
 
 /// Shows and removes toasts. The window manager's is Windows' notification platform
@@ -497,6 +679,14 @@ pub trait Toasts {
     fn show(&mut self, toast: &Toast, acted: Sender<NotificationAction>) -> Result<(), String>;
     /// Removes the toast `tag` of `app_id`.
     fn remove(&mut self, app_id: &str, tag: &str) -> Result<(), String>;
+    /// Changes the values the toast `tag` of `app_id` binds, in place: it neither pops up
+    /// again nor sounds. False when Windows no longer has the toast, which is then shown anew.
+    fn update(
+        &mut self,
+        app_id: &str,
+        tag: &str,
+        data: &[(String, String)],
+    ) -> Result<bool, String>;
 }
 
 /// The toasts shown, by notification key.
@@ -504,6 +694,9 @@ struct Shown {
     app_id: String,
     tag: String,
     icon: Option<PathBuf>,
+    picture: Option<PathBuf>,
+    /// The notification it shows, to tell a new version that only moves the progress.
+    notification: Notification,
 }
 
 /// Shows the notifications of the user's Android until `stop`, reconnecting to the service
@@ -528,8 +721,16 @@ pub fn sync(
     let (changes, changed) = queue::channel::<NotificationEvent>();
     let mut shown: HashMap<String, Shown> = HashMap::new();
     if let Some(dir) = &icon_dir {
-        // Icons of an earlier run's toasts; those toasts no longer act on anything.
-        let _ = std::fs::remove_dir_all(dir);
+        // Icons of an earlier run's toasts; those toasts no longer act on anything. The apps'
+        // own icons stay: the AppUserModelIDs' registrations name them for the headers of the
+        // toasts still in the notification centre.
+        if let Ok(entries) = std::fs::read_dir(dir) {
+            for entry in entries.flatten() {
+                if entry.file_type().is_ok_and(|kind| kind.is_file()) {
+                    let _ = std::fs::remove_file(entry.path());
+                }
+            }
+        }
     }
     let bell = Bell::new();
     news.ring(&bell);
@@ -687,8 +888,46 @@ fn apply(
                     notification.icon_png.as_slice(),
                 ),
             };
+            // Only the bound values moved (the bar, its words, the title): they move in the
+            // toast that is there.
+            let moved = shown
+                .get(&notification.key)
+                .filter(|previous| moves_in_place(&previous.notification, &notification))
+                .map(|previous| (previous.app_id.clone(), previous.tag.clone()));
+            if let Some((shown_id, shown_tag)) = moved {
+                match toasts.update(&shown_id, &shown_tag, &progress_data(&notification)) {
+                    Ok(true) => {
+                        if let Some(entry) = shown.get_mut(&notification.key) {
+                            entry.notification = notification;
+                        }
+                        return;
+                    }
+                    Ok(false) => {}
+                    Err(why) => note(logger, &format!("a toast's progress did not move: {why}")),
+                }
+            }
+            let alert = alerts(
+                shown
+                    .get(&notification.key)
+                    .map(|previous| &previous.notification),
+                &notification,
+            );
             let icon = icon_dir.and_then(|dir| write_icon(dir, &tag, icon_png));
-            let xml = toast_xml(&notification, icon.as_deref());
+            let picture =
+                icon_dir.and_then(|dir| write_picture(dir, &tag, &notification.picture_jpeg));
+            let app_icon = match &ours {
+                Some(_) => None,
+                None => icon_dir
+                    .and_then(|dir| write_app_icon(dir, &app_id, &notification.app_icon_png)),
+            };
+            let xml = toast_xml_with(
+                &notification,
+                Images {
+                    icon: icon.as_deref(),
+                    picture: picture.as_deref(),
+                },
+                user_language(),
+            );
             let label = if notification.app_label.trim().is_empty() {
                 notification.package_name.clone()
             } else {
@@ -699,8 +938,10 @@ fn apply(
                 app_label: label,
                 tag: tag.clone(),
                 xml,
-                quiet: quiet(&notification),
+                quiet: quiet(&notification) || !alert,
                 key: notification.key.clone(),
+                data: progress_data(&notification),
+                app_icon,
             };
             // DSA's notice about an app (one that cannot run here): Windows updates a toast
             // of a tag it still holds in the notification centre without popping it up, so a
@@ -731,10 +972,21 @@ fn apply(
                     ),
                 ),
             }
-            if let Some(old) = shown.insert(notification.key, Shown { app_id, tag, icon }) {
-                if let Some(old_icon) = old.icon {
-                    if !shown.values().any(|s| s.icon.as_ref() == Some(&old_icon)) {
-                        let _ = std::fs::remove_file(old_icon);
+            let key = notification.key.clone();
+            let entry = Shown {
+                app_id,
+                tag,
+                icon,
+                picture,
+                notification,
+            };
+            if let Some(old) = shown.insert(key, entry) {
+                for old_file in [old.icon, old.picture].into_iter().flatten() {
+                    let in_use = shown.values().any(|s| {
+                        s.icon.as_ref() == Some(&old_file) || s.picture.as_ref() == Some(&old_file)
+                    });
+                    if !in_use {
+                        let _ = std::fs::remove_file(old_file);
                     }
                 }
             }
@@ -749,8 +1001,8 @@ fn apply(
                     &format!("a removed notification's toast stayed: {why}"),
                 );
             }
-            if let Some(icon) = gone.icon {
-                let _ = std::fs::remove_file(icon);
+            for file in [gone.icon, gone.picture].into_iter().flatten() {
+                let _ = std::fs::remove_file(file);
             }
         }
     }
@@ -768,6 +1020,60 @@ fn write_icon(dir: &Path, tag: &str, png: &[u8]) -> Option<PathBuf> {
     Some(path)
 }
 
+/// Writes a notification's big picture, a JPEG image Windows reads from a file. `None`
+/// without one or when it cannot be written.
+fn write_picture(dir: &Path, tag: &str, jpeg: &[u8]) -> Option<PathBuf> {
+    if jpeg.is_empty() || !jpeg.starts_with(&[0xFF, 0xD8]) {
+        return None;
+    }
+    std::fs::create_dir_all(dir).ok()?;
+    let path = dir.join(format!("{tag}-picture.jpg"));
+    std::fs::write(&path, jpeg).ok()?;
+    Some(path)
+}
+
+/// Where the app's icon `png` is kept for the registration of `app_id`, in the icons folder
+/// `dir`: `apps\<tag of the id>-<hash of the image>.png`. Windows keeps an icon it read by its
+/// path, so an icon that changes gets a path of its own and is read again.
+pub fn app_icon_path(dir: &Path, app_id: &str, png: &[u8]) -> PathBuf {
+    let hash: String = Sha256::digest(png)
+        .iter()
+        .take(8)
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    dir.join("apps")
+        .join(format!("{}-{hash}.png", tag_of(app_id)))
+}
+
+/// Writes the app's own icon, which the AppUserModelID's registration names for the header
+/// of the app's toasts, under `apps\`, where it outlives the toasts of one run, unless it is
+/// there already ([`app_icon_path`]). The app's earlier icons are removed. `None` without one
+/// or when it cannot be written.
+fn write_app_icon(dir: &Path, app_id: &str, png: &[u8]) -> Option<PathBuf> {
+    if png.is_empty() || !png.starts_with(b"\x89PNG") {
+        return None;
+    }
+    let path = app_icon_path(dir, app_id, png);
+    let folder = path.parent()?;
+    std::fs::create_dir_all(folder).ok()?;
+    if !path.exists() {
+        std::fs::write(&path, png).ok()?;
+        let tag = tag_of(app_id);
+        let ours =
+            |name: &str| name == format!("{tag}.png") || name.starts_with(&format!("{tag}-"));
+        if let Ok(entries) = std::fs::read_dir(folder) {
+            for entry in entries.flatten() {
+                let old = entry.path();
+                let name = entry.file_name();
+                if old != path && ours(&name.to_string_lossy()) {
+                    let _ = std::fs::remove_file(old);
+                }
+            }
+        }
+    }
+    Some(path)
+}
+
 /// Handles `dsa-wm --notification <uri>`, which Windows runs when a toast, or one of its
 /// buttons that takes no reply, is clicked: passes the click to the service through
 /// `connector`. Returns what went wrong, if anything.
@@ -779,6 +1085,17 @@ pub fn activate(uri: &str, connector: &mut dyn Connector) -> Result<(), String> 
         return client
             .restart_for_update()
             .map(drop)
+            .map_err(|e| e.to_string());
+    }
+    // [Manage notifications]: Android's settings of the app's notifications, in a window.
+    if let Some(package) = settings_package(uri) {
+        let mut client = HostApiClient::connect(connector, "dsa-wm notification settings", ANSWER)
+            .map_err(|e| e.to_string())?;
+        return client
+            .open_app_settings_page(
+                Some(&package),
+                dsa_host_core::tasks::AppSettingsPage::Notifications,
+            )
             .map_err(|e| e.to_string());
     }
     let action =
@@ -896,14 +1213,20 @@ mod registry {
 pub struct WindowsToasts {
     /// The toasts shown, kept so Windows can call their dismissal handlers.
     live: HashMap<(String, String), windows::UI::Notifications::ToastNotification>,
-    registered: std::collections::HashSet<String>,
+    /// The name and icon each AppUserModelID is registered with, so a registration is
+    /// written again only when one of them changed.
+    registered: HashMap<String, (String, Option<PathBuf>)>,
+    /// The number of the last data each toast was given: Windows applies an update only when
+    /// its number is higher than the toast's.
+    sequence: HashMap<(String, String), u32>,
 }
 
 impl WindowsToasts {
     pub fn new() -> WindowsToasts {
         WindowsToasts {
             live: HashMap::new(),
-            registered: std::collections::HashSet::new(),
+            registered: HashMap::new(),
+            sequence: HashMap::new(),
         }
     }
 }
@@ -931,13 +1254,19 @@ impl Toasts for WindowsToasts {
             xml,
             quiet,
             key,
+            data,
+            app_icon,
         } = wanted;
-        if self.registered.insert(app_id.to_string()) {
+        // The header of the app's toasts: its name and its icon. DSA's own AppUserModelID is
+        // its Start menu shortcut's and keeps the settings app's logo.
+        let registration = (app_label.clone(), app_icon.clone());
+        if self.registered.get(app_id.as_str()) != Some(&registration) {
             let path = format!("Software\\Classes\\AppUserModelId\\{app_id}");
-            if let Err(why) = registry::set(&path, "DisplayName", app_label) {
-                self.registered.remove(app_id.as_str());
-                return Err(why);
+            registry::set(&path, "DisplayName", app_label)?;
+            if let Some(icon) = app_icon {
+                registry::set(&path, "IconUri", &icon.to_string_lossy())?;
             }
+            self.registered.insert(app_id.clone(), registration);
         }
         let fail = |what: &str, e: windows::core::Error| format!("{what}: {e}");
         let document = XmlDocument::new().map_err(|e| fail("making the toast", e))?;
@@ -952,6 +1281,18 @@ impl Toasts for WindowsToasts {
         toast
             .SetGroup(&HSTRING::from(GROUP))
             .map_err(|e| fail("tagging the toast", e))?;
+        if !data.is_empty() {
+            let sequence = self
+                .sequence
+                .entry((app_id.clone(), tag.clone()))
+                .or_insert(0);
+            *sequence += 1;
+            let values =
+                notification_data(data, *sequence).map_err(|e| fail("filling the toast", e))?;
+            toast
+                .SetData(&values)
+                .map_err(|e| fail("filling the toast", e))?;
+        }
         if *quiet {
             toast
                 .SetSuppressPopup(true)
@@ -1006,10 +1347,36 @@ impl Toasts for WindowsToasts {
         Ok(())
     }
 
+    fn update(
+        &mut self,
+        app_id: &str,
+        tag: &str,
+        data: &[(String, String)],
+    ) -> Result<bool, String> {
+        use windows::core::HSTRING;
+        use windows::UI::Notifications::{NotificationUpdateResult, ToastNotificationManager};
+        let place = (app_id.to_string(), tag.to_string());
+        if !self.live.contains_key(&place) {
+            return Ok(false);
+        }
+        let sequence = self.sequence.entry(place).or_insert(0);
+        *sequence += 1;
+        let fail = |what: &str, e: windows::core::Error| format!("{what}: {e}");
+        let values =
+            notification_data(data, *sequence).map_err(|e| fail("filling the toast", e))?;
+        let notifier = ToastNotificationManager::CreateToastNotifierWithId(&HSTRING::from(app_id))
+            .map_err(|e| fail("reaching the notification centre", e))?;
+        let result = notifier
+            .UpdateWithTagAndGroup(&values, &HSTRING::from(tag), &HSTRING::from(GROUP))
+            .map_err(|e| fail("moving the toast's progress", e))?;
+        Ok(result == NotificationUpdateResult::Succeeded)
+    }
+
     fn remove(&mut self, app_id: &str, tag: &str) -> Result<(), String> {
         use windows::core::HSTRING;
         use windows::UI::Notifications::ToastNotificationManager;
         self.live.remove(&(app_id.to_string(), tag.to_string()));
+        self.sequence.remove(&(app_id.to_string(), tag.to_string()));
         ToastNotificationManager::History()
             .and_then(|history| {
                 history.RemoveGroupedTagWithId(
@@ -1020,6 +1387,24 @@ impl Toasts for WindowsToasts {
             })
             .map_err(|e| format!("removing the toast: {e}"))
     }
+}
+
+/// The values a toast binds, numbered `sequence`.
+fn notification_data(
+    data: &[(String, String)],
+    sequence: u32,
+) -> windows::core::Result<windows::UI::Notifications::NotificationData> {
+    use windows::core::HSTRING;
+    let values = windows::UI::Notifications::NotificationData::new()?;
+    values.SetSequenceNumber(sequence)?;
+    let map = values.Values()?;
+    for (name, value) in data {
+        map.Insert(
+            &HSTRING::from(name.as_str()),
+            &HSTRING::from(value.as_str()),
+        )?;
+    }
+    Ok(values)
 }
 
 #[cfg(test)]
@@ -1040,6 +1425,7 @@ mod tests {
             clearable: true,
             when_millis: 0,
             buttons: Vec::new(),
+            ..Notification::default()
         }
     }
 
@@ -1105,8 +1491,13 @@ mod tests {
             )),
             "{xml}"
         );
-        // The button with no words is left out; the one after it keeps its place.
-        assert_eq!(xml.matches("<action ").count(), 3, "{xml}");
+        // The button with no words is left out; the one after it keeps its place. After the
+        // app's buttons comes [Manage notifications].
+        assert_eq!(xml.matches("<action ").count(), 4, "{xml}");
+        assert!(
+            xml.rfind("settings?key=").unwrap() > xml.rfind("reply3").unwrap(),
+            "{xml}"
+        );
         assert!(xml.contains("hint-inputId=\"reply3\""), "{xml}");
         // Choices only: a list of them, the first chosen.
         assert!(
@@ -1115,8 +1506,13 @@ mod tests {
             ),
             "{xml}"
         );
-        // A notification with no buttons has no actions.
-        assert!(!toast_xml(&chat(KEY), None).contains("<actions>"));
+        // A notification with no buttons of its own has only [Manage notifications].
+        let plain = toast_xml(&chat(KEY), None);
+        assert_eq!(plain.matches("<action ").count(), 1, "{plain}");
+        assert!(
+            plain.contains(&super::xml(&settings_uri(KEY, "com.example.chat"))),
+            "{plain}"
+        );
     }
 
     #[test]
@@ -1215,6 +1611,260 @@ mod tests {
         assert!(!xml.contains("silent"));
     }
 
+    const PLAY: &str = "0|com.android.vending|1|null|10050";
+
+    fn install(value: i32, text: &str) -> Notification {
+        use dsa_host_core::notifications::{NotificationButton, Progress};
+        Notification {
+            key: PLAY.into(),
+            package_name: "com.android.vending".into(),
+            app_label: "Google Play Store".into(),
+            title: "Game".into(),
+            text: text.into(),
+            importance: 2,
+            ongoing: true,
+            progress: Progress::of(value, 100, false),
+            app_icon_png: b"\x89PNG app".to_vec(),
+            buttons: vec![NotificationButton {
+                title: "Cancel".into(),
+                ..NotificationButton::default()
+            }],
+            ..Notification::default()
+        }
+    }
+
+    #[test]
+    fn fr8_a_progress_notification_has_a_bar_its_buttons_and_manage_notifications() {
+        let xml = toast_xml_with(
+            &install(28, "36 seconds left"),
+            Images::default(),
+            UiLanguage::Korean,
+        );
+        assert!(
+            xml.contains("<progress value=\"{progressValue}\" valueStringOverride=\"{progressValueString}\" status=\"{progressStatus}\"/>"),
+            "{xml}"
+        );
+        // The text is under the bar, not a line of its own.
+        assert!(!xml.contains("<text>36 seconds left</text>"), "{xml}");
+        assert!(xml.contains("<action content=\"Cancel\""), "{xml}");
+        assert!(xml.contains("<action content=\"알림 관리\""), "{xml}");
+        assert_eq!(
+            progress_data(&install(28, "36 seconds left")),
+            vec![
+                (PROGRESS_TITLE.to_string(), "Game".to_string()),
+                (PROGRESS_VALUE.to_string(), "0.2800".to_string()),
+                (PROGRESS_TEXT.to_string(), "28%".to_string()),
+                (PROGRESS_STATUS.to_string(), "36 seconds left".to_string()),
+            ]
+        );
+        let spinning = Notification {
+            progress: dsa_host_core::notifications::Progress::of(0, 0, true),
+            ..install(0, "Waiting")
+        };
+        assert_eq!(progress_data(&spinning)[1].1, "indeterminate");
+        assert_eq!(progress_data(&spinning)[2].1, "");
+        // The title is bound with the bar.
+        assert!(xml.contains("<text>{progressTitle}</text>"), "{xml}");
+        assert!(!xml.contains("<text>Game</text>"), "{xml}");
+    }
+
+    #[test]
+    fn fr8_a_progress_update_moves_the_bar_in_place_and_does_not_flood() {
+        let dir = std::env::temp_dir().join(format!("dsa-toasts-progress-{}", std::process::id()));
+        let mut toasts = Recorded::default();
+        let mut shown = HashMap::new();
+        let (tx, _rx) = queue::channel();
+        for (value, text) in [
+            (10, "1 minute left"),
+            (28, "36 seconds left"),
+            (90, "3 seconds left"),
+        ] {
+            apply(
+                NotificationEvent::Posted(install(value, text)),
+                &mut toasts,
+                &mut shown,
+                Some(&dir),
+                &tx,
+                None,
+            );
+        }
+        // One toast; the later versions only moved its bar.
+        assert_eq!(toasts.shown.len(), 1);
+        assert_eq!(toasts.updated.len(), 2);
+        assert_eq!(toasts.updated[1].1[2].1, "90%");
+        // Ongoing work that changes its title stays the same toast.
+        let installing = Notification {
+            title: "Installing".into(),
+            ..install(95, "")
+        };
+        apply(
+            NotificationEvent::Posted(installing),
+            &mut toasts,
+            &mut shown,
+            Some(&dir),
+            &tx,
+            None,
+        );
+        assert_eq!(toasts.shown.len(), 1);
+        assert_eq!(toasts.updated[2].1[0].1, "Installing");
+        // A change that cannot be bound (its buttons) shows it again under its tag, quietly:
+        // it is the same work moving on.
+        let no_cancel = Notification {
+            buttons: Vec::new(),
+            ..install(97, "")
+        };
+        apply(
+            NotificationEvent::Posted(no_cancel),
+            &mut toasts,
+            &mut shown,
+            Some(&dir),
+            &tx,
+            None,
+        );
+        assert_eq!(toasts.shown.len(), 2);
+        assert_eq!(toasts.shown[1].1, toasts.shown[0].1);
+        assert!(toasts.shown[1].2, "ongoing work never pops up again");
+        // A change beyond the progress shows the toast again, without popping it up.
+        let done = Notification {
+            title: "Game installed".into(),
+            progress: None,
+            buttons: Vec::new(),
+            ..install(100, "")
+        };
+        apply(
+            NotificationEvent::Posted(done),
+            &mut toasts,
+            &mut shown,
+            Some(&dir),
+            &tx,
+            None,
+        );
+        assert_eq!(toasts.shown.len(), 3);
+        // The app's icon is written for the toast's header.
+        assert!(app_icon_path(
+            &dir,
+            &app_user_model_id("com.android.vending"),
+            b"\x89PNG app"
+        )
+        .exists());
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fr8_a_changed_app_icon_gets_a_new_header_icon() {
+        let dir = std::env::temp_dir().join(format!("dsa-toasts-app-icon-{}", std::process::id()));
+        let id = app_user_model_id("com.android.vending");
+        let first = write_app_icon(&dir, &id, b"\x89PNG old").expect("written");
+        // The same image keeps its path, so the registration is not written again.
+        assert_eq!(
+            write_app_icon(&dir, &id, b"\x89PNG old"),
+            Some(first.clone())
+        );
+        // A new image gets a new path, which Windows reads afresh, and the old file goes.
+        let second = write_app_icon(&dir, &id, b"\x89PNG new").expect("written");
+        assert_ne!(first, second);
+        assert!(second.exists());
+        assert!(!first.exists());
+        // Another app's icon is not touched.
+        let other =
+            write_app_icon(&dir, &app_user_model_id("com.example"), b"\x89PNG x").expect("written");
+        write_app_icon(&dir, &id, b"\x89PNG newer");
+        assert!(other.exists());
+        // Not a PNG: nothing is written, and Windows keeps what it has.
+        assert_eq!(write_app_icon(&dir, &id, b"GIF89a"), None);
+        let _ = std::fs::remove_dir_all(dir);
+    }
+
+    #[test]
+    fn fr8_the_toast_names_dsa_and_its_time_and_manage_notifications_opens_the_apps_settings() {
+        let posted = Notification {
+            when_millis: 1_797_240_600_000,
+            sub_text: "ann@example.com".into(),
+            ..chat(KEY)
+        };
+        let xml = toast_xml_with(&posted, Images::default(), UiLanguage::English);
+        assert!(
+            xml.contains("<text placement=\"attribution\">ann@example.com \u{00B7} Desktop Subsystem for Android\u{2122}</text>"),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("displayTimestamp=\"2026-12-14T09:30:00Z\""),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<action content=\"Manage notifications\""),
+            "{xml}"
+        );
+        let uri = settings_uri(KEY, "com.example.chat");
+        assert_eq!(settings_package(&uri).as_deref(), Some("com.example.chat"));
+        assert_eq!(parse_activation(&uri), None);
+        assert_eq!(
+            settings_package(&settings_uri(KEY, "com.example/../x")),
+            None
+        );
+        assert_eq!(settings_package(&activation_uri(KEY)), None);
+    }
+
+    #[test]
+    fn fr8_a_persons_picture_is_round_a_big_picture_is_the_hero_and_a_group_has_a_header() {
+        let message = Notification {
+            icon_is_person: true,
+            group: "inbox".into(),
+            group_title: "Family".into(),
+            ..chat(KEY)
+        };
+        let xml = toast_xml_with(
+            &message,
+            Images {
+                icon: Some(Path::new("C:\\a.png")),
+                picture: Some(Path::new("C:\\b.jpg")),
+            },
+            UiLanguage::English,
+        );
+        assert!(
+            xml.contains(
+                "placement=\"appLogoOverride\" src=\"file:///C:/a.png\" hint-crop=\"circle\""
+            ),
+            "{xml}"
+        );
+        assert!(
+            xml.contains("<image placement=\"hero\" src=\"file:///C:/b.jpg\"/>"),
+            "{xml}"
+        );
+        assert!(xml.contains("<header id=\""), "{xml}");
+        assert!(xml.contains("title=\"Family\""), "{xml}");
+        // DSA's own news has neither the attribution nor the button.
+        let news = toast_xml_with(
+            &Notification {
+                key: dsa_host_core::update::alerts::UpdateAlert::new(
+                    dsa_host_core::update::alerts::Subject::Program,
+                    dsa_host_core::update::alerts::AlertKind::Ready,
+                    "1.2.1",
+                )
+                .key(),
+                ..chat(KEY)
+            },
+            Images::default(),
+            UiLanguage::English,
+        );
+        assert!(!news.contains("attribution"), "{news}");
+        assert!(!news.contains("settings?key="), "{news}");
+    }
+
+    #[test]
+    fn fr8_a_call_with_an_answer_button_stays_on_screen() {
+        let call = Notification {
+            category: "call".into(),
+            ..chat_with_buttons()
+        };
+        assert!(toast_xml(&call, None).contains("scenario=\"incomingCall\""));
+        let no_buttons = Notification {
+            category: "call".into(),
+            ..chat(KEY)
+        };
+        assert!(!toast_xml(&no_buttons, None).contains("scenario"));
+    }
+
     fn xml_escape_uri(key: &str) -> String {
         xml(&activation_uri(key))
     }
@@ -1285,6 +1935,8 @@ mod tests {
         shown: Vec<(String, String, bool)>,
         removed: Vec<(String, String)>,
         acted: Vec<(String, Sender<NotificationAction>)>,
+        updated: Vec<(String, Vec<(String, String)>)>,
+        xml: Vec<String>,
     }
 
     impl Toasts for Recorded {
@@ -1292,7 +1944,17 @@ mod tests {
             self.shown
                 .push((toast.app_id.clone(), toast.tag.clone(), toast.quiet));
             self.acted.push((toast.key.clone(), acted));
+            self.xml.push(toast.xml.clone());
             Ok(())
+        }
+        fn update(
+            &mut self,
+            _app_id: &str,
+            tag: &str,
+            data: &[(String, String)],
+        ) -> Result<bool, String> {
+            self.updated.push((tag.into(), data.to_vec()));
+            Ok(true)
         }
         fn remove(&mut self, app_id: &str, tag: &str) -> Result<(), String> {
             self.removed.push((app_id.into(), tag.into()));
