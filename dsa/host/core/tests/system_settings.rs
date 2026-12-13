@@ -1730,18 +1730,24 @@ fn fr44_nfr3_an_idle_controllers_battery_is_read_again_on_a_word_or_when_the_gam
     let host = HeardPads::start(&pads, &connector, true);
     host.ear.arrived();
     let page = HostApiClient::connect(&mut connector, "settings", WAIT).unwrap();
-    let (_, mut changes) = page.watch_gamepad_list().unwrap();
+    let (initial, mut changes) = page.watch_gamepad_list().unwrap();
+    let has_battery = |list: &dsa_host_core::host_api::GamepadList, percent: u8| {
+        list.watched
+            && list
+                .controllers
+                .first()
+                .and_then(|controller| controller.details.battery_percent)
+                == Some(percent)
+    };
     let battery = |changes: &mut dsa_host_core::host_api::GamepadListStream, percent: u8| loop {
         let list = changes.changed().unwrap();
-        let now = list
-            .controllers
-            .first()
-            .and_then(|controller| controller.details.battery_percent);
-        if list.watched && now == Some(percent) {
+        if has_battery(&list, percent) {
             return;
         }
     };
-    battery(&mut changes, 80);
+    if !has_battery(&initial, 80) {
+        battery(&mut changes, 80);
+    }
     thread::sleep(QUIET);
 
     // The battery runs down while the controller lies idle: nothing reads it on a timer.
