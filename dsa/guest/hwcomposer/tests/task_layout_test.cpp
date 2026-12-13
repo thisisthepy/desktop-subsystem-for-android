@@ -928,4 +928,30 @@ TEST(fr4_the_display_grows_no_further_than_16384) {
     EXPECT_EQ(kMaxDisplaySide, 16384);
 }
 
+TEST(fr4_an_unresized_task_with_a_cropped_larger_buffer_counts_as_drawn) {
+    const Rect bounds{100, 100, 500, 400};
+    // A game that renders into an 800x600 buffer and shows its top left 400x300, pixel for
+    // pixel, at the size last posted: that is how it draws, not an old surface clipped.
+    LayerFill game;
+    game.frame = bounds;
+    game.drawn = true;
+    game.bufferWidth = 800;
+    game.bufferHeight = 600;
+    game.cropWidth = 400;
+    game.cropHeight = 300;
+    EXPECT_TRUE(drawnAtSize(bounds, {game}, false));
+}
+
+TEST(fr4_a_cropped_larger_buffer_during_a_pending_shrink_is_not_drawn) {
+    const Rect shrunk{100, 100, 500, 400};
+    LayerFill clipped;
+    clipped.frame = shrunk;
+    clipped.drawn = true;
+    clipped.bufferWidth = 800;
+    clipped.bufferHeight = 600;
+    clipped.cropWidth = 400;
+    clipped.cropHeight = 300;
+    EXPECT_TRUE(!drawnAtSize(shrunk, {clipped}, true));
+}
+
 int main() { return ::dsa::test::runAll(); }
