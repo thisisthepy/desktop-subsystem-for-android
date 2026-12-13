@@ -528,7 +528,7 @@ ayez un correctif en main ou non.
   [Discord de DSA](https://discord.gg/MtpQnR4eQQ). Les questions, ce que vous essayez de faire
   fonctionner et les premiers retours y sont tous les bienvenus.
 - **Vous envoyez une modification ?** Le travail se fait sur la branche `develop` ; les versions
-  se préparent sur `preview`, et `main` montre le code publié. Ouvrez les pull requests vers `develop`, avec une modification
+  se préparent sur `preview`, et `main` montre le code publié. Ouvrez les corrections de bogues vers `preview` et les nouvelles fonctionnalités vers `develop`, avec une modification
   logique par commit et un test pour chaque changement de comportement. Le code de protocole
   généré n'est jamais modifié à la main. Merci de ne pas utiliser de tirets cadratins dans le
   texte : une vérification du dépôt les refuse.

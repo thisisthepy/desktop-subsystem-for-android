@@ -508,7 +508,7 @@ no una correzione pronta.
   [Discord di DSA](https://discord.gg/MtpQnR4eQQ). Domande, ciò che sta cercando di eseguire e
   i primi riscontri sono tutti benvenuti.
 - **Vuole inviare una modifica?** Il lavoro si svolge sul branch `develop`; le versioni si
-  preparano su `preview`, e `main` mostra il codice pubblicato. Apra le pull request verso `develop`, con una sola modifica
+  preparano su `preview`, e `main` mostra il codice pubblicato. Apra le correzioni di bug verso `preview` e le nuove funzionalità verso `develop`, con una sola modifica
   logica per commit e un test per ogni cambiamento di comportamento. Il codice del protocollo
   generato non si modifica mai a mano. La preghiamo di non usare trattini lunghi (em dash) nel
   testo: un controllo del repository li rifiuta.

@@ -502,7 +502,7 @@ haben oder nicht.
   frühes Feedback sind dort willkommen.
 - **Möchten Sie eine Änderung einsenden?** Die Arbeit findet auf dem Branch `develop` statt;
   Releases werden auf `preview` vorbereitet, und `main` zeigt den veröffentlichten Code.
-  Öffnen Sie Pull Requests gegen `develop`, mit einer logischen Änderung pro Commit und einem Test für jede Verhaltensänderung. Generierter
+  Öffnen Sie Fehlerbehebungen gegen `preview` und neue Funktionen gegen `develop`, mit einer logischen Änderung pro Commit und einem Test für jede Verhaltensänderung. Generierter
   Protokollcode wird nie von Hand bearbeitet. Bitte verwenden Sie in Texten keine Geviertstriche
   (em dashes): Eine Prüfung des Repositorys weist sie zurück.
 

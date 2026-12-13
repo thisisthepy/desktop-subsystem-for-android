@@ -491,7 +491,7 @@ pronta ou não.
   [Discord do DSA](https://discord.gg/MtpQnR4eQQ). Perguntas, o que você está tentando rodar e
   primeiras impressões são todos bem-vindos lá.
 - **Vai enviar uma alteração?** O trabalho acontece no branch `develop`; as versões são
-  preparadas em `preview`, e `main` mostra o código publicado. Abra pull requests contra `develop`, com uma alteração lógica por commit e um
+  preparadas em `preview`, e `main` mostra o código publicado. Abra correções de bugs contra `preview` e novos recursos contra `develop`, com uma alteração lógica por commit e um
   teste para cada mudança de comportamento. O código de protocolo gerado nunca é editado à mão.
   Não use travessões longos (em dash) no texto: uma verificação do repositório os rejeita.
 

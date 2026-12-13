@@ -522,7 +522,7 @@ corrección preparada.
   [Discord de DSA](https://discord.gg/MtpQnR4eQQ). Allí son bienvenidas las preguntas, lo que
   intenta ejecutar y las primeras impresiones.
 - **¿Va a enviar un cambio?** El trabajo se hace en la rama `develop`; las versiones se
-  preparan en `preview`, y `main` muestra el código publicado. Abra las pull requests contra `develop`, con un cambio lógico por commit y
+  preparan en `preview`, y `main` muestra el código publicado. Abra las correcciones de errores contra `preview` y las funciones nuevas contra `develop`, con un cambio lógico por commit y
   una prueba para cada cambio de comportamiento. El código de protocolo generado nunca se
   edita a mano. Por favor, no use rayas (em dash) en el texto: una comprobación del
   repositorio las rechaza.

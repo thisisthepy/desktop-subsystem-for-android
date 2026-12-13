@@ -489,7 +489,7 @@ memiliki perbaikannya maupun tidak.
   jalankan, dan masukan awal semuanya diterima di sana.
 - **Mengirim perubahan?** Pekerjaan dilakukan di branch `develop`; rilis disiapkan di
   `preview`, dan `main` menampilkan kode yang diterbitkan.
-  Buka pull request ke `develop`, dengan satu perubahan logis per commit dan satu pengujian
+  Buka pull request perbaikan bug ke `preview` dan fitur baru ke `develop`, dengan satu perubahan logis per commit dan satu pengujian
   untuk setiap perubahan perilaku. Kode protokol yang dihasilkan tidak pernah diedit secara
   manual. Mohon jangan gunakan tanda pisah panjang (em dash) dalam teks: pemeriksaan
   repositori akan menolaknya.

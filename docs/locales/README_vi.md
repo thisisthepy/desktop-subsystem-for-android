@@ -474,7 +474,7 @@ không.
   đang thử chạy và phản hồi sớm.
 - **Gửi một thay đổi?** Công việc diễn ra trên nhánh `develop`, các bản phát hành được
   chuẩn bị trên `preview`, và `main` hiển thị mã đã xuất bản. Hãy
-  mở pull request vào `develop`, với một thay đổi logic cho mỗi commit và một bài kiểm thử cho mỗi
+  mở pull request sửa lỗi vào `preview` và tính năng mới vào `develop`, với một thay đổi logic cho mỗi commit và một bài kiểm thử cho mỗi
   thay đổi hành vi. Mã giao thức được sinh ra không bao giờ được sửa bằng tay. Xin đừng dùng dấu
   gạch ngang dài (em dash) trong văn bản: một kiểm tra của kho mã sẽ từ chối chúng.
 

@@ -484,7 +484,7 @@ ya da olmasın her rapor yardımcı olur.
   ve erken geri bildirimler orada memnuniyetle karşılanır.
 - **Bir değişiklik mi gönderiyorsunuz?** Çalışma `develop` dalında yapılır; sürümler `preview` dalında
   hazırlanır ve `main` yayımlanan kodu gösterir.
-  Çekme isteklerini `develop`'a karşı, commit başına tek bir mantıksal değişiklik ve her davranış
+  Hata düzeltmelerini `preview`'a, yeni özellikleri `develop`'a karşı, commit başına tek bir mantıksal değişiklik ve her davranış
   değişikliği için bir test ile açın. Üretilen protokol kodu hiçbir zaman elle düzenlenmez. Lütfen
   metinlerde uzun tire (em dash) kullanmayın: bir depo denetimi bunları reddeder.
 

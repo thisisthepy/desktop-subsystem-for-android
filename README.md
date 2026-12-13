@@ -499,7 +499,7 @@ fix in hand.
   welcome there.
 - **Sending a change?** Work happens on the `develop` branch; releases are prepared on
   `preview`, and `main` shows the published code.
-  Open pull requests against `develop`, with one logical change per commit and a test for
+  Open bug fixes against `preview` and new features against `develop`, with one logical change per commit and a test for
   every behaviour change. Generated protocol code is never edited by hand. Please do not use
   em dashes in text: a repository check rejects them.
 
