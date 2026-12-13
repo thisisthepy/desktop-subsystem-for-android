@@ -1694,6 +1694,7 @@ fn fr4_a_task_window_opens_at_its_monitors_scale() {
     running.android.start();
     let mut notes = task(1, "Notes", 400, 300);
     notes.density_dpi = 130;
+    notes.handles_density_change = true;
     notes.max_width = 1920;
     notes.max_height = 1080;
     running.android.publish(TaskEvent::Updated(notes));
@@ -1706,7 +1707,14 @@ fn fr4_a_task_window_opens_at_its_monitors_scale() {
     if wanted != 130 {
         running.wait_for("the density to reach the guest", || {
             let requests = running.android.requests.lock().unwrap().clone();
-            (requests.first()
+            let first_for_task = requests.iter().find(|r| {
+                matches!(
+                    r,
+                    TaskRequest::SetDensity { task_id: 1, .. }
+                        | TaskRequest::Resize { task_id: 1, .. }
+                )
+            });
+            (first_for_task
                 == Some(&TaskRequest::SetDensity {
                     task_id: 1,
                     density_dpi: wanted,
