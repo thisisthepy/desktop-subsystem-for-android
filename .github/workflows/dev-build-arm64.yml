@@ -17,13 +17,13 @@
 # The image's version is the next pre-release revision with -dev.<run number> after it, as in
 # the Development build.
 #
-# It runs only by hand, on develop, and runs no tests:
+# It runs only by hand, on preview, and runs no tests:
 #
-#   gh workflow run dev-build-arm64.yml --ref develop
+#   gh workflow run dev-build-arm64.yml --ref preview
 #
 # In a fork it runs on the fork's own runners and needs the same runs and secrets as the
 # Development build (see the top of dev-build.yml): a passing Framework build on the fork's
-# develop that includes the arm64 jobs, and the signing secrets.
+# preview that includes the arm64 jobs, and the signing secrets.
 
 name: Development build (arm64)
 
@@ -51,8 +51,8 @@ jobs:
         env:
           REF: ${{ github.ref }}
         run: |
-          if [[ "$REF" != refs/heads/develop ]]; then
-            echo "::error::A Development build is made from develop only, not from $REF." >&2
+          if [[ "$REF" != refs/heads/preview ]]; then
+            echo "::error::A Development build is made from preview only, not from $REF." >&2
             exit 1
           fi
 

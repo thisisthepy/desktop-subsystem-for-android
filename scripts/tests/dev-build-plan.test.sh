@@ -103,7 +103,7 @@ printf 'development-installer\n' > "$work/artifacts/102"
 : > "$work/artifacts/101"
 [[ "$(auto)" == "image=true installer=false " ]] || fail "an expired image is reused"
 
-# The workflow: by hand on develop, through the release's own jobs, publishing nothing.
+# The workflow: by hand on preview, through the release's own jobs, publishing nothing.
 grep -Fq 'name: Development build' "$workflow" || fail "the workflow is not named Development build"
 if grep -Eq '^\s+(push|pull_request|schedule|workflow_run):' "$workflow"; then
     fail "the Development build has an automatic trigger"

@@ -386,8 +386,9 @@ appliqué si la signature, la taille ou le hachage ne correspond pas.
 - **Désactiver les mises à jour.** Les administrateurs peuvent désactiver **Update DSA
   automatically** et **Update the Android image automatically** sur la page **Updates**.
 
-Les versions stables sont produites uniquement depuis `main`, après relecture. Les builds de
-`develop` sont des préversions ou des builds de test pour les contributeurs.
+Les versions stables sont produites uniquement depuis `release`, après relecture. Les builds de
+`preview`, où se prépare la prochaine version, sont des préversions ou des builds de test pour
+les contributeurs.
 
 ## Démarrage rapide
 
@@ -526,8 +527,8 @@ ayez un correctif en main ou non.
 - **Vous voulez d'abord poser une question ou simplement en discuter ?** Rejoignez le
   [Discord de DSA](https://discord.gg/MtpQnR4eQQ). Les questions, ce que vous essayez de faire
   fonctionner et les premiers retours y sont tous les bienvenus.
-- **Vous envoyez une modification ?** Le travail se fait sur la branche `develop` ; `main` est
-  publiée à partir d'elle. Ouvrez les pull requests vers `develop`, avec une modification
+- **Vous envoyez une modification ?** Le travail se fait sur la branche `develop` ; les versions
+  se préparent sur `preview`, et `main` montre le code publié. Ouvrez les pull requests vers `develop`, avec une modification
   logique par commit et un test pour chaque changement de comportement. Le code de protocole
   généré n'est jamais modifié à la main. Merci de ne pas utiliser de tirets cadratins dans le
   texte : une vérification du dépôt les refuse.

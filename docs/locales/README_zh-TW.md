@@ -267,8 +267,8 @@ DSA 會更新自身與 Android 映像。
   開啟 **Restart Android into updates by itself**（自動重新啟動 Android 以套用更新）時，Android 會在沒有任何應用程式視窗開啟時重新啟動，以套用已下載的更新。
 - **關閉更新。** 系統管理員可以在 **Updates** 頁面上關閉 **Update DSA automatically**（自動更新 DSA）與 **Update the Android image automatically**（自動更新 Android 映像）。
 
-穩定版本只從 `main` 經過審查後產生。
-`develop` 的建置是預先發行版，或供貢獻者使用的測試建置。
+穩定版本只從 `release` 經過審查後產生。
+準備下一個版本的 `preview` 的建置是預先發行版，或供貢獻者使用的測試建置。
 
 ## 快速入門
 
@@ -393,7 +393,7 @@ DSA 還很年輕，仍在穩定化階段，因此每一份回報都有幫助，�
   附上 `dsa logs collect -o diag.zip` 產生的診斷套件，能讓錯誤更容易追查。
 - **想先問問看，或只是想討論一下？** 歡迎來到 [DSA Discord](https://discord.gg/MtpQnR4eQQ)。
   不論是問題、您想執行的東西，還是初步的意見回饋，都很歡迎。
-- **要送出變更嗎？** 開發工作在 `develop` 分支上進行；`main` 是從它發布的。
+- **要送出變更嗎？** 開發工作在 `develop` 分支上進行；版本在 `preview` 上準備，`main` 展示已發布的程式碼。
   請針對 `develop` 開啟提取要求，每個認可只包含一項邏輯變更，並為每項行為變更附上測試。
   產生的通訊協定程式碼絕不手動編輯。
   請不要在文字中使用 em dash：存放庫檢查會拒絕它。

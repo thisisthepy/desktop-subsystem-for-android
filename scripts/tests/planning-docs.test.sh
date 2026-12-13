@@ -1,12 +1,12 @@
 #!/usr/bin/env bash
 # Fails if the planning documents are missing from the working branch.
 #
-# They exist only on develop: .github/scripts/release/sync-release.sh strips them when it
-# builds the public branch. That makes them easy to lose by accident, and the loss is
-# quiet. A worktree cut from main or release starts without them, and merging such a
-# branch back into develop replays the deletion as if someone meant it.
+# They exist only on develop and preview: .github/scripts/release/sync-release.sh strips
+# them when it builds the public branch from preview. That makes them easy to lose by
+# accident, and the loss is quiet. A worktree cut from main or release starts without them, and merging such a
+# branch back into develop or preview replays the deletion as if someone meant it.
 #
-# Publishing is one way: develop to release to main. Nothing that has been through the
+# Publishing is one way: preview to release to main. Nothing that has been through the
 # publish script should ever be merged back.
 set -euo pipefail
 
@@ -25,7 +25,7 @@ if [[ -z "$branch" || "$branch" == "HEAD" ]]; then
 fi
 case "$branch" in
     main|release)
-        echo "ok    $branch is a published branch; the planning documents belong on develop"
+        echo "ok    $branch is a published branch; the planning documents belong on develop and preview"
         exit 0
         ;;
 esac
@@ -41,7 +41,7 @@ if (( ${#missing[@]} )); then
     printf '  %s\n' "${missing[@]}" >&2
     cat >&2 <<'HINT'
 
-This usually means a branch cut from main or release was merged into develop, which
+This usually means a branch cut from main or release was merged into develop or preview, which
 replays the deletion sync-release.sh made. Restore them from the last commit that had
 them, and rebase the offending work onto develop instead of merging it:
 

@@ -350,8 +350,8 @@ diterapkan jika tanda tangan, ukuran, atau hash-nya tidak cocok.
 - **Mematikan pembaruan.** Administrator dapat mematikan **Update DSA automatically** dan
   **Update the Android image automatically** di halaman **Updates**.
 
-Rilis stabil hanya dibuat dari `main`, setelah ditinjau. Build dari `develop` adalah pra-rilis
-atau build uji untuk kontributor.
+Rilis stabil hanya dibuat dari `release`, setelah ditinjau. Build dari `preview`, tempat rilis
+berikutnya disiapkan, adalah pra-rilis atau build uji untuk kontributor.
 
 ## Mulai cepat
 
@@ -487,7 +487,8 @@ memiliki perbaikannya maupun tidak.
 - **Ingin bertanya dulu atau sekadar berdiskusi?** Datanglah ke
   [Discord DSA](https://discord.gg/MtpQnR4eQQ). Pertanyaan, apa yang sedang Anda coba
   jalankan, dan masukan awal semuanya diterima di sana.
-- **Mengirim perubahan?** Pekerjaan dilakukan di branch `develop`; `main` diterbitkan darinya.
+- **Mengirim perubahan?** Pekerjaan dilakukan di branch `develop`; rilis disiapkan di
+  `preview`, dan `main` menampilkan kode yang diterbitkan.
   Buka pull request ke `develop`, dengan satu perubahan logis per commit dan satu pengujian
   untuk setiap perubahan perilaku. Kode protokol yang dihasilkan tidak pernah diedit secara
   manual. Mohon jangan gunakan tanda pisah panjang (em dash) dalam teks: pemeriksaan

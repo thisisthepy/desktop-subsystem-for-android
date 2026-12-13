@@ -364,8 +364,8 @@ signature, size or hash does not match.
 - **Turning updates off.** Administrators can turn off **Update DSA automatically** and
   **Update the Android image automatically** on the **Updates** page.
 
-Stable releases are made only from `main`, after review. Builds of `develop` are
-pre-releases or test builds for contributors.
+Stable releases are made only from `release`, after review. Builds of `preview`, where the
+next release is prepared, are pre-releases or test builds for contributors.
 
 ## Quick start
 
@@ -497,7 +497,8 @@ fix in hand.
 - **Want to ask first or just talk it through?** Come to the
   [DSA Discord](https://discord.gg/MtpQnR4eQQ). Questions, what you are trying to run, and early feedback are all
   welcome there.
-- **Sending a change?** Work happens on the `develop` branch; `main` is published from it.
+- **Sending a change?** Work happens on the `develop` branch; releases are prepared on
+  `preview`, and `main` shows the published code.
   Open pull requests against `develop`, with one logical change per commit and a test for
   every behaviour change. Generated protocol code is never edited by hand. Please do not use
   em dashes in text: a repository check rejects them.

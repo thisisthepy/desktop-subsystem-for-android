@@ -133,7 +133,7 @@ if checked < 8:
     errors.append(f"only {checked} publishing steps were found; the reader no longer understands the workflows")
 
 # A release refuses any repository but the official one before anything is built; a
-# Development build is decided before that check, so a fork's develop is accepted.
+# Development build is decided before that check, so a fork's preview is accepted.
 image = (workflows / "release-image.yml").read_text(encoding="utf-8")
 channel = next(j for j in jobs(workflows / "release-image.yml") if j["name"] == "channel")
 decide = next(s for s in channel["steps"] if "release-branch-channel.sh" in s)
@@ -143,7 +143,7 @@ require = decide.find("official-repository.sh --require")
 if not (0 <= dev < dev_end < require):
     errors.append("the channel job does not decide a Development build before it requires the official repository")
 if "github.repository" in decide[dev:dev_end] or official in decide[dev:dev_end]:
-    errors.append("the Development build's branch check looks at the repository, so a fork's develop is refused")
+    errors.append("the Development build's branch check looks at the repository, so a fork's preview is refused")
 for job in jobs(workflows / "release-image.yml"):
     if job["name"] in ("dev-installer", "published", "image", "list", "kernel", "guest-programs", "agent", "prebuilt"):
         if guard in job["if"]:
@@ -153,8 +153,10 @@ dev_build = (workflows / "dev-build.yml").read_text(encoding="utf-8")
 code = "\n".join(l for l in dev_build.splitlines() if not l.lstrip().startswith("#"))
 if "github.repository ==" in code or "github.repository !=" in code or official in code:
     errors.append("dev-build.yml checks the repository, so a fork cannot make a Development build")
-if 'refs/heads/develop' not in code:
-    errors.append("dev-build.yml no longer requires develop")
+if 'refs/heads/preview' not in code:
+    errors.append("dev-build.yml no longer requires preview")
+if 'refs/heads/develop' in code:
+    errors.append("dev-build.yml still accepts develop; Development builds are made from preview")
 
 # What an installed Development build reads stays the official repository's: the image and
 # program lists its installer names, the published list its trust key is checked against,

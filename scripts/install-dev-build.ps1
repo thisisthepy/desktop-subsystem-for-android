@@ -10,8 +10,8 @@ days. This script installs them here:
 
   1. Finds the run in the repository -Repo names (by default the one this checkout's origin
      remote names, the official repository or a fork): -Run, or the newest successful
-     Development build on develop that still has its artifacts. It checks that the run is
-     that repository's own Development build of its develop and that it passed.
+     Development build on preview that still has its artifacts. It checks that the run is
+     that repository's own Development build of its preview and that it passed.
   2. Downloads its artifacts into .scratch\dev-build\<run>\ in this repository.
   3. Checks them before anything is installed. The setup file against SHA256SUMS.txt and
      against the signed program.json beside it, with the release keys the installed service
@@ -110,12 +110,12 @@ function Resolve-DevBuildRepo([string]$given, [string]$originUrl) {
 }
 
 # Why the run cannot be installed from $repo, or $null when it can: it must be that
-# repository's own Development build of its develop, and it must have passed.
+# repository's own Development build of its preview, and it must have passed.
 function Test-DevBuildRun($info, [string]$repo) {
     if ($info.repository.full_name -ne $repo) { return "run $($info.id) is in $($info.repository.full_name), not $repo" }
     if ($info.head_repository.full_name -ne $repo) { return "run $($info.id) built $($info.head_repository.full_name), not $repo" }
     if ($info.path -notlike ".github/workflows/dev-build.yml*") { return "run $($info.id) is not a Development build (it is $($info.path))" }
-    if ($info.head_branch -ne "develop") { return "run $($info.id) was made from $($info.head_branch), not develop" }
+    if ($info.head_branch -ne "preview") { return "run $($info.id) was made from $($info.head_branch), not preview" }
     if ($info.conclusion -ne "success") { return "run $($info.id) did not pass (it is $($info.status), $($info.conclusion))" }
     $null
 }
@@ -145,13 +145,13 @@ function Get-RunArtifacts([long]$id) {
     @(($names -join "") -split "," | Where-Object { $_ -in $artifacts })
 }
 
-# The newest successful Development build on develop that still has an artifact.
+# The newest successful Development build on preview that still has an artifact.
 function Find-Run {
-    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --branch develop --status success --limit 20 --json databaseId --jq '.[].databaseId'
+    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --branch preview --status success --limit 20 --json databaseId --jq '.[].databaseId'
     foreach ($id in $runs) {
         if ((Get-RunArtifacts ([long]$id)).Count -gt 0) { return [long]$id }
     }
-    throw "no successful Development build on develop has artifacts left (they are kept for three days); run one: gh workflow run dev-build.yml --repo $Repo --ref develop"
+    throw "no successful Development build on preview has artifacts left (they are kept for three days); run one: gh workflow run dev-build.yml --repo $Repo --ref preview"
 }
 
 # The installed service's program, from its registration.
@@ -243,7 +243,7 @@ if ($present.Count -eq 0) { throw "run $Run has no artifacts left (they are kept
 if (($present -contains "development-image") -ne ($present -contains "development-image-list")) {
     throw "run $Run has only part of its image (the image and its signed list come together)"
 }
-Write-Host "Development build run $Run of $($info.head_sha.Substring(0, 8)) on develop: $($present -join ', ')"
+Write-Host "Development build run $Run of $($info.head_sha.Substring(0, 8)) on preview: $($present -join ', ')"
 
 $dir = Join-Path $root ".scratch\dev-build\$Run"
 New-Item -ItemType Directory -Force $dir | Out-Null

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # fr15_the_release_branch_decides_the_channel
 #
-# The release workflows decide what they may publish from the branch they run on: main below
-# 1.0 publishes pre-releases, main from 1.0 stable or pre-release as chosen, develop
-# pre-releases only, and any other branch or a tag fails before anything is built or
-# published. A release's tag names the commit the run built. main has no planning documents,
-# so nothing the release runs may need them.
+# The release workflows decide what they may publish from the branch they run on: release
+# below 1.0 publishes pre-releases, release from 1.0 stable or pre-release as chosen, preview
+# pre-releases only, and main, develop, any other branch or a tag fails before anything is
+# built or published. A release's tag names the commit the run built. release and main have
+# no planning documents, so nothing the release runs may need them.
 set -euo pipefail
 
 root="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -22,36 +22,74 @@ fail() {
 refused() { ! bash "$decide" "$@" >/dev/null 2>&1; }
 reason() { bash "$decide" "$@" 2>&1 >/dev/null || true; }
 
-# main: below 1.0 a pre-release, from 1.0 as chosen.
-[[ "$(bash "$decide" refs/heads/main 0.1.10 prerelease)" == prerelease ]] \
-    || fail "main does not publish 0.1.10 as a pre-release"
-refused refs/heads/main 0.9.0 stable || fail "main published 0.9.0 as stable"
-[[ "$(bash "$decide" refs/heads/main 1.0.0 stable)" == stable ]] \
-    || fail "main does not publish 1.0.0 as stable"
-[[ "$(bash "$decide" refs/heads/main 1.2.0 prerelease)" == prerelease ]] \
-    || fail "main does not publish 1.2.0 as a pre-release"
+# release: below 1.0 a pre-release, from 1.0 as chosen.
+[[ "$(bash "$decide" refs/heads/release 0.1.10 prerelease)" == prerelease ]] \
+    || fail "release does not publish 0.1.10 as a pre-release"
+refused refs/heads/release 0.9.0 stable || fail "release published 0.9.0 as stable"
+[[ "$(bash "$decide" refs/heads/release 1.0.0 stable)" == stable ]] \
+    || fail "release does not publish 1.0.0 as stable"
+[[ "$(bash "$decide" refs/heads/release 1.2.0 prerelease)" == prerelease ]] \
+    || fail "release does not publish 1.2.0 as a pre-release"
 
-# develop: pre-releases only, at any version.
-[[ "$(bash "$decide" refs/heads/develop 0.1.10 prerelease)" == prerelease ]] \
-    || fail "develop does not publish 0.1.10 as a pre-release"
-[[ "$(bash "$decide" refs/heads/develop 1.3.0 prerelease)" == prerelease ]] \
-    || fail "develop does not publish 1.3.0 as a pre-release"
-refused refs/heads/develop 1.3.0 stable || fail "develop published 1.3.0 as stable"
-[[ "$(reason refs/heads/develop 1.3.0 stable)" == *"develop publishes pre-releases only"* ]] \
-    || fail "refusing stable on develop does not say why"
-refused refs/heads/develop v1 prerelease || fail "develop accepted a version that is not numbers"
+# preview: pre-releases only, at any version.
+[[ "$(bash "$decide" refs/heads/preview 0.1.10 prerelease)" == prerelease ]] \
+    || fail "preview does not publish 0.1.10 as a pre-release"
+[[ "$(bash "$decide" refs/heads/preview 1.2.1 prerelease)" == prerelease ]] \
+    || fail "preview does not publish 1.2.1 as a pre-release"
+refused refs/heads/preview 1.2.0 stable || fail "preview published 1.2.0 as stable"
+[[ "$(reason refs/heads/preview 1.2.0 stable)" == *"preview publishes pre-releases only"* ]] \
+    || fail "refusing stable on preview does not say why"
+refused refs/heads/preview v1 prerelease || fail "preview accepted a version that is not numbers"
 
-# Any other branch, a tag or a pull request ref: refused with the reason, with or without a
-# version.
-for ref in refs/heads/feat/release-branch-channel refs/heads/release refs/tags/v0.1.10 refs/pull/12/merge; do
+# main, develop, any other branch, a tag or a pull request ref: refused with the reason, with
+# or without a version.
+for ref in refs/heads/main refs/heads/develop refs/heads/feat/release-branch-channel \
+    refs/tags/v0.1.10 refs/pull/12/merge; do
     refused "$ref" 0.1.10 prerelease || fail "$ref published a release"
+    refused "$ref" 1.0.0 stable || fail "$ref published a stable release"
     refused "$ref" || fail "$ref was accepted for a release without a channel"
     [[ -n "$(reason "$ref")" ]] || fail "refusing $ref gives no reason"
 done
-[[ "$(reason refs/heads/release)" == *"branch release"* ]] || fail "refusing a branch does not name it"
+[[ "$(reason refs/heads/main)" == *"branch main"* ]] || fail "refusing main does not name it"
+[[ "$(reason refs/heads/develop)" == *"branch develop"* ]] || fail "refusing develop does not name it"
+[[ "$(reason refs/heads/feat/x)" == *"branch feat/x"* ]] || fail "refusing a branch does not name it"
 [[ "$(reason refs/tags/v0.1.10)" == *"tag v0.1.10"* ]] || fail "refusing a tag does not name it"
-[[ "$(bash "$decide" refs/heads/main)" == main ]] || fail "main is refused for the images"
-[[ "$(bash "$decide" refs/heads/develop)" == develop ]] || fail "develop is refused for the images"
+[[ "$(bash "$decide" refs/heads/release)" == release ]] || fail "release is refused for the images"
+[[ "$(bash "$decide" refs/heads/preview)" == preview ]] || fail "preview is refused for the images"
+
+# Development builds come from preview only, and a release takes the prebuilt translator and
+# framework from runs on preview, where it is prepared.
+grep -Fq 'if [[ "$branch" != preview ]]; then' "$image" \
+    || fail "the image release makes a Development build from another branch than preview"
+for dev in "$root/.github/workflows/dev-build.yml" "$root/.github/workflows/dev-build-arm64.yml"; do
+    grep -Fq 'if [[ "$REF" != refs/heads/preview ]]; then' "$dev" \
+        || fail "$(basename "$dev") makes a Development build from another branch than preview"
+done
+grep -Fq -- '--workflow translator.yml --branch preview' "$image" \
+    || fail "the image release takes the translator from another branch than preview"
+grep -Fq -- '--workflow framework.yml --branch preview' "$image" \
+    || fail "the image release takes the framework from another branch than preview"
+if grep -Fq -- '--branch develop' "$image"; then
+    fail "the image release still takes a prebuilt part from develop"
+fi
+grep -Fq 'FRAMEWORK_BRANCH: preview' "$image" \
+    || fail "the image release takes DocumentsUI from another branch than preview"
+
+# The release sync turns preview, not develop, into the release branch and its pull request
+# into main.
+syncflow="$root/.github/workflows/release-sync.yml"
+grep -Fq 'branches: [preview]' "$syncflow" || fail "the release sync does not start on a push to preview"
+if grep -Fq 'branches: [develop]' "$syncflow"; then
+    fail "the release sync still starts on a push to develop"
+fi
+grep -Fq 'sync-release.sh --write --source preview' "$syncflow" \
+    || fail "the release sync does not take its content from preview"
+grep -Fq 'source_branch="preview"' "$sync" || fail "the release sync script does not default to preview"
+
+# The site is published by hand only, never on a push.
+if sed -n '/^on:/,/^[a-z]/p' "$site" | grep -Eq '^  (push|pull_request|schedule):'; then
+    fail "the site release starts on its own; it is published by hand from release or preview"
+fi
 
 # The image release decides first, and every job waits for that decision.
 grep -Fq '.github/scripts/release/release-branch-channel.sh "$REF" "$VERSION" "$REQUESTED"' "$image" \
@@ -132,7 +170,7 @@ echo "$other" > "$TAGS/objects/3333333333333333333333333333333333333333"
 echo "$built" > "$TAGS/objects/3333333333333333333333333333333333333333"
 tagcheck v0.1.12 "$built" || fail "an annotated tag at the commit built was refused"
 
-# main has no planning documents. The release sync keeps .github/ and dsa/, and what the
+# release and main have no planning documents. The release sync keeps .github/ and dsa/, and what the
 # release workflows run does not name the documents it strips.
 for file in "$decide" "$tagcheck" "$root/.github/scripts/release/release-channel.sh" \
     "$root/.github/scripts/release/publish-program-list.sh" \
@@ -140,11 +178,11 @@ for file in "$decide" "$tagcheck" "$root/.github/scripts/release/release-channel
     "$root/.github/workflows/release-linux-repo.yml"; do
     if grep -nE '(^|[^a-z/])(PROJECT|AGENTS|CLAUDE)\.md|docs/[A-Za-z0-9_-]+\.md' "$file" \
         | grep -v '^[0-9]*: *#' >/dev/null; then
-        fail "$(basename "$file") needs a document that main does not have"
+        fail "$(basename "$file") needs a document that release does not have"
     fi
 done
 grep -Fq 'for path in PROJECT.md AGENTS.md CLAUDE.md; do' "$sync" \
-    || fail "the release sync strips other root files than expected; check what main keeps"
+    || fail "the release sync strips other root files than expected; check what release keeps"
 if grep -Eq 'private_paths\+=\("(\.github|dsa|scripts)' "$sync"; then
     fail "the release sync strips what the release workflows run"
 fi

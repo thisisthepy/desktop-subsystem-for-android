@@ -13,8 +13,9 @@
 #
 # What a run may publish depends on the branch it runs on
 # (.github/scripts/release/release-branch-channel.sh), checked before anything is built:
-# main publishes reviewed releases, develop publishes pre-releases only, and any other
-# branch or a tag fails without publishing anything. Every release's tag names the commit
+# release publishes reviewed releases, preview publishes pre-releases and Development builds
+# only, and main, develop, any other branch or a tag fails without publishing anything.
+# Every release's tag names the commit
 # the run built (.github/scripts/release/check-release-tag.sh). A release also runs only in
 # the official repository (.github/scripts/release/official-repository.sh): in a fork the
 # channel job fails before anything is built, and every publishing step and job checks the
@@ -22,7 +23,7 @@
 #
 # Each installer release is on one release channel (the channel input, checked by
 # .github/scripts/release/release-channel.sh): every version below 1.0 is a pre-release,
-# and from 1.0 the person releasing on main chooses; develop is always a pre-release. A pre-release is published as a GitHub
+# and from 1.0 the person releasing on release chooses; preview is always a pre-release. A pre-release is published as a GitHub
 # pre-release and its list as program-prerelease.json (program-prerelease-arm64.json); a
 # stable release as program-stable.json (program-stable-arm64.json). The installer records
 # its channel, so a computer starts on it. program.json and program-arm64.json, which the
@@ -56,13 +57,13 @@
 #
 # Each x86_64 image's release also carries the default ARM translation package
 # (arm-translation.zip, described in its image.json): the Digitalis package the newest
-# passing "Translator build" run on develop made from the pinned lock. Run that workflow
+# passing "Translator build" run on preview made from the pinned lock. Run that workflow
 # first when dsa/guest/arm-translation/digitalis-lock.json changes. arm64 images never
 # carry one, as ARM apps run on them without translation.
 #
 # Each image carries the patched SurfaceFlinger, libhwui and libEGL that recover from a GPU
 # device loss (described in its image.json under "framework"): the files the newest passing
-# "Framework build" run on develop made for that Android version and architecture from the
+# "Framework build" run on preview made for that Android version and architecture from the
 # pinned lock and patches. Run that workflow first when dsa/guest/framework changes. A
 # development build needs only the newest Android's files of its architecture, so it takes
 # them from the newest run whose job for those passed, without waiting for that run's other
@@ -114,7 +115,7 @@ on:
         required: false
         default: true
       channel:
-        description: "The release channel of the installer and the images (stable images -n, pre-release images -n.m). Every version below 1.0, and every release from develop, is a pre-release; stable is refused for them"
+        description: "The release channel of the installer and the images (stable images -n, pre-release images -n.m). Every version below 1.0, and every release from preview, is a pre-release; stable is refused for them"
         type: choice
         options:
           - prerelease
@@ -187,9 +188,9 @@ env:
 
 jobs:
   # What this run may publish, decided from the branch it runs on before anything is built:
-  # main publishes reviewed releases (pre-releases below 1.0, then stable or pre-release as
-  # chosen), develop publishes pre-releases only, and any other branch or a tag publishes
-  # nothing (.github/scripts/release/release-branch-channel.sh). Every job waits for it, so
+  # release publishes reviewed releases (pre-releases below 1.0, then stable or pre-release
+  # as chosen), preview publishes pre-releases only, and main, develop, any other branch or a
+  # tag publishes nothing (.github/scripts/release/release-branch-channel.sh). Every job waits for it, so
   # a refused run builds nothing. With an installer version it also decides its channel.
   channel:
     name: Check the branch and decide the release channel
@@ -218,20 +219,20 @@ jobs:
           REPLACE: ${{ inputs.replace_release }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A development build publishes nothing, and is made from develop only, where the
-          # work is integrated. Its installer goes on the pre-release channel, as every build
-          # from develop does, and its version is <next pre-release>-dev.<run number>.
+          # A development build publishes nothing, and is made from preview only, where the
+          # next release is prepared. Its installer goes on the pre-release channel, as every
+          # build from preview does, and its version is <next pre-release>-dev.<run number>.
           if [[ "$DEV_BUILD" == true ]]; then
             branch="$(.github/scripts/release/release-branch-channel.sh "$REF")"
-            if [[ "$branch" != develop ]]; then
-              echo "::error::A Development build is made from develop only, not from $branch." >&2
+            if [[ "$branch" != preview ]]; then
+              echo "::error::A Development build is made from preview only, not from $branch." >&2
               exit 1
             fi
             if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
               echo "::error::A Development build's installer is <major>.<minor>.<patch>-dev.<run number>, not $VERSION." >&2
               exit 1
             fi
-            echo "A Development build of develop${VERSION:+ with the installer $VERSION}; nothing is published"
+            echo "A Development build of preview${VERSION:+ with the installer $VERSION}; nothing is published"
             echo "channel=prerelease" >> "$GITHUB_OUTPUT"
             echo "image_channel=development" >> "$GITHUB_OUTPUT"
             exit 0
@@ -240,11 +241,11 @@ jobs:
           .github/scripts/release/official-repository.sh --require
           if [[ -z "$VERSION" ]]; then
             branch="$(.github/scripts/release/release-branch-channel.sh "$REF")"
-            # Images released alone go on the channel asked for; develop releases
+            # Images released alone go on the channel asked for; preview releases
             # pre-releases only.
             image_channel="$REQUESTED"
-            if [[ "$branch" == develop && "$image_channel" == stable ]]; then
-              echo "::error::develop publishes pre-releases only; release the images from main to publish them on the stable channel, or choose prerelease." >&2
+            if [[ "$branch" == preview && "$image_channel" == stable ]]; then
+              echo "::error::preview publishes pre-releases only; release the images from release to publish them on the stable channel, or choose prerelease." >&2
               exit 1
             fi
             echo "The images are released from $branch on the $image_channel channel"
@@ -773,7 +774,8 @@ jobs:
           path: .scratch/default-apps/
           if-no-files-found: error
 
-  # What the images take from the newest passing runs of other workflows on develop: the
+  # What the images take from the newest passing runs of other workflows on preview, where
+  # the release is prepared (release is a copy of it): the
   # default translator, the packages of the Translator build whose versions are the ones the
   # lock pins now, and the patched framework, the files of the Framework build whose versions
   # are the ones the lock and the patches name now, for every image. Two lookups of a few
@@ -807,7 +809,7 @@ jobs:
             wanted+=("arm-translation-$android-$(python3 dsa/guest/arm-translation/digitalis_lock.py version "$android")")
           done
           echo "looking for ${wanted[*]}"
-          for run in $(gh run list --repo "${{ github.repository }}" --workflow translator.yml --branch develop                          --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
+          for run in $(gh run list --repo "${{ github.repository }}" --workflow translator.yml --branch preview                          --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
             names="$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts?per_page=100"                        --jq '[.artifacts[] | select(.expired | not) | .name]')"
             if jq -e --args '. as $have | $ARGS.positional | all(. as $w | $have | index($w))' "${wanted[@]}" <<<"$names" >/dev/null; then
               echo "run $run has them"
@@ -815,7 +817,7 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::No passing Translator build run on develop has ${wanted[*]}. Run the Translator build workflow, or release with arm_translation off."
+          echo "::error::No passing Translator build run on preview has ${wanted[*]}. Run the Translator build workflow on preview, or release with arm_translation off."
           exit 1
 
       - name: Find the Framework build run with the pinned files
@@ -827,7 +829,7 @@ jobs:
         run: |
           if [[ "$DEV_BUILD" == true ]]; then
             # A development build makes only the newest Android's image of one architecture, so it takes the
-            # files of the newest Framework build run on develop whose job for those passed,
+            # files of the newest Framework build run on preview whose job for those passed,
             # while that run's other jobs are still building or after they failed. The name
             # is that of framework.yml's framework job, the one that keeps the artifact once
             # services.jar has joined the native files.
@@ -841,7 +843,7 @@ jobs:
             services_job="Build services.jar (ubuntu-24.04, $android)"
             echo "looking for $name from a passing \"$job\", with services.jar if a run has it"
             fallback=""
-            for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch develop \
+            for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch preview \
                            --limit 30 --json databaseId --jq '.[].databaseId'); do
               conclusion="$(gh api "repos/${{ github.repository }}/actions/runs/$run/jobs?per_page=100" \
                               --jq ".jobs[] | select(.name == \"$job\") | .conclusion")"
@@ -866,7 +868,7 @@ jobs:
               echo "run_id=$fallback" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "::error::No Framework build run on develop has a passing \"$job\" with $name. Run the Framework build workflow; with android set to $android and arch to $DEV_ARCH is enough."
+            echo "::error::No Framework build run on preview has a passing \"$job\" with $name. Run the Framework build workflow on preview; with android set to $android and arch to $DEV_ARCH is enough."
             exit 1
           fi
           wanted=()
@@ -877,7 +879,7 @@ jobs:
             done
           done
           echo "looking for ${wanted[*]}"
-          for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch develop \
+          for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch preview \
                          --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
             names="$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts?per_page=100" \
                        --jq '[.artifacts[] | select(.expired | not) | .name]')"
@@ -887,7 +889,7 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::No passing Framework build run on develop has ${wanted[*]}. Run the Framework build workflow, or release with framework off."
+          echo "::error::No passing Framework build run on preview has ${wanted[*]}. Run the Framework build workflow on preview, or release with framework off."
           exit 1
 
       # The Framework and Translator builds run only by hand, so one can be forgotten after
@@ -1062,6 +1064,7 @@ jobs:
       - name: Download the patched DocumentsUI
         env:
           GH_TOKEN: ${{ github.token }}
+          FRAMEWORK_BRANCH: preview
         run: |
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps system-screens
