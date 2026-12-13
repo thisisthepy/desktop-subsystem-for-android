@@ -238,6 +238,48 @@ pub fn controllers_reach_android() -> bool {
     )
 }
 
+/// The task window with the keyboard focus and the link to its window host, which the game
+/// controllers' changes go to for the window's key map ([`pads_changed`]).
+static FOCUSED_HOST: Mutex<Option<(i32, Arc<HostLink>)>> = Mutex::new(None);
+
+/// What the focused window's host was last told of the controllers.
+static PADS_TOLD: Mutex<Option<dsa_host_core::gamepads::PadChanges>> = Mutex::new(None);
+
+/// The controllers connected now, after one came, went or changed (the gamepad thread hears
+/// it from Windows): each change goes to the window with the keyboard focus, whose key map
+/// works the controls bound to the controller. Nothing goes while no task window has it.
+pub fn pads_changed(
+    pads: &[(
+        dsa_host_core::gamepads::GamepadInfo,
+        dsa_host_core::gamepads::GamepadState,
+        dsa_host_core::gamepads::GamepadDetails,
+    )],
+) {
+    let changed = PADS_TOLD
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .get_or_insert_with(Default::default)
+        .changed(pads);
+    let focused = FOCUSED_HOST
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some((task_id, link)) = focused else {
+        return;
+    };
+    for (pad, connected) in changed {
+        let raw = |value: f32| (value * 32767.0).round() as i32;
+        link.send(to_wire(&ToHost::Pad {
+            task_id,
+            pad_id: pad.pad_id,
+            connected,
+            buttons: pad.buttons,
+            left: (raw(pad.left.0), raw(pad.left.1)),
+            right: (raw(pad.right.0), raw(pad.right.1)),
+        }));
+    }
+}
+
 /// Who is told when whether the game controllers reach Android changes, and what it was told
 /// last.
 static CONTROLLERS_REACH: std::sync::Mutex<Option<(ReachListener, bool)>> =
@@ -1719,6 +1761,21 @@ impl Manager {
     /// any is changes.
     fn focus_changed(&mut self) {
         FOCUSED_WINDOWS.store(self.focused.len(), Ordering::Relaxed);
+        let focused_host = self
+            .last_focused
+            .filter(|task_id| self.focused.contains(task_id))
+            .and_then(|task_id| {
+                let host = self.hosts.host_of(task_id)?;
+                Some((task_id, Arc::clone(self.links.get(&host)?)))
+            });
+        let mut told = FOCUSED_HOST.lock().unwrap_or_else(|e| e.into_inner());
+        if told.as_ref().map(|(id, _)| *id) != focused_host.as_ref().map(|(id, _)| *id) {
+            // The window that takes the focus hears every controller at its next change; the
+            // one that lost it let go of what they held when it lost the keyboard focus.
+            *PADS_TOLD.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        }
+        *told = focused_host;
+        drop(told);
         let kept = self.focused.is_empty()
             && self
                 .last_focused
@@ -2085,6 +2142,7 @@ impl Manager {
                         | ToHost::ImeEditor { .. }
                         | ToHost::PointerCapture { .. }
                         | ToHost::Keys { .. }
+                        | ToHost::Pad { .. }
                         | ToHost::CaptionTone { .. }
                         | ToHost::CaptionMode { .. }
                         | ToHost::CaptionBack { .. }

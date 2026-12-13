@@ -644,15 +644,23 @@ unsafe extern "C-unwind" fn mouse_exited(this: &AnyObject, _: Sel, _event: *mut 
 }
 
 unsafe extern "C-unwind" fn scroll_wheel(this: &AnyObject, _: Sel, event: *mut AnyObject) {
-    // The editor over the game has the pointer; the game hears nothing of it.
-    if editing(this).is_some() {
-        return;
-    }
     let position = event_position(this, event);
     let dx: f64 = msg_send![event, scrollingDeltaX];
     let dy: f64 = msg_send![event, scrollingDeltaY];
     let precise: bool = msg_send![event, hasPreciseScrollingDeltas];
     let notches = scroll_notches((dx, dy), precise);
+    // The editor over the game has the pointer, and gives the wheel to the selected control;
+    // the game hears nothing of it.
+    if let Some(task_id) = editing(this) {
+        key_map::wheel(task_id, notches.1);
+        return;
+    }
+    // A control bound to the wheel takes it from the app.
+    if let Some(task_id) = task_of(this) {
+        if key_map::wheel(task_id, notches.1) {
+            return;
+        }
+    }
     if notches != (0.0, 0.0) {
         if locked(this) {
             raw(

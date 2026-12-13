@@ -689,6 +689,9 @@ fn handle(message: ToHost) {
                 report_held(reports.as_ref(), task_id, window);
             }
         }),
+        // The key map hears the controllers through this window host's own GameController
+        // observers, as they change, while its window is the key window.
+        ToHost::Pad { .. } => {}
         ToHost::Overlay {
             task_id,
             left,

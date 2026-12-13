@@ -4047,6 +4047,20 @@ pub struct Gamepads {
     #[prost(bool, tag = "2")]
     pub watched: bool,
 }
+/// One step of a macro: after `delay_ms` (0 to 10000) from the step before (or from the
+/// press, for the first), a key press and release of `key_code` (an Android key code), or, when
+/// it is 0, a tap at (x, y), fractions of the window's client area.
+#[derive(Clone, Copy, PartialEq, ::prost::Message)]
+pub struct MacroStep {
+    #[prost(uint32, tag = "1")]
+    pub key_code: u32,
+    #[prost(float, tag = "2")]
+    pub x: f32,
+    #[prost(float, tag = "3")]
+    pub y: f32,
+    #[prost(uint32, tag = "4")]
+    pub delay_ms: u32,
+}
 /// One control of a key map. Positions and sizes are fractions of the window's client area
 /// (0 to 1), so a control touches the same place whatever the window's size or its monitor's
 /// scale: x and dx of the width, y and dy of the height, the radius of the smaller side.
@@ -4054,13 +4068,15 @@ pub struct Gamepads {
 pub struct KeyControl {
     #[prost(enumeration = "KeyControlKind", tag = "1")]
     pub kind: i32,
-    /// The keys, as Android key codes (android.view.KeyEvent.KEYCODE_*): one for every kind but
-    /// JOYSTICK, which takes four in the order up, left, down, right. Empty when a mouse button
-    /// works the control.
+    /// The keys, as Android key codes (android.view.KeyEvent.KEYCODE_*): any of them works the
+    /// control (four at most), but for JOYSTICK, which takes four in the order up, left, down,
+    /// right. A mouse button may work the control beside them. When two controls name the same
+    /// key or button, the first of them takes it.
     #[prost(uint32, repeated, tag = "2")]
     pub key_codes: ::prost::alloc::vec::Vec<u32>,
     /// A mouse button in place of a key, for every kind but JOYSTICK: the bit of
-    /// PointerEvent.buttons (1 primary, 2 secondary, 4 middle, 8 back, 16 forward); 0 for none.
+    /// PointerEvent.buttons (1 primary, 2 secondary, 4 middle, 8 back, 16 forward), or 256 for
+    /// the wheel turned up and 512 for the wheel turned down, which tap; 0 for none.
     /// The primary (left) button works its control only while the map's mouse view is on, and
     /// is the app's click otherwise.
     #[prost(uint32, tag = "3")]
@@ -4085,6 +4101,25 @@ pub struct KeyControl {
     /// other kinds.
     #[prost(float, tag = "10")]
     pub sensitivity: f32,
+    /// Controller buttons that work the control too, as bits of GamepadState.buttons, one bit
+    /// each. A joystick and a mouse view take a stick instead.
+    #[prost(uint32, repeated, tag = "11")]
+    pub pad_buttons: ::prost::alloc::vec::Vec<u32>,
+    /// A joystick's or mouse view's controller stick: 0 none, 1 the left stick, 2 the right.
+    #[prost(uint32, tag = "12")]
+    pub pad_stick: u32,
+    /// A macro's steps, 64 at most.
+    #[prost(message, repeated, tag = "13")]
+    pub steps: ::prost::alloc::vec::Vec<MacroStep>,
+}
+/// A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
+/// current one.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct KeyProfile {
+    #[prost(string, tag = "1")]
+    pub name: ::prost::alloc::string::String,
+    #[prost(message, repeated, tag = "2")]
+    pub controls: ::prost::alloc::vec::Vec<KeyControl>,
 }
 /// The user's key map for one app: keys and mouse buttons that touch its windows.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4095,8 +4130,16 @@ pub struct KeyMap {
     /// the user plays.
     #[prost(bool, tag = "2")]
     pub on: bool,
+    /// The current profile's controls.
     #[prost(message, repeated, tag = "3")]
     pub controls: ::prost::alloc::vec::Vec<KeyControl>,
+    /// The current profile's name; empty for a map made before profiles, which reads as
+    /// "Default".
+    #[prost(string, tag = "4")]
+    pub profile: ::prost::alloc::string::String,
+    /// The app's other profiles, in the order the user made them.
+    #[prost(message, repeated, tag = "5")]
+    pub profiles: ::prost::alloc::vec::Vec<KeyProfile>,
 }
 /// Lists the caller's key maps. The service answers KeyMaps.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -6285,6 +6328,9 @@ pub enum KeyControlKind {
     /// press at the centre again. A shortcut turns it on and off; it takes no key or mouse
     /// button, and a map holds at most one.
     MouseView = 6,
+    /// The key plays `steps` in order, each after its delay: a key step sends the key to the app
+    /// as a key press and release, a touch step taps its point.
+    Macro = 7,
 }
 impl KeyControlKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -6300,6 +6346,7 @@ impl KeyControlKind {
             Self::Swipe => "KEY_CONTROL_KIND_SWIPE",
             Self::Repeat => "KEY_CONTROL_KIND_REPEAT",
             Self::MouseView => "KEY_CONTROL_KIND_MOUSE_VIEW",
+            Self::Macro => "KEY_CONTROL_KIND_MACRO",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6312,6 +6359,7 @@ impl KeyControlKind {
             "KEY_CONTROL_KIND_SWIPE" => Some(Self::Swipe),
             "KEY_CONTROL_KIND_REPEAT" => Some(Self::Repeat),
             "KEY_CONTROL_KIND_MOUSE_VIEW" => Some(Self::MouseView),
+            "KEY_CONTROL_KIND_MACRO" => Some(Self::Macro),
             _ => None,
         }
     }

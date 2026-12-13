@@ -296,6 +296,32 @@ pub struct PressWindowKeys {
     #[prost(uint64, tag = "4")]
     pub press_id: u64,
 }
+/// Window manager to window host: a controller's state changed while the task's window has the
+/// keyboard focus, so the app's key map can work the controls bound to the controller's buttons
+/// and sticks. Sent on each change the window manager hears from the controller, never on a
+/// timer; `connected` false says the controller went away, so whatever it held lets go. The
+/// same state still reaches Android as a gamepad.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct PadInput {
+    #[prost(int32, tag = "1")]
+    pub task_id: i32,
+    #[prost(uint32, tag = "2")]
+    pub pad_id: u32,
+    #[prost(bool, tag = "3")]
+    pub connected: bool,
+    /// GamepadState.buttons: one bit for each button held.
+    #[prost(uint32, tag = "4")]
+    pub buttons: u32,
+    /// The sticks, from -32768 (left, or up) to 32767 (right, or down).
+    #[prost(int32, tag = "5")]
+    pub left_x: i32,
+    #[prost(int32, tag = "6")]
+    pub left_y: i32,
+    #[prost(int32, tag = "7")]
+    pub right_x: i32,
+    #[prost(int32, tag = "8")]
+    pub right_y: i32,
+}
 /// Window host to window manager: how the task's window took the keys of PressWindowKeys
 /// `press_id`.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -746,7 +772,7 @@ pub struct SurfaceAnswer {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 30, 31, 32, 33, 34, 35, 36, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 30, 31, 32, 33, 34, 35, 36, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 70, 71, 72, 73, 74"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -834,6 +860,8 @@ pub mod envelope {
         PressWindowKeys(super::PressWindowKeys),
         #[prost(message, tag = "73")]
         WindowKeysAnswered(super::WindowKeysAnswered),
+        #[prost(message, tag = "74")]
+        PadInput(super::PadInput),
     }
 }
 /// The protocol version. CURRENT goes up when the meaning of existing messages changes.

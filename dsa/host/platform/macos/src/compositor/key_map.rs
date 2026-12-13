@@ -36,13 +36,13 @@ use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
 use dsa_host_core::input::InputEvent;
-use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, ShortcutStyle};
+use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::{self, Connect, KeyMapSaver, Log};
-use dsa_host_core::key_map_overlay::{paint, TextImage};
+use dsa_host_core::key_map_overlay::{paint_prims, TextImage};
 use dsa_host_core::key_map_windows::{
     EditorCommand, EditorMenu, EditorMenuEntry, Effects, KeyMapWindows, MouseState, TaskFrame,
 };
-use dsa_host_core::ui_text::key_map::key_map_text;
+use dsa_host_core::ui_text::key_map::{hud_text, key_map_text};
 use dsa_host_unix::socket::UnixLocalConnector;
 use dsa_transport::Connector;
 use objc2::msg_send;
@@ -70,7 +70,24 @@ struct Window {
     view: Retained<AnyObject>,
     /// The layer over the frame, while something shows on it.
     overlay: Option<Retained<AnyObject>>,
+    /// The title bar's key map cells while the app has a map: the accessory's controller, its
+    /// view, the layer they are drawn on, and the cells as laid out in its pixels.
+    cells: Option<TitleCells>,
 }
+
+/// The title bar's key map cells of one window.
+struct TitleCells {
+    controller: Retained<AnyObject>,
+    view: Retained<AnyObject>,
+    layer: Retained<AnyObject>,
+    /// The cells, in the view's pixels from its top left, and the display's scale.
+    laid_out: dsa_host_core::key_map_hud::KeyMapCells,
+    offset: i32,
+    scale: f64,
+}
+
+/// The height of the title bar's key map cells' band, in points.
+const CELLS_BAND: u32 = 28;
 
 /// The windows' maps on the main thread.
 struct State {
@@ -200,11 +217,26 @@ pub fn start(package: &str, host_api: PathBuf, events: Sender<InputEvent>) {
         eprintln!("dsa-app-window: key map: could not start watching the maps: {why}");
         return;
     }
-    let text = key_map_text(crate::ui_language::current());
+    let language = crate::ui_language::current();
+    let text = key_map_text(language);
+    // The controllers are heard in this window host too, on the main queue as
+    // GameController says they change: the key window's map works the controls bound to them.
+    // They reach Android through the window manager, as before.
+    let (signals, _) = dsa_host_core::gamepads::pad_signals();
+    let changes = std::sync::Mutex::new(dsa_host_core::gamepads::PadChanges::default());
+    crate::devices::gamepads::start(signals.with_listener(Arc::new(move |pads: &[_]| {
+        let changed = changes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .changed(pads);
+        for (pad_input, connected) in changed {
+            pad(pad_input, connected);
+        }
+    })));
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             package: package.to_string(),
-            host: KeyMapWindows::new(ShortcutStyle::Command, text),
+            host: KeyMapWindows::new(ShortcutStyle::Command, text).with_words(hud_text(language)),
             saver,
             events,
             windows: HashMap::new(),
@@ -260,6 +292,7 @@ pub fn window_opened(task_id: i32, view: &AnyObject) {
             Window {
                 view,
                 overlay: None,
+                cells: None,
             },
         );
         let package = state.package.clone();
@@ -435,6 +468,61 @@ pub fn mouse(task_id: i32, button: u32, down: bool, view_has_mouse: bool) -> boo
     .unwrap_or(false)
 }
 
+/// The wheel turned by `notches` (positive away from the user) over task `task_id`'s window:
+/// whether the map took it for a control bound to the wheel. In the editor, the wheel is
+/// given to the selected control.
+pub fn wheel(task_id: i32, notches: f32) -> bool {
+    if notches == 0.0 {
+        return false;
+    }
+    let button = if notches > 0.0 {
+        dsa_host_core::key_map::WHEEL_UP
+    } else {
+        dsa_host_core::key_map::WHEEL_DOWN
+    };
+    if editing(task_id) {
+        call(|host, _| host.editor_button(task_id, button));
+        return true;
+    }
+    mouse(task_id, button, true, false)
+}
+
+/// A game controller changed (`connected`) or went away: the map of the key window works
+/// the controls bound to it. Runs on the main thread.
+fn pad(input: PadInput, connected: bool) {
+    with_state(|state| {
+        // The window the user plays in: the key window, if it is one of the app's.
+        // SAFETY: AppKit's application and windows, on the main thread.
+        let key_window: *mut AnyObject = unsafe {
+            let Ok(app) = class(c"NSApplication") else {
+                return;
+            };
+            let app: *mut AnyObject = msg_send![app, sharedApplication];
+            if app.is_null() {
+                return;
+            }
+            msg_send![app, keyWindow]
+        };
+        if key_window.is_null() {
+            return;
+        }
+        let task_id = state.windows.iter().find_map(|(task_id, window)| {
+            // SAFETY: the view is a live object of this thread.
+            let shown_in: *mut AnyObject = unsafe { msg_send![&*window.view, window] };
+            (shown_in == key_window).then_some(*task_id)
+        });
+        let Some(task_id) = task_id else {
+            return;
+        };
+        let out = {
+            let State { host, windows, .. } = &mut *state;
+            let frame = |task_id: i32| frame_of(windows, task_id);
+            host.pad(task_id, input, connected, &frame, Instant::now())
+        };
+        state.apply(out);
+    });
+}
+
 /// What the pointer did on the editor over a window.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorPointer {
@@ -472,7 +560,26 @@ pub fn editor_pointer(
             // SAFETY: AppKit's cursors, on the main thread.
             unsafe { set_cursor(part) };
         }
-        EditorPointer::Down(0) => call(|host, frame| host.editor_press(task_id, point, frame).1),
+        EditorPointer::Down(0) => {
+            // The editor's panels take the press first; off them it is the controls'.
+            let (size, scale) = editor_space(view);
+            let clicked = with_state(|state| {
+                let out = {
+                    let State { host, windows, .. } = &mut *state;
+                    let frame = |task_id: i32| frame_of(windows, task_id);
+                    host.editor_click(task_id, point, size, scale, &frame, Instant::now())
+                };
+                let clicked = out.is_some();
+                if let Some(out) = out {
+                    state.apply(out);
+                }
+                clicked
+            })
+            .unwrap_or(false);
+            if !clicked {
+                call(|host, frame| host.editor_press(task_id, point, frame).1);
+            }
+        }
         EditorPointer::Up(0) => {
             with_state(|state| state.host.editor_release(task_id));
         }
@@ -484,6 +591,24 @@ pub fn editor_pointer(
         }
         EditorPointer::Up(_) => {}
     }
+}
+
+/// The editor's client size in pixels and the display's scale, over `view`.
+fn editor_space(view: &AnyObject) -> ((f32, f32), f32) {
+    let frame = view::task_frame(view);
+    // SAFETY: the view and its window are live objects of this thread.
+    let scale: f64 = unsafe {
+        let ns_window: *mut AnyObject = msg_send![view, window];
+        if ns_window.is_null() {
+            1.0
+        } else {
+            msg_send![ns_window, backingScaleFactor]
+        }
+    };
+    (
+        (frame.in_client.2.max(1.0), frame.in_client.3.max(1.0)),
+        scale as f32,
+    )
 }
 
 /// Shows the pointer's shape for the part of a control under it.
@@ -558,6 +683,78 @@ impl State {
         for task_id in out.redraw {
             self.redraw(task_id);
         }
+        for task_id in out.captions {
+            self.title_cells(task_id);
+        }
+    }
+
+    /// Shows the title bar's key map cells of task `task_id`'s window as they are now, adds
+    /// them to the title bar, or takes them away when its app has no map. They stand at the
+    /// right end of the title bar, as an accessory of the window's own.
+    fn title_cells(&mut self, task_id: i32) {
+        use dsa_host_core::compositor::caption::CaptionLayout;
+        use dsa_host_core::key_map_hud::{shifted, KeyMapCells};
+        let shown = self.host.caption(task_id);
+        let words = *self.host.words();
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
+        let Some(shown) = shown else {
+            if let Some(cells) = window.cells.take() {
+                // SAFETY: the controller is a live object of this thread.
+                unsafe {
+                    let _: () = msg_send![&*cells.controller, removeFromParentViewController];
+                }
+            }
+            return;
+        };
+        // SAFETY: the view, its window and the objects made here are live objects of this
+        // thread.
+        unsafe {
+            let ns_window: *mut AnyObject = msg_send![&*window.view, window];
+            if ns_window.is_null() {
+                return;
+            }
+            let scale: f64 = msg_send![ns_window, backingScaleFactor];
+            let dpi = (96.0 * scale).round() as u32;
+            // A band as wide as any, so the cells always have room: the accessory is as wide
+            // as they are.
+            let height = (f64::from(CELLS_BAND) * scale).round() as u32;
+            let layout = CaptionLayout::new(16_384, height, dpi, 0);
+            let laid_out = KeyMapCells::of(&layout, dpi, &shown.profile);
+            let Some((left, right)) = laid_out.cover(dpi) else {
+                return;
+            };
+            let size = ((right - left).max(1) as u32, height.max(1));
+            let prims = shifted(
+                laid_out.prims(&shown, &words, scale as f32),
+                (-left as f32, 0.0),
+            );
+            let pixels = paint_prims(&prims, size, &mut |words, px, bold, width| {
+                text_image(words, px, bold, width)
+            });
+            if window.cells.is_none() {
+                window.cells = new_title_cells(ns_window, size, scale);
+            }
+            let Some(cells) = window.cells.as_mut() else {
+                eprintln!("dsa-app-window: key map: cannot show the title bar's cells");
+                return;
+            };
+            cells.laid_out = laid_out;
+            cells.offset = left;
+            cells.scale = scale;
+            let points = CGSize {
+                width: f64::from(size.0) / scale,
+                height: f64::from(size.1) / scale,
+            };
+            let _: () = msg_send![&*cells.view, setFrameSize: points];
+            if let Err(why) = show_pixels(&cells.layer, &cells.view, &pixels, size, scale) {
+                eprintln!("dsa-app-window: key map: drawing the title bar's cells failed: {why}");
+            }
+            if let Err(why) = cells_accessible(cells, size.1, crate::ui_language::current()) {
+                eprintln!("dsa-app-window: key map: the title bar's cells have no names: {why}");
+            }
+        }
     }
 
     /// Asks the main queue to wake when the map next has something to do on any window, unless
@@ -606,17 +803,18 @@ impl State {
                 visible && !minimized
             }
         };
-        let scene = if shown {
+        let (size, scale) = editor_space(&window.view);
+        let hud = if shown {
             let windows = &self.windows;
             let frame = |task_id: i32| frame_of(windows, task_id);
-            self.host.scene(task_id, &frame, Instant::now())
+            self.host.hud(task_id, &frame, size, scale, Instant::now())
         } else {
             None
         };
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
         };
-        let Some(scene) = scene else {
+        let Some(hud) = hud else {
             if let Some(overlay) = window.overlay.take() {
                 // SAFETY: a layer of this thread.
                 unsafe { remove_layer(&overlay) };
@@ -636,7 +834,7 @@ impl State {
             } else {
                 msg_send![ns_window, backingScaleFactor]
             };
-            let pixels = paint(&scene, size, scale as f32, &mut |words, px, bold, width| {
+            let pixels = paint_prims(&hud.prims, size, &mut |words, px, bold, width| {
                 text_image(words, px, bold, width)
             });
             if window.overlay.is_none() {
@@ -651,6 +849,169 @@ impl State {
             }
         }
     }
+}
+
+/// The title bar accessory that holds the key map cells of `ns_window`, `size` pixels at
+/// `scale`, added to its title bar.
+unsafe fn new_title_cells(
+    ns_window: *mut AnyObject,
+    size: (u32, u32),
+    scale: f64,
+) -> Option<TitleCells> {
+    let view_class = cells_view_class().ok()?;
+    let view: Option<Retained<AnyObject>> = msg_send![view_class, new];
+    let view = view?;
+    let _: () = msg_send![&*view, setWantsLayer: true];
+    let points = CGSize {
+        width: f64::from(size.0) / scale,
+        height: f64::from(size.1) / scale,
+    };
+    let _: () = msg_send![&*view, setFrameSize: points];
+    let layer = new_overlay(&view)?;
+    let controller: Option<Retained<AnyObject>> =
+        msg_send![class(c"NSTitlebarAccessoryViewController").ok()?, new];
+    let controller = controller?;
+    let _: () = msg_send![&*controller, setView: &*view];
+    // `NSLayoutAttributeRight`: at the right end of the title bar.
+    let _: () = msg_send![&*controller, setLayoutAttribute: 2isize];
+    let _: () = msg_send![ns_window, addTitlebarAccessoryViewController: &*controller];
+    Some(TitleCells {
+        controller,
+        view,
+        layer,
+        laid_out: Default::default(),
+        offset: 0,
+        scale,
+    })
+}
+
+/// A press on the title bar's key map cells: the cell under the release acts.
+unsafe extern "C-unwind" fn cells_mouse_up(this: &AnyObject, _: Sel, event: *mut AnyObject) {
+    let in_window: CGPoint = msg_send![event, locationInWindow];
+    let point: CGPoint =
+        msg_send![this, convertPoint: in_window, fromView: std::ptr::null_mut::<AnyObject>()];
+    let bounds: CGRect = msg_send![this, bounds];
+    let this = this as *const AnyObject;
+    let clicked = with_state(|state| {
+        state.windows.iter().find_map(|(task_id, window)| {
+            let cells = window.cells.as_ref()?;
+            if !std::ptr::eq(Retained::as_ptr(&cells.view), this) {
+                return None;
+            }
+            // The view's y grows upwards; the cells' downwards from its top.
+            let x = point.x * cells.scale + f64::from(cells.offset);
+            let y = (bounds.size.height - point.y) * cells.scale;
+            Some((*task_id, cells.laid_out.at(x, y)?))
+        })
+    })
+    .flatten();
+    if let Some((task_id, cell)) = clicked {
+        call(|host, frame| host.caption_click(task_id, cell, frame, Instant::now()));
+    }
+}
+
+/// Gives VoiceOver the title bar's key map cells `cells` (drawn `height` pixels high) as
+/// buttons, named in `language` as the title bar's other buttons are, that a press works as a
+/// click does. They are made again with every drawing, so they move and are renamed with it.
+unsafe fn cells_accessible(
+    cells: &TitleCells,
+    height: u32,
+    language: dsa_host_core::ui_language::UiLanguage,
+) -> Result<(), String> {
+    use dsa_host_core::compositor::caption::CaptionKind;
+    use dsa_host_core::ui_text::caption::caption_name;
+    let element_class = cell_element_class()?;
+    let array: Allocated<AnyObject> = msg_send![class(c"NSMutableArray")?, alloc];
+    let array: Option<Retained<AnyObject>> = msg_send![array, init];
+    let array = array.ok_or("no array for the cells")?;
+    for (cell, (x, y, width, cell_height)) in &cells.laid_out.cells {
+        let element: Option<Retained<AnyObject>> = msg_send![element_class, new];
+        let element = element.ok_or("no accessibility element for a cell")?;
+        let kind = CaptionKind::of_key_map(*cell);
+        let label = ns_string(caption_name(kind, false, language));
+        // The view's y grows upwards; the cells' downwards from its top.
+        let frame = CGRect {
+            origin: CGPoint {
+                x: f64::from(x - cells.offset) / cells.scale,
+                y: f64::from(height as i32 - y - *cell_height as i32) / cells.scale,
+            },
+            size: CGSize {
+                width: f64::from(*width) / cells.scale,
+                height: f64::from(*cell_height) / cells.scale,
+            },
+        };
+        let _: () = msg_send![&*element, setAccessibilityRole: &*ns_string("AXButton")];
+        let _: () = msg_send![&*element, setAccessibilityLabel: &*label];
+        let _: () = msg_send![
+            &*element,
+            setAccessibilityIdentifier: &*ns_string(&format!("KeyMap{}", cell.index()))
+        ];
+        let _: () = msg_send![&*element, setAccessibilityParent: &*cells.view];
+        let _: () = msg_send![&*element, setAccessibilityFrameInParentSpace: frame];
+        let _: () = msg_send![&*array, addObject: &*element];
+    }
+    let _: () = msg_send![&*cells.view, setAccessibilityChildren: &*array];
+    Ok(())
+}
+
+/// VoiceOver pressed a key map cell of the title bar: it acts as a click on it does.
+unsafe extern "C-unwind" fn cell_press(this: &AnyObject, _: Sel) -> Bool {
+    use dsa_host_core::key_map_hud::KeyMapCell;
+    let identifier: *mut AnyObject = msg_send![this, accessibilityIdentifier];
+    let parent: *mut AnyObject = msg_send![this, accessibilityParent];
+    let Some(cell) = crate::objc::string_of(identifier)
+        .strip_prefix("KeyMap")
+        .and_then(|index| index.parse().ok())
+        .and_then(KeyMapCell::from_index)
+    else {
+        return Bool::NO;
+    };
+    let task = with_state(|state| {
+        state.windows.iter().find_map(|(task_id, window)| {
+            let cells = window.cells.as_ref()?;
+            std::ptr::eq(Retained::as_ptr(&cells.view), parent).then_some(*task_id)
+        })
+    })
+    .flatten();
+    let Some(task_id) = task else {
+        return Bool::NO;
+    };
+    call(|host, frame| host.caption_click(task_id, cell, frame, Instant::now()));
+    Bool::YES
+}
+
+/// The accessibility element of one key map cell, which VoiceOver can press.
+fn cell_element_class() -> Result<&'static AnyClass, String> {
+    static CLASS: OnceLock<Result<&'static AnyClass, String>> = OnceLock::new();
+    CLASS
+        .get_or_init(|| unsafe {
+            let superclass = class(c"NSAccessibilityElement")?;
+            let mut builder = ClassBuilder::new(c"DSAKeyMapTitleCell", superclass)
+                .ok_or("the key map title cell's class is already defined")?;
+            builder.add_method(
+                sel!(accessibilityPerformPress),
+                cell_press as unsafe extern "C-unwind" fn(_, _) -> _,
+            );
+            Ok(builder.register())
+        })
+        .clone()
+}
+
+/// The view the title bar's key map cells are drawn in, which hears their clicks.
+fn cells_view_class() -> Result<&'static AnyClass, String> {
+    static CLASS: OnceLock<Result<&'static AnyClass, String>> = OnceLock::new();
+    CLASS
+        .get_or_init(|| unsafe {
+            let superclass = class(c"NSView")?;
+            let mut builder = ClassBuilder::new(c"DSAKeyMapTitleCells", superclass)
+                .ok_or("the key map title cells' class is already defined")?;
+            builder.add_method(
+                sel!(mouseUp:),
+                cells_mouse_up as unsafe extern "C-unwind" fn(_, _, _),
+            );
+            Ok(builder.register())
+        })
+        .clone()
 }
 
 /// A layer over the task's frame in `view`.
@@ -732,11 +1093,11 @@ fn text_image(words: &str, px: f32, bold: bool, max_width: u32) -> Option<TextIm
     // SAFETY: Foundation, AppKit and Core Text calls on objects made and released here.
     unsafe {
         let fonts = class(c"NSFont").ok()?;
-        let font: *mut AnyObject = if bold {
-            msg_send![fonts, boldSystemFontOfSize: f64::from(px)]
-        } else {
-            msg_send![fonts, systemFontOfSize: f64::from(px)]
-        };
+        // The HUD's labels are in the system's monospaced face (`NSFontWeightBold` and
+        // `NSFontWeightRegular`).
+        let weight: f64 = if bold { 0.4 } else { 0.0 };
+        let font: *mut AnyObject =
+            msg_send![fonts, monospacedSystemFontOfSize: f64::from(px), weight: weight];
         if font.is_null() {
             return None;
         }

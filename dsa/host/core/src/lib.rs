@@ -176,6 +176,7 @@ pub mod input_trace;
 pub mod install_policy;
 pub mod key_map;
 pub mod key_map_follow;
+pub mod key_map_hud;
 pub mod key_map_overlay;
 pub mod key_map_windows;
 pub mod keymint_root;

@@ -1059,6 +1059,7 @@ fn fr44_key_maps_are_kept_by_the_service_and_a_bad_one_is_refused() {
             keys: vec![dsa_host_core::keys::keycode::SPACE],
             ..KeyControl::new(ControlKind::Tap, 0.75, 0.5)
         }],
+        ..KeyMap::default()
     };
     assert_eq!(client.set_key_map(&map).unwrap(), vec![map.clone()]);
     let mut again = HostApiClient::connect(&mut connector, "settings", WAIT).unwrap();
@@ -1087,6 +1088,7 @@ fn fr44_a_control_without_a_key_is_refused_and_one_kept_before_is_left_out() {
         package_name: "com.example.game".into(),
         on: true,
         controls: vec![space.clone(), keyless],
+        ..KeyMap::default()
     };
     // A map kept before such controls were refused, with a control whose mark shows "?".
     let store = Arc::new(MemorySettings::default());
@@ -1136,6 +1138,7 @@ fn fr44_a_window_that_watches_the_key_maps_hears_each_change_at_once() {
             keys: vec![dsa_host_core::keys::keycode::SPACE],
             ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
         }],
+        ..KeyMap::default()
     };
     let mut settings = HostApiClient::connect(&mut connector, "settings", WAIT).unwrap();
     settings.set_key_map(&map).unwrap();
@@ -1194,6 +1197,7 @@ fn fr44_a_window_that_watches_the_key_maps_as_one_changes_hears_the_change() {
             keys: vec![dsa_host_core::keys::keycode::SPACE],
             ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
         }],
+        ..KeyMap::default()
     };
     let mut settings = HostApiClient::connect(&mut connector, "settings", WAIT).unwrap();
     // The user changes a map while the service sets up the window's watch.
@@ -1241,6 +1245,7 @@ fn fr44_a_window_that_does_not_read_holds_up_no_other_user_and_no_change() {
             keys: vec![dsa_host_core::keys::keycode::SPACE],
             ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
         }],
+        ..KeyMap::default()
     };
 
     // A window of Alice's watches her key maps and reads nothing more. Her change is kept all
@@ -1541,6 +1546,7 @@ fn fr44_nfr3_a_window_that_cannot_reach_the_service_watches_the_maps_again_only_
             keys: vec![dsa_host_core::keys::keycode::SPACE],
             ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
         }],
+        ..KeyMap::default()
     };
     saver.save(map.clone());
     wait_until(&away.tried, || away.tries.load(Ordering::SeqCst) >= 2);

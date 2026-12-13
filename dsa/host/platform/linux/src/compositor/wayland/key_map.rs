@@ -24,14 +24,14 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use dsa_host_core::input::InputEvent;
-use dsa_host_core::key_map::{KeyMap, MapEnd, Modifiers, ShortcutStyle};
+use dsa_host_core::key_map::{KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::KeyMapSaver;
-use dsa_host_core::key_map_overlay::{paint, TextImage};
+use dsa_host_core::key_map_overlay::{paint_prims, TextImage};
 use dsa_host_core::key_map_windows::{
     EditorCommand, EditorMenu, Effects, KeyMapWindows, MouseState, TaskFrame,
 };
 use dsa_host_core::ui_language::UiLanguage;
-use dsa_host_core::ui_text::key_map::key_map_text;
+use dsa_host_core::ui_text::key_map::{hud_text, key_map_text};
 use wayland_client::delegate_noop;
 use wayland_client::protocol::wl_region::WlRegion;
 use wayland_client::protocol::wl_shm::Format;
@@ -74,7 +74,8 @@ pub struct KeyMaps {
 impl KeyMaps {
     pub fn new(language: UiLanguage) -> KeyMaps {
         KeyMaps {
-            host: KeyMapWindows::new(ShortcutStyle::Control, key_map_text(language)),
+            host: KeyMapWindows::new(ShortcutStyle::Control, key_map_text(language))
+                .with_words(hud_text(language)),
             overlays: HashMap::new(),
             saver: None,
             pointer_on: None,
@@ -131,6 +132,30 @@ impl State {
         for task_id in out.redraw {
             self.key_map_redraw(task_id);
         }
+        // The title bars whose key map cells changed are drawn again.
+        for task_id in out.captions {
+            let shown = self.key_maps.host.caption(task_id);
+            let words = *self.key_maps.host.words();
+            if let Some(window) = self.windows.get_mut(&task_id) {
+                window.key_map_caption = shown.map(|shown| (shown, words));
+                self.redraw(task_id);
+            }
+        }
+    }
+
+    /// The title bar's key map cell `cell` of task `task_id`'s window was clicked.
+    pub(crate) fn key_map_caption_click(
+        &mut self,
+        task_id: i32,
+        cell: dsa_host_core::key_map_hud::KeyMapCell,
+    ) {
+        let windows = &self.windows;
+        let frame = |task_id: i32| frame_of(windows, task_id);
+        let out = self
+            .key_maps
+            .host
+            .caption_click(task_id, cell, &frame, Instant::now());
+        self.key_map_apply(out);
     }
 
     /// The mouse moved by (`dx`, `dy`) of its own counts while task `task_id`'s window holds
@@ -149,6 +174,52 @@ impl State {
         let frame = |task_id: i32| frame_of(windows, task_id);
         let out = self.key_maps.host.view_lost(task_id, &frame);
         self.key_map_apply(out);
+    }
+
+    /// A game controller changed (`connected`) or went away: the map of the window with the
+    /// keyboard focus works the controls bound to it.
+    pub fn key_map_pad(&mut self, pad: PadInput, connected: bool) {
+        let Some(task_id) = self.seat_state.keyboard_focus else {
+            return;
+        };
+        let windows = &self.windows;
+        let frame = |task_id: i32| frame_of(windows, task_id);
+        let out = self
+            .key_maps
+            .host
+            .pad(task_id, pad, connected, &frame, Instant::now());
+        self.key_map_apply(out);
+    }
+
+    /// The wheel turned by `notches` (positive away from the user) over task `task_id`'s
+    /// window: whether the map took it for a control bound to the wheel. In the editor, the wheel is given to
+    /// the selected control.
+    pub(crate) fn key_map_wheel(&mut self, task_id: i32, notches: f32) -> bool {
+        if notches == 0.0 {
+            return false;
+        }
+        let button = if notches > 0.0 {
+            dsa_host_core::key_map::WHEEL_UP
+        } else {
+            dsa_host_core::key_map::WHEEL_DOWN
+        };
+        if self.key_maps.host.editing(task_id) {
+            let out = self.key_maps.host.editor_button(task_id, button);
+            self.key_map_apply(out);
+            return true;
+        }
+        let windows = &self.windows;
+        let frame = |task_id: i32| frame_of(windows, task_id);
+        let mouse = MouseState {
+            view_has_mouse: self.view_has_mouse(task_id),
+            ..MouseState::default()
+        };
+        let (taken, out) =
+            self.key_maps
+                .host
+                .mouse(task_id, button, true, mouse, &frame, Instant::now());
+        self.key_map_apply(out);
+        taken
     }
 
     /// The service's maps, every one the user has.
@@ -348,14 +419,22 @@ impl State {
     pub(crate) fn key_map_redraw(&mut self, task_id: i32) {
         let windows = &self.windows;
         let frame = |task_id: i32| frame_of(windows, task_id);
-        let scene = match windows.get(&task_id) {
+        let shown = windows
+            .get(&task_id)
             // A window in picture-in-picture shows only the app.
-            Some(window) if window.pip.is_none() => {
-                self.key_maps.host.scene(task_id, &frame, Instant::now())
-            }
-            _ => None,
-        };
-        let Some(scene) = scene else {
+            .filter(|window| window.pip.is_none())
+            .map(|window| (window.model.shown, window.model.scale.max(1)));
+        let hud = shown.and_then(|((width, height), scale)| {
+            self.key_maps.host.hud(
+                task_id,
+                &frame,
+                (width.max(1) as f32, height.max(1) as f32),
+                scale as f32,
+                Instant::now(),
+            )
+        });
+        let editing = self.key_maps.host.editing(task_id);
+        let Some(hud) = hud else {
             if let Some(overlay) = self.key_maps.overlays.remove(&task_id) {
                 overlay.destroy();
             }
@@ -371,8 +450,8 @@ impl State {
         let scale = window.model.scale.max(1);
         let parent = window.surface.clone();
         let text = self.text.as_ref();
-        let pixels = paint(&scene, size, scale as f32, &mut |words, px, bold, width| {
-            let coverage = text?.paragraph(words, f64::from(px), width, bold)?;
+        let pixels = paint_prims(&hud.prims, size, &mut |words, px, bold, width| {
+            let coverage = text?.mono_paragraph(words, f64::from(px), width, bold)?;
             Some(TextImage {
                 width: coverage.width,
                 height: coverage.height,
@@ -402,8 +481,8 @@ impl State {
         let Some(overlay) = self.key_maps.overlays.get_mut(&task_id) else {
             return;
         };
-        if overlay.editing != scene.editing || overlay.drawn_for.0 == (0, 0) {
-            if scene.editing {
+        if overlay.editing != editing || overlay.drawn_for.0 == (0, 0) {
+            if editing {
                 overlay.surface.set_input_region(None);
             } else {
                 // The pointer goes through to the game.
@@ -411,7 +490,7 @@ impl State {
                 overlay.surface.set_input_region(Some(&region));
                 region.destroy();
             }
-            overlay.editing = scene.editing;
+            overlay.editing = editing;
         }
         let reuse = overlay
             .buffer
@@ -503,8 +582,33 @@ impl State {
         let point = (point.0 as f32, point.1 as f32);
         let windows = &self.windows;
         let frame = |task_id: i32| frame_of(windows, task_id);
+        let client = self.windows.get(&task_id).map(|window| {
+            (
+                (
+                    window.model.shown.0.max(1) as f32,
+                    window.model.shown.1.max(1) as f32,
+                ),
+                window.model.scale.max(1) as f32,
+            )
+        });
         match (code, down) {
             (evdev_button::LEFT, true) => {
+                // The editor's panels take the press first; off them it is the controls'.
+                if let Some((size, scale)) = client {
+                    if let Some(out) = self.key_maps.host.editor_click(
+                        task_id,
+                        point,
+                        size,
+                        scale,
+                        &frame,
+                        Instant::now(),
+                    ) {
+                        self.key_map_apply(out);
+                        return;
+                    }
+                }
+                let windows = &self.windows;
+                let frame = |task_id: i32| frame_of(windows, task_id);
                 let (_, out) = self.key_maps.host.editor_press(task_id, point, &frame);
                 self.key_map_apply(out);
             }

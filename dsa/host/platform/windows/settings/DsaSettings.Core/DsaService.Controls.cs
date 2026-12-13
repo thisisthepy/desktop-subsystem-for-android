@@ -23,8 +23,10 @@ public sealed record GamepadList(bool Watched, IReadOnlyList<Gamepad> Controller
 /// works it only while the mouse view is on; 0 for a key).</summary>
 public sealed record KeyMapControl(string Kind, string Label, double Sensitivity = 0, ulong MouseButton = 0);
 
-/// <summary>One app's keyboard to touch map.</summary>
-public sealed record KeyMapEntry(string Package, string Label, byte[] IconPng, bool On, IReadOnlyList<KeyMapControl> Controls);
+/// <summary>One app's keyboard to touch map: its current profile's controls, the current
+/// profile's name, and every profile's name, the current one first.</summary>
+public sealed record KeyMapEntry(string Package, string Label, byte[] IconPng, bool On, IReadOnlyList<KeyMapControl> Controls,
+    string Profile = "", IReadOnlyList<string>? Profiles = null);
 
 /// <summary>What an import gave: every map then, and how many of the file's controls were left
 /// out because they had no key or mouse button and would do nothing.</summary>
@@ -99,6 +101,12 @@ public sealed partial class DsaService
                 .Select(c => new KeyMapControl(String(c, "kind"), String(c, "label"),
                     c.TryGetProperty("sensitivity", out var s) && s.ValueKind == JsonValueKind.Number ? s.GetDouble() : 0,
                     Number(c, "mouse_button")))
+                .ToList(),
+            String(m, "profile"),
+            Items(m, "profiles")
+                .Where(p => p.ValueKind == JsonValueKind.Object)
+                .Select(p => String(p, "name"))
+                .Where(name => name.Length > 0)
                 .ToList()))
         .Where(m => m.Package.Length > 0)
         .ToList();
@@ -115,8 +123,40 @@ public sealed partial class DsaService
     public async Task<IReadOnlyList<KeyMapEntry>> DeleteKeyMapAsync(string package) =>
         ReadKeyMaps(await RunJsonAsync("keymap", "delete", package).ConfigureAwait(true));
 
-    /// <summary>Writes an app's key map to <paramref name="file"/>.</summary>
-    public Task ExportKeyMapAsync(string package, string file) => RunJsonAsync("keymap", "export", package, file);
+    /// <summary>Writes one profile of an app's key map to <paramref name="file"/>: the current
+    /// one, or <paramref name="profile"/>.</summary>
+    public Task ExportKeyMapAsync(string package, string file, string? profile = null) =>
+        profile is null
+            ? RunJsonAsync("keymap", "export", package, file)
+            : RunJsonAsync("keymap", "export", package, file, profile);
+
+    /// <summary>The presets a new profile starts from, by name.</summary>
+    public async Task<IReadOnlyList<string>> KeyMapPresetsAsync()
+    {
+        var json = await RunJsonAsync("keymap", "presets").ConfigureAwait(true);
+        return Items(json, "presets")
+            .Where(p => p.ValueKind == JsonValueKind.Object)
+            .Select(p => String(p, "name"))
+            .Where(name => name.Length > 0)
+            .ToList();
+    }
+
+    /// <summary>Makes an app's profile <paramref name="name"/> current.</summary>
+    public async Task<IReadOnlyList<KeyMapEntry>> UseKeyMapProfileAsync(string package, string name) =>
+        ReadKeyMaps(await RunJsonAsync("keymap", "profile", package, "use", name).ConfigureAwait(true));
+
+    /// <summary>Adds a profile made from <paramref name="preset"/> (shooter, moba, action-rpg or
+    /// empty) and makes it current.</summary>
+    public async Task<IReadOnlyList<KeyMapEntry>> NewKeyMapProfileAsync(string package, string name, string preset) =>
+        ReadKeyMaps(await RunJsonAsync("keymap", "profile", package, "new", name, preset).ConfigureAwait(true));
+
+    /// <summary>Renames an app's profile.</summary>
+    public async Task<IReadOnlyList<KeyMapEntry>> RenameKeyMapProfileAsync(string package, string name, string newName) =>
+        ReadKeyMaps(await RunJsonAsync("keymap", "profile", package, "rename", name, newName).ConfigureAwait(true));
+
+    /// <summary>Removes an app's profile; removing the current one makes the next current.</summary>
+    public async Task<IReadOnlyList<KeyMapEntry>> DeleteKeyMapProfileAsync(string package, string name) =>
+        ReadKeyMaps(await RunJsonAsync("keymap", "profile", package, "delete", name).ConfigureAwait(true));
 
     /// <summary>Reads a key map from <paramref name="file"/> for the app it names, and returns every
     /// map then, with how many controls it left out.</summary>

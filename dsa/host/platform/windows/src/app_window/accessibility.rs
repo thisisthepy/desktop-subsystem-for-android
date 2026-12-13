@@ -138,6 +138,11 @@ impl CaptionKindUia for CaptionKind {
             // "BACK", "MENU", "MINI", "MAXI" and "CLOS" in ASCII.
             CaptionKind::Back => 0x4241_434b,
             CaptionKind::SystemMenu => 0x4d45_4e55,
+            // "KMSW", "KMHI", "KMED" and "KMPR": the key map's cells.
+            CaptionKind::KeyMapSwitch => 0x4b4d_5357,
+            CaptionKind::KeyMapHints => 0x4b4d_4849,
+            CaptionKind::KeyMapEdit => 0x4b4d_4544,
+            CaptionKind::KeyMapProfile => 0x4b4d_5052,
             CaptionKind::Minimize => 0x4d49_4e49,
             CaptionKind::Maximize => 0x4d41_5849,
             CaptionKind::Close => 0x434c_4f53,
@@ -150,6 +155,10 @@ impl CaptionKindUia for CaptionKind {
         match self {
             CaptionKind::Back => "Back",
             CaptionKind::SystemMenu => "SystemMenu",
+            CaptionKind::KeyMapSwitch => "KeyMapSwitch",
+            CaptionKind::KeyMapHints => "KeyMapHints",
+            CaptionKind::KeyMapEdit => "KeyMapEdit",
+            CaptionKind::KeyMapProfile => "KeyMapProfile",
             CaptionKind::Minimize => "Minimize",
             CaptionKind::Maximize => "Maximize",
             CaptionKind::Close => "Close",
@@ -178,7 +187,12 @@ fn caption_command(kind: CaptionKind, cells: &CaptionCells) -> Option<(u32, isiz
         return None;
     }
     match kind {
-        CaptionKind::Back => None,
+        // The key map's cells act on the window's own key map, not through the system menu.
+        CaptionKind::Back
+        | CaptionKind::KeyMapSwitch
+        | CaptionKind::KeyMapHints
+        | CaptionKind::KeyMapEdit
+        | CaptionKind::KeyMapProfile => None,
         // Alt+Space: the window menu, under the icon's cell, on its first item.
         CaptionKind::SystemMenu => Some((SC_KEYMENU, isize::from(b' '))),
         CaptionKind::Minimize => Some((SC_MINIMIZE, 0)),
@@ -312,6 +326,10 @@ const MAX_PROPERTY_EVENTS: usize = 64;
 
 /// The window message that tells a task window to raise the events of the changes that came.
 pub const WM_APP_ACCESSIBILITY: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 3;
+
+/// The window message that presses a key map cell of a task window's title bar on its own
+/// thread: the cell's index in `KeyMapCell::ALL` in `wparam`.
+pub const WM_APP_KEY_MAP_CELL: u32 = windows_sys::Win32::UI::WindowsAndMessaging::WM_APP + 0x30;
 
 impl State {
     /// What node bounds and points are converted with, for a client area of `client`. A
@@ -524,10 +542,28 @@ impl Shared {
         if kind == CaptionKind::Back {
             return self.go_back();
         }
+        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_SYSCOMMAND};
+        if let Some(cell) = kind.key_map_cell() {
+            // The key map lives on the window's thread: the window presses the cell there, as
+            // a click on it does.
+            // SAFETY: posting to the window; a stale handle only fails.
+            let posted = unsafe {
+                PostMessageW(
+                    self.hwnd as windows_sys::Win32::Foundation::HWND,
+                    WM_APP_KEY_MAP_CELL,
+                    cell.index(),
+                    0,
+                )
+            };
+            return if posted == 0 {
+                Err(not_available())
+            } else {
+                Ok(())
+            };
+        }
         let Some((command, lparam)) = caption_command(kind, &cells) else {
             return Err(not_enabled());
         };
-        use windows_sys::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_SYSCOMMAND};
         // Posted, as a click on the button posts it: UI Automation calls from a thread of its
         // own, and the window carries the command out on its thread once the call returned
         // (the window menu runs a loop of its own until it closes).
@@ -2654,6 +2690,44 @@ mod tests {
         let text = text_of(&name).expect("a name");
         free_variant(name);
         text
+    }
+
+    #[test]
+    fn fr44_the_key_map_cells_are_invokable_buttons_named_in_the_ui_language() {
+        use dsa_host_core::key_map_hud::KeyMapCells;
+        use dsa_host_core::ui_text::key_map::hud_text;
+        let layout = CaptionLayout::new(1200, 32, 96, 4);
+        let map = KeyMapCells::of(&layout, 96, "Default");
+        let cells = CaptionCells::of(&layout, false, false, true, false).with_key_map(&map);
+        let kinds = [
+            CaptionKind::KeyMapSwitch,
+            CaptionKind::KeyMapHints,
+            CaptionKind::KeyMapEdit,
+            CaptionKind::KeyMapProfile,
+        ];
+        for language in [EN, KO] {
+            let words = hud_text(language);
+            let names = [
+                words.switch_name,
+                words.hints_name,
+                words.edit_name,
+                words.profile_name,
+            ];
+            for (kind, name) in kinds.into_iter().zip(names) {
+                assert_eq!(name_of(kind, &cells, language), name);
+            }
+        }
+        for kind in kinds {
+            assert!(cells.kinds().contains(&kind));
+            assert!(kind.key_map_cell().is_some());
+            // Pressed through the window's key map, never as a system command.
+            assert_eq!(caption_command(kind, &cells), None);
+            let invoke = caption_property(kind, &cells, UIA_IsInvokePatternAvailablePropertyId, EN);
+            assert_eq!(truth_of(&invoke), Some(true));
+            free_variant(invoke);
+        }
+        let ids: HashSet<&str> = CaptionKind::ALL.map(|kind| kind.automation_id()).into();
+        assert_eq!(ids.len(), CaptionKind::ALL.len());
     }
 
     #[test]

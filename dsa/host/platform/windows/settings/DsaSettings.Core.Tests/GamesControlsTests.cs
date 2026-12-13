@@ -244,4 +244,16 @@ public class GamesControlsTests
         Assert.True(vm.HasError);
         Assert.Single(vm.KeyMaps);
     }
+
+    [Fact]
+    public void Fr44_the_key_map_list_reads_the_profiles()
+    {
+        using var doc = System.Text.Json.JsonDocument.Parse(
+            "{\"maps\":[{\"package\":\"com.example.game\",\"on\":true,\"controls\":[]," +
+            "\"profile\":\"Sniper\",\"profiles\":[{\"name\":\"Sniper\",\"current\":true,\"controls\":[]}," +
+            "{\"name\":\"Default\",\"current\":false,\"controls\":[]}]}]}");
+        var maps = DsaService.ReadKeyMaps(doc.RootElement);
+        Assert.Equal("Sniper", maps[0].Profile);
+        Assert.Equal(new[] { "Sniper", "Default" }, maps[0].Profiles);
+    }
 }

@@ -10,7 +10,7 @@
 //! as at 100%. Pango falls back to other fonts for characters the font lacks, Hangul among
 //! them.
 
-use std::ffi::{c_char, c_int, c_void, CString};
+use std::ffi::{c_char, c_int, c_void, CStr, CString};
 
 use libloading::Library;
 
@@ -164,6 +164,7 @@ impl Text {
         max_width: Option<u32>,
         wrap: bool,
         bold: bool,
+        face: &CStr,
     ) -> *mut Layout {
         let api = &self.api;
         let layout = (api.create_layout)(cr);
@@ -172,12 +173,12 @@ impl Text {
         }
         let bold_family = bold
             .then(|| {
-                let mut family = self.family.as_bytes().to_vec();
+                let mut family = face.to_bytes().to_vec();
                 family.extend_from_slice(b" Bold");
                 CString::new(family).ok()
             })
             .flatten();
-        let family = bold_family.as_deref().unwrap_or(&self.family);
+        let family = bold_family.as_deref().unwrap_or(face);
         let font = (api.font_description_from_string)(family.as_ptr());
         if !font.is_null() {
             (api.font_description_set_absolute_size)(font, px * PANGO_SCALE);
@@ -202,13 +203,18 @@ impl Text {
     /// cannot draw.
     pub fn line(&self, text: &str, px: f64, max_width: Option<u32>) -> Option<Coverage> {
         let text: String = text.chars().filter(|c| *c != '\n' && *c != '\r').collect();
-        self.render(&text, px, max_width, false, false)
+        self.render(&text, px, max_width, false, false, &self.family)
     }
 
     /// `text` at `px` pixels, bold or not, wrapped onto as many lines as it takes to be at
     /// most `width` pixels wide, as coverage: the key map's labels and banners over a game.
     pub fn paragraph(&self, text: &str, px: f64, width: u32, bold: bool) -> Option<Coverage> {
-        self.render(text, px, Some(width), true, bold)
+        self.render(text, px, Some(width), true, bold, &self.family)
+    }
+
+    /// The same in the desktop's monospace face, for the key map's HUD.
+    pub fn mono_paragraph(&self, text: &str, px: f64, width: u32, bold: bool) -> Option<Coverage> {
+        self.render(text, px, Some(width), true, bold, c"Monospace")
     }
 
     fn render(
@@ -218,6 +224,7 @@ impl Text {
         max_width: Option<u32>,
         wrap: bool,
         bold: bool,
+        face: &CStr,
     ) -> Option<Coverage> {
         if text.is_empty() || max_width == Some(0) {
             return None;
@@ -233,7 +240,7 @@ impl Text {
                 return None;
             }
             let cr = (api.create)(scratch);
-            let layout = self.layout(cr, text, px, max_width, wrap, bold);
+            let layout = self.layout(cr, text, px, max_width, wrap, bold, face);
             if !layout.is_null() {
                 (api.layout_get_pixel_size)(layout, &mut width, &mut height);
                 (api.object_unref)(layout);
@@ -258,7 +265,7 @@ impl Text {
                 return None;
             }
             let cr = (api.create)(surface);
-            let layout = self.layout(cr, text, px, max_width, wrap, bold);
+            let layout = self.layout(cr, text, px, max_width, wrap, bold, face);
             if !layout.is_null() {
                 (api.set_source_rgba)(cr, 0.0, 0.0, 0.0, 1.0);
                 (api.move_to)(cr, 0.0, 0.0);

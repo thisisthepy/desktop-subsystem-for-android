@@ -213,6 +213,10 @@ pub fn caption_name(kind: CaptionKind, maximized: bool, language: UiLanguage) ->
     match kind {
         CaptionKind::Back => back,
         CaptionKind::SystemMenu => system_menu,
+        CaptionKind::KeyMapSwitch => crate::ui_text::key_map::hud_text(language).switch_name,
+        CaptionKind::KeyMapHints => crate::ui_text::key_map::hud_text(language).hints_name,
+        CaptionKind::KeyMapEdit => crate::ui_text::key_map::hud_text(language).edit_name,
+        CaptionKind::KeyMapProfile => crate::ui_text::key_map::hud_text(language).profile_name,
         CaptionKind::Minimize => minimize,
         CaptionKind::Maximize if maximized => restore,
         CaptionKind::Maximize => maximize,
@@ -269,6 +273,23 @@ mod tests {
             return Some(format!("{what} is still English in {tag}"));
         }
         None
+    }
+
+    #[test]
+    fn fr44_the_key_map_cells_are_named_as_the_hud_names_them() {
+        for language in UiLanguage::ALL {
+            let words = crate::ui_text::key_map::hud_text(language);
+            for (kind, name) in [
+                (CaptionKind::KeyMapSwitch, words.switch_name),
+                (CaptionKind::KeyMapHints, words.hints_name),
+                (CaptionKind::KeyMapEdit, words.edit_name),
+                (CaptionKind::KeyMapProfile, words.profile_name),
+            ] {
+                assert_eq!(caption_name(kind, false, language), name);
+                assert_eq!(caption_name(kind, true, language), name);
+                assert!(!name.trim().is_empty(), "{kind:?} in {language:?}");
+            }
+        }
     }
 
     #[test]

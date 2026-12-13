@@ -299,6 +299,24 @@ enum KeysOutcome {
   KEYS_OUTCOME_NO_WINDOW = 3;
 }
 
+// Window manager to window host: a controller's state changed while the task's window has the
+// keyboard focus, so the app's key map can work the controls bound to the controller's buttons
+// and sticks. Sent on each change the window manager hears from the controller, never on a
+// timer; `connected` false says the controller went away, so whatever it held lets go. The
+// same state still reaches Android as a gamepad.
+message PadInput {
+  int32 task_id = 1;
+  uint32 pad_id = 2;
+  bool connected = 3;
+  // GamepadState.buttons: one bit for each button held.
+  uint32 buttons = 4;
+  // The sticks, from -32768 (left, or up) to 32767 (right, or down).
+  int32 left_x = 5;
+  int32 left_y = 6;
+  int32 right_x = 7;
+  int32 right_y = 8;
+}
+
 // Window host to window manager: how the task's window took the keys of PressWindowKeys
 // `press_id`.
 message WindowKeysAnswered {
@@ -720,5 +738,6 @@ message Envelope {
     SetPointerCapture set_pointer_capture = 71;
     PressWindowKeys press_window_keys = 72;
     WindowKeysAnswered window_keys_answered = 73;
+    PadInput pad_input = 74;
   }
 }

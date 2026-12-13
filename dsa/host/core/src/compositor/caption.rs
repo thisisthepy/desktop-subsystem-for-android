@@ -44,6 +44,7 @@
 
 use crate::app_windows::APP_DRAWN_BAND_DP;
 use crate::compositor::window_sizing::density_for_dpi;
+use crate::key_map_hud::{KeyMapCell, KeyMapCells};
 use crate::tasks::{Bounds, StatusBarAppearance};
 
 /// Whether a window's caption glyphs are dark (over a light status bar) or light.
@@ -673,6 +674,14 @@ pub enum CaptionKind {
     Back,
     /// The app's icon in its cell, which opens the window menu.
     SystemMenu,
+    /// The key map's switch, while the app has a key map and the band has room for its cells.
+    KeyMapSwitch,
+    /// The key map's hints toggle.
+    KeyMapHints,
+    /// The key map's editor toggle.
+    KeyMapEdit,
+    /// The key map's profile cell, which makes the next profile current.
+    KeyMapProfile,
     Minimize,
     /// Maximize, or Restore while the window is maximized or fills its monitor.
     Maximize,
@@ -681,13 +690,38 @@ pub enum CaptionKind {
 
 impl CaptionKind {
     /// Every kind, in the order they stand in the title bar.
-    pub const ALL: [CaptionKind; 5] = [
+    pub const ALL: [CaptionKind; 9] = [
         CaptionKind::Back,
         CaptionKind::SystemMenu,
+        CaptionKind::KeyMapSwitch,
+        CaptionKind::KeyMapHints,
+        CaptionKind::KeyMapEdit,
+        CaptionKind::KeyMapProfile,
         CaptionKind::Minimize,
         CaptionKind::Maximize,
         CaptionKind::Close,
     ];
+
+    /// The key map cell this button is, if it is one.
+    pub fn key_map_cell(self) -> Option<KeyMapCell> {
+        match self {
+            CaptionKind::KeyMapSwitch => Some(KeyMapCell::Switch),
+            CaptionKind::KeyMapHints => Some(KeyMapCell::Hints),
+            CaptionKind::KeyMapEdit => Some(KeyMapCell::Edit),
+            CaptionKind::KeyMapProfile => Some(KeyMapCell::Profile),
+            _ => None,
+        }
+    }
+
+    /// The button a key map cell is.
+    pub fn of_key_map(cell: KeyMapCell) -> CaptionKind {
+        match cell {
+            KeyMapCell::Switch => CaptionKind::KeyMapSwitch,
+            KeyMapCell::Hints => CaptionKind::KeyMapHints,
+            KeyMapCell::Edit => CaptionKind::KeyMapEdit,
+            KeyMapCell::Profile => CaptionKind::KeyMapProfile,
+        }
+    }
 }
 
 /// The title bar's buttons as the window draws them now: their cells in client pixels and
@@ -709,6 +743,9 @@ pub struct CaptionCells {
     /// Whether the title bar is hidden: a window that fills its monitor shows it only once
     /// the pointer or the keyboard brings it out.
     pub offscreen: bool,
+    /// The key map cells (switch, hints, edit, profile), while the app has a key map and the
+    /// band has room for them: they are buttons of the title bar too.
+    pub key_map: [Option<ClientRect>; 4],
 }
 
 impl CaptionCells {
@@ -728,7 +765,17 @@ impl CaptionCells {
             maximized,
             can_maximize,
             offscreen,
+            key_map: [None; 4],
         }
+    }
+
+    /// The same title bar with the key map cells `cells` laid out in its band.
+    pub fn with_key_map(mut self, cells: &KeyMapCells) -> CaptionCells {
+        self.key_map = [None; 4];
+        for (cell, rect) in &cells.cells {
+            self.key_map[cell.index()] = Some(*rect);
+        }
+        self
     }
 
     /// The buttons there are, left to right.
@@ -744,6 +791,12 @@ impl CaptionCells {
         match kind {
             CaptionKind::Back => self.icon.filter(|_| self.back),
             CaptionKind::SystemMenu => self.icon.filter(|_| !self.back),
+            CaptionKind::KeyMapSwitch
+            | CaptionKind::KeyMapHints
+            | CaptionKind::KeyMapEdit
+            | CaptionKind::KeyMapProfile => kind
+                .key_map_cell()
+                .and_then(|cell| self.key_map[cell.index()]),
             CaptionKind::Minimize => self.buttons.map(|cells| cells[0]),
             CaptionKind::Maximize => self.buttons.map(|cells| cells[1]),
             CaptionKind::Close => self.buttons.map(|cells| cells[2]),
@@ -3440,6 +3493,44 @@ mod tests {
         assert!(!cells.enabled(CaptionKind::Maximize));
         assert!(cells.enabled(CaptionKind::Close));
         assert!(CaptionCells::default().kinds().is_empty());
+    }
+
+    #[test]
+    fn fr44_the_key_map_cells_are_title_bar_buttons_between_the_icon_and_minimize() {
+        let layout = CaptionLayout::new(1200, 32, 96, 4);
+        let map = KeyMapCells::of(&layout, 96, "Default");
+        assert_eq!(map.cells.len(), 4, "a wide band has room for the cells");
+        let cells = buttons_of(&layout, false, false).with_key_map(&map);
+        assert_eq!(
+            cells.kinds(),
+            vec![
+                CaptionKind::SystemMenu,
+                CaptionKind::KeyMapSwitch,
+                CaptionKind::KeyMapHints,
+                CaptionKind::KeyMapEdit,
+                CaptionKind::KeyMapProfile,
+                CaptionKind::Minimize,
+                CaptionKind::Maximize,
+                CaptionKind::Close,
+            ]
+        );
+        for (cell, rect) in &map.cells {
+            let kind = CaptionKind::of_key_map(*cell);
+            assert_eq!(kind.key_map_cell(), Some(*cell));
+            assert_eq!(cells.cell(kind), Some(*rect));
+            assert!(cells.enabled(kind));
+            let (x, y) = (rect.0 as f64 + 1.0, rect.1 as f64 + 1.0);
+            assert_eq!(cells.at(x, y), Some(kind));
+        }
+        // An app with no key map, or a band too narrow for the cells, has none of them.
+        let none = cells.with_key_map(&KeyMapCells::default());
+        assert!(none
+            .kinds()
+            .iter()
+            .all(|kind| kind.key_map_cell().is_none()));
+        for cell in KeyMapCell::ALL {
+            assert_eq!(KeyMapCell::from_index(cell.index()), Some(cell));
+        }
     }
 
     const APP_DRAWN: AppTitleBar = AppTitleBar {

@@ -217,6 +217,7 @@ fn nfr3_a_saved_key_map_is_told_on_the_watch_so_no_window_reads_it_on_a_timer() 
                 keys: vec![dsa_host_core::keys::keycode::SPACE],
                 ..KeyControl::new(ControlKind::Tap, 0.75, 0.5)
             }],
+            ..KeyMap::default()
         })
         .unwrap();
     assert_eq!(

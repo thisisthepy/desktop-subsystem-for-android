@@ -34,16 +34,16 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use dsa_host_core::compositor::caption::CaptionLayout;
 use dsa_host_core::input::{InputEvent, PointerEvent};
-use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, ShortcutStyle};
+use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::{self, KeyMapSaver};
-use dsa_host_core::key_map_overlay::OverlayStyle;
+use dsa_host_core::key_map_hud::{self, Align, CaptionKeyMap, KeyMapCell, KeyMapCells, Prim};
 use dsa_host_core::key_map_windows::{
-    EditorCommand, EditorMenuEntry, Effects, KeyMapWindows, MouseCapture, MouseState, Scene,
-    NOTE_TIME,
+    EditorCommand, EditorMenuEntry, Effects, KeyMapWindows, MouseCapture, MouseState, NOTE_TIME,
 };
 use dsa_host_core::keys::{KeyEvent, KeysOutcome};
-use dsa_host_core::ui_text::key_map::{key_map_text, KeyMapText};
+use dsa_host_core::ui_text::key_map::{hud_text, key_map_text, HudText, KeyMapText};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, SIZE, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, CreateCompatibleDC, CreateDIBSection, DeleteDC, DeleteObject, GetDC, ReleaseDC,
@@ -63,9 +63,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     UpdateLayeredWindow, GWL_EXSTYLE, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENWSE,
     MA_NOACTIVATE, MSG, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
-    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCHITTEST, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN, WM_RBUTTONUP,
-    WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDBLCLK, WM_XBUTTONDOWN,
-    WM_XBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
+    WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
+    WM_RBUTTONUP, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDBLCLK,
+    WM_XBUTTONDOWN, WM_XBUTTONUP, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW,
     WS_EX_TRANSPARENT, WS_POPUP,
 };
 
@@ -134,18 +134,36 @@ fn text() -> KeyMapText {
     key_map_text(crate::ui_language::user_language())
 }
 
+fn words() -> HudText {
+    hud_text(crate::ui_language::user_language())
+}
+
+/// Draws a task window's title bar again, for its key map cells.
+pub type CaptionRepaint = unsafe fn(HWND);
+
+thread_local! {
+    /// The title bars to draw again once the state is no longer in use: drawing one reads
+    /// the state.
+    static CAPTIONS: RefCell<Vec<isize>> = const { RefCell::new(Vec::new()) };
+    static CAPTION_REPAINT: std::cell::Cell<Option<CaptionRepaint>> =
+        const { std::cell::Cell::new(None) };
+}
+
 /// Starts the key map for the windows of `package` on this (the UI) thread: a thread watches
 /// the maps on the local API (`api`) and posts [`map_changed_message`] to `wake` when they
 /// change. Without `api` there is no map.
+#[allow(clippy::too_many_arguments)]
 pub fn start(
     package: &str,
     api: Option<ApiConnect>,
     events: Sender<InputEvent>,
     frame_of: FrameOf,
     view_lock: ViewLock,
+    caption_repaint: CaptionRepaint,
     wake: isize,
     logger: Option<Arc<CompositorLogger>>,
 ) {
+    CAPTION_REPAINT.with(|repaint| repaint.set(Some(caption_repaint)));
     let Some(api) = api else {
         return;
     };
@@ -183,7 +201,7 @@ pub fn start(
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             package: package.to_string(),
-            host: KeyMapWindows::new(ShortcutStyle::Control, text()),
+            host: KeyMapWindows::new(ShortcutStyle::Control, text()).with_words(words()),
             arrived,
             saver,
             events,
@@ -199,13 +217,120 @@ pub fn start(
 /// Runs `f` on the state, unless there is none or it is in use (a call made from inside
 /// another, which then has already acted). The words follow the user's language.
 fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
-    STATE.with(|state| match state.try_borrow_mut() {
+    let result = STATE.with(|state| match state.try_borrow_mut() {
         Ok(mut state) => state.as_mut().map(|state| {
             state.host.set_text(text());
+            state.host.set_words(words());
             f(state)
         }),
         Err(_) => None,
+    });
+    // The title bars the call changed are drawn now that the state is free to read.
+    let captions = CAPTIONS.with(|captions| std::mem::take(&mut *captions.borrow_mut()));
+    if let Some(repaint) = CAPTION_REPAINT.with(|repaint| repaint.get()) {
+        for window in captions {
+            // SAFETY: the windows named are live windows of this thread.
+            unsafe { repaint(window as HWND) };
+        }
+    }
+    result
+}
+
+/// Runs `f` on the state without changing it, unless there is none or it is changed now.
+fn read_state<T>(f: impl FnOnce(&State) -> T) -> Option<T> {
+    STATE.with(|state| match state.try_borrow() {
+        Ok(state) => state.as_ref().map(f),
+        Err(_) => None,
     })
+}
+
+/// What the title bar of `window`, laid out as `layout` at `dpi`, shows of its app's key map:
+/// its state, the band's columns the cells cover, and the cells drawn there (premultiplied
+/// BGRA, the cover's width by the band's height). `None` when the app has no map, or the band
+/// has no room for them.
+pub fn caption_cells(
+    window: isize,
+    layout: &CaptionLayout,
+    dpi: u32,
+) -> Option<(CaptionKeyMap, (i32, i32), Vec<u8>)> {
+    let drawn = STATE.with(|state| {
+        let mut state = state.try_borrow_mut().ok()?;
+        let state = state.as_mut()?;
+        let shown = state.host.caption(window)?;
+        let cells = KeyMapCells::of(layout, dpi, &shown.profile);
+        let cover = cells.cover(dpi)?;
+        let scale = dpi as f32 / 96.0;
+        let prims = key_map_hud::shifted(
+            cells.prims(&shown, state.host.words(), scale),
+            (-cover.0 as f32, 0.0),
+        );
+        let size = ((cover.1 - cover.0).max(1) as u32, layout.height.max(1));
+        if state.painter.is_none() {
+            // SAFETY: makes Direct2D's objects on this thread.
+            state.painter = unsafe { Painter::new() }.ok();
+        }
+        // SAFETY: draws into a bitmap of its own.
+        let pixels = unsafe { state.painter.as_ref()?.pixels(&prims, size) }?;
+        Some((shown, cover, pixels))
+    });
+    drawn
+}
+
+/// The key map cell at the client point (`x`, `y`) of `window`'s title bar, laid out as
+/// `layout` at `dpi`.
+pub fn caption_cell_at(
+    window: isize,
+    layout: &CaptionLayout,
+    dpi: u32,
+    x: i32,
+    y: i32,
+) -> Option<KeyMapCell> {
+    read_state(|state| {
+        let shown = state.host.caption(window)?;
+        KeyMapCells::of(layout, dpi, &shown.profile).at(f64::from(x), f64::from(y))
+    })
+    .flatten()
+}
+
+/// Where the key map cells of `window`'s title bar, laid out as `layout` at `dpi`, are: none
+/// when the app has no map, the band has no room for them, or the map is being changed now
+/// (the window syncs again once the change has been drawn).
+pub fn caption_cell_rects(window: isize, layout: &CaptionLayout, dpi: u32) -> KeyMapCells {
+    read_state(|state| {
+        let shown = state.host.caption(window)?;
+        Some(KeyMapCells::of(layout, dpi, &shown.profile))
+    })
+    .flatten()
+    .unwrap_or_default()
+}
+
+/// The title bar's key map cell `cell` of `window` was clicked.
+pub fn caption_click(window: isize, cell: KeyMapCell) {
+    with_state(|state| {
+        let frame_of = state.frame_of;
+        // SAFETY: called on the windows' thread for its windows.
+        let frame = |hwnd: isize| unsafe { frame_of(hwnd as HWND) };
+        let out = state
+            .host
+            .caption_click(window, cell, &frame, Instant::now());
+        // SAFETY: the window is live on this thread.
+        unsafe { state.apply(out) };
+    });
+}
+
+/// A game controller changed while `window` has the keyboard focus (`connected` false: it
+/// went away): the map works the controls bound to it.
+pub fn pad(window: isize, input: PadInput, connected: bool) {
+    with_state(|state| {
+        let frame_of = state.frame_of;
+        // SAFETY: called on the windows' thread for its windows.
+        let frame = |hwnd: isize| unsafe { frame_of(hwnd as HWND) };
+        let out = state
+            .host
+            .pad(window, input, connected, &frame, Instant::now());
+        // SAFETY: the window is live on this thread.
+        unsafe { state.apply(out) };
+    });
 }
 
 /// A task window opened.
@@ -396,6 +521,11 @@ pub unsafe fn intercept(message: &MSG) -> bool {
             };
             mouse_message(hwnd, button, message.message != WM_XBUTTONUP)
         }
+        // The wheel works a control bound to it; in the editor it is the selected control's.
+        WM_MOUSEWHEEL => {
+            let delta = ((message.wParam >> 16) & 0xffff) as u16 as i16;
+            wheel_message(hwnd, delta)
+        }
         WM_TIMER if message.wParam == TOUCH_TIMER => {
             with_state(|state| {
                 let frame_of = state.frame_of;
@@ -452,6 +582,28 @@ unsafe fn key_message(hwnd: HWND, wparam: WPARAM, lparam: LPARAM, down: bool) ->
         taken
     })
     .unwrap_or(false)
+}
+
+/// The wheel turned by `delta` (positive away from the user) over task window `hwnd`.
+unsafe fn wheel_message(hwnd: HWND, delta: i16) -> bool {
+    if delta == 0 {
+        return false;
+    }
+    let button = if delta > 0 {
+        dsa_host_core::key_map::WHEEL_UP
+    } else {
+        dsa_host_core::key_map::WHEEL_DOWN
+    };
+    let editing = with_state(|state| {
+        if !state.host.editing(hwnd as isize) {
+            return false;
+        }
+        let out = state.host.editor_button(hwnd as isize, button);
+        state.apply(out);
+        true
+    })
+    .unwrap_or(false);
+    editing || mouse_message(hwnd, button, true)
 }
 
 unsafe fn mouse_message(hwnd: HWND, button: u32, down: bool) -> bool {
@@ -541,6 +693,14 @@ impl State {
         for window in out.redraw {
             self.redraw(window as HWND);
         }
+        CAPTIONS.with(|captions| {
+            let mut captions = captions.borrow_mut();
+            for window in out.captions {
+                if !captions.contains(&window) {
+                    captions.push(window);
+                }
+            }
+        });
     }
 
     unsafe fn schedule(&self, hwnd: HWND) {
@@ -560,17 +720,6 @@ impl State {
     unsafe fn redraw(&mut self, hwnd: HWND) {
         let frame_of = self.frame_of;
         let frame = |window: isize| frame_of(window as HWND);
-        let scene = if IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 {
-            None
-        } else {
-            self.host.scene(hwnd as isize, &frame, Instant::now())
-        };
-        let Some(scene) = scene else {
-            if let Some(overlay) = self.overlays.remove(&(hwnd as isize)) {
-                overlay.destroy();
-            }
-            return;
-        };
         let mut client = RECT {
             left: 0,
             top: 0,
@@ -582,6 +731,25 @@ impl State {
             (client.right - client.left).max(1) as u32,
             (client.bottom - client.top).max(1) as u32,
         );
+        let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
+        let hud = if IsIconic(hwnd) != 0 || IsWindowVisible(hwnd) == 0 {
+            None
+        } else {
+            self.host.hud(
+                hwnd as isize,
+                &frame,
+                (size.0 as f32, size.1 as f32),
+                dpi,
+                Instant::now(),
+            )
+        };
+        let Some(hud) = hud else {
+            if let Some(overlay) = self.overlays.remove(&(hwnd as isize)) {
+                overlay.destroy();
+            }
+            return;
+        };
+        let editing = self.host.editing(hwnd as isize);
         let mut origin = POINT { x: 0, y: 0 };
         ClientToScreen(hwnd, &mut origin);
         if let std::collections::hash_map::Entry::Vacant(entry) = self.overlays.entry(hwnd as isize)
@@ -593,8 +761,8 @@ impl State {
         let Some(overlay) = self.overlays.get(&(hwnd as isize)) else {
             return;
         };
-        overlay.set_editing(scene.editing);
-        if scene.note.is_some() {
+        overlay.set_editing(editing);
+        if self.host.note_until(hwnd as isize).is_some() {
             SetTimer(overlay.hwnd, NOTE_TIMER, NOTE_TIME.as_millis() as u32, None);
         }
         if self.painter.is_none() {
@@ -609,9 +777,8 @@ impl State {
                 }
             }
         }
-        let dpi = GetDpiForWindow(hwnd).max(96) as f32 / 96.0;
         if let Some(painter) = &self.painter {
-            if let Err(why) = painter.draw(overlay.hwnd, (origin.x, origin.y), size, dpi, &scene) {
+            if let Err(why) = painter.draw(overlay.hwnd, (origin.x, origin.y), size, &hud.prims) {
                 note(
                     self.logger.as_deref(),
                     &format!("key map: drawing over the game failed: {why}"),
@@ -751,6 +918,30 @@ unsafe extern "system" fn overlay_proc(
                 let owner = state.owner_of(hwnd)?;
                 let frame_of = state.frame_of;
                 let frame = |window: isize| frame_of(window as HWND);
+                // The editor's panels take the press first; off them it is the controls'.
+                let mut client = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                GetClientRect(owner, &mut client);
+                let size = (
+                    (client.right - client.left).max(1) as f32,
+                    (client.bottom - client.top).max(1) as f32,
+                );
+                let scale = GetDpiForWindow(owner).max(96) as f32 / 96.0;
+                if let Some(out) = state.host.editor_click(
+                    owner as isize,
+                    point,
+                    size,
+                    scale,
+                    &frame,
+                    Instant::now(),
+                ) {
+                    state.apply(out);
+                    return Some(false);
+                }
                 let (dragging, out) = state.host.editor_press(owner as isize, point, &frame);
                 state.apply(out);
                 Some(dragging)
@@ -800,6 +991,14 @@ unsafe extern "system" fn overlay_proc(
         }
         WM_RBUTTONUP => {
             editor_menu(hwnd, point_of(lparam));
+            0
+        }
+        // With the editor open the wheel over it is given to the selected control.
+        WM_MOUSEWHEEL => {
+            let delta = ((wparam >> 16) & 0xffff) as u16 as i16;
+            if let Some(owner) = with_state(|state| state.owner_of(hwnd)).flatten() {
+                wheel_message(owner, delta);
+            }
             0
         }
         _ => DefWindowProcW(hwnd, message, wparam, lparam),
@@ -910,18 +1109,20 @@ impl Painter {
         })
     }
 
-    /// Draws `scene` into a bitmap of `size` and shows it on the overlay `hwnd` at `origin`
-    /// on the screen. `scale` is the monitor's (1.0 at 96 DPI).
-    unsafe fn draw(
-        &self,
-        hwnd: HWND,
-        origin: (i32, i32),
+    /// A bitmap of `size` for drawing, selected into a memory DC: the DC, the bitmap, the
+    /// bitmap selected before it, and its bits. `None` when Windows cannot make one.
+    unsafe fn bitmap(
         size: (u32, u32),
-        scale: f32,
-        scene: &Scene,
-    ) -> windows::core::Result<()> {
-        let screen = GetDC(std::ptr::null_mut());
-        let memory = CreateCompatibleDC(screen);
+    ) -> Option<(
+        windows_sys::Win32::Graphics::Gdi::HDC,
+        windows_sys::Win32::Graphics::Gdi::HBITMAP,
+        windows_sys::Win32::Graphics::Gdi::HGDIOBJ,
+        *mut std::ffi::c_void,
+    )> {
+        let memory = CreateCompatibleDC(std::ptr::null_mut());
+        if memory.is_null() {
+            return None;
+        }
         let info = BITMAPINFO {
             bmiHeader: BITMAPINFOHEADER {
                 biSize: std::mem::size_of::<BITMAPINFOHEADER>() as u32,
@@ -947,64 +1148,101 @@ impl Painter {
             std::ptr::null_mut(),
             0,
         );
-        let result = if bitmap.is_null() {
-            Err(windows::core::Error::from_thread())
-        } else {
-            let old = SelectObject(memory, bitmap);
-            let drawn = self.paint(memory, size, scale, scene);
-            if drawn.is_ok() {
-                let blend = BLENDFUNCTION {
-                    BlendOp: AC_SRC_OVER as u8,
-                    BlendFlags: 0,
-                    SourceConstantAlpha: 255,
-                    AlphaFormat: AC_SRC_ALPHA as u8,
-                };
-                let at = POINT {
-                    x: origin.0,
-                    y: origin.1,
-                };
-                let extent = SIZE {
-                    cx: size.0 as i32,
-                    cy: size.1 as i32,
-                };
-                let from = POINT { x: 0, y: 0 };
-                UpdateLayeredWindow(
-                    hwnd, screen, &at, &extent, memory, &from, 0, &blend, ULW_ALPHA,
-                );
-                ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        if bitmap.is_null() || bits.is_null() {
+            if !bitmap.is_null() {
+                DeleteObject(bitmap);
             }
-            SelectObject(memory, old);
-            DeleteObject(bitmap);
-            drawn
-        };
-        DeleteDC(memory);
-        ReleaseDC(std::ptr::null_mut(), screen);
-        result
+            DeleteDC(memory);
+            return None;
+        }
+        let old = SelectObject(memory, bitmap);
+        Some((memory, bitmap, old, bits))
     }
 
+    /// `prims` drawn into premultiplied BGRA rows of `size`, for a title bar's key map cells.
+    unsafe fn pixels(&self, prims: &[Prim], size: (u32, u32)) -> Option<Vec<u8>> {
+        let (memory, bitmap, old, bits) = Painter::bitmap(size)?;
+        let drawn = self.paint(memory, size, prims);
+        let pixels = drawn.is_ok().then(|| {
+            windows_sys::Win32::Graphics::Gdi::GdiFlush();
+            std::slice::from_raw_parts(bits as *const u8, (size.0 * size.1 * 4) as usize).to_vec()
+        });
+        SelectObject(memory, old);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        pixels
+    }
+
+    /// Draws `prims` into a bitmap of `size` and shows it on the overlay `hwnd` at `origin`
+    /// on the screen.
+    unsafe fn draw(
+        &self,
+        hwnd: HWND,
+        origin: (i32, i32),
+        size: (u32, u32),
+        prims: &[Prim],
+    ) -> windows::core::Result<()> {
+        let Some((memory, bitmap, old, _)) = Painter::bitmap(size) else {
+            return Err(windows::core::Error::from_thread());
+        };
+        let screen = GetDC(std::ptr::null_mut());
+        let drawn = self.paint(memory, size, prims);
+        if drawn.is_ok() {
+            let blend = BLENDFUNCTION {
+                BlendOp: AC_SRC_OVER as u8,
+                BlendFlags: 0,
+                SourceConstantAlpha: 255,
+                AlphaFormat: AC_SRC_ALPHA as u8,
+            };
+            let at = POINT {
+                x: origin.0,
+                y: origin.1,
+            };
+            let extent = SIZE {
+                cx: size.0 as i32,
+                cy: size.1 as i32,
+            };
+            let from = POINT { x: 0, y: 0 };
+            UpdateLayeredWindow(
+                hwnd, screen, &at, &extent, memory, &from, 0, &blend, ULW_ALPHA,
+            );
+            ShowWindow(hwnd, SW_SHOWNOACTIVATE);
+        }
+        SelectObject(memory, old);
+        DeleteObject(bitmap);
+        DeleteDC(memory);
+        ReleaseDC(std::ptr::null_mut(), screen);
+        drawn
+    }
+
+    /// Draws `prims`, the HUD every host draws ([`key_map_hud`]), with Direct2D and
+    /// DirectWrite's monospace face into the bitmap selected into `dc`.
     unsafe fn paint(
         &self,
         dc: windows_sys::Win32::Graphics::Gdi::HDC,
         size: (u32, u32),
-        scale: f32,
-        scene: &Scene,
+        prims: &[Prim],
     ) -> windows::core::Result<()> {
         use windows::core::PCWSTR;
         use windows::Win32::Foundation::RECT as WinRect;
-        use windows::Win32::Graphics::Direct2D::Common::{D2D1_COLOR_F, D2D_RECT_F};
+        use windows::Win32::Graphics::Direct2D::Common::{
+            D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D_RECT_F, D2D_SIZE_F,
+        };
         use windows::Win32::Graphics::Direct2D::{
-            ID2D1StrokeStyle, D2D1_DRAW_TEXT_OPTIONS_NONE, D2D1_ELLIPSE, D2D1_ROUNDED_RECT,
-            D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
+            ID2D1Brush, ID2D1StrokeStyle, D2D1_ARC_SEGMENT, D2D1_ARC_SIZE_LARGE,
+            D2D1_ARC_SIZE_SMALL, D2D1_CAP_STYLE_FLAT, D2D1_DASH_STYLE_DASH,
+            D2D1_DRAW_TEXT_OPTIONS_CLIP, D2D1_ELLIPSE, D2D1_LINE_JOIN_MITER,
+            D2D1_STROKE_STYLE_PROPERTIES, D2D1_SWEEP_DIRECTION_CLOCKWISE,
+            D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE, D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE,
         };
         use windows::Win32::Graphics::DirectWrite::{
-            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_NORMAL,
-            DWRITE_FONT_WEIGHT_SEMI_BOLD, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
-            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_WORD_WRAPPING_WRAP,
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_PARAGRAPH_ALIGNMENT_CENTER,
+            DWRITE_TEXT_ALIGNMENT_CENTER, DWRITE_TEXT_ALIGNMENT_LEADING, DWRITE_WORD_WRAPPING_WRAP,
         };
         use windows::Win32::Graphics::Gdi::HDC as WinHdc;
         use windows_numerics::Vector2;
 
-        let color = |r: f32, g: f32, b: f32, a: f32| D2D1_COLOR_F { r, g, b, a };
         let target = &self.target;
         let bounds = WinRect {
             left: 0,
@@ -1015,133 +1253,232 @@ impl Painter {
         target.BindDC(WinHdc(dc), &bounds)?;
         target.BeginDraw();
         target.SetTextAntialiasMode(D2D1_TEXT_ANTIALIAS_MODE_GRAYSCALE);
-        target.Clear(Some(&color(0.0, 0.0, 0.0, 0.0)));
-        let brush = target.CreateSolidColorBrush(&color(1.0, 1.0, 1.0, 1.0), None)?;
-        let face: Vec<u16> = "Segoe UI".encode_utf16().chain([0]).collect();
+        let color = |(r, g, b, a): key_map_hud::Color| D2D1_COLOR_F { r, g, b, a };
+        target.Clear(Some(&D2D1_COLOR_F {
+            r: 0.0,
+            g: 0.0,
+            b: 0.0,
+            a: 0.0,
+        }));
+        let brush = target.CreateSolidColorBrush(&color((1.0, 1.0, 1.0, 1.0)), None)?;
+        let dash = self.factory.CreateStrokeStyle(
+            &D2D1_STROKE_STYLE_PROPERTIES {
+                startCap: D2D1_CAP_STYLE_FLAT,
+                endCap: D2D1_CAP_STYLE_FLAT,
+                dashCap: D2D1_CAP_STYLE_FLAT,
+                lineJoin: D2D1_LINE_JOIN_MITER,
+                miterLimit: 10.0,
+                dashStyle: D2D1_DASH_STYLE_DASH,
+                dashOffset: 0.0,
+            },
+            None,
+        )?;
+        let stroke_of = |dashed: bool| dashed.then_some(&dash);
+        // The HUD's labels are monospace: Cascadia Mono where Windows has it, else Consolas.
+        let faces = ["Cascadia Mono", "Consolas"];
+        let face: Vec<u16> = {
+            use windows::core::BOOL;
+            use windows::Win32::Graphics::DirectWrite::IDWriteFontCollection;
+            let mut fonts: Option<IDWriteFontCollection> = None;
+            let found = self
+                .write
+                .GetSystemFontCollection(&mut fonts, false)
+                .ok()
+                .and(fonts)
+                .and_then(|fonts| {
+                    faces.iter().find(|face| {
+                        let wide: Vec<u16> = face.encode_utf16().chain([0]).collect();
+                        let (mut index, mut exists) = (0u32, BOOL(0));
+                        fonts
+                            .FindFamilyName(PCWSTR(wide.as_ptr()), &mut index, &mut exists)
+                            .is_ok()
+                            && exists.as_bool()
+                    })
+                });
+            found
+                .unwrap_or(&"Consolas")
+                .encode_utf16()
+                .chain([0])
+                .collect()
+        };
         let locale: Vec<u16> = "en-us".encode_utf16().chain([0]).collect();
-        let format = |px: f32, bold: bool| {
-            self.write.CreateTextFormat(
-                PCWSTR(face.as_ptr()),
-                None,
-                if bold {
-                    DWRITE_FONT_WEIGHT_SEMI_BOLD
-                } else {
-                    DWRITE_FONT_WEIGHT_NORMAL
-                },
-                DWRITE_FONT_STYLE_NORMAL,
-                DWRITE_FONT_STRETCH_NORMAL,
-                px,
-                PCWSTR(locale.as_ptr()),
-            )
-        };
-        let text = |words: &str,
-                    px: f32,
-                    bold: bool,
-                    rect: D2D_RECT_F,
-                    colour: D2D1_COLOR_F|
-         -> windows::core::Result<()> {
-            let format = format(px, bold)?;
-            format.SetTextAlignment(DWRITE_TEXT_ALIGNMENT_CENTER)?;
-            format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
-            format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
-            let wide: Vec<u16> = words.encode_utf16().collect();
-            brush.SetColor(&colour);
-            target.DrawText(
-                &wide,
-                &format,
-                &rect,
-                &brush,
-                D2D1_DRAW_TEXT_OPTIONS_NONE,
-                Default::default(),
-            );
-            Ok(())
-        };
-        let (width, height) = (size.0 as f32, size.1 as f32);
-        let paint = |(r, g, b, a): (f32, f32, f32, f32)| color(r, g, b, a);
+        let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
         let rect_of = |r: [f32; 4]| D2D_RECT_F {
             left: r[0],
             top: r[1],
             right: r[2],
             bottom: r[3],
         };
-        if scene.editing {
-            // The game shows dimmed under the editor, so the controls stand out.
-            brush.SetColor(&paint(OverlayStyle::DIM));
-            target.FillRectangle(&rect_of([0.0, 0.0, width, height]), &brush);
-        }
-        let line = OverlayStyle::LINE * scale;
-        for mark in &scene.marks {
-            let ellipse = D2D1_ELLIPSE {
-                point: Vector2 {
-                    X: mark.centre.0,
-                    Y: mark.centre.1,
-                },
-                radiusX: mark.radius,
-                radiusY: mark.radius,
-            };
-            if let Some((end_x, end_y)) = mark.swipe_end {
-                brush.SetColor(&paint(OverlayStyle::SWIPE));
-                target.DrawLine(
-                    Vector2 {
-                        X: mark.centre.0,
-                        Y: mark.centre.1,
-                    },
-                    Vector2 { X: end_x, Y: end_y },
-                    &brush,
-                    line,
-                    None::<&ID2D1StrokeStyle>,
-                );
-                let radius = OverlayStyle::SWIPE_END_RADIUS * scale;
-                let end = D2D1_ELLIPSE {
-                    point: Vector2 { X: end_x, Y: end_y },
-                    radiusX: radius,
-                    radiusY: radius,
-                };
-                target.FillEllipse(&end, &brush);
-            }
-            brush.SetColor(&paint(OverlayStyle::fill_of(mark.kind, scene.editing)));
-            target.FillEllipse(&ellipse, &brush);
-            let (outline, ring_width) = OverlayStyle::ring(mark.selected, mark.assigned, scale);
-            brush.SetColor(&paint(outline));
-            target.DrawEllipse(&ellipse, &brush, ring_width, None::<&ID2D1StrokeStyle>);
-            let (box_half, px) = OverlayStyle::label(mark.radius, scale);
-            let rect = rect_of([
-                mark.centre.0 - box_half,
-                mark.centre.1 - box_half,
-                mark.centre.0 + box_half,
-                mark.centre.1 + box_half,
-            ]);
-            text(&mark.label, px, true, rect, paint(OverlayStyle::LABEL))?;
-        }
-        let banner = |words: &str, top: f32| -> windows::core::Result<()> {
-            let (outer, inner) = OverlayStyle::banner(width, top, scale);
-            brush.SetColor(&paint(OverlayStyle::BANNER));
-            target.FillRoundedRectangle(
-                &D2D1_ROUNDED_RECT {
-                    rect: rect_of(outer),
-                    radiusX: OverlayStyle::BANNER_RADIUS * scale,
-                    radiusY: OverlayStyle::BANNER_RADIUS * scale,
-                },
-                &brush,
-            );
-            text(
-                words,
-                OverlayStyle::BANNER_TEXT_SIZE * scale,
-                false,
-                rect_of(inner),
-                paint(OverlayStyle::BANNER_TEXT),
-            )
+        let arc_point = |centre: (f32, f32), radius: f32, angle: f32| {
+            point((
+                centre.0 + radius * angle.cos(),
+                centre.1 + radius * angle.sin(),
+            ))
         };
-        let (instructions_top, note_top) = OverlayStyle::banner_tops(height, scale);
-        if let Some(instructions) = &scene.instructions {
-            banner(instructions, instructions_top)?;
+        for prim in prims {
+            match prim {
+                Prim::Rect {
+                    rect,
+                    fill,
+                    stroke,
+                    dashed,
+                } => {
+                    if let Some(fill) = fill {
+                        brush.SetColor(&color(*fill));
+                        target.FillRectangle(&rect_of(*rect), &brush);
+                    }
+                    if let Some((line, width)) = stroke {
+                        brush.SetColor(&color(*line));
+                        // Lines sit on the pixel grid, inside the rectangle.
+                        let half = width / 2.0;
+                        let inner = [
+                            rect[0] + half,
+                            rect[1] + half,
+                            rect[2] - half,
+                            rect[3] - half,
+                        ];
+                        target.DrawRectangle(&rect_of(inner), &brush, *width, stroke_of(*dashed));
+                    }
+                }
+                Prim::Circle {
+                    centre,
+                    radius,
+                    fill,
+                    stroke,
+                    dashed,
+                } => {
+                    let ellipse = D2D1_ELLIPSE {
+                        point: point(*centre),
+                        radiusX: *radius,
+                        radiusY: *radius,
+                    };
+                    if let Some(fill) = fill {
+                        brush.SetColor(&color(*fill));
+                        target.FillEllipse(&ellipse, &brush);
+                    }
+                    if let Some((line, width)) = stroke {
+                        brush.SetColor(&color(*line));
+                        target.DrawEllipse(&ellipse, &brush, *width, stroke_of(*dashed));
+                    }
+                }
+                Prim::Line {
+                    from,
+                    to,
+                    color: line,
+                    width,
+                } => {
+                    brush.SetColor(&color(*line));
+                    target.DrawLine(
+                        point(*from),
+                        point(*to),
+                        &brush,
+                        *width,
+                        None::<&ID2D1StrokeStyle>,
+                    );
+                }
+                Prim::Wedge {
+                    centre,
+                    inner,
+                    outer,
+                    start,
+                    sweep,
+                    color: fill,
+                } => {
+                    let geometry = self.factory.CreatePathGeometry()?;
+                    let sink = geometry.Open()?;
+                    let end = start + sweep;
+                    let large = if sweep.abs() > std::f32::consts::PI {
+                        D2D1_ARC_SIZE_LARGE
+                    } else {
+                        D2D1_ARC_SIZE_SMALL
+                    };
+                    sink.BeginFigure(arc_point(*centre, *outer, *start), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddArc(&D2D1_ARC_SEGMENT {
+                        point: arc_point(*centre, *outer, end),
+                        size: D2D_SIZE_F {
+                            width: *outer,
+                            height: *outer,
+                        },
+                        rotationAngle: 0.0,
+                        sweepDirection: D2D1_SWEEP_DIRECTION_CLOCKWISE,
+                        arcSize: large,
+                    });
+                    sink.AddLine(arc_point(*centre, *inner, end));
+                    if *inner > 0.0 {
+                        sink.AddArc(&D2D1_ARC_SEGMENT {
+                            point: arc_point(*centre, *inner, *start),
+                            size: D2D_SIZE_F {
+                                width: *inner,
+                                height: *inner,
+                            },
+                            rotationAngle: 0.0,
+                            sweepDirection: D2D1_SWEEP_DIRECTION_COUNTER_CLOCKWISE,
+                            arcSize: large,
+                        });
+                    }
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close()?;
+                    brush.SetColor(&color(*fill));
+                    target.FillGeometry(&geometry, &brush, None::<&ID2D1Brush>);
+                }
+                Prim::Triangle {
+                    points,
+                    color: fill,
+                } => {
+                    let geometry = self.factory.CreatePathGeometry()?;
+                    let sink = geometry.Open()?;
+                    sink.BeginFigure(point(points[0]), D2D1_FIGURE_BEGIN_FILLED);
+                    sink.AddLine(point(points[1]));
+                    sink.AddLine(point(points[2]));
+                    sink.EndFigure(D2D1_FIGURE_END_CLOSED);
+                    sink.Close()?;
+                    brush.SetColor(&color(*fill));
+                    target.FillGeometry(&geometry, &brush, None::<&ID2D1Brush>);
+                }
+                Prim::Text {
+                    rect,
+                    text,
+                    px,
+                    bold,
+                    color: ink,
+                    align,
+                } => {
+                    if text.is_empty() || *px <= 0.0 {
+                        continue;
+                    }
+                    let format = self.write.CreateTextFormat(
+                        PCWSTR(face.as_ptr()),
+                        None,
+                        if *bold {
+                            DWRITE_FONT_WEIGHT_BOLD
+                        } else {
+                            DWRITE_FONT_WEIGHT_NORMAL
+                        },
+                        DWRITE_FONT_STYLE_NORMAL,
+                        DWRITE_FONT_STRETCH_NORMAL,
+                        *px,
+                        PCWSTR(locale.as_ptr()),
+                    )?;
+                    format.SetTextAlignment(match align {
+                        Align::Center => DWRITE_TEXT_ALIGNMENT_CENTER,
+                        Align::Left => DWRITE_TEXT_ALIGNMENT_LEADING,
+                    })?;
+                    format.SetParagraphAlignment(DWRITE_PARAGRAPH_ALIGNMENT_CENTER)?;
+                    format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP)?;
+                    let wide: Vec<u16> = text.encode_utf16().collect();
+                    brush.SetColor(&color(*ink));
+                    target.DrawText(
+                        &wide,
+                        &format,
+                        &rect_of(*rect),
+                        &brush,
+                        D2D1_DRAW_TEXT_OPTIONS_CLIP,
+                        Default::default(),
+                    );
+                }
+            }
         }
-        if let Some(words) = &scene.note {
-            banner(words, note_top)?;
-        }
-        target.EndDraw(None, None)?;
-        let _ = &self.factory;
-        Ok(())
+        target.EndDraw(None, None)
     }
 }
 

@@ -193,6 +193,9 @@ enum Message {
     },
     /// The user's key maps, as the watch brings them.
     KeyMaps(Vec<dsa_host_core::key_map::KeyMap>),
+    /// A game controller changed (`true`) or went away: the key map of the window with the
+    /// keyboard focus works the controls bound to it.
+    Pad(dsa_host_core::key_map::PadInput, bool),
     /// The user's window settings for apps, and the full screen choices every app follows,
     /// read when the watch of the status began or the service said settings were saved.
     AppWindows(dsa_host_core::app_windows::AppWindows),
@@ -1187,6 +1190,7 @@ impl Main {
             Message::Widget(command) => self.desktop.state.widget_command(command),
             Message::WidgetLook { dark, accent } => self.desktop.state.widget_look(dark, accent),
             Message::KeyMaps(maps) => self.desktop.state.key_map_set_maps(&maps),
+            Message::Pad(pad, connected) => self.desktop.state.key_map_pad(pad, connected),
         }
     }
 
@@ -1532,7 +1536,11 @@ impl Main {
             open
         });
         for (task_id, window) in windows {
-            let facts = window_facts(&window.model, &window.title_bar);
+            let profile = window
+                .key_map_caption
+                .as_ref()
+                .map(|(shown, _)| shown.profile.as_str());
+            let facts = window_facts(&window.model, &window.title_bar, profile);
             if self.accessible.get(task_id) != Some(&facts) {
                 accessibility.sync(*task_id, facts.clone());
                 self.accessible.insert(*task_id, facts);
@@ -1565,6 +1573,21 @@ pub fn run() -> Result<(), String> {
     // The controllers are heard as they come, go and change; none reaches Android until a
     // window of it has the focus.
     let (pad_signals, pad_waits) = dsa_host_core::gamepads::pad_signals();
+    // Each change goes to the key map of the window with the keyboard focus too, on the main
+    // loop.
+    let pad_signals = {
+        let to_main = to_main.clone();
+        let changes = Mutex::new(dsa_host_core::gamepads::PadChanges::default());
+        pad_signals.with_listener(Arc::new(move |pads: &[_]| {
+            let changed = changes
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .changed(pads);
+            for (pad, connected) in changed {
+                to_main.send(Message::Pad(pad, connected));
+            }
+        }))
+    };
     let gamepads = match Gamepads::start(pad_signals.clone()) {
         Ok(gamepads) => Some(gamepads),
         Err(why) => {

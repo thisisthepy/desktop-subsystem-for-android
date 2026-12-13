@@ -35,12 +35,17 @@ use std::time::{Duration, Instant};
 
 use crate::input::{PointerAction, PointerEvent, PointerTool};
 use crate::key_map::{
-    self, editor_hit, marks, sensitivity_hundredths, sensitivity_label, shortcut_in, ControlKind,
-    EditorKey, EditorPart, KeyMap, KeyMapEditor, MapEnd, MapShortcut, Mark, Modifiers,
-    ShortcutStyle, Touch, TouchMapper, TouchPhase, Trigger, REPEAT_CHOICES, SENSITIVITY_CHOICES,
+    self, editor_hit, key_label, marks, sensitivity_hundredths, sensitivity_label, shortcut_in,
+    ControlKind, EditorKey, EditorPart, EditorTab, KeyMap, KeyMapEditor, MapEnd, MapShortcut, Mark,
+    Modifiers, PadInput, SaveCheck, ShortcutStyle, Touch, TouchMapper, TouchPhase, Trigger,
+    REPEAT_CHOICES, SENSITIVITY_CHOICES,
+};
+use crate::key_map_hud::{
+    self, CaptionKeyMap, EditorView, Hud, HudButton, KeyMapCell, SelectedView,
 };
 use crate::keys::{chord_events, KeyEvent, KeysOutcome, PressedKeys};
-use crate::ui_text::key_map::KeyMapText;
+use crate::ui_language::UiLanguage;
+use crate::ui_text::key_map::{hud_text, HudText, KeyMapText};
 
 /// How long a note ("Key mapping on") shows over the game.
 pub const NOTE_TIME: Duration = Duration::from_millis(1500);
@@ -123,6 +128,9 @@ pub struct Effects<W> {
     pub keys: Vec<KeyEvent>,
     /// The windows whose overlay is drawn again from [`KeyMapWindows::scene`].
     pub redraw: Vec<W>,
+    /// The windows whose title bar draws its key map cells again
+    /// ([`KeyMapWindows::caption`]).
+    pub captions: Vec<W>,
     /// The windows whose timer is set again to [`KeyMapWindows::due`] (or
     /// [`KeyMapWindows::touch_due`]).
     pub timers: Vec<W>,
@@ -142,6 +150,7 @@ impl<W> Default for Effects<W> {
             input: Vec::new(),
             keys: Vec::new(),
             redraw: Vec::new(),
+            captions: Vec::new(),
             timers: Vec::new(),
             save: None,
             capture: None,
@@ -164,6 +173,12 @@ impl<W: Copy + PartialEq> Effects<W> {
         }
     }
 
+    fn caption(&mut self, window: W) {
+        if !self.captions.contains(&window) {
+            self.captions.push(window);
+        }
+    }
+
     /// Takes in what another call asked for, after this one's.
     pub fn extend(&mut self, other: Effects<W>) {
         self.input.extend(other.input);
@@ -173,6 +188,9 @@ impl<W: Copy + PartialEq> Effects<W> {
         }
         for window in other.timers {
             self.timer(window);
+        }
+        for window in other.captions {
+            self.caption(window);
         }
         if other.save.is_some() {
             self.save = other.save;
@@ -193,8 +211,12 @@ pub struct Scene {
     pub editing: bool,
     /// A short note across the middle.
     pub note: Option<String>,
-    /// The editor's instructions across the top.
+    /// The editor's instructions along the bottom.
     pub instructions: Option<String>,
+    /// The editor's panels, while it is open.
+    pub editor: Option<EditorView>,
+    /// A warning along the bottom in the warning's color: the conflicts before saving.
+    pub warning: Option<String>,
 }
 
 /// What a command of the editor's menu does.
@@ -309,6 +331,7 @@ pub struct EditorMenu {
 /// sensitivity, then a control of each kind to add, and save or discard.
 pub fn editor_menu_entries(
     text: &KeyMapText,
+    words: &HudText,
     control: Option<&key_map::KeyControl>,
 ) -> Vec<EditorMenuEntry> {
     let item = |command: EditorCommand, label: &str, checked: bool| EditorMenuEntry::Item {
@@ -357,7 +380,7 @@ pub fn editor_menu_entries(
         entries.push(EditorMenuEntry::Separator);
     }
     for kind in ControlKind::ALL {
-        let label = kind_label(text, kind);
+        let label = kind_label(text, words, kind);
         entries.push(item(EditorCommand::Add(kind), label, false));
     }
     entries.push(EditorMenuEntry::Separator);
@@ -372,7 +395,7 @@ pub fn editor_menu_entries(
 }
 
 /// What a control of `kind` is called in the user's language.
-pub fn kind_label(text: &KeyMapText, kind: ControlKind) -> &'static str {
+pub fn kind_label(text: &KeyMapText, words: &HudText, kind: ControlKind) -> &'static str {
     match kind {
         ControlKind::Tap => text.tap,
         ControlKind::Hold => text.hold,
@@ -380,6 +403,7 @@ pub fn kind_label(text: &KeyMapText, kind: ControlKind) -> &'static str {
         ControlKind::Swipe => text.swipe,
         ControlKind::Repeat => text.repeat,
         ControlKind::MouseView => text.mouse_view,
+        ControlKind::Macro => words.macro_kind,
     }
 }
 
@@ -401,6 +425,8 @@ struct MappedWindow {
     /// The keys of `dsa key` that went to the app as key events and are still down, in the
     /// order they went down.
     pressed: Vec<u32>,
+    /// The warning the editor shows before saving with conflicts, until the map changes.
+    warning: Option<String>,
 }
 
 /// The key maps of a host's task windows, on the thread that runs them. `W` is the host's
@@ -409,11 +435,15 @@ struct MappedWindow {
 pub struct KeyMapWindows<W> {
     style: ShortcutStyle,
     text: KeyMapText,
+    words: HudText,
     /// Each app's map as the service keeps it.
     maps: HashMap<String, KeyMap>,
     /// Whether the key hints show over the game while the map is on.
     hints: bool,
     windows: HashMap<W, MappedWindow>,
+    /// Each controller's buttons as its last state said, by pad ID: the editor takes a button
+    /// when it goes down.
+    pad_held: HashMap<u32, u32>,
     /// Where the clock of the key events this makes starts.
     epoch: Instant,
 }
@@ -431,9 +461,11 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         KeyMapWindows {
             style,
             text,
+            words: hud_text(UiLanguage::English),
             maps: HashMap::new(),
             hints: true,
             windows: HashMap::new(),
+            pad_held: HashMap::new(),
             epoch: Instant::now(),
         }
     }
@@ -443,6 +475,25 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         self.text = text;
     }
 
+    /// The HUD's words in the user's language, from now on.
+    pub fn set_words(&mut self, words: HudText) {
+        self.words = words;
+    }
+
+    /// The same, with the HUD's words in the user's language.
+    pub fn with_words(mut self, words: HudText) -> KeyMapWindows<W> {
+        self.words = words;
+        self
+    }
+
+    pub fn words(&self) -> &HudText {
+        &self.words
+    }
+
+    /// Whether the key hints show over the game while the map is on.
+    pub fn hints(&self) -> bool {
+        self.hints
+    }
     pub fn text(&self) -> &KeyMapText {
         &self.text
     }
@@ -484,15 +535,44 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         }
     }
 
-    fn lifted(&self, window: W, touches: &[Touch], frame: FrameOf<'_, W>, out: &mut Effects<W>) {
-        if let Some(mapped) = self.windows.get(&window) {
+    fn lifted(
+        &mut self,
+        window: W,
+        touches: &[Touch],
+        frame: FrameOf<'_, W>,
+        out: &mut Effects<W>,
+    ) {
+        let time_ms = Instant::now()
+            .saturating_duration_since(self.epoch)
+            .as_millis() as u32;
+        if let Some(mapped) = self.windows.get_mut(&window) {
             out.input.extend(pointer_events(
                 mapped.task_id,
                 task_size(frame, window),
                 touches,
             ));
+            // A macro's key steps go to the app as a key press and release each, after the
+            // touches of the same moment.
+            for key in mapped.mapper.take_keys() {
+                out.keys
+                    .extend(chord_events(mapped.task_id, &[key], true, time_ms));
+                out.keys
+                    .extend(chord_events(mapped.task_id, &[key], false, time_ms));
+            }
         }
         out.timer(window);
+    }
+
+    /// The hints light what the user works: the window draws them again when they show.
+    fn lights(&self, window: W, out: &mut Effects<W>) {
+        if self.hints
+            && self
+                .windows
+                .get(&window)
+                .is_some_and(|mapped| mapped.editor.is_none() && mapped.mapper.active())
+        {
+            out.redraw(window);
+        }
     }
 
     /// The service's maps, every one the user has: each window whose app's map changed takes
@@ -524,6 +604,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 };
                 self.lifted(window, &touches, frame, &mut out);
                 out.redraw(window);
+                out.caption(window);
             }
         }
         self.sync_views(&mut out);
@@ -545,10 +626,12 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 captured: false,
                 view_locked: false,
                 pressed: Vec::new(),
+                warning: None,
             },
         );
         let mut out = Effects::default();
         out.redraw(window);
+        out.caption(window);
         out
     }
 
@@ -807,12 +890,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                     Some(MapShortcut::Edit) => out = self.toggle_editor(window, true, frame, now),
                     Some(MapShortcut::Toggle) => out = self.toggle_on(window, frame, now),
                     Some(MapShortcut::View) => out = self.toggle_view(window, frame, now),
-                    Some(MapShortcut::Hints) => {
-                        self.hints = !self.hints;
-                        for other in self.windows() {
-                            out.redraw(other);
-                        }
-                    }
+                    Some(MapShortcut::Hints) => out = self.toggle_hints(),
                     None => {}
                 }
                 return (true, out);
@@ -824,9 +902,12 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         if let Some(editor) = mapped.editor.as_mut() {
             // Every key is the editor's while it is open, and none reaches the app.
             if down {
-                match editor.key(code) {
+                match editor.key_held(code, held) {
                     EditorKey::Close => out = self.toggle_editor(window, true, frame, now),
-                    EditorKey::Changed => out.redraw(window),
+                    EditorKey::Changed => {
+                        mapped.warning = None;
+                        out.redraw(window);
+                    }
                     EditorKey::Nothing => {}
                 }
             }
@@ -839,6 +920,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         match mapped.mapper.press(Trigger::Key(code), down, now) {
             Some(touches) => {
                 self.lifted(window, &touches, frame, &mut out);
+                self.lights(window, &mut out);
                 (true, out)
             }
             None => (false, out),
@@ -919,6 +1001,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             pressed.key_events = to_app.len() as u32;
         }
         self.lifted(window, &touches, frame, &mut out);
+        self.lights(window, &mut out);
         self.sync_views(&mut out);
         (KeysOutcome::Pressed(pressed), out)
     }
@@ -964,7 +1047,149 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             None
         };
         self.lifted(window, &touches, frame, &mut out);
+        self.lights(window, &mut out);
         (true, out)
+    }
+
+    /// A controller's state changed while the window has the keyboard focus (the window
+    /// manager sends it on each change): its buttons and sticks work the controls bound to
+    /// them, and in the editor's gamepad tab a button pressed is given to the selected
+    /// control, or taken from it.
+    pub fn pad(
+        &mut self,
+        window: W,
+        input: PadInput,
+        connected: bool,
+        frame: FrameOf<'_, W>,
+        now: Instant,
+    ) -> Effects<W> {
+        let mut out = Effects::default();
+        let size = frame(window).map(|frame| frame.task_size);
+        let held = if connected { input.buttons } else { 0 };
+        let before = self.pad_held.insert(input.pad_id, held).unwrap_or(0);
+        if !connected {
+            self.pad_held.remove(&input.pad_id);
+        }
+        let Some(mapped) = self.windows.get_mut(&window) else {
+            return out;
+        };
+        if let Some(editor) = mapped.editor.as_mut() {
+            if editor.tab == EditorTab::Gamepad {
+                // A button just pressed, not one held through other changes of the state.
+                let pressed = held & !before;
+                for bit in key_map::PAD_BUTTONS {
+                    if pressed & bit != 0 && editor.assign(Trigger::Pad(bit)) {
+                        mapped.warning = None;
+                        out.redraw(window);
+                    }
+                }
+            }
+            return out;
+        }
+        if let Some((width, height)) = size {
+            mapped.mapper.set_size(width as f32, height as f32);
+        }
+        let touches = mapped.mapper.pad(input, connected, now);
+        self.lifted(window, &touches, frame, &mut out);
+        self.lights(window, &mut out);
+        out
+    }
+
+    /// Shows or hides the key hints over every window, as their shortcut and the title bar's
+    /// toggle do.
+    pub fn toggle_hints(&mut self) -> Effects<W> {
+        let mut out = Effects::default();
+        self.hints = !self.hints;
+        for other in self.windows() {
+            out.redraw(other);
+            out.caption(other);
+        }
+        out
+    }
+
+    /// What the window's title bar shows of its app's key map, or `None` when the app has no
+    /// map: its key map cells are shown only then.
+    pub fn caption(&self, window: W) -> Option<CaptionKeyMap> {
+        let mapped = self.windows.get(&window)?;
+        let map = self.maps.get(&mapped.package)?;
+        if map.is_empty() || (map.controls.is_empty() && map.profiles.is_empty()) {
+            return None;
+        }
+        Some(CaptionKeyMap {
+            on: map.on,
+            hints: self.hints,
+            editing: mapped.editor.is_some(),
+            profile: map.profile_name().to_string(),
+        })
+    }
+
+    /// The title bar's key map cell `cell` was pressed on the window: the switch turns the map
+    /// on or off, the eye shows or hides the hints, the pencil opens or closes the editor, and
+    /// the profile chip makes the next profile current and keeps it so.
+    pub fn caption_click(
+        &mut self,
+        window: W,
+        cell: KeyMapCell,
+        frame: FrameOf<'_, W>,
+        now: Instant,
+    ) -> Effects<W> {
+        let mut out = match cell {
+            KeyMapCell::Switch => self.toggle_on(window, frame, now),
+            KeyMapCell::Hints => self.toggle_hints(),
+            KeyMapCell::Edit => self.toggle_editor(window, true, frame, now),
+            KeyMapCell::Profile => self.next_profile(window, frame, now),
+        };
+        out.caption(window);
+        out
+    }
+
+    /// The window's app takes its next profile, which is kept so; every window of the app
+    /// takes it, and the window says which for a moment.
+    pub fn next_profile(&mut self, window: W, frame: FrameOf<'_, W>, now: Instant) -> Effects<W> {
+        let mut out = Effects::default();
+        let Some(package) = self
+            .windows
+            .get(&window)
+            .map(|mapped| mapped.package.clone())
+        else {
+            return out;
+        };
+        if self.editing(window) {
+            if let Some(editor) = self
+                .windows
+                .get_mut(&window)
+                .and_then(|mapped| mapped.editor.as_mut())
+            {
+                if editor.next_profile() {
+                    out.redraw(window);
+                }
+            }
+            return out;
+        }
+        let map = self.map(&package).next_profile();
+        if map == self.map(&package) {
+            return out;
+        }
+        let note = format!("{} \u{25b8} {}", self.words.profile, map.profile_name());
+        self.maps.insert(package.clone(), map.clone());
+        out.save = Some(map.clone());
+        for other in self.windows() {
+            let Some(mapped) = self.windows.get_mut(&other) else {
+                continue;
+            };
+            if mapped.package != package {
+                continue;
+            }
+            let touches = mapped.mapper.set_map(map.clone());
+            if other == window {
+                mapped.note = Some((note.clone(), now + NOTE_TIME));
+            }
+            self.lifted(other, &touches, frame, &mut out);
+            out.redraw(other);
+            out.caption(other);
+        }
+        self.sync_views(&mut out);
+        out
     }
 
     /// The map turns on or off for the window's app, and is kept so: every window of the app
@@ -997,12 +1222,15 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             }
             self.lifted(other, &touches, frame, &mut out);
             out.redraw(other);
+            out.caption(other);
         }
         self.sync_views(&mut out);
         out
     }
 
-    /// Opens the editor over the window, or closes it, keeping what it made when `keep`.
+    /// Opens the editor over the window, or closes it, keeping what it made when `keep`. A
+    /// map whose controls share keys is not kept at the first try: the editor stays open and
+    /// warns ([`SaveCheck::Conflicts`]), and the next try keeps it.
     pub fn toggle_editor(
         &mut self,
         window: W,
@@ -1022,6 +1250,17 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         let Some(mapped) = self.windows.get_mut(&window) else {
             return out;
         };
+        if keep {
+            if let Some(SaveCheck::Conflicts(count)) =
+                mapped.editor.as_mut().map(KeyMapEditor::save_check)
+            {
+                mapped.warning = Some(self.words.conflicts.replace("{count}", &count.to_string()));
+                out.redraw(window);
+                return out;
+            }
+        }
+        mapped.warning = None;
+        out.caption(window);
         match mapped.editor.take() {
             Some(editor) => {
                 if keep {
@@ -1100,10 +1339,20 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         let frame = frame?;
         let (left, top, width, height) = frame.in_client;
         let editing = mapped.editor.is_some();
+        mapped
+            .mapper
+            .set_size(frame.task_size.0 as f32, frame.task_size.1 as f32);
         let mut marks = match &mapped.editor {
             Some(editor) => marks(&editor.map, (left, top), (width, height), editor.selected),
             None if hints && mapped.mapper.active() => {
-                marks(mapped.mapper.map(), (left, top), (width, height), None)
+                let mut marks = marks(mapped.mapper.map(), (left, top), (width, height), None);
+                for mark in &mut marks {
+                    mark.lit = mapped.mapper.lit(mark.index);
+                    let (sides, knob) = mapped.mapper.joystick_state(mark.index);
+                    mark.pressed_sides = sides;
+                    mark.knob = knob;
+                }
+                marks
             }
             None => Vec::new(),
         };
@@ -1117,12 +1366,140 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         if !editing && marks.is_empty() && note.is_none() {
             return None;
         }
+        let editor = mapped
+            .editor
+            .as_ref()
+            .map(|editor| editor_view(editor, &self.words));
         Some(Scene {
             marks,
             editing,
             note,
             instructions: editing.then_some(instructions),
+            editor,
+            warning: mapped.warning.clone(),
         })
+    }
+
+    /// The overlay's HUD over the window at `now`: the scene laid out over a client area of
+    /// `client` pixels at `scale`, as every host draws it ([`key_map_hud::hud`]).
+    pub fn hud(
+        &mut self,
+        window: W,
+        frame: FrameOf<'_, W>,
+        client: (f32, f32),
+        scale: f32,
+        now: Instant,
+    ) -> Option<Hud> {
+        let scene = self.scene(window, frame, now)?;
+        Some(key_map_hud::hud(
+            &scene,
+            client,
+            scale,
+            &self.text,
+            &self.words,
+        ))
+    }
+
+    /// The editor's left button went down at `point` (client pixels) of a client area of
+    /// `client` pixels at `scale`: `None` when the point is off the editor's panels, so the
+    /// press is the controls' ([`KeyMapWindows::editor_press`]); otherwise what the panel's
+    /// button there did.
+    pub fn editor_click(
+        &mut self,
+        window: W,
+        point: (f32, f32),
+        client: (f32, f32),
+        scale: f32,
+        frame: FrameOf<'_, W>,
+        now: Instant,
+    ) -> Option<Effects<W>> {
+        if !self.editing(window) {
+            return None;
+        }
+        let hud = self.hud(window, frame, client, scale, now)?;
+        let Some(button) = hud.at(point) else {
+            // A press on a panel but off its buttons does nothing.
+            return hud.on_panel(point).then(Effects::default);
+        };
+        Some(self.hud_button(window, button, frame, now))
+    }
+
+    /// Does what the editor's panel button `button` says.
+    pub fn hud_button(
+        &mut self,
+        window: W,
+        button: HudButton,
+        frame: FrameOf<'_, W>,
+        now: Instant,
+    ) -> Effects<W> {
+        match button {
+            HudButton::Save => return self.toggle_editor(window, true, frame, now),
+            HudButton::Discard => return self.toggle_editor(window, false, frame, now),
+            HudButton::NextProfile => return self.next_profile(window, frame, now),
+            _ => {}
+        }
+        let mut out = Effects::default();
+        let size = frame(window).map(|frame| (frame.in_client.2, frame.in_client.3));
+        let words = self.words;
+        let Some(mapped) = self.windows.get_mut(&window) else {
+            return out;
+        };
+        let Some(editor) = mapped.editor.as_mut() else {
+            return out;
+        };
+        let changed = match button {
+            HudButton::Undo => editor.undo(),
+            HudButton::Redo => editor.redo(),
+            HudButton::Tab(tab) => {
+                editor.tab = tab;
+                editor.recording_step = false;
+                true
+            }
+            HudButton::Add(kind) => {
+                let size = size.unwrap_or((1.0, 1.0));
+                editor.add(kind, (size.0 / 2.0, size.1 / 2.0), size)
+            }
+            HudButton::NewProfile(preset) => {
+                editor.new_profile(preset, key_map_hud::preset_name(&words, preset))
+            }
+            HudButton::ClearKeys => editor.clear_keys(),
+            HudButton::Delete => match editor.selected {
+                Some(index) => {
+                    editor.delete(index);
+                    true
+                }
+                None => false,
+            },
+            HudButton::Interval(ms) => match editor.selected {
+                Some(index) => {
+                    editor.set_interval(index, ms);
+                    true
+                }
+                None => false,
+            },
+            HudButton::Sensitivity(hundredths) => match editor.selected {
+                Some(index) => {
+                    editor.set_sensitivity(index, hundredths);
+                    true
+                }
+                None => false,
+            },
+            HudButton::PadButton(bit) => editor.assign(Trigger::Pad(bit)),
+            HudButton::Stick(stick) => editor.set_stick(stick),
+            HudButton::RecordKeyStep => {
+                editor.recording_step = !editor.recording_step;
+                true
+            }
+            HudButton::AddTapStep => editor.add_touch_step(),
+            HudButton::RemoveStep => editor.remove_last_step(),
+            HudButton::Delay(by) => editor.change_last_delay(i64::from(by)),
+            HudButton::Save | HudButton::Discard | HudButton::NextProfile => false,
+        };
+        if changed {
+            mapped.warning = None;
+            out.redraw(window);
+        }
+        out
     }
 
     /// The part of a control under `point` (client pixels) while the editor is open, for the
@@ -1160,8 +1537,16 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         };
         let (at, size) = frame.in_frame(point);
         editor.press(at, size);
+        if let Some(mapped) = self.windows.get_mut(&window) {
+            mapped.warning = None;
+        }
         out.redraw(window);
-        (editor.dragging(), out)
+        let dragging = self
+            .windows
+            .get(&window)
+            .and_then(|mapped| mapped.editor.as_ref())
+            .is_some_and(KeyMapEditor::dragging);
+        (dragging, out)
     }
 
     /// The editor's pointer moved to `point` (client pixels).
@@ -1231,7 +1616,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         Some(EditorMenu {
             point,
             hit,
-            entries: editor_menu_entries(&self.text, control),
+            entries: editor_menu_entries(&self.text, &self.words, control),
         })
     }
 
@@ -1265,11 +1650,11 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             (EditorCommand::Delete, Some(index)) => editor.delete(index),
             (EditorCommand::RightButton, Some(index)) => {
                 editor.selected = Some(index);
-                editor.assign(Trigger::Mouse(2));
+                editor.assign_only(Trigger::Mouse(2));
             }
             (EditorCommand::LeftButton, Some(index)) => {
                 editor.selected = Some(index);
-                editor.assign(Trigger::Mouse(key_map::LEFT_BUTTON));
+                editor.assign_only(Trigger::Mouse(key_map::LEFT_BUTTON));
             }
             (EditorCommand::Interval(ms), Some(index)) => editor.set_interval(index, ms),
             (EditorCommand::Sensitivity(hundredths), Some(index)) => {
@@ -1282,6 +1667,52 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         }
         out.redraw(window);
         out
+    }
+}
+
+/// What the editor's panels show of `editor`.
+fn editor_view(editor: &KeyMapEditor, words: &HudText) -> EditorView {
+    let selected = editor
+        .selected
+        .and_then(|index| editor.map.controls.get(index))
+        .map(|control| SelectedView {
+            kind: control.kind,
+            keys: control
+                .triggers()
+                .into_iter()
+                .filter(|trigger| !matches!(trigger, Trigger::Pad(_)))
+                .map(key_map::trigger_label)
+                .collect(),
+            pad_buttons: control.pad_buttons.clone(),
+            pad_stick: control.pad_stick,
+            interval_ms: control.interval_ms,
+            sensitivity: sensitivity_hundredths(control.sensitivity),
+            steps: control
+                .steps
+                .iter()
+                .map(|step| {
+                    let what = if step.key == 0 {
+                        format!(
+                            "{} {:.0}%,{:.0}%",
+                            words.tap_step,
+                            step.x * 100.0,
+                            step.y * 100.0
+                        )
+                    } else {
+                        key_label(step.key)
+                    };
+                    format!("+{}ms {what}", step.delay_ms)
+                })
+                .collect(),
+        });
+    EditorView {
+        tab: editor.tab,
+        can_undo: editor.can_undo(),
+        can_redo: editor.can_redo(),
+        profile: editor.map.profile_name().to_string(),
+        profiles: editor.map.profile_names().len(),
+        recording: editor.recording_step,
+        selected,
     }
 }
 
@@ -1309,6 +1740,7 @@ mod tests {
             package_name: GAME.into(),
             on,
             controls: vec![control],
+            ..KeyMap::default()
         }
     }
 
@@ -1857,6 +2289,7 @@ mod tests {
             package_name: GAME.into(),
             on,
             controls: vec![joystick],
+            ..KeyMap::default()
         }
     }
 
@@ -2003,5 +2436,33 @@ mod tests {
                 .key(2, keycode::SPACE, true, Modifiers::default(), &frame, now)
                 .0
         );
+    }
+
+    #[test]
+    fn fr44_saving_with_a_conflict_warns_first() {
+        let mut windows = host();
+        windows.window_opened(1, GAME, 7);
+        windows.set_maps(&[space_tap(true)], &frame);
+        let now = Instant::now();
+        let e = keycode::letter('e').unwrap();
+        windows.key(1, e, true, ctrl_shift(), &frame, now);
+        // A second control takes Space too.
+        let menu = windows.editor_menu(1, (100.0, 100.0), &frame).unwrap();
+        windows.editor_command(1, &menu, EditorCommand::Add(ControlKind::Hold), &frame, now);
+        windows.key(1, keycode::SPACE, true, Modifiers::default(), &frame, now);
+        // The first try to save warns and keeps the editor open.
+        let (_, out) = windows.key(1, keycode::ESCAPE, true, Modifiers::default(), &frame, now);
+        assert_eq!(out.save, None);
+        assert!(windows.editing(1));
+        let warning = windows
+            .scene(1, &frame, now)
+            .and_then(|scene| scene.warning);
+        assert!(warning.is_some_and(|words| words.contains('2')));
+        // The next keeps the map, and the first control takes the key.
+        let (_, out) = windows.key(1, keycode::ESCAPE, true, Modifiers::default(), &frame, now);
+        let saved = out.save.expect("the map is kept");
+        assert_eq!(saved.conflicts(), vec![0, 1]);
+        assert_eq!(saved.control_of(Trigger::Key(keycode::SPACE)), Some(0));
+        assert!(!windows.editing(1));
     }
 }

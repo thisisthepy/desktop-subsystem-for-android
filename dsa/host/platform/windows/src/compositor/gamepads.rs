@@ -319,6 +319,8 @@ pub fn follow(
         )
     };
     let (signals, waits) = gamepads::pad_signals();
+    // Each change goes to the window with the keyboard focus too, for its key map.
+    let signals = signals.with_listener(Arc::new(|pads: &[_]| super::hosts::pads_changed(pads)));
     let (ear, heard) = gamepads::pad_ear();
     // The Games page opening reads the batteries again.
     let waits = waits.tell_looks(ear.clone());

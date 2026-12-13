@@ -838,17 +838,74 @@ enum Wake {
 #[derive(Clone)]
 pub struct PadSignals {
     sender: Sender<Wake>,
+    /// Who else hears each change: the window with the keyboard focus, whose key map works
+    /// controls by the controllers ([`PadChanges`]).
+    listener: Option<PadListener>,
 }
+
+/// What hears the controllers connected after each change, on the thread that heard it.
+pub type PadListener =
+    std::sync::Arc<dyn Fn(&[(GamepadInfo, GamepadState, GamepadDetails)]) + Send + Sync>;
 
 impl PadSignals {
     /// The controllers connected now, after one came, went or changed.
     pub fn pads(&self, pads: Vec<(GamepadInfo, GamepadState, GamepadDetails)>) {
+        if let Some(listener) = &self.listener {
+            listener(&pads);
+        }
         let _ = self.sender.send(Wake::Signal(PadSignal::Pads(pads)));
+    }
+
+    /// The same signals, with `listener` told each change too, as it is heard.
+    pub fn with_listener(mut self, listener: PadListener) -> PadSignals {
+        self.listener = Some(listener);
+        self
     }
 
     /// Whether the controllers reach Android now.
     pub fn active(&self, active: bool) {
         let _ = self.sender.send(Wake::Signal(PadSignal::Active(active)));
+    }
+}
+
+/// What changed of the controllers from one signal to the next, as a window's key map hears
+/// it: each controller whose buttons or sticks changed, and each that went away.
+#[derive(Debug, Default)]
+pub struct PadChanges {
+    last: Vec<crate::key_map::PadInput>,
+}
+
+impl PadChanges {
+    /// The controllers whose state changed since the last call (`true`: connected), with
+    /// each that is gone (`false`).
+    pub fn changed(
+        &mut self,
+        pads: &[(GamepadInfo, GamepadState, GamepadDetails)],
+    ) -> Vec<(crate::key_map::PadInput, bool)> {
+        let now: Vec<crate::key_map::PadInput> = pads
+            .iter()
+            .map(|(info, state, _)| {
+                crate::key_map::PadInput::of(
+                    info.pad_id,
+                    state.buttons,
+                    (i32::from(state.left_x), i32::from(state.left_y)),
+                    (i32::from(state.right_x), i32::from(state.right_y)),
+                )
+            })
+            .collect();
+        let mut out = Vec::new();
+        for gone in &self.last {
+            if !now.iter().any(|pad| pad.pad_id == gone.pad_id) {
+                out.push((*gone, false));
+            }
+        }
+        for pad in &now {
+            if !self.last.contains(pad) {
+                out.push((*pad, true));
+            }
+        }
+        self.last = now;
+        out
     }
 }
 
@@ -875,6 +932,7 @@ pub fn pad_signals() -> (PadSignals, PadWaits) {
     (
         PadSignals {
             sender: sender.clone(),
+            listener: None,
         },
         PadWaits {
             receiver,
@@ -1534,5 +1592,42 @@ mod tests {
             sink.events.last(),
             Some(&GamepadEvent::State(heard(0, buttons::A).1))
         );
+    }
+
+    #[test]
+    fn fr44_a_pad_button_works_its_control_from_the_changes_the_platform_hears() {
+        let (signals, _waits) = pad_signals();
+        let heard = std::sync::Arc::new(std::sync::Mutex::new(Vec::new()));
+        let signals = signals.with_listener({
+            let heard = std::sync::Arc::clone(&heard);
+            std::sync::Arc::new(
+                move |pads: &[(GamepadInfo, GamepadState, GamepadDetails)]| {
+                    heard.lock().unwrap().push(pads.len());
+                },
+            )
+        });
+        let info = GamepadInfo {
+            pad_id: 3,
+            name: "pad".into(),
+            vendor_id: 0,
+            product_id: 0,
+            rumble: false,
+        };
+        let state = GamepadState {
+            pad_id: 3,
+            buttons: buttons::A,
+            ..GamepadState::default()
+        };
+        let pads = vec![(info, state, GamepadDetails::default())];
+        signals.pads(pads.clone());
+        assert_eq!(*heard.lock().unwrap(), vec![1]);
+        let mut changes = PadChanges::default();
+        let first = changes.changed(&pads);
+        assert_eq!(first.len(), 1);
+        assert!(first[0].1 && first[0].0.buttons == buttons::A);
+        assert!(changes.changed(&pads).is_empty(), "nothing changed");
+        let gone = changes.changed(&[]);
+        assert_eq!(gone.len(), 1);
+        assert!(!gone[0].1);
     }
 }

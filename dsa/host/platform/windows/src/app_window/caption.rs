@@ -559,7 +559,12 @@ type Drawn = (
     bool,
     Option<BackButton>,
     Option<IconLook>,
+    Option<dsa_host_core::key_map_hud::CaptionKeyMap>,
 );
+
+/// The hit test code of the title bar's key map cells: a press there is the window's, and
+/// neither moves it nor reaches the app.
+const HT_KEY_MAP: u32 = windows_sys::Win32::UI::WindowsAndMessaging::HTOBJECT;
 
 /// The app's icon `side` pixels square, as a title bar draws it: an adaptive icon's logo
 /// alone with the whole icon (its own background layer under the foreground, as Android
@@ -1152,6 +1157,13 @@ impl CaptionWindow {
         } else {
             None
         };
+        // The app's key map shows its cells left of the buttons while the band has room.
+        // An app that draws its own title bar has the band, and no cells go over it.
+        let key_map = if self.app_drawn.get() {
+            None
+        } else {
+            super::key_mapping::caption_cells(hwnd as isize, &layout, dpi)
+        };
         let now = Some((
             layout,
             state,
@@ -1162,6 +1174,7 @@ impl CaptionWindow {
             self.app_drawn.get(),
             self.back_button(),
             look,
+            key_map.as_ref().map(|(shown, _, _)| shown.clone()),
         ));
         if *self.drawn.borrow() == now {
             return;
@@ -1201,7 +1214,18 @@ impl CaptionWindow {
         };
         let slot = buttons_slot(&layout, highest.max(dpi), self.slot.get());
         self.slot.set(slot);
-        let image = paint_caption_image(&layout, dpi, &palette, &state, &content, slot);
+        let mut image = paint_caption_image(&layout, dpi, &palette, &state, &content, slot);
+        if let Some((_, cover, cells)) = &key_map {
+            let (width, height) = image.pieces.size();
+            dsa_host_core::key_map_hud::cells_onto_band(
+                &mut image.pixels,
+                width,
+                image.pieces.band_start(),
+                height,
+                *cover,
+                cells,
+            );
+        }
         if presenter
             .show_caption(image, layout.width, self.full_screen.get())
             .is_ok()
@@ -1283,9 +1307,23 @@ impl CaptionWindow {
                     y: ((lparam >> 16) & 0xffff) as i16 as i32,
                 };
                 ScreenToClient(hwnd, &mut point);
+                let layout = self.layout(hwnd);
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                if !self.app_drawn.get()
+                    && super::key_mapping::caption_cell_at(
+                        hwnd as isize,
+                        &layout,
+                        dpi,
+                        point.x,
+                        point.y,
+                    )
+                    .is_some()
+                {
+                    return Some(HT_KEY_MAP as LRESULT);
+                }
                 let interactive = self.interactive.borrow();
                 let mode = self.mode(&interactive);
-                Some(hit_code(&self.layout(hwnd), point.x, point.y, &mode) as LRESULT)
+                Some(hit_code(&layout, point.x, point.y, &mode) as LRESULT)
             }
             WM_NCMOUSEMOVE => {
                 if !self.tracking.get() {
@@ -1321,6 +1359,26 @@ impl CaptionWindow {
                     self.paint(hwnd, presenter);
                 }
                 Some(DefWindowProcW(hwnd, message, wparam, lparam))
+            }
+            // The key map cells act on the release, as the buttons do.
+            WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam as u32 == HT_KEY_MAP => Some(0),
+            WM_NCLBUTTONUP if wparam as u32 == HT_KEY_MAP => {
+                let mut point = POINT {
+                    x: (lparam & 0xffff) as i16 as i32,
+                    y: ((lparam >> 16) & 0xffff) as i16 as i32,
+                };
+                ScreenToClient(hwnd, &mut point);
+                let dpi = GetDpiForWindow(hwnd).max(96);
+                if let Some(cell) = super::key_mapping::caption_cell_at(
+                    hwnd as isize,
+                    &self.layout(hwnd),
+                    dpi,
+                    point.x,
+                    point.y,
+                ) {
+                    super::key_mapping::caption_click(hwnd as isize, cell);
+                }
+                Some(0)
             }
             WM_NCLBUTTONDOWN | WM_NCLBUTTONDBLCLK if wparam as u32 == HT_BACK => {
                 self.press_back();

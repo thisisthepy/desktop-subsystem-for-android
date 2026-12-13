@@ -3615,6 +3615,19 @@ enum KeyControlKind {
   // press at the centre again. A shortcut turns it on and off; it takes no key or mouse
   // button, and a map holds at most one.
   KEY_CONTROL_KIND_MOUSE_VIEW = 6;
+  // The key plays `steps` in order, each after its delay: a key step sends the key to the app
+  // as a key press and release, a touch step taps its point.
+  KEY_CONTROL_KIND_MACRO = 7;
+}
+
+// One step of a macro: after `delay_ms` (0 to 10000) from the step before (or from the
+// press, for the first), a key press and release of `key_code` (an Android key code), or, when
+// it is 0, a tap at (x, y), fractions of the window's client area.
+message MacroStep {
+  uint32 key_code = 1;
+  float x = 2;
+  float y = 3;
+  uint32 delay_ms = 4;
 }
 
 // One control of a key map. Positions and sizes are fractions of the window's client area
@@ -3622,12 +3635,14 @@ enum KeyControlKind {
 // scale: x and dx of the width, y and dy of the height, the radius of the smaller side.
 message KeyControl {
   KeyControlKind kind = 1;
-  // The keys, as Android key codes (android.view.KeyEvent.KEYCODE_*): one for every kind but
-  // JOYSTICK, which takes four in the order up, left, down, right. Empty when a mouse button
-  // works the control.
+  // The keys, as Android key codes (android.view.KeyEvent.KEYCODE_*): any of them works the
+  // control (four at most), but for JOYSTICK, which takes four in the order up, left, down,
+  // right. A mouse button may work the control beside them. When two controls name the same
+  // key or button, the first of them takes it.
   repeated uint32 key_codes = 2;
   // A mouse button in place of a key, for every kind but JOYSTICK: the bit of
-  // PointerEvent.buttons (1 primary, 2 secondary, 4 middle, 8 back, 16 forward); 0 for none.
+  // PointerEvent.buttons (1 primary, 2 secondary, 4 middle, 8 back, 16 forward), or 256 for
+  // the wheel turned up and 512 for the wheel turned down, which tap; 0 for none.
   // The primary (left) button works its control only while the map's mouse view is on, and
   // is the app's click otherwise.
   uint32 mouse_button = 3;
@@ -3644,6 +3659,20 @@ message KeyControl {
   // A mouse view's touch pixels per count of the mouse's own motion (0.1 to 10); 0 for the
   // other kinds.
   float sensitivity = 10;
+  // Controller buttons that work the control too, as bits of GamepadState.buttons, one bit
+  // each. A joystick and a mouse view take a stick instead.
+  repeated uint32 pad_buttons = 11;
+  // A joystick's or mouse view's controller stick: 0 none, 1 the left stick, 2 the right.
+  uint32 pad_stick = 12;
+  // A macro's steps, 64 at most.
+  repeated MacroStep steps = 13;
+}
+
+// A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
+// current one.
+message KeyProfile {
+  string name = 1;
+  repeated KeyControl controls = 2;
 }
 
 // The user's key map for one app: keys and mouse buttons that touch its windows.
@@ -3652,7 +3681,13 @@ message KeyMap {
   // Whether the map is on for the app. Off by default; a shortcut turns it on and off while
   // the user plays.
   bool on = 2;
+  // The current profile's controls.
   repeated KeyControl controls = 3;
+  // The current profile's name; empty for a map made before profiles, which reads as
+  // "Default".
+  string profile = 4;
+  // The app's other profiles, in the order the user made them.
+  repeated KeyProfile profiles = 5;
 }
 
 // Lists the caller's key maps. The service answers KeyMaps.
