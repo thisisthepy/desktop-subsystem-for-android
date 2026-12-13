@@ -5200,12 +5200,12 @@ fn guest_notification(key: &str, title: &str) -> dsa_protocol::control::GuestNot
         clearable: true,
         when_millis: 1_700_000_000_000,
         buttons: Vec::new(),
-        ..Notification::default()
+        ..Default::default()
     }
 }
 
 fn posted(key: &str, title: &str) -> NotificationEvent {
-    NotificationEvent::Posted(Notification {
+    NotificationEvent::posted(Notification {
         key: key.into(),
         package_name: "com.example.chat".into(),
         app_label: "Chat".into(),

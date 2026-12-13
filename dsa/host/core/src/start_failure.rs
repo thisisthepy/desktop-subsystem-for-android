@@ -603,6 +603,7 @@ pub fn virtualization_notification(
             .map(|since| since.as_millis() as i64)
             .unwrap_or(0),
         buttons: Vec::new(),
+        ..Default::default()
     }
 }
 

@@ -59,7 +59,7 @@ fn nfr3_an_idle_stream_does_not_wake_and_what_comes_goes_out_at_once() {
     );
 
     let posted = Instant::now();
-    android.notify(NotificationEvent::Posted(Notification {
+    android.notify(NotificationEvent::posted(Notification {
         key: "k".into(),
         title: "news".into(),
         ..Notification::default()

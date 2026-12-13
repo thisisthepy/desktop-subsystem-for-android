@@ -6434,10 +6434,10 @@ pub fn notification_buttons_reach_a_watcher(make: MakeLocal<'_>) {
         ],
         ..sample_notification("0|com.example.chat|1|null|10100", "Ann")
     };
-    android.notify(NotificationEvent::Posted(posted.clone()));
+    android.notify(NotificationEvent::posted(posted.clone()));
     assert_eq!(
         watch.next(WAIT).unwrap(),
-        Some(NotificationEvent::Posted(posted))
+        Some(NotificationEvent::posted(posted))
     );
 }
 
@@ -6482,16 +6482,16 @@ pub fn notifications_reach_a_watcher(make: MakeLocal<'_>) {
     let android = androids.of(&user).expect("the caller's Android");
     assert_eq!(watch.next(Duration::from_millis(50)).unwrap(), None);
     let posted = sample_notification("0|com.example.chat|1|null|10100", "Ann");
-    android.notify(NotificationEvent::Posted(posted.clone()));
+    android.notify(NotificationEvent::posted(posted.clone()));
     assert_eq!(
         watch.next(WAIT).unwrap(),
-        Some(NotificationEvent::Posted(posted.clone()))
+        Some(NotificationEvent::posted(posted.clone()))
     );
     let updated = sample_notification("0|com.example.chat|1|null|10100", "Ann (2)");
-    android.notify(NotificationEvent::Posted(updated.clone()));
+    android.notify(NotificationEvent::posted(updated.clone()));
     assert_eq!(
         watch.next(WAIT).unwrap(),
-        Some(NotificationEvent::Posted(updated))
+        Some(NotificationEvent::posted(updated))
     );
     android.notify(NotificationEvent::Removed {
         key: posted.key.clone(),

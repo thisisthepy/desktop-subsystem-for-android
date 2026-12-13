@@ -328,7 +328,7 @@ pub fn show(
                     }
                     Ok(Work::Watched(NotificationEvent::Posted(notification))) => {
                         let notification =
-                            in_user_language(notification, crate::ui_language::current());
+                            in_user_language(*notification, crate::ui_language::current());
                         if let Err(why) =
                             center.post_after(posted.get(&notification.key), &notification)
                         {

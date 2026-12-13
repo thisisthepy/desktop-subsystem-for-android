@@ -5052,7 +5052,7 @@ impl HostApiService {
             bell,
             |out| {
                 for alert in android.untold_update_alerts(&peer.user) {
-                    let posted = NotificationEvent::Posted(alert.notification());
+                    let posted = NotificationEvent::posted(alert.notification());
                     if !out.send(notification_to_wire(posted)) {
                         return false;
                     }
@@ -12815,7 +12815,7 @@ impl NotificationStream {
         match decode(&frame) {
             Ok(Envelope {
                 body: Some(Body::Notification(n)),
-            }) => Ok(Some(NotificationEvent::Posted(Notification {
+            }) => Ok(Some(NotificationEvent::posted(Notification {
                 key: n.key,
                 package_name: n.package_name,
                 app_label: n.app_label,

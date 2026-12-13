@@ -6806,7 +6806,7 @@ impl Worker {
                 crate::ui_language::UiLanguage::from_tag_or_english(&self.shared.prompt_language());
             let words = crate::ui_text::install_policy::words(language);
             self.shared
-                .publish_notification(NotificationEvent::Posted(Notification {
+                .publish_notification(NotificationEvent::posted(Notification {
                     key: format!(
                         "dsa:install-policy:{}:{}",
                         check.package_name, check.request_id
@@ -6910,7 +6910,7 @@ impl Worker {
         self.notifications
             .insert(notification.key.clone(), notification.clone());
         self.shared
-            .publish_notification(NotificationEvent::Posted(notification));
+            .publish_notification(NotificationEvent::posted(notification));
     }
 
     /// Hands on the notifications whose turn has come.

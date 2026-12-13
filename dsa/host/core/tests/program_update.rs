@@ -1474,7 +1474,7 @@ fn shown_on_desktop(
     let mut shown = Vec::new();
     while let Some(event) = watch.next(Duration::from_millis(500)).unwrap() {
         if let NotificationEvent::Posted(notification) = event {
-            shown.push(notification);
+            shown.push(*notification);
         }
     }
     shown

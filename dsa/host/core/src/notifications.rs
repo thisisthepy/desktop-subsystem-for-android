@@ -157,10 +157,18 @@ impl Progress {
 /// A change to the guest's notifications, as a watcher hears it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationEvent {
-    /// A notification is new, or replaces the one with its key.
-    Posted(Notification),
+    /// A notification is new, or replaces the one with its key. Boxed, as a notification is
+    /// far larger than a removal and most events of a busy watch are small.
+    Posted(Box<Notification>),
     /// The notification with this key is gone.
     Removed { key: String },
+}
+
+impl NotificationEvent {
+    /// The event that `notification` is new, or replaces the one with its key.
+    pub fn posted(notification: Notification) -> NotificationEvent {
+        NotificationEvent::Posted(Box::new(notification))
+    }
 }
 
 /// What the user did with a notification on the host.

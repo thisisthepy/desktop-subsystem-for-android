@@ -766,7 +766,7 @@ fn show_notifications(requests: Sender<Request>, icons: PathBuf) {
                 match stream.next(dsa_host_core::host_api::UNTIL_CLOSED) {
                     Ok(Some(NotificationEvent::Posted(notification))) => {
                         let language = ui_language();
-                        let notification = in_user_language(notification, language);
+                        let notification = in_user_language(*notification, language);
                         let notify = match shown.lock() {
                             Ok(shown) => shown.notify_in(&notification, language),
                             Err(_) => continue,
