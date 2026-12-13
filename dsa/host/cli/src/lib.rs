@@ -2960,10 +2960,30 @@ fn apps(
             let apps = match client.refreshed_apps() {
                 Ok(apps) => apps.unwrap_or_default(),
                 Err(ref e) if invocation.if_running && e.is_not_running() => {
+                    // The apps as Android last listed them, which the service keeps; their
+                    // sizes are not read again until it runs.
+                    let apps = client
+                        .installed_apps()
+                        .map_err(|e| e.to_string())?
+                        .unwrap_or_default();
+                    let translation = translates_arm64(&mut client);
                     return Ok(if invocation.json {
-                        json!({ "running": false, "apps": [] }).to_string()
-                    } else {
+                        let apps: Vec<Value> = apps
+                            .iter()
+                            .map(|app| {
+                                let mut value = app_json(app, true);
+                                value["run_as_arm"] = run_as_arm_json(app, translation);
+                                value
+                            })
+                            .collect();
+                        json!({ "running": false, "apps": apps }).to_string()
+                    } else if apps.is_empty() {
                         "Android is not running.".into()
+                    } else {
+                        format!(
+                            "Android is not running. The apps as it last listed them:\n{}",
+                            describe_apps(&apps)
+                        )
                     });
                 }
                 Err(e) => return Err(e.to_string()),

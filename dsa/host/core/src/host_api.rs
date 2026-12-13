@@ -239,6 +239,17 @@ pub trait UserAndroid: Send + Sync {
     fn watch_tasks(&self) -> Option<TaskWatch> {
         None
     }
+    /// Shows `kept`, the installed apps the host kept from before, among the tasks until this
+    /// Android lists its own, and has `keeper` keep every list it gives from now on, so the
+    /// apps can be shown and set up while Android is stopped, even after the host restarted.
+    /// An Android that does not report its tasks keeps nothing.
+    fn keep_installed(
+        &self,
+        kept: crate::session::KeptApps,
+        keeper: crate::session::InstalledKeeper,
+    ) {
+        let _ = (kept, keeper);
+    }
     /// A window manager of this Android's user began (`true`) or stopped (`false`) watching
     /// the tasks. An Android that keeps the window manager running looks at it again then.
     fn window_manager_watching(&self, watching: bool) {
@@ -1079,6 +1090,13 @@ impl UserAndroid for Session {
     }
     fn watch_tasks(&self) -> Option<TaskWatch> {
         Some(Session::watch_tasks(self))
+    }
+    fn keep_installed(
+        &self,
+        kept: crate::session::KeptApps,
+        keeper: crate::session::InstalledKeeper,
+    ) {
+        Session::keep_installed(self, kept, keeper)
     }
     fn window_manager_watching(&self, watching: bool) {
         Session::window_manager_watching(self, watching)
@@ -2233,7 +2251,7 @@ fn tasks_to_wire(events: Vec<TaskEvent>) -> types::Tasks {
 }
 
 /// The installed apps on the wire; `None` when the Android has not said which it has.
-fn installed_to_wire(apps: Option<Vec<AppInfo>>) -> types::InstalledApps {
+pub(crate) fn installed_to_wire(apps: Option<Vec<AppInfo>>) -> types::InstalledApps {
     types::InstalledApps {
         known: apps.is_some(),
         apps: apps
@@ -2244,7 +2262,7 @@ fn installed_to_wire(apps: Option<Vec<AppInfo>>) -> types::InstalledApps {
     }
 }
 
-fn installed_from_wire(installed: types::InstalledApps) -> Option<Vec<AppInfo>> {
+pub(crate) fn installed_from_wire(installed: types::InstalledApps) -> Option<Vec<AppInfo>> {
     installed
         .known
         .then(|| installed.apps.into_iter().map(app_from_wire).collect())
@@ -3992,13 +4010,16 @@ impl HostApiService {
     ) {
         let watch = match self.androids.android(&peer.user) {
             Err(why) => Err(error(ErrorCode::Unavailable, why)),
-            Ok(android) => match android.watch_tasks() {
-                Some(watch) => Ok((watch, android)),
-                None => Err(error(
-                    ErrorCode::Unavailable,
-                    "this Android does not report its tasks".into(),
-                )),
-            },
+            Ok(android) => {
+                self.keep_apps(&peer.user, android.as_ref());
+                match android.watch_tasks() {
+                    Some(watch) => Ok((watch, android)),
+                    None => Err(error(
+                        ErrorCode::Unavailable,
+                        "this Android does not report its tasks".into(),
+                    )),
+                }
+            }
         };
         let (watch, android) = match watch {
             Ok(watch) => watch,
@@ -6061,6 +6082,33 @@ impl HostApiService {
             .code()
             .to_string()
     }
+    /// Shows `user`'s apps as their Android last listed them until it lists them again, and
+    /// keeps every list it gives from now on, so the apps can be shown and set up while it is
+    /// stopped, even after the host restarted. A service that keeps no settings keeps no list.
+    fn keep_apps(&self, user: &str, android: &dyn UserAndroid) {
+        let Some((store, _facts)) = &self.settings else {
+            return;
+        };
+        let reader = Arc::clone(store);
+        let reader_user = user.to_string();
+        let kept: crate::session::KeptApps =
+            Box::new(move || match reader.last_apps(&reader_user) {
+                Ok(apps) => apps.unwrap_or_default(),
+                Err(why) => {
+                    eprintln!("dsa: the kept list of apps is not used: {why}");
+                    Vec::new()
+                }
+            });
+        let writer = Arc::clone(store);
+        let writer_user = user.to_string();
+        let keeper: crate::session::InstalledKeeper = Arc::new(move |apps: &[AppInfo]| {
+            if let Err(why) = writer.set_last_apps(&writer_user, apps) {
+                eprintln!("dsa: the list of apps is not kept: {why}");
+            }
+        });
+        android.keep_installed(kept, keeper);
+    }
+
     /// Fills each listed app's `root` with its level: "unavailable" when the feature is off
     /// for the computer, otherwise the level ("off", "ask" or "remember") of the app, or of
     /// its group when it shares an Android user ID with other apps.
@@ -7144,6 +7192,7 @@ impl HostApiService {
                     }
                     Some(Err(TaskRequestError::Failed(why))) => error(ErrorCode::Unavailable, why),
                     Some(Ok(())) | None => {
+                        self.keep_apps(&peer.user, android.as_ref());
                         let mut installed = installed_to_wire(
                             android
                                 .watch_tasks()

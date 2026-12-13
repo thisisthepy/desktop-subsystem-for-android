@@ -968,7 +968,9 @@ impl PlacedWidget {
     }
 }
 
-/// The apps installed in Android as `dsa apps list --if-running` reports them.
+/// The apps installed in Android as `dsa apps list --if-running` reports them. While Android is
+/// stopped (`running` false) they are the apps it listed when it last ran, which the service
+/// keeps.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AppsList {
     pub running: bool,
@@ -977,14 +979,9 @@ pub struct AppsList {
 
 impl AppsList {
     pub fn read(json: &Value) -> AppsList {
-        let running = flag(json, "running", true);
         AppsList {
-            running,
-            apps: if running {
-                items(json, "apps").iter().map(App::read).collect()
-            } else {
-                Vec::new()
-            },
+            running: flag(json, "running", true),
+            apps: items(json, "apps").iter().map(App::read).collect(),
         }
     }
 }
@@ -2679,8 +2676,8 @@ impl Client {
         }
     }
 
-    /// Every app installed in Android when Android is running; does not start Android when it
-    /// is stopped.
+    /// Every app installed in Android; does not start Android when it is stopped, and then lists
+    /// the apps as Android last listed them.
     pub fn apps(&self) -> Result<AppsList, Failure> {
         Ok(AppsList::read(&self.json(&[
             "apps",

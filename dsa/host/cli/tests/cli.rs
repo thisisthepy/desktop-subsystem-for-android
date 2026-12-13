@@ -3897,6 +3897,42 @@ fn fr23_dsa_apps_list_if_running_does_not_start_a_stopped_android() {
 }
 
 #[test]
+fn fr23_dsa_apps_list_if_running_shows_the_kept_apps_of_a_stopped_android() {
+    use dsa_host_core::host_api::{HostApiService, ServiceFacts};
+    use dsa_host_core::settings::{MemorySettings, SettingsStore};
+    let ((listener, _, user), endpoint) = local_pair();
+    let store = Arc::new(MemorySettings::default());
+    // What the service kept the last time Android listed its apps, before the host restarted.
+    store
+        .set_last_apps(
+            &user,
+            &[dsa_host_core::tasks::AppInfo {
+                package_name: "com.example.clock".into(),
+                label: "Clock".into(),
+                ..Default::default()
+            }],
+        )
+        .unwrap();
+    let androids = Arc::new(FakeAndroids::default());
+    let service = HostApiService::new(androids.clone(), "test service")
+        .with_settings(store.clone(), ServiceFacts::default());
+    let _service = RunningService::start_service(listener, service);
+
+    let stopped = json_of(&dsa(&endpoint, "apps list --if-running --json"));
+    assert_eq!(stopped["running"], false);
+    let apps = stopped["apps"].as_array().unwrap();
+    assert_eq!(apps.len(), 1, "{stopped}");
+    assert_eq!(apps[0]["package"], "com.example.clock");
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let text = dsa(&endpoint, "apps list --if-running");
+    assert!(text.status.success(), "{}", stderr(&text));
+    assert!(stdout(&text).starts_with("Android is not running."));
+    assert!(stdout(&text).contains("Clock"), "{}", stdout(&text));
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+}
+
+#[test]
 fn fr23_dsa_apps_uninstall_removes_a_user_app_and_refuses_a_system_app() {
     let ((listener, _, _), endpoint) = local_pair();
     let _service = RunningService::start(listener, Arc::new(FakeAndroids::default()));

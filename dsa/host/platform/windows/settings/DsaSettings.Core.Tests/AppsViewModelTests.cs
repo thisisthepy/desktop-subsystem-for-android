@@ -381,4 +381,22 @@ public class AppsViewModelTests
         Assert.Equal(2, vm.Rows.Count);
         Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Stopped, null, null))));
     }
+
+    [Fact]
+    public async Task Fr23_the_apps_page_shows_the_kept_apps_while_android_is_stopped()
+    {
+        var cli = new FakeCli().Answer("apps list --if-running --json", "{\"running\":false," + List[1..]);
+        var (vm, _) = Make(cli);
+        await vm.RefreshAsync();
+        Assert.False(vm.HasError, vm.Error);
+        Assert.True(vm.AndroidNotRunning);
+        Assert.False(vm.HasNoApps);
+        Assert.Equal(2, vm.Rows.Count);
+        var notes = vm.Rows.Single(row => row.Package == "com.example.notes");
+        // What needs Android waits for it; the settings the host keeps work now.
+        Assert.False(notes.CanUseAndroid);
+        Assert.False(notes.CanUninstall);
+        Assert.False(notes.CanRunAsArm);
+        Assert.Equal(new[] { "apps list --if-running --json" }, cli.Calls);
+    }
 }

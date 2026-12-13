@@ -227,13 +227,17 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         *render.borrow_mut() = Some(Rc::new(move || {
             rows.clear();
             following.borrow_mut().clear();
-            if !android_running.get() {
+            let running = android_running.get();
+            if !running {
                 rows.group.set_description(None);
                 rows.note(&tr("Android is not running.\nStart Android on the General page to view and manage installed apps."));
-                return;
             }
             let all = apps.borrow();
             let Some(all) = all.as_ref() else { return };
+            // While Android is stopped the list is the one it gave when it last ran.
+            if !running && all.is_empty() {
+                return;
+            }
             let query = search.text().to_string();
             let shown = view::filter_apps(all, &query);
             rows.group.set_description(Some(&view::apps_count(
@@ -265,6 +269,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                     below.borrow().contains(&app.package),
                     contract.borrow().contains(&app.package),
                     defaults.get(),
+                    running,
                     &following,
                     reload.clone(),
                 );
@@ -319,7 +324,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                     );
                     if let Ok((listed, settings)) = r {
                         android_running.set(listed.running);
-                        *apps.borrow_mut() = listed.running.then_some(listed.apps);
+                        *apps.borrow_mut() = Some(listed.apps);
                         forced.set(settings.system_forced_available);
                         *scaled.borrow_mut() = settings.system_scaled_by_default;
                         *below.borrow_mut() = settings.below_title_bar_by_default;
@@ -398,13 +403,17 @@ fn app_row(
     below_title_bar_by_default: bool,
     title_bar_contract_by_default: bool,
     defaults: (FullScreenPlace, FullScreenPlace),
+    android_running: bool,
     following: &FollowingRows,
     reload: Hook,
 ) -> adw::ExpanderRow {
+    // Opening, App info, uninstalling and running as ARM need Android running; the settings
+    // the host keeps for the app work while it is stopped.
     let row = expander_row(&app.label, &view::app_detail(app));
     row.add_prefix(&png_image(&app.icon_png, "application-x-executable", 32));
 
     let open = item_button(&tr("Open"), &app.label);
+    open.set_sensitive(android_running);
     row.add_suffix(&open);
     {
         let (ctx, page, package) = (ctx.clone(), page.clone(), app.package.clone());
@@ -440,6 +449,7 @@ fn app_row(
         &tr("Permissions, storage and notifications, in Android's settings"),
         &tr("App info"),
     );
+    info.set_sensitive(android_running);
     row.add_row(&info_row);
     {
         let (ctx, page, package) = (ctx.clone(), page.clone(), app.package.clone());
@@ -754,7 +764,9 @@ fn app_row(
         })
     };
     run_as_arm.set(arm.on);
-    run_as_arm.row.set_sensitive(arm.sensitive);
+    run_as_arm
+        .row
+        .set_sensitive(arm.sensitive && android_running);
     row.add_row(&run_as_arm.row);
 
     // How far the app may use root: not at all, asking an administrator each time, or without
@@ -829,7 +841,7 @@ fn app_row(
         ));
     }
     uninstall.add_css_class("destructive-action");
-    uninstall.set_sensitive(!app.system_app);
+    uninstall.set_sensitive(!app.system_app && android_running);
     row.add_row(&uninstall_row);
     {
         let (ctx, page) = (ctx.clone(), page.clone());

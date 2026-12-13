@@ -85,6 +85,8 @@ pub struct FakeAndroid {
     /// How many times its state was read: a watch of the status reads it each time it wakes.
     pub state_looks: Mutex<usize>,
     tasks: Mutex<(TaskTable, Vec<Sender<TaskEvent>>)>,
+    /// Who keeps its installed apps, as a session has one ([`UserAndroid::keep_installed`]).
+    installed_keeper: Mutex<Option<crate::session::InstalledKeeper>>,
     /// How many times it was asked for the update alerts a desktop has not shown: the watch of
     /// its notifications asks each time it wakes.
     pub update_alert_looks: Mutex<usize>,
@@ -350,6 +352,7 @@ impl FakeAndroid {
             told_bells: Arc::default(),
             state_looks: Mutex::new(0),
             tasks: Mutex::new((TaskTable::new(), Vec::new())),
+            installed_keeper: Mutex::new(None),
             update_alert_looks: Mutex::new(0),
             requests: Mutex::new(Vec::new()),
             pointers: Mutex::new(Vec::new()),
@@ -558,10 +561,20 @@ impl FakeAndroid {
     /// Changes its tasks as a guest's task message would, and tells the watchers.
     pub fn publish(&self, event: TaskEvent) {
         let mut tasks = self.tasks.lock().unwrap();
-        if tasks.0.apply(&event) {
-            tasks
-                .1
-                .retain(|watcher| watcher.send(event.clone()).is_ok());
+        if !tasks.0.apply(&event) {
+            return;
+        }
+        tasks
+            .1
+            .retain(|watcher| watcher.send(event.clone()).is_ok());
+        let installed = match &event {
+            TaskEvent::Installed(_) => tasks.0.installed(),
+            _ => None,
+        };
+        drop(tasks);
+        let keeper = self.installed_keeper.lock().unwrap().clone();
+        if let (Some(apps), Some(keeper)) = (installed, keeper) {
+            keeper(&apps);
         }
     }
 }
@@ -660,6 +673,30 @@ impl UserAndroid for FakeAndroid {
     }
     fn ring_on_status_change(&self, bell: &crate::queue::Bell) {
         self.state_bells.add(bell.clone());
+    }
+    fn keep_installed(
+        &self,
+        kept: crate::session::KeptApps,
+        keeper: crate::session::InstalledKeeper,
+    ) {
+        {
+            let mut slot = self.installed_keeper.lock().unwrap();
+            if slot.is_some() {
+                return;
+            }
+            *slot = Some(keeper.clone());
+        }
+        let mut tasks = self.tasks.lock().unwrap();
+        if let Some(apps) = tasks.0.installed() {
+            drop(tasks);
+            keeper(&apps);
+            return;
+        }
+        if let Some(event) = tasks.0.remember_installed(&kept()) {
+            tasks
+                .1
+                .retain(|watcher| watcher.send(event.clone()).is_ok());
+        }
     }
     fn watch_tasks(&self) -> Option<TaskWatch> {
         let (tx, events) = crate::queue::channel();

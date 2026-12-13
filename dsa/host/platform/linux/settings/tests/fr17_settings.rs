@@ -1516,3 +1516,21 @@ fn fr23_apps_list_reads_stopped_android_without_starting_it() {
         vec![line(&["apps", "list", "--if-running", "--json"])]
     );
 }
+
+#[test]
+fn fr23_apps_list_of_a_stopped_android_is_the_kept_one() {
+    let fake = Fake::new(json!({
+        "running": false,
+        "apps": [{ "package": "com.example.clock", "label": "Clock" }]
+    }));
+    let c = client(&fake, &fake);
+    let list = c.apps().unwrap();
+    assert!(!list.running);
+    assert_eq!(
+        list.apps
+            .iter()
+            .map(|a| a.package.as_str())
+            .collect::<Vec<_>>(),
+        vec!["com.example.clock"]
+    );
+}

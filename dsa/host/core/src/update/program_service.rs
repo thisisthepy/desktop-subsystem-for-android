@@ -1272,6 +1272,13 @@ impl UserAndroid for WithProgramStatus {
     fn watch_tasks(&self) -> Option<TaskWatch> {
         self.android.watch_tasks()
     }
+    fn keep_installed(
+        &self,
+        kept: crate::session::KeptApps,
+        keeper: crate::session::InstalledKeeper,
+    ) {
+        self.android.keep_installed(kept, keeper)
+    }
     fn window_manager_watching(&self, watching: bool) {
         self.android.window_manager_watching(watching)
     }

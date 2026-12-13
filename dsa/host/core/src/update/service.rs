@@ -1271,6 +1271,13 @@ impl UserAndroid for UpdatingAndroid {
     fn watch_tasks(&self) -> Option<TaskWatch> {
         UserAndroid::watch_tasks(&*self.session)
     }
+    fn keep_installed(
+        &self,
+        kept: crate::session::KeptApps,
+        keeper: crate::session::InstalledKeeper,
+    ) {
+        UserAndroid::keep_installed(&*self.session, kept, keeper)
+    }
     fn window_manager_watching(&self, watching: bool) {
         UserAndroid::window_manager_watching(&*self.session, watching)
     }

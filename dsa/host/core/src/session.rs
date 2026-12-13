@@ -1031,6 +1031,13 @@ pub trait MemoryResizer: Send + 'static {
     fn set_memory_mb(&mut self, mb: u64) -> Result<(), String>;
 }
 
+/// Keeps the list of installed apps, so the next start of the host can show it before the
+/// guest lists its apps again.
+pub type InstalledKeeper = Arc<dyn Fn(&[AppInfo]) + Send + Sync>;
+
+/// Reads the installed apps the host kept from before, when they are wanted.
+pub type KeptApps = Box<dyn FnOnce() -> Vec<AppInfo> + Send>;
+
 /// Says the device name a guest is given: the computer's name, as its last boot found it.
 pub type DeviceNameSource = Arc<dyn Fn() -> Option<String> + Send + Sync>;
 
@@ -1060,6 +1067,9 @@ struct Shared {
     /// ([`Session::ring_on_memory_change`]).
     memory_bells: crate::queue::Bells,
     tasks: Mutex<TaskHub>,
+    /// Who keeps the installed apps for the next start of the host, told each time the list
+    /// changes ([`Session::keep_installed`]).
+    installed_keeper: Mutex<Option<InstalledKeeper>>,
     /// A second handle that sends on the active connection, when the transport has one.
     /// Every frame to the guest goes through it while it is set, so a caller's frame goes out
     /// at once instead of waiting for the worker to stop waiting on the channel, and frames
@@ -1645,10 +1655,31 @@ impl Shared {
             TaskEvent::Updated(task) => hub.table.restore_frames(task.task_id),
             _ => None,
         };
+        let installed = match &event {
+            TaskEvent::Installed(_) => hub.table.installed(),
+            _ => None,
+        };
         let events: Vec<TaskEvent> = std::iter::once(event).chain(restored).collect();
         hub.watchers
             .retain(|watcher| events.iter().all(|e| watcher.send(e.clone()).is_ok()));
+        drop(hub);
+        // Kept outside the lock: keeping the list writes it out.
+        if let Some(apps) = installed {
+            self.keep_installed_list(&apps);
+        }
         true
+    }
+
+    /// Hands `apps`, the installed apps now, to whoever keeps them.
+    fn keep_installed_list(&self, apps: &[AppInfo]) {
+        let keeper = self
+            .installed_keeper
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone();
+        if let Some(keeper) = keeper {
+            keeper(apps);
+        }
     }
 
     /// The user's first display language as the host last said it; empty while it has not.
@@ -2104,6 +2135,7 @@ impl Session {
             state_bells: crate::queue::Bells::default(),
             memory_bells: crate::queue::Bells::default(),
             tasks: Mutex::new(TaskHub::default()),
+            installed_keeper: Mutex::new(None),
             sender: Mutex::new(None),
             channel_closer: Mutex::new(None),
             stops_asked: Mutex::new(Vec::new()),
@@ -3351,6 +3383,48 @@ impl Session {
         let current = hub.table.snapshot();
         hub.watchers.push(tx);
         TaskWatch { current, events }
+    }
+
+    /// Shows the installed apps the host kept from before (read through `kept`) until the
+    /// guest lists its own, and has `keeper` keep every list from now on. The guest's own list
+    /// always wins; when the guest has listed its apps already, `keeper` is given that list at
+    /// once and `kept` is not read. Only the first call counts: a session has one keeper.
+    pub fn keep_installed(&self, kept: KeptApps, keeper: InstalledKeeper) {
+        {
+            let mut slot = self
+                .shared
+                .installed_keeper
+                .lock()
+                .unwrap_or_else(|e| e.into_inner());
+            if slot.is_some() {
+                return;
+            }
+            *slot = Some(keeper);
+        }
+        let known = self
+            .shared
+            .tasks
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .table
+            .installed()
+            .is_some();
+        // Read with no lock held; a list the guest gives meanwhile still wins.
+        let kept = if known { Vec::new() } else { kept() };
+        let listed = {
+            let mut hub = self.shared.tasks.lock().unwrap_or_else(|e| e.into_inner());
+            match hub.table.remember_installed(&kept) {
+                Some(event) => {
+                    hub.watchers
+                        .retain(|watcher| watcher.send(event.clone()).is_ok());
+                    None
+                }
+                None => hub.table.installed(),
+            }
+        };
+        if let Some(apps) = listed {
+            self.shared.keep_installed_list(&apps);
+        }
     }
 
     /// The guest's tasks as the agent last described them, in task ID order.

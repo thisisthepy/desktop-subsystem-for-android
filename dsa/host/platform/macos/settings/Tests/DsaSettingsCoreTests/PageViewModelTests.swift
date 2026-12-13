@@ -459,6 +459,23 @@ final class PageViewModelTests: XCTestCase {
         XCTAssertTrue(apps.shouldRefresh(for: .status(StatusInfo(state: .stopped))))
     }
 
+    func test_fr23_apps_page_shows_the_kept_apps_while_android_is_stopped() async {
+        let cli = FakeCli()
+        cli.answer("apps list --if-running --json", #"{"running":false,"apps":[\#(app)]}"#)
+        let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
+        await apps.refresh()
+        XCTAssertNil(apps.error)
+        XCTAssertTrue(apps.androidNotRunning)
+        XCTAssertFalse(apps.hasNoApps)
+        XCTAssertEqual(apps.rows.map(\.package), ["org.example.notes"])
+        let row = apps.rows[0]
+        // What needs Android waits for it; the settings the host keeps work now.
+        XCTAssertFalse(row.canUseAndroid)
+        XCTAssertFalse(row.canUninstall)
+        XCTAssertFalse(row.canRunAsArm)
+        XCTAssertEqual(cli.calls, [["apps", "list", "--if-running", "--json"]])
+    }
+
     func test_fr12_widgets_page_does_not_start_android_when_stopped_and_refreshes_when_it_starts() async {
         let cli = FakeCli()
         cli.answer("widgets list --if-running --json", #"{"running":false,"providers":[],"widgets":[]}"#)

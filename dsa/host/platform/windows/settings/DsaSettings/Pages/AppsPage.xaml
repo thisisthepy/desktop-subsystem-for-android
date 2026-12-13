@@ -150,10 +150,10 @@
                                                 <!-- Every card repeats these controls, so each one's name
                                                      says whose it is: "Open, Notes", not "Open". -->
                                                 <ui:Button Content="{l:Text AppsOpenButton.Content}" Tag="{Binding Package}" Click="OnOpen"
-                                                           Icon="{ui:SymbolIcon Open24}" Margin="8,4,0,0"
+                                                           Icon="{ui:SymbolIcon Open24}" IsEnabled="{Binding CanUseAndroid}" Margin="8,4,0,0"
                                                            AutomationProperties.Name="{l:ItemName AppsOpenButton.Content}" />
                                                 <ui:Button Content="{l:Text AppsInfoButton.Content}" Tag="{Binding Package}" Click="OnInfo"
-                                                           Icon="{ui:SymbolIcon Info24}" Margin="8,4,0,0"
+                                                           Icon="{ui:SymbolIcon Info24}" IsEnabled="{Binding CanUseAndroid}" Margin="8,4,0,0"
                                                            AutomationProperties.Name="{l:ItemName AppsInfoButton.Content}" />
                                                 <ui:Button Content="{l:Text AppsDesktopShortcutButton.Content}" Tag="{Binding Package}" Click="OnDesktopShortcut"
                                                            Icon="{ui:SymbolIcon Desktop24}" Margin="8,4,0,0"

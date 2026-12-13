@@ -71,6 +71,7 @@ use crate::file_share;
 use crate::games::GameSettings;
 use crate::gapps::GappsPackage;
 use crate::install_policy::{parse_allowlist, InstallPolicy, Mode};
+use crate::tasks::AppInfo;
 use crate::update::program::ReleaseChannel;
 use crate::widevine::WidevinePackage;
 
@@ -486,6 +487,18 @@ pub trait SettingsStore: Send + Sync {
         let _ = (user, apps);
         Err("this service keeps no window settings for apps".into())
     }
+    /// The installed apps of `user`'s Android as it last listed them, kept so they can be
+    /// shown and set up while it is stopped, even after the host restarted. `None` when none
+    /// were kept.
+    fn last_apps(&self, user: &str) -> Result<Option<Vec<AppInfo>>, String> {
+        let _ = user;
+        Ok(None)
+    }
+    /// Keeps `apps` as the installed apps of `user`'s Android.
+    fn set_last_apps(&self, user: &str, apps: &[AppInfo]) -> Result<(), String> {
+        let _ = (user, apps);
+        Err("this service keeps no list of apps".into())
+    }
     /// What `user` chose on the Games page for controllers and key maps; the defaults when
     /// nothing was chosen.
     fn games(&self, user: &str) -> Result<GameSettings, String> {
@@ -722,6 +735,13 @@ impl FileSettings {
             .dir
             .join("users")
             .join(format!("{}.json", user_file_stem(user)?)))
+    }
+
+    fn last_apps_file(&self, user: &str) -> Result<PathBuf, String> {
+        Ok(self
+            .dir
+            .join("users")
+            .join(format!("{}.apps.bin", user_file_stem(user)?)))
     }
 
     fn games_file(&self, user: &str) -> Result<PathBuf, String> {
@@ -981,6 +1001,35 @@ impl SettingsStore for FileSettings {
         write_json(&file, &apps)
     }
 
+    fn last_apps(&self, user: &str) -> Result<Option<Vec<AppInfo>>, String> {
+        use prost::Message;
+        let file = self.last_apps_file(user)?;
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        match std::fs::read(&file) {
+            Ok(bytes) => dsa_protocol::host_api::types::InstalledApps::decode(bytes.as_slice())
+                .map(crate::host_api::installed_from_wire)
+                .map_err(|e| format!("the list of apps in {} is not usable: {e}", file.display())),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(None),
+            Err(e) => Err(format!("reading the list of apps {}: {e}", file.display())),
+        }
+    }
+
+    fn set_last_apps(&self, user: &str, apps: &[AppInfo]) -> Result<(), String> {
+        use prost::Message;
+        let file = self.last_apps_file(user)?;
+        let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(dir) = file.parent() {
+            std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+        }
+        let partial = file.with_extension("bin.partial");
+        std::fs::write(
+            &partial,
+            crate::host_api::installed_to_wire(Some(apps.to_vec())).encode_to_vec(),
+        )
+        .map_err(|e| format!("writing {}: {e}", partial.display()))?;
+        std::fs::rename(&partial, &file).map_err(|e| format!("replacing {}: {e}", file.display()))
+    }
+
     fn games(&self, user: &str) -> Result<GameSettings, String> {
         let file = self.games_file(user)?;
         let _held = self.lock.lock().unwrap_or_else(|e| e.into_inner());
@@ -1179,6 +1228,7 @@ pub struct MemorySettings {
     arm_translation_boot: Mutex<std::collections::HashMap<String, Translator>>,
     app_windows: Mutex<std::collections::HashMap<String, Vec<AppWindowSettings>>>,
     games: Mutex<std::collections::HashMap<String, GameSettings>>,
+    last_apps: Mutex<std::collections::HashMap<String, Vec<AppInfo>>>,
     gapps: Mutex<std::collections::HashMap<String, GappsPackage>>,
     widevine: Mutex<std::collections::HashMap<String, WidevinePackage>>,
     root_apps: Mutex<std::collections::HashMap<String, Vec<RootApp>>>,
@@ -1285,6 +1335,23 @@ impl SettingsStore for MemorySettings {
 
     fn set_app_windows(&self, user: &str, apps: &[AppWindowSettings]) -> Result<(), String> {
         self.app_windows
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .insert(user.to_string(), apps.to_vec());
+        Ok(())
+    }
+
+    fn last_apps(&self, user: &str) -> Result<Option<Vec<AppInfo>>, String> {
+        Ok(self
+            .last_apps
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(user)
+            .cloned())
+    }
+
+    fn set_last_apps(&self, user: &str, apps: &[AppInfo]) -> Result<(), String> {
+        self.last_apps
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .insert(user.to_string(), apps.to_vec());
@@ -1446,6 +1513,24 @@ mod tests {
             "freeze is off unless the user turns it on"
         );
         assert_eq!(store.machine(), MachineSettings::default());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr23_the_last_list_of_apps_outlives_the_service() {
+        let dir = scratch("last-apps");
+        let user = "S-1-5-21-1-2-3-1001";
+        let store = FileSettings::new(&dir);
+        assert_eq!(store.last_apps(user).unwrap(), None, "nothing kept yet");
+        let apps = vec![AppInfo {
+            package_name: "com.example.clock".into(),
+            label: "Clock".into(),
+            icon_png: vec![0x89, b'P', b'N', b'G'],
+            version_name: "2.0".into(),
+            ..Default::default()
+        }];
+        store.set_last_apps(user, &apps).unwrap();
+        assert_eq!(FileSettings::new(&dir).last_apps(user).unwrap(), Some(apps));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

@@ -188,7 +188,9 @@ public struct StartSizeChoice: Equatable, Hashable, Sendable {
     public var height: Int?
 }
 
-/// The apps installed in Android as `dsa apps list --if-running` reports them.
+/// The apps installed in Android as `dsa apps list --if-running` reports them. While Android
+/// is stopped (`running` false) they are the apps it listed when it last ran, which the
+/// service keeps.
 public struct InstalledAppsList: Equatable, Sendable {
     public var apps: [InstalledAppInfo]
     public var running: Bool
@@ -233,19 +235,17 @@ public final class AppsService {
             sharedUserId: app.string("shared_user_id"))
     }
 
-    /// Every app installed in Android when Android is running, with its size read again;
-    /// does not start Android when it is stopped.
+    /// Every app installed in Android, with its size read again when Android is running; does
+    /// not start Android when it is stopped, and then lists the apps as Android last listed
+    /// them.
     public func listIfRunning() async throws -> InstalledAppsList {
         let json = try await service.runJson(["apps", "list", "--if-running"])
         let running = json.bool("running", missing: true)
-        if !running {
-            return InstalledAppsList(apps: [], running: false)
-        }
         let apps = json["apps"].items.map(AppsService.readApp).filter { !$0.package.isEmpty }
-        return InstalledAppsList(apps: apps, running: true)
+        return InstalledAppsList(apps: apps, running: running)
     }
 
-    /// Every app installed in Android when Android is running.
+    /// Every app installed in Android, as `listIfRunning` lists them.
     public func list() async throws -> [InstalledAppInfo] {
         try await listIfRunning().apps
     }
@@ -458,6 +458,9 @@ public struct AppRow: Equatable, Identifiable, Sendable {
     /// For an app that shares its user ID with other apps: which apps, and that their root
     /// level is one setting, in the user's language; nil for an app with a user ID of its own.
     public var rootGroupNote: String?
+    /// Whether what needs Android running (opening the app, Android's app info) can be done;
+    /// false while Android is stopped, when the settings the host keeps still work.
+    public var canUseAndroid = true
 
     public var id: String { package }
 }
@@ -523,11 +526,11 @@ public final class AppsViewModel: ObservableObject {
     }
 
     public var hasNoApps: Bool { !androidNotRunning && apps?.isEmpty == true }
-    public var hasNoMatches: Bool { !androidNotRunning && (apps?.isEmpty == false) && rows.isEmpty }
+    public var hasNoMatches: Bool { (apps?.isEmpty == false) && rows.isEmpty }
 
     /// How many apps are installed, and how many the search shows.
     public var count: String {
-        guard !androidNotRunning, let apps else {
+        guard let apps, !(androidNotRunning && apps.isEmpty) else {
             return ""
         }
         return search.trimmingCharacters(in: .whitespaces).isEmpty
@@ -690,7 +693,7 @@ public final class AppsViewModel: ObservableObject {
         return AppRow(
             package: app.package, label: app.label.isEmpty ? app.package : app.label,
             detail: parts.joined(separator: " · "), size: AppsViewModel.size(app.totalBytes),
-            icon: app.iconPng.isEmpty ? nil : app.iconPng, canUninstall: !app.systemApp, isSystem: app.systemApp,
+            icon: app.iconPng.isEmpty ? nil : app.iconPng, canUninstall: !app.systemApp && !androidNotRunning, isSystem: app.systemApp,
             uninstallTip: app.systemApp ? text.get("Apps_SystemTip") : nil,
             resizable: !window.fixedSize, startSizeIndex: startSizeIndex(window),
             belowTitleBar: window.belowTitleBar,
@@ -700,10 +703,11 @@ public final class AppsViewModel: ObservableObject {
             dpiScalingChoices: dpiScalingChoices(for: app.package),
             fullScreenIndex: FullScreenPlace.allCases.firstIndex(of: window.fullScreen) ?? 0,
             immersiveIndex: FullScreenPlace.allCases.firstIndex(of: window.immersive) ?? 0,
-            runAsArm: app.runAsArm.on, canRunAsArm: app.runAsArm.available,
+            runAsArm: app.runAsArm.on, canRunAsArm: app.runAsArm.available && !androidNotRunning,
             runAsArmTip: runAsArmTip(app.runAsArm),
             rootIndex: RootLevel.read(app.root)?.index ?? -1, canChangeRoot: RootLevel.read(app.root) != nil,
-            rootTip: rootTip(app.root), rootGroupNote: rootGroupNote(app))
+            rootTip: rootTip(app.root), rootGroupNote: rootGroupNote(app),
+            canUseAndroid: !androidNotRunning)
     }
 
     /// Why the "Run as ARM" switch cannot be changed, in the user's language; nil when it can.
@@ -766,7 +770,8 @@ public final class AppsViewModel: ObservableObject {
             if reload {
                 let listed = try await service.listIfRunning()
                 androidNotRunning = !listed.running
-                apps = listed.running ? listed.apps : nil
+                // While Android is stopped these are the apps it listed when it last ran.
+                apps = listed.apps
             }
             error = nil
         } catch let refused as RefusedByAndroid {

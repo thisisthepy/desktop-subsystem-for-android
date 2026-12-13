@@ -118,8 +118,10 @@ struct AppRowView: View {
             HStack {
                 Spacer()
                 Button(T("AppsOpenButton.Content")) { Task { await vm.open(row.package) } }
+                    .disabled(!row.canUseAndroid)
                     .accessibilityLabel(name("AppsOpenButton.Content"))
                 Button(T("AppsInfoButton.Content")) { Task { await vm.info(row.package) } }
+                    .disabled(!row.canUseAndroid)
                     .accessibilityLabel(name("AppsInfoButton.Content"))
                 Button(T("AppsDesktopShortcutButton.Content")) { Task { await vm.desktopShortcut(row.package) } }
                     .help(T("AppsDesktopShortcutButton.ToolTip"))

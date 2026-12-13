@@ -1176,6 +1176,20 @@ impl TaskTable {
         TaskEvent::Installed(installed_list(&apps))
     }
 
+    /// Takes `apps` as the installed apps while the guest has not listed its own yet, and
+    /// returns the event that says so. The host keeps the last list it saw, so the apps can be
+    /// shown and set up before Android starts, even after the host restarted. The guest's own
+    /// list always wins: once it has listed its apps, a kept list changes nothing. An empty
+    /// list is no list: the apps stay unknown.
+    pub fn remember_installed(&mut self, apps: &[AppInfo]) -> Option<TaskEvent> {
+        if self.installed.is_some() || apps.is_empty() {
+            return None;
+        }
+        let list = installed_list(apps);
+        self.installed = Some(list.clone());
+        Some(TaskEvent::Installed(list))
+    }
+
     /// The apps installed in the guest that a launcher lists, in package order; `None` until
     /// the guest has said which.
     pub fn installed(&self) -> Option<Vec<AppInfo>> {
@@ -1711,6 +1725,33 @@ mod tests {
             Some(vec![app("com.example.clock", "Clock")])
         );
         assert_eq!(table.installed_event(&[]), TaskEvent::Installed(Vec::new()));
+    }
+
+    #[test]
+    fn fr23_a_kept_app_list_stands_until_the_guest_lists_its_apps() {
+        let mut table = TaskTable::new();
+        let kept = vec![app("com.example.clock", "Clock")];
+        assert_eq!(
+            table.remember_installed(&[]),
+            None,
+            "nothing kept is no list"
+        );
+        assert_eq!(table.installed(), None);
+        assert_eq!(
+            table.remember_installed(&kept),
+            Some(TaskEvent::Installed(kept.clone()))
+        );
+        assert_eq!(table.installed(), Some(kept.clone()));
+
+        // The guest's own list replaces it, and a kept list no longer changes anything.
+        table.describe_installed(&app("com.example.maps", "Maps"));
+        let event = table.installed_event(&["com.example.maps".into()]);
+        assert!(table.apply(&event));
+        assert_eq!(table.remember_installed(&kept), None);
+        assert_eq!(
+            table.installed(),
+            Some(vec![app("com.example.maps", "Maps")])
+        );
     }
 
     #[test]
