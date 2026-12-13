@@ -50,7 +50,9 @@
 //! An icon drawn with nothing behind it can vanish into a band of its own colour, as a white
 //! logo on a white title bar. Core reads the icon once at each size, and for the band the
 //! window draws over it tells whether the icon's picture stands out; when it does not, the
-//! icon is drawn on a borderless pale plate at its own size ([`caption_icon::TitleIcon`]).
+//! adaptive icon is drawn whole, its own background layer under its foreground as Android
+//! composed it, and an icon without a background of its own on a borderless pale plate at its
+//! own size ([`caption_icon::TitleIcon`]).
 //!
 //! An app that draws nothing behind the band (an old theme draws no system bar background)
 //! would leave it black. The presenter samples the band and the row under it from the app's
@@ -559,29 +561,38 @@ type Drawn = (
     Option<IconLook>,
 );
 
-/// The app's icon `side` pixels square, as a title bar draws it: the adaptive icon's logo
-/// alone when there is one, else the whole icon. It is the one the window manager sent since
-/// the program started, else the adaptive icon's foreground the program carries, else the
-/// program's own icon `icon_id`. The whole icon is read only when there is no logo.
-pub(super) fn title_icon(icon_id: usize, side: u32) -> Option<Vec<u8>> {
+/// The app's icon `side` pixels square, as a title bar draws it: an adaptive icon's logo
+/// alone with the whole icon (its own background layer under the foreground, as Android
+/// composed it) for a band the logo would vanish into, else the whole icon alone. It is the
+/// one the window manager sent since the program started, else the adaptive icon's foreground
+/// the program carries with the program's own icon `icon_id`, else that icon alone.
+pub(super) fn title_icon(icon_id: usize, side: u32) -> Option<TitleIcon> {
+    let program_icon = || {
+        super::splash::icon_pixels(icon_id, side)
+            .filter(|(_, size)| *size == (side, side))
+            .map(|(pixels, _)| pixels)
+    };
     if let Some(live) = super::live_icon::current() {
+        let whole = super::live_icon::premultiplied(&live.icon_png, side);
         let logo = (!live.caption_icon_png.is_empty())
             .then(|| super::live_icon::caption_logo(&live.caption_icon_png, side))
             .flatten();
-        let icon = logo.or_else(|| super::live_icon::premultiplied(&live.icon_png, side));
+        let icon = match logo {
+            Some(logo) => TitleIcon::adaptive(logo, whole, side),
+            None => whole.and_then(|whole| TitleIcon::new(whole, side)),
+        };
         if icon.is_some() {
             return icon;
         }
     }
-    super::splash::caption_icon_pixels(side).or_else(|| {
-        super::splash::icon_pixels(icon_id, side)
-            .filter(|(_, size)| *size == (side, side))
-            .map(|(pixels, _)| pixels)
-    })
+    match super::splash::caption_icon_pixels(side) {
+        Some(logo) => TitleIcon::adaptive(logo, program_icon(), side),
+        None => program_icon().and_then(|icon| TitleIcon::new(icon, side)),
+    }
 }
 
-/// The title bar's icon at one side, read once for each side: the adaptive icon's logo alone,
-/// else the whole icon; `icon` is `None` when there is neither.
+/// The title bar's icon at one side, read once for each side: the adaptive icon's logo with
+/// its whole icon, else the whole icon; `icon` is `None` when there is neither.
 struct IconPixels {
     side: u32,
     icon: Option<TitleIcon>,
@@ -1016,7 +1027,7 @@ impl CaptionWindow {
     }
 
     /// How the title bar's icon, `side` pixels square, is drawn over the band now: as it is
-    /// while its picture stands out against the band, else on a borderless plate
+    /// while its picture stands out against the band, else whole or on a borderless plate
     /// ([`TitleIcon::look`]). The icon is read once for each side, and the look for a band is
     /// two searches in what was read then.
     fn choose_icon_look(&self, side: u32, palette: &CaptionPalette) -> Option<IconLook> {
@@ -1050,7 +1061,7 @@ impl CaptionWindow {
     /// one, else the whole icon, from the ones the window manager sent since the program
     /// started, else from the ones the program carries.
     fn read_icon(&self, side: u32) -> IconPixels {
-        let icon = title_icon(self.icon_id, side).and_then(|pixels| TitleIcon::new(pixels, side));
+        let icon = title_icon(self.icon_id, side);
         IconPixels { side, icon }
     }
 

@@ -32,6 +32,9 @@ pub struct CaptionIcon {
     /// Whether it is an adaptive icon's foreground alone, which is enlarged to the size of a
     /// whole icon ([`caption_icon`]).
     logo: bool,
+    /// For an adaptive icon, the whole icon (its background layer under its foreground, as
+    /// Android composed it), drawn where the foreground alone would vanish into the band.
+    whole: Option<Rgba>,
     /// The icon at the side it was last drawn at, read once for that side.
     scaled: Option<TitleIcon>,
     /// How the icon was last drawn: as it is, or on a plate over a band it would vanish into.
@@ -45,16 +48,21 @@ impl CaptionIcon {
         CaptionIcon {
             image: (!png.is_empty()).then(|| png::decode(png).ok()).flatten(),
             logo: false,
+            whole: None,
             scaled: None,
             shown: None,
         }
     }
 
     /// An adaptive icon's foreground in `png`, drawn without its plate: its logo is cropped
-    /// to what it draws and fitted to the box a whole icon fills.
-    pub fn logo(png: &[u8]) -> CaptionIcon {
+    /// to what it draws and fitted to the box a whole icon fills. `whole_png` is the whole
+    /// icon, drawn instead where the foreground alone would vanish into the band.
+    pub fn logo(png: &[u8], whole_png: &[u8]) -> CaptionIcon {
         CaptionIcon {
             logo: true,
+            whole: (!whole_png.is_empty())
+                .then(|| png::decode(whole_png).ok())
+                .flatten(),
             ..CaptionIcon::new(png)
         }
     }
@@ -70,7 +78,7 @@ impl CaptionIcon {
 
     /// How the icon, `side` pixels square, is drawn over a band of luminance `background`
     /// ([`dsa_host_core::compositor::caption_icon::background_luminance`]): as it is while its
-    /// picture stands out against the band, else on a borderless plate at its own size
+    /// picture stands out against the band, else whole or on a borderless plate at its own size
     /// ([`TitleIcon::look`]). The icon is read once for each side.
     pub fn look_on_band(&mut self, side: u32, background: f64) -> Option<IconLook> {
         let shown = self.shown;
@@ -91,13 +99,17 @@ impl CaptionIcon {
             return None;
         }
         if self.scaled.as_ref().map(TitleIcon::side) != Some(side) {
-            let pixels = if self.logo {
+            self.scaled = if self.logo {
                 let bgra = premultiplied_bgra(image);
-                caption_icon(&bgra, image.width, image.height, side, true)
+                let logo = caption_icon(&bgra, image.width, image.height, side, true);
+                let whole = self
+                    .whole
+                    .as_ref()
+                    .map(|whole| scale_premultiplied(whole, side));
+                TitleIcon::adaptive(logo, whole, side)
             } else {
-                scale_premultiplied(image, side)
+                TitleIcon::new(scale_premultiplied(image, side), side)
             };
-            self.scaled = TitleIcon::new(pixels, side);
         }
         self.scaled.as_ref()
     }
@@ -519,7 +531,10 @@ mod tests {
         };
         for side in [16, 20, 24, 32] {
             let padding = dsa_host_core::compositor::caption::logo_padding(side);
-            let logo = CaptionIcon::logo(&foreground).at(side).unwrap().to_vec();
+            let logo = CaptionIcon::logo(&foreground, &[])
+                .at(side)
+                .unwrap()
+                .to_vec();
             assert_eq!(opaque_columns(&logo, side), side - 2 * padding, "at {side}");
             // Red, premultiplied BGRA, in the middle.
             let middle = (((side / 2) * side + side / 2) * 4) as usize;

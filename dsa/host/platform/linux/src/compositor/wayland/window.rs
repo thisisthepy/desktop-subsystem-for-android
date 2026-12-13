@@ -126,6 +126,9 @@ pub struct AppLook {
     pub caption_icon_png: Vec<u8>,
     /// Whether it is an adaptive icon's foreground alone, with no plate behind it.
     pub caption_icon_logo: bool,
+    /// For an adaptive icon, the whole icon, drawn where its foreground alone would vanish
+    /// into the band; empty otherwise.
+    pub caption_whole_png: Vec<u8>,
     pub multiple_windows: bool,
 }
 
@@ -138,6 +141,11 @@ impl AppLook {
                 .map(|icon| icon.caption_png().to_vec())
                 .unwrap_or_default(),
             caption_icon_logo: icon.as_ref().is_some_and(|icon| icon.is_logo()),
+            caption_whole_png: icon
+                .as_ref()
+                .and_then(|icon| icon.whole_png())
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default(),
             multiple_windows: app.multiple_windows,
         }
     }
@@ -145,7 +153,7 @@ impl AppLook {
     /// The title bar icon this look draws.
     fn caption_icon(&self) -> CaptionIcon {
         if self.caption_icon_logo {
-            CaptionIcon::logo(&self.caption_icon_png)
+            CaptionIcon::logo(&self.caption_icon_png, &self.caption_whole_png)
         } else {
             CaptionIcon::new(&self.caption_icon_png)
         }
@@ -228,6 +236,7 @@ impl State {
         if self.app_looks.get(&app.package_name).is_some_and(|known| {
             known.caption_icon_png == look.caption_icon_png
                 && known.caption_icon_logo == look.caption_icon_logo
+                && known.caption_whole_png == look.caption_whole_png
                 && known.multiple_windows == look.multiple_windows
         }) {
             return;

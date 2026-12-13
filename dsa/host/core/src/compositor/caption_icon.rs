@@ -14,8 +14,11 @@
 //! launcher icon, found from the icon's outline), and the luminance of every pixel of the
 //! picture on it. For the band's luminance ([`background_luminance`]) it then tells, with two
 //! searches in that list, whether the icon stands out ([`TitleIcon::needs_plate`]): its
-//! background stands out against the band, or enough of its picture does. When it does not,
-//! the icon is drawn on a borderless pale plate in a grey the picture stands out against
+//! background stands out against the band, or enough of its picture does. When an adaptive
+//! icon's foreground does not, the whole icon is drawn instead ([`IconLook::Whole`]): the app's
+//! own background layer under the foreground, composed and masked as Android composes it, so
+//! the picture sits in the middle of its background with Android's own margin. When an icon
+//! without a background of its own does not stand out, it is drawn on a borderless pale plate in a grey the picture stands out against
 //! ([`TitleIcon::pixels`]): the plate takes the place of the icon's own background, or, for an
 //! icon without one, fills the icon's box behind it with rounded corners. The icon keeps its
 //! size, and nothing is drawn around it. The choice follows the band when its colour changes,
@@ -53,6 +56,13 @@ impl CaptionIconSource {
     pub fn is_logo(&self) -> bool {
         !self.caption_icon_png.is_empty()
     }
+
+    /// The whole adaptive icon, its own background layer under its foreground in Android's
+    /// mask, which the title bar draws when the foreground alone would vanish into the band
+    /// ([`IconLook::Whole`]); `None` when the icon is not adaptive.
+    pub fn whole_png(&self) -> Option<&[u8]> {
+        self.is_logo().then_some(self.icon_png.as_slice())
+    }
 }
 
 /// The icon a title bar takes from `icon_png` and `caption_icon_png`, or `None` when `icon_png`
@@ -84,9 +94,12 @@ pub fn caption_icon_source(
 pub enum IconLook {
     /// The icon as it is, with nothing behind it: it stands out against the band.
     Bare,
-    /// The icon on a borderless pale plate, its size unchanged: its picture would vanish into
-    /// the band.
+    /// An icon without a background of its own on a borderless pale plate, its size
+    /// unchanged: its picture would vanish into the band.
     Plate,
+    /// An adaptive icon whole, its foreground on its own background layer as Android composes
+    /// it: the foreground alone would vanish into the band.
+    Whole,
 }
 
 /// The luminance (0 black, 1 white) of the title bar behind the icon: the colour the band is
@@ -323,6 +336,9 @@ pub struct TitleIcon {
     picture: Vec<f32>,
     /// The icon on its plate, made the first time the band calls for it.
     plated: std::cell::OnceCell<Vec<u8>>,
+    /// For an adaptive icon, the whole icon at the same side: its background layer and its
+    /// foreground composed and masked by Android, premultiplied BGRA, `side` square.
+    whole: Option<Vec<u8>>,
 }
 
 impl TitleIcon {
@@ -347,7 +363,26 @@ impl TitleIcon {
             picture,
             bare: pixels,
             plated: std::cell::OnceCell::new(),
+            whole: None,
         })
+    }
+
+    /// The title bar's icon for an adaptive icon: its foreground alone, `logo` (cropped and
+    /// enlarged by [`super::caption::caption_icon`]), and the whole icon, `whole`, both
+    /// premultiplied BGRA rows `side` square. Where the logo would vanish into the band, the
+    /// whole icon is drawn: the app's own background layer under the foreground, at the inset,
+    /// scale and mask Android composes it with, centred in the icon's box. A `whole` that is
+    /// missing or of the wrong size leaves the icon without one, so it falls back to a plate.
+    pub fn adaptive(logo: Vec<u8>, whole: Option<Vec<u8>>, side: u32) -> Option<TitleIcon> {
+        let length = side as usize * side as usize * 4;
+        let mut icon = TitleIcon::new(logo, side)?;
+        icon.whole = whole
+            .filter(|whole| whole.len() >= length)
+            .map(|mut whole| {
+                whole.truncate(length);
+                whole
+            });
+        Some(icon)
     }
 
     /// The side the icon was read at, in pixels.
@@ -376,11 +411,16 @@ impl TitleIcon {
 
     /// How the icon is drawn over a band of luminance `background`, `shown` being how it is
     /// drawn now.
+    /// An adaptive icon whose foreground would vanish is drawn whole, on its own background
+    /// layer ([`IconLook::Whole`]); only an icon without a background of its own gets a plate.
     pub fn look(&self, background: f64, shown: Option<IconLook>) -> IconLook {
-        if self.needs_plate(background, shown == Some(IconLook::Plate)) {
-            IconLook::Plate
-        } else {
+        let backed = matches!(shown, Some(IconLook::Plate | IconLook::Whole));
+        if !self.needs_plate(background, backed) {
             IconLook::Bare
+        } else if self.whole.is_some() {
+            IconLook::Whole
+        } else {
+            IconLook::Plate
         }
     }
 
@@ -389,6 +429,10 @@ impl TitleIcon {
         match look {
             IconLook::Bare => &self.bare,
             IconLook::Plate => self.plated.get_or_init(|| self.on_plate()),
+            IconLook::Whole => match &self.whole {
+                Some(whole) => whole,
+                None => self.plated.get_or_init(|| self.on_plate()),
+            },
         }
     }
 
@@ -596,8 +640,7 @@ mod tests {
             false,
             CaptionTone::LightGlyphs,
         );
-        // A white logo on a white title bar: on a plate. The app's own background plate is
-        // never put back behind an adaptive icon's logo.
+        // A white logo with no background of its own on a white title bar: on a plate.
         let icon = TitleIcon::new(white_logo.clone(), side).unwrap();
         assert_eq!(icon.look(white_band, None), IconLook::Plate);
         // The same logo on a dark title bar stands out and is drawn bare, enlarged as before.
@@ -911,5 +954,90 @@ mod tests {
             0.0
         );
         assert!((contrast_ratio(1.0, 0.0) - 21.0).abs() < 1e-9);
+    }
+
+    /// An adaptive icon as Android draws it whole, `side` square: its background layer (a
+    /// disc of `background` filling the mask) with a disc of `foreground` of `fraction` of the
+    /// side in its middle.
+    fn whole_adaptive(side: u32, background: u32, foreground: u32, fraction: f64) -> Vec<u8> {
+        let mut whole = disc(side, background, 1.0);
+        let logo = disc(side, foreground, fraction);
+        for (out, top) in whole.chunks_exact_mut(4).zip(logo.chunks_exact(4)) {
+            if top[3] == 0xff {
+                out.copy_from_slice(top);
+            }
+        }
+        whole
+    }
+
+    #[test]
+    fn fr22_low_contrast_adaptive_icon_uses_its_background_layer() {
+        let side = 32;
+        let light = band(1000, CaptionTone::DarkGlyphs);
+        let dark = band(14, CaptionTone::LightGlyphs);
+        // FLO: a white F on a coloured background layer. Its foreground alone vanishes into a
+        // white band, so the whole icon is drawn, its own background under the foreground,
+        // never a grey plate.
+        let logo = disc(side, 0xFFFF_FFFF, 0.8);
+        let whole = whole_adaptive(side, 0xFF3D_1CF5, 0xFFFF_FFFF, 0.5);
+        let icon = TitleIcon::adaptive(logo.clone(), Some(whole.clone()), side).unwrap();
+        assert_eq!(icon.look(light, None), IconLook::Whole);
+        assert_eq!(icon.pixels(IconLook::Whole), whole.as_slice());
+        // On a dark band the foreground stands out and is drawn alone, as before.
+        assert_eq!(icon.look(dark, None), IconLook::Bare);
+        assert_eq!(icon.pixels(IconLook::Bare), logo.as_slice());
+        // The whole icon stays while the band stays near the limit, as a plate does.
+        assert_eq!(icon.look(light, Some(IconLook::Whole)), IconLook::Whole);
+        // A whole icon of the wrong size is not drawn; the icon falls back to a plate.
+        let broken = TitleIcon::adaptive(logo, Some(vec![0; 16]), side).unwrap();
+        assert_eq!(broken.look(light, None), IconLook::Plate);
+    }
+
+    #[test]
+    fn fr22_plate_only_for_icon_without_background() {
+        let side = 24;
+        let logo = disc(side, 0xFFFF_FFFF, 0.8);
+        let whole = whole_adaptive(side, 0xFF3D_1CF5, 0xFFFF_FFFF, 0.5);
+        let adaptive = TitleIcon::adaptive(logo.clone(), Some(whole), side).unwrap();
+        // An old-style icon without a background of its own gets the plate on a white band.
+        let plain = TitleIcon::new(logo, side).unwrap();
+        assert_eq!(plain.look(1.0, None), IconLook::Plate);
+        // An adaptive icon never gets one, on any band.
+        for luminance in (0..=1000).step_by(25) {
+            let background = band(luminance, CaptionTone::DarkGlyphs);
+            for shown in [None, Some(IconLook::Bare), Some(IconLook::Whole)] {
+                assert_ne!(
+                    adaptive.look(background, shown),
+                    IconLook::Plate,
+                    "at {luminance}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn fr22_foreground_centred_at_any_scale() {
+        // The whole icon is drawn as Android composed it, at every scale of a monitor: the
+        // foreground sits in the middle of its background, with no part of it cut off.
+        for side in [16, 20, 24, 28, 32, 40, 48] {
+            let whole = whole_adaptive(side, 0xFF3D_1CF5, 0xFFFF_FFFF, 0.5);
+            let logo = disc(side, 0xFFFF_FFFF, 0.9);
+            let icon = TitleIcon::adaptive(logo, Some(whole.clone()), side).unwrap();
+            assert_eq!(icon.look(1.0, None), IconLook::Whole, "at {side}");
+            let drawn = icon.pixels(IconLook::Whole);
+            assert_eq!(drawn, whole.as_slice(), "at {side}");
+            let (mut sum_x, mut sum_y, mut count) = (0.0, 0.0, 0.0);
+            for (at, pixel) in drawn.chunks_exact(4).enumerate() {
+                if pixel[..3] == [0xff, 0xff, 0xff] && pixel[3] == 0xff {
+                    sum_x += (at as u32 % side) as f64 + 0.5;
+                    sum_y += (at as u32 / side) as f64 + 0.5;
+                    count += 1.0;
+                }
+            }
+            let middle = f64::from(side) / 2.0;
+            assert!(count > 0.0, "at {side}");
+            assert!((sum_x / count - middle).abs() < 0.5, "at {side}");
+            assert!((sum_y / count - middle).abs() < 0.5, "at {side}");
+        }
     }
 }
