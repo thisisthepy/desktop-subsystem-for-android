@@ -1,5 +1,6 @@
 using System.Collections.Specialized;
 using System.ComponentModel;
+using System.Globalization;
 using Xunit;
 
 namespace Dsa.Settings.Core.Tests;
@@ -13,6 +14,11 @@ namespace Dsa.Settings.Core.Tests;
 /// trim.</summary>
 public class Nfr1SettingsAppHangTests
 {
+    public Nfr1SettingsAppHangTests()
+    {
+        CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+    }
+
     private static string Report(ulong vmKb, int processes)
     {
         var top = string.Join(",", Enumerable.Range(0, processes)
