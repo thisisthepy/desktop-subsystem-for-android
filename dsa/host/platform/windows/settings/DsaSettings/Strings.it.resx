@@ -2550,7 +2550,9 @@ Attivo per impostazione predefinita. Se disattivato, un aggiornamento viene usat
     <value>Avvia Android all'accesso</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Avvia Android in background quando accedi, così le app si aprono senza attesa. Se disattivato, Android si avvia quando apri un'app o premi Avvia. Notifiche e widget funzionano solo dopo l'avvio di Android.</value>
+    <value>Avvia Android in background quando accedi, così le app si aprono senza attesa.
+Se disattivato, Android si avvia quando apri un'app o premi Avvia.
+Notifiche e widget funzionano solo dopo l'avvio di Android.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Specifiche del dispositivo</value>

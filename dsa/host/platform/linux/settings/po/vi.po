@@ -2127,5 +2127,5 @@ msgstr "Đăng nhập"
 msgid "Start Android at sign-in"
 msgstr "Khởi động Android khi đăng nhập"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
-msgstr "Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động."
+msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
+msgstr "Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay.\nKhi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động.\nThông báo và tiện ích chỉ chạy sau khi Android khởi động."

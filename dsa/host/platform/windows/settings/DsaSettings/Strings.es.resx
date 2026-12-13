@@ -2550,7 +2550,9 @@ Activado por defecto. Desactivado, la actualización se usa la próxima vez que 
     <value>Iniciar Android al iniciar sesión</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Inicia Android en segundo plano al iniciar sesión, para que las aplicaciones se abran sin esperar. Desactivado, Android se inicia al abrir una aplicación o al pulsar Iniciar. Las notificaciones y los widgets solo funcionan después de que Android se inicie.</value>
+    <value>Inicia Android en segundo plano al iniciar sesión, para que las aplicaciones se abran sin esperar.
+Desactivado, Android se inicia al abrir una aplicación o al pulsar Iniciar.
+Las notificaciones y los widgets solo funcionan después de que Android se inicie.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Especificaciones del dispositivo</value>

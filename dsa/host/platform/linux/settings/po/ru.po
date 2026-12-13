@@ -2127,5 +2127,5 @@ msgstr "Вход в систему"
 msgid "Start Android at sign-in"
 msgstr "Запускать Android при входе в систему"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
-msgstr "Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания. Если выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить». Уведомления и виджеты работают только после запуска Android."
+msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
+msgstr "Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания.\nЕсли выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить».\nУведомления и виджеты работают только после запуска Android."

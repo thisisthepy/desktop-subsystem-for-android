@@ -2550,7 +2550,9 @@ Varsayılan olarak açık. Kapalıyken güncelleme, Android'i bir sonraki başla
     <value>Oturum açılınca Android'i başlat</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır.</value>
+    <value>Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır.
+Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar.
+Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Cihaz özellikleri</value>

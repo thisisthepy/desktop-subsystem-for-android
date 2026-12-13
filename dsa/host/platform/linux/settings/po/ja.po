@@ -2127,5 +2127,5 @@ msgstr "サインイン"
 msgid "Start Android at sign-in"
 msgstr "サインイン時に Android を開始"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
-msgstr "サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。オフにすると、アプリを開くか [開始] を押したときに Android が開始します。通知とウィジェットは Android の開始後にのみ動作します。"
+msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
+msgstr "サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。\nオフにすると、アプリを開くか [開始] を押したときに Android が開始します。\n通知とウィジェットは Android の開始後にのみ動作します。"

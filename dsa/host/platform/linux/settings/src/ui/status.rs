@@ -47,7 +47,7 @@ pub fn general(ctx: &Shared) -> gtk::Widget {
         let (ctx, page) = (ctx.clone(), page.clone());
         Switch::new(
             &tr("Start Android at sign-in"),
-            &tr("Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."),
+            &tr("Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."),
             move |on| {
                 let page = page.clone();
                 request(

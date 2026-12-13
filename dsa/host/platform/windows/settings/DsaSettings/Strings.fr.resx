@@ -2550,7 +2550,9 @@ Activé par défaut. Désactivé, une mise à jour s'applique au prochain démar
     <value>Démarrer Android à l'ouverture de session</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Démarre Android en arrière-plan à l'ouverture de session, pour que les applications s'ouvrent sans attendre. Désactivé, Android démarre quand vous ouvrez une application ou appuyez sur Démarrer. Les notifications et les widgets ne fonctionnent qu'après le démarrage d'Android.</value>
+    <value>Démarre Android en arrière-plan à l'ouverture de session, pour que les applications s'ouvrent sans attendre.
+Désactivé, Android démarre quand vous ouvrez une application ou appuyez sur Démarrer.
+Les notifications et les widgets ne fonctionnent qu'après le démarrage d'Android.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Caractéristiques de l'appareil</value>

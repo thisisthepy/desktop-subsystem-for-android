@@ -2550,7 +2550,9 @@ Bật theo mặc định. Khi tắt, bản cập nhật được dùng vào lầ
     <value>Khởi động Android khi đăng nhập</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
+    <value>Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay.
+Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động.
+Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Thông số thiết bị</value>

@@ -181,7 +181,7 @@ pub fn run_in_worker<W: WindowManagerControl + 'static>(
 /// The user's setting to start Android at sign-in, read from the service at `socket` when the
 /// menu opens, so the check item shows what the settings app or `dsa settings` last chose.
 /// `None` while the service cannot be reached.
-pub fn start_at_sign_in(socket: &PathBuf, build: &str) -> Option<bool> {
+pub fn start_at_sign_in(socket: &Path, build: &str) -> Option<bool> {
     connect(socket, build)
         .and_then(|mut client| stack_tray::read_start_at_sign_in(&mut client))
         .ok()

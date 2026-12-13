@@ -2550,7 +2550,9 @@ Aktif secara bawaan. Jika nonaktif, pembaruan dipakai saat Anda memulai Android 
     <value>Mulai Android saat masuk</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai.</value>
+    <value>Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu.
+Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai.
+Notifikasi dan widget hanya berjalan setelah Android dimulai.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Spesifikasi perangkat</value>

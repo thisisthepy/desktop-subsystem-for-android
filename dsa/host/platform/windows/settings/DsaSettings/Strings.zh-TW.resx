@@ -2550,7 +2550,9 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>登入時啟動 Android</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>登入時在背景啟動 Android，開啟應用程式不必等待。關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。通知和小工具只會在 Android 啟動後執行。</value>
+    <value>登入時在背景啟動 Android，開啟應用程式不必等待。
+關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。
+通知和小工具只會在 Android 啟動後執行。</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>裝置規格</value>

@@ -2550,7 +2550,9 @@ On by default. Off, an update is used the next time you start Android.</value>
     <value>Start Android at sign-in</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts.</value>
+    <value>Starts Android in the background when you sign in, so apps open without waiting.
+Off, Android starts when you open an app or press Start.
+Notifications and widgets only run after Android starts.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Device specifications</value>

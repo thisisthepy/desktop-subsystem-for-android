@@ -2127,5 +2127,5 @@ msgstr "Accesso"
 msgid "Start Android at sign-in"
 msgstr "Avvia Android all'accesso"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
-msgstr "Avvia Android in background quando accedi, così le app si aprono senza attesa. Se disattivato, Android si avvia quando apri un'app o premi Avvia. Notifiche e widget funzionano solo dopo l'avvio di Android."
+msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
+msgstr "Avvia Android in background quando accedi, così le app si aprono senza attesa.\nSe disattivato, Android si avvia quando apri un'app o premi Avvia.\nNotifiche e widget funzionano solo dopo l'avvio di Android."

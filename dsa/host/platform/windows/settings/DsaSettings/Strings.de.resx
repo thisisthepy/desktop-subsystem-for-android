@@ -2550,7 +2550,9 @@ Standardmäßig ein. Aus: Ein Update wird beim nächsten Start von Android verwe
     <value>Android bei der Anmeldung starten</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Startet Android bei der Anmeldung im Hintergrund, damit Apps ohne Wartezeit öffnen. Aus startet Android, wenn Sie eine App öffnen oder auf Starten klicken. Benachrichtigungen und Widgets laufen erst, nachdem Android gestartet ist.</value>
+    <value>Startet Android bei der Anmeldung im Hintergrund, damit Apps ohne Wartezeit öffnen.
+Aus startet Android, wenn Sie eine App öffnen oder auf Starten klicken.
+Benachrichtigungen und Widgets laufen erst, nachdem Android gestartet ist.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Gerätespezifikationen</value>
