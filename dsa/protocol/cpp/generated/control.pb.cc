@@ -148,6 +148,7 @@ PROTOBUF_CONSTEXPR OverlayWindow::OverlayWindow(
   , /*decltype(_impl_.focusable_)*/false
   , /*decltype(_impl_.touchable_)*/false
   , /*decltype(_impl_.density_dpi_)*/0u
+  , /*decltype(_impl_.owner_task_id_)*/0
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct OverlayWindowDefaultTypeInternal {
   PROTOBUF_CONSTEXPR OverlayWindowDefaultTypeInternal()
@@ -10211,12 +10212,13 @@ OverlayWindow::OverlayWindow(const OverlayWindow& from)
     , decltype(_impl_.focusable_){}
     , decltype(_impl_.touchable_){}
     , decltype(_impl_.density_dpi_){}
+    , decltype(_impl_.owner_task_id_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
   ::memcpy(&_impl_.window_type_, &from._impl_.window_type_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.density_dpi_) -
-    reinterpret_cast<char*>(&_impl_.window_type_)) + sizeof(_impl_.density_dpi_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.owner_task_id_) -
+    reinterpret_cast<char*>(&_impl_.window_type_)) + sizeof(_impl_.owner_task_id_));
   // @@protoc_insertion_point(copy_constructor:dsa.control.v1.OverlayWindow)
 }
 
@@ -10229,6 +10231,7 @@ inline void OverlayWindow::SharedCtor(
     , decltype(_impl_.focusable_){false}
     , decltype(_impl_.touchable_){false}
     , decltype(_impl_.density_dpi_){0u}
+    , decltype(_impl_.owner_task_id_){0}
     , /*decltype(_impl_._cached_size_)*/{}
   };
 }
@@ -10257,8 +10260,8 @@ void OverlayWindow::Clear() {
   (void) cached_has_bits;
 
   ::memset(&_impl_.window_type_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.density_dpi_) -
-      reinterpret_cast<char*>(&_impl_.window_type_)) + sizeof(_impl_.density_dpi_));
+      reinterpret_cast<char*>(&_impl_.owner_task_id_) -
+      reinterpret_cast<char*>(&_impl_.window_type_)) + sizeof(_impl_.owner_task_id_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -10296,6 +10299,14 @@ const char* OverlayWindow::_InternalParse(const char* ptr, ::_pbi::ParseContext*
       case 4:
         if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 32)) {
           _impl_.density_dpi_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // int32 owner_task_id = 5;
+      case 5:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 40)) {
+          _impl_.owner_task_id_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
           CHK_(ptr);
         } else
           goto handle_unusual;
@@ -10353,6 +10364,12 @@ uint8_t* OverlayWindow::_InternalSerialize(
     target = ::_pbi::WireFormatLite::WriteUInt32ToArray(4, this->_internal_density_dpi(), target);
   }
 
+  // int32 owner_task_id = 5;
+  if (this->_internal_owner_task_id() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteInt32ToArray(5, this->_internal_owner_task_id(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -10389,6 +10406,11 @@ size_t OverlayWindow::ByteSizeLong() const {
     total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_density_dpi());
   }
 
+  // int32 owner_task_id = 5;
+  if (this->_internal_owner_task_id() != 0) {
+    total_size += ::_pbi::WireFormatLite::Int32SizePlusOne(this->_internal_owner_task_id());
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
   }
@@ -10422,6 +10444,9 @@ void OverlayWindow::MergeFrom(const OverlayWindow& from) {
   if (from._internal_density_dpi() != 0) {
     _this->_internal_set_density_dpi(from._internal_density_dpi());
   }
+  if (from._internal_owner_task_id() != 0) {
+    _this->_internal_set_owner_task_id(from._internal_owner_task_id());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -10440,8 +10465,8 @@ void OverlayWindow::InternalSwap(OverlayWindow* other) {
   using std::swap;
   _internal_metadata_.InternalSwap(&other->_internal_metadata_);
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(OverlayWindow, _impl_.density_dpi_)
-      + sizeof(OverlayWindow::_impl_.density_dpi_)
+      PROTOBUF_FIELD_OFFSET(OverlayWindow, _impl_.owner_task_id_)
+      + sizeof(OverlayWindow::_impl_.owner_task_id_)
       - PROTOBUF_FIELD_OFFSET(OverlayWindow, _impl_.window_type_)>(
           reinterpret_cast<char*>(&_impl_.window_type_),
           reinterpret_cast<char*>(&other->_impl_.window_type_));

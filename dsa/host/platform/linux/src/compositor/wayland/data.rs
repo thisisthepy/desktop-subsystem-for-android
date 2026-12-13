@@ -341,6 +341,8 @@ impl Dispatch<WlDataDevice, ()> for State {
                     .map(|window| window.model.package.clone())
                     .unwrap_or_default();
                 let events = state.events.clone();
+                // A window a dialog of the system is open over takes no files either.
+                let blocked = state.blocked.contains(&task_id);
                 let finished = offer.clone();
                 read_offer(
                     &offer,
@@ -350,7 +352,7 @@ impl Dispatch<WlDataDevice, ()> for State {
                     move |bytes| {
                         let list = String::from_utf8_lossy(&bytes);
                         let paths = paths(&list);
-                        if !paths.is_empty() {
+                        if !paths.is_empty() && !blocked {
                             events.send(Event::Dropped {
                                 task_id,
                                 package,

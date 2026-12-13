@@ -33,8 +33,8 @@ use objc2::sel;
 
 use super::metal::{FrameRef, Presenter};
 use super::sizing::{
-    fill_colour, holds_size, layer_frame, min_content_points, picture_in_picture, task_pixels,
-    window_points, Rect,
+    fill_colour, holds_size, layer_frame, min_content_points, owned_dialog_origin,
+    picture_in_picture, task_pixels, window_points, Rect,
 };
 use super::surface::Surface;
 use super::title_bar::{
@@ -724,6 +724,19 @@ unsafe extern "C-unwind" fn did_become_key(_this: &AnyObject, _: Sel, note: *mut
     dim_title(window, false);
     if let Some(view) = content_view(window) {
         view::activated(view, true);
+        // A window a dialog of the system is open over hands the keys to the dialog, which
+        // is its child window, as a modal window's owner does.
+        if view::is_blocked(view) {
+            let children: *mut AnyObject = msg_send![window, childWindows];
+            let dialog: *mut AnyObject = if children.is_null() {
+                std::ptr::null_mut()
+            } else {
+                msg_send![children, lastObject]
+            };
+            if !dialog.is_null() {
+                let _: () = msg_send![dialog, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
+            }
+        }
     }
     with_events(window, |events| events.focused(true));
 }
@@ -883,6 +896,9 @@ pub struct TaskWindow {
     frame_scale: (u32, u32),
     /// Whether the window shows an app overlay window rather than a task.
     overlay: bool,
+    /// For the window of a dialog of the system about one task (an app not responding): that
+    /// task, whose window owns this one ([`TaskWindow::own_dialog`]).
+    dialog_owner: Option<i32>,
     /// How the window's size follows the frames its app draws, as on every host.
     follow: FrameFollow,
     /// Whether the window manager was last told the window keeps its size
@@ -899,6 +915,41 @@ pub struct TaskWindow {
     waiting: Option<(u64, (u32, u32))>,
     /// The size of the frame on the screen, in task pixels, once there is one.
     on_screen: Option<(u32, u32)>,
+}
+
+thread_local! {
+    /// The borderless windows that may become the key window: the windows of the dialogs of the
+    /// system that take the keys. AppKit lets no other borderless window take them.
+    static KEYABLE: RefCell<std::collections::HashSet<usize>> = RefCell::new(Default::default());
+}
+
+/// `NSWindowAbove`: a child window is ordered above its parent.
+const WINDOW_ABOVE: isize = 1;
+
+/// Whether the window may become the key window: a titled one always, as in AppKit, and a
+/// borderless one only when it shows a dialog of the system that takes the keys ([`KEYABLE`]).
+unsafe extern "C-unwind" fn can_become_key(this: &AnyObject, _: Sel) -> Bool {
+    let style: usize = msg_send![this, styleMask];
+    let key = this as *const AnyObject as usize;
+    Bool::new(style & STYLE_TITLED != 0 || KEYABLE.with(|keyable| keyable.borrow().contains(&key)))
+}
+
+/// `NSWindow`, with [`can_become_key`] so the window of a dialog of the system can take the
+/// keys although it has no title bar.
+fn window_class() -> Result<&'static AnyClass, String> {
+    static CLASS: OnceLock<Result<&'static AnyClass, String>> = OnceLock::new();
+    CLASS
+        .get_or_init(|| unsafe {
+            let superclass = class(c"NSWindow")?;
+            let mut builder = ClassBuilder::new(c"DSATaskWindow", superclass)
+                .ok_or("the task window class is already defined")?;
+            builder.add_method(
+                sel!(canBecomeKeyWindow),
+                can_become_key as unsafe extern "C-unwind" fn(_, _) -> _,
+            );
+            Ok(builder.register())
+        })
+        .clone()
 }
 
 thread_local! {
@@ -921,7 +972,7 @@ impl TaskWindow {
             return Err("a task window can only be opened on the main thread".into());
         }
         unsafe {
-            let window_class = class(c"NSWindow")?;
+            let window_class = window_class()?;
             let screen_class = class(c"NSScreen")?;
             let screen: *mut AnyObject = msg_send![screen_class, mainScreen];
             let scale: f64 = if screen.is_null() {
@@ -1002,6 +1053,7 @@ impl TaskWindow {
                 shown: None,
                 frame_scale: (1, 1),
                 overlay: false,
+                dialog_owner: None,
                 follow: FrameFollow::new(task_pixels((rect.size.width, rect.size.height), scale)),
                 told_held: false,
                 told_room: (0, 0),
@@ -1495,6 +1547,81 @@ impl TaskWindow {
         }
     }
 
+    /// Makes the overlay's window the window of a dialog of the system about task `owner_task`,
+    /// whose window is `owner`: a child window of that window, so it stays just above it and
+    /// moves with it, at that window's level rather than above every window, and centred on it
+    /// ([`owned_dialog_origin`]). It takes the keys when the dialog may (`focusable`), and the
+    /// pointer passes through it when the dialog takes no input. The owner takes no input
+    /// meanwhile ([`TaskWindow::set_input_blocked`]); every other window keeps its input.
+    pub fn own_dialog(
+        &mut self,
+        owner_task: i32,
+        owner: &AnyObject,
+        focusable: bool,
+        touchable: bool,
+    ) {
+        let key = self.ptr() as usize;
+        KEYABLE.with(|keyable| {
+            let mut keyable = keyable.borrow_mut();
+            if focusable {
+                keyable.insert(key);
+            } else {
+                keyable.remove(&key);
+            }
+        });
+        unsafe {
+            let _: () = msg_send![&*self.window, setIgnoresMouseEvents: !touchable];
+            if self.dialog_owner != Some(owner_task) {
+                let parent: *mut AnyObject = msg_send![&*self.window, parentWindow];
+                if !parent.is_null() {
+                    let _: () = msg_send![parent, removeChildWindow: &*self.window];
+                }
+                let _: () = msg_send![&*self.window, setLevel: LEVEL_NORMAL];
+                let _: () = msg_send![&*self.window, setCollectionBehavior: 0usize];
+                let _: () = msg_send![owner, addChildWindow: &*self.window, ordered: WINDOW_ABOVE];
+                self.dialog_owner = Some(owner_task);
+            }
+            let mut screen: *mut AnyObject = msg_send![owner, screen];
+            if screen.is_null() {
+                let Ok(screens) = class(c"NSScreen") else {
+                    return;
+                };
+                screen = msg_send![screens, mainScreen];
+            }
+            if screen.is_null() {
+                return;
+            }
+            let visible: CGRect = msg_send![screen, visibleFrame];
+            let owner_frame: CGRect = msg_send![owner, frame];
+            let frame: CGRect = msg_send![&*self.window, frame];
+            let backing: f64 = msg_send![owner, backingScaleFactor];
+            let rect = |r: CGRect| Rect {
+                x: r.origin.x,
+                y: r.origin.y,
+                width: r.size.width,
+                height: r.size.height,
+            };
+            let (x, y) = owned_dialog_origin(
+                rect(owner_frame),
+                (frame.size.width, frame.size.height),
+                rect(visible),
+                backing,
+            );
+            let _: () = msg_send![&*self.window, setFrameOrigin: CGPoint { x, y }];
+        }
+    }
+
+    /// The task whose window owns this one, for the window of a dialog of the system.
+    pub fn dialog_owner(&self) -> Option<i32> {
+        self.dialog_owner
+    }
+
+    /// A dialog of the system about the window's task is open over it (`blocked`), or the last
+    /// one went: the window takes none of the user's input while one is open.
+    pub fn set_input_blocked(&self, blocked: bool) {
+        view::set_blocked(&self.view, blocked);
+    }
+
     /// Puts an overlay's window where its app has the overlay: `guest` is the overlay's top
     /// left corner on the guest's display and `display` the display's size, in guest pixels.
     /// All of the app's overlays share one plane, first put where the overlay lies on the
@@ -1695,6 +1822,14 @@ impl Drop for TaskWindow {
     fn drop(&mut self) {
         let window = Retained::as_ptr(&self.window) as usize;
         EVENTS.with(|map| map.borrow_mut().remove(&window));
+        KEYABLE.with(|keyable| keyable.borrow_mut().remove(&window));
+        // A dialog's window leaves its owner before it closes.
+        unsafe {
+            let parent: *mut AnyObject = msg_send![&*self.window, parentWindow];
+            if !parent.is_null() {
+                let _: () = msg_send![parent, removeChildWindow: &*self.window];
+            }
+        }
         BANDS.with(|map| map.borrow_mut().remove(&window));
         TONES.with(|map| map.borrow_mut().remove(&window));
         FILLS.with(|map| map.borrow_mut().remove(&window));

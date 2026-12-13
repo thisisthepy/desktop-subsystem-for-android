@@ -192,6 +192,8 @@ pub enum ToHost {
     /// Where the app has the overlay the window shows, and what the overlay takes: its top
     /// left corner on the guest's display, the display's size, and whether it may take the
     /// keyboard focus and takes pointer input. For a window in [`WindowMode::Overlay`] only.
+    /// `owner_task_id` is the task whose window owns it, for a dialog of the system about that
+    /// task; 0 for any other overlay.
     Overlay {
         task_id: i32,
         left: i32,
@@ -199,6 +201,7 @@ pub enum ToHost {
         display: (u32, u32),
         focusable: bool,
         touchable: bool,
+        owner_task_id: i32,
     },
     /// What every window of the app offers in its system menu: New window only when the app
     /// supports several windows. It is about the app, not one window, so it names no task.
@@ -900,6 +903,7 @@ impl WindowHosts {
                 display,
                 focusable,
                 touchable,
+                owner_task_id,
             } => self.forward(ToHost::Overlay {
                 task_id: *task_id,
                 left: *left,
@@ -907,6 +911,7 @@ impl WindowHosts {
                 display: *display,
                 focusable: *focusable,
                 touchable: *touchable,
+                owner_task_id: *owner_task_id,
             }),
         }
     }
@@ -1502,6 +1507,7 @@ pub fn to_wire(message: &ToHost) -> Body {
             display: (display_width, display_height),
             focusable,
             touchable,
+            owner_task_id,
         } => Body::SetOverlay(dsa_protocol::window_host::types::SetOverlay {
             task_id,
             left,
@@ -1510,6 +1516,7 @@ pub fn to_wire(message: &ToHost) -> Body {
             display_height,
             focusable,
             touchable,
+            owner_task_id,
         }),
         ToHost::AppMenu { new_window } => {
             Body::AppMenu(dsa_protocol::window_host::types::AppMenu { new_window })
@@ -1673,6 +1680,7 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
             display: (set.display_width, set.display_height),
             focusable: set.focusable,
             touchable: set.touchable,
+            owner_task_id: set.owner_task_id,
         },
         Body::AppMenu(menu) => ToHost::AppMenu {
             new_window: menu.new_window,
@@ -2596,6 +2604,7 @@ mod tests {
                 display: (3840, 3840),
                 focusable: true,
                 touchable: false,
+                owner_task_id: 7,
             },
             ToHost::TaskSize {
                 task_id: 5,

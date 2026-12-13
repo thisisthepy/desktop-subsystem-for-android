@@ -30,17 +30,25 @@
 //!   begins and ends (`FromHost::Dragging`), which asks Android for the overlay's density on
 //!   the monitor the drag ended on, for an app set to System (forced) scaling.
 //!
+//! - **A dialog of the system** about one of the app's tasks (an app not responding, an app
+//!   that keeps stopping) comes as an overlay that names that task. Its window is owned by the
+//!   task's window (`GWLP_HWNDPARENT`): it is above that window rather than above every
+//!   window, opens centred on it ([`owned_dialog_place`]), takes no place on the app's plane,
+//!   and is modal to it. The task's window is disabled while such a dialog is open and enabled
+//!   again when the dialog goes ([`owner_takes_input`]), so the dialog blocks the input of its
+//!   own app's window and of no other.
+//!
 //! Such a window is an ordinary window of the user's desktop: Windows shows none of them on
 //! the lock screen or the secure desktop, and it takes no input outside its own rectangle.
 
 use std::cell::{Cell, RefCell};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::Arc;
 
 use dsa_host_core::compositor::overlay_windows::{
-    click_activates, first_place, kept_on, remember, remembered, shown_size, Area, InputRemap,
-    OverlayDrag, OverlayPlane, PUSH_SLOP_DIP,
+    click_activates, first_place, kept_on, owned_dialog_place, owner_takes_input, remember,
+    remembered, shown_size, Area, InputRemap, OverlayDrag, OverlayPlane, PUSH_SLOP_DIP,
 };
 use dsa_host_core::compositor::window_hosts::{FromHost, ToHost};
 use dsa_host_core::compositor::window_sizing::{dip_to_px, to_window_size, Scale};
@@ -54,18 +62,20 @@ use windows_sys::Win32::Graphics::Gdi::{
 };
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::EnableWindow;
 use windows_sys::Win32::UI::Input::Pointer::{GetPointerInfo, GetPointerType, POINTER_INFO};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetCursorPos, GetMessageExtraInfo,
     GetWindowLongPtrW, GetWindowRect, LoadCursorW, RegisterClassExW, SetLayeredWindowAttributes,
-    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, CREATESTRUCTW, GWLP_USERDATA,
-    GWL_EXSTYLE, HTCLIENT, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA, MA_ACTIVATE, MA_NOACTIVATE,
-    POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED, WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND,
-    WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY,
-    WM_NCHITTEST, WM_PAINT, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERUP,
-    WM_POINTERUPDATE, WM_SIZE, WNDCLASSEXW, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_EX_TRANSPARENT, WS_POPUP,
+    SetWindowLongPtrW, SetWindowPos, SetWindowTextW, ShowWindow, CREATESTRUCTW, GWLP_HWNDPARENT,
+    GWLP_USERDATA, GWL_EXSTYLE, HTCLIENT, HWND_NOTOPMOST, HWND_TOPMOST, IDC_ARROW, LWA_ALPHA,
+    MA_ACTIVATE, MA_NOACTIVATE, POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, SWP_FRAMECHANGED,
+    SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SW_SHOWNOACTIVATE, WM_CAPTURECHANGED,
+    WM_CLOSE, WM_DPICHANGED, WM_ERASEBKGND, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MOUSEACTIVATE,
+    WM_MOUSEMOVE, WM_NCCREATE, WM_NCDESTROY, WM_NCHITTEST, WM_PAINT, WM_POINTERCAPTURECHANGED,
+    WM_POINTERDOWN, WM_POINTERUP, WM_POINTERUPDATE, WM_SIZE, WNDCLASSEXW, WS_EX_LAYERED,
+    WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOOLWINDOW, WS_EX_TOPMOST,
+    WS_EX_TRANSPARENT, WS_POPUP,
 };
 
 use crate::compositor::log::note;
@@ -113,6 +123,9 @@ struct OverlayData {
     touchable: Cell<bool>,
     /// The press on the overlay that lasts now, if one does.
     press: Cell<Option<Press>>,
+    /// For a dialog of the system about one of the app's tasks: that task, and the window of
+    /// it that owns this one. `None` for any other overlay.
+    owner: Cell<Option<(i32, isize)>>,
 }
 
 /// A press on an overlay's window: the mouse's left button (`pointer_id` `None`) or one touch
@@ -132,6 +145,8 @@ struct App {
     windows: HashMap<i32, isize>,
     package: String,
     places: Option<PathBuf>,
+    /// The task windows disabled because a dialog of the system about their task is open.
+    disabled: HashSet<isize>,
 }
 
 thread_local! {
@@ -197,11 +212,15 @@ unsafe fn client_origin(hwnd: HWND) -> (i32, i32) {
     (point.x, point.y)
 }
 
-/// The styles of an overlay's window: never in the taskbar, always on top, drawn only by its
-/// visual; not activated by a click unless the overlay may take the focus; and let through by
-/// the pointer when the overlay takes no input.
-fn ex_style(focusable: bool, touchable: bool) -> u32 {
-    let mut style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOPMOST | WS_EX_TOOLWINDOW;
+/// The styles of an overlay's window: never in the taskbar, always on top (unless a task's
+/// window owns it, `owned`: then above that window only), drawn only by its visual; not
+/// activated by a click unless the overlay may take the focus; and let through by the pointer
+/// when the overlay takes no input.
+fn ex_style(focusable: bool, touchable: bool, owned: bool) -> u32 {
+    let mut style = WS_EX_NOREDIRECTIONBITMAP | WS_EX_TOOLWINDOW;
+    if !owned {
+        style |= WS_EX_TOPMOST;
+    }
     if !click_activates(focusable) {
         style |= WS_EX_NOACTIVATE;
     }
@@ -211,13 +230,14 @@ fn ex_style(focusable: bool, touchable: bool) -> u32 {
     style
 }
 
-/// Carries out what the window manager says about an overlay's window. `beside` is one of the
-/// app's task windows, if it has any.
+/// Carries out what the window manager says about an overlay's window. `tasks` are the app's
+/// task windows, by task ID.
 ///
 /// # Safety
 ///
 /// Called on the windows' thread.
-pub(super) unsafe fn command(setup: &UiSetup, beside: Option<HWND>, command: ToHost) {
+pub(super) unsafe fn command(setup: &UiSetup, tasks: &HashMap<i32, HWND>, command: ToHost) {
+    let beside = tasks.values().next().copied();
     let window = |task_id: i32| -> Option<HWND> {
         APP.with(|app| app.borrow().windows.get(&task_id).map(|hwnd| *hwnd as HWND))
     };
@@ -261,6 +281,7 @@ pub(super) unsafe fn command(setup: &UiSetup, beside: Option<HWND>, command: ToH
             display,
             focusable,
             touchable,
+            owner_task_id,
         } => {
             if let Some((hwnd, data)) = window(task_id).and_then(|h| Some((h, data_of(h)?))) {
                 let first = data.guest.replace(Some((left, top))).is_none();
@@ -269,8 +290,20 @@ pub(super) unsafe fn command(setup: &UiSetup, beside: Option<HWND>, command: ToH
                     data.focusable.replace(focusable),
                     data.touchable.replace(touchable),
                 );
-                if first || flags != (focusable, touchable) {
-                    restyle(hwnd, focusable, touchable);
+                // The window of the task a dialog of the system is about owns the dialog's.
+                let owner = tasks
+                    .get(&owner_task_id)
+                    .filter(|_| owner_task_id != 0)
+                    .map(|owner| (owner_task_id, *owner as isize));
+                let owner_changed = data.owner.replace(owner) != owner;
+                if owner_changed {
+                    SetWindowLongPtrW(hwnd, GWLP_HWNDPARENT, owner.map_or(0, |(_, owner)| owner));
+                }
+                if first || owner_changed || flags != (focusable, touchable) {
+                    restyle(hwnd, focusable, touchable, owner.is_some());
+                }
+                if owner_changed {
+                    refresh_owners(tasks);
                 }
                 place(hwnd);
                 if first {
@@ -279,7 +312,10 @@ pub(super) unsafe fn command(setup: &UiSetup, beside: Option<HWND>, command: ToH
                 }
             }
         }
-        ToHost::Close { task_id } => close(setup, task_id),
+        ToHost::Close { task_id } => {
+            close(setup, task_id);
+            refresh_owners(tasks);
+        }
         // An overlay's window has one mode, no title bar and no editor of its own to describe.
         _ => {}
     }
@@ -291,6 +327,38 @@ pub(super) fn close_all(setup: &UiSetup) {
     for task_id in open {
         close(setup, task_id);
     }
+}
+
+/// Disables each task window a dialog of the system about its task is open over, and enables
+/// again each one this disabled whose dialogs are all gone. A task window disabled for any
+/// other reason is left as it is.
+///
+/// # Safety
+///
+/// Called on the windows' thread, with the app's task windows.
+pub(super) unsafe fn refresh_owners(tasks: &HashMap<i32, HWND>) {
+    let owners: Vec<i32> = APP.with(|app| {
+        app.borrow()
+            .windows
+            .values()
+            .filter_map(|hwnd| data_of(*hwnd as HWND)?.owner.get().map(|(task, _)| task))
+            .collect()
+    });
+    for (task_id, hwnd) in tasks {
+        let key = *hwnd as isize;
+        let blocked = !owner_takes_input(*task_id, owners.iter().copied());
+        let was = APP.with(|app| app.borrow().disabled.contains(&key));
+        if blocked && !was {
+            EnableWindow(*hwnd, 0);
+            APP.with(|app| app.borrow_mut().disabled.insert(key));
+        } else if !blocked && was {
+            EnableWindow(*hwnd, 1);
+            APP.with(|app| app.borrow_mut().disabled.remove(&key));
+        }
+    }
+    // A task window that closed is no longer held.
+    let open: HashSet<isize> = tasks.values().map(|hwnd| *hwnd as isize).collect();
+    APP.with(|app| app.borrow_mut().disabled.retain(|hwnd| open.contains(hwnd)));
 }
 
 fn close(setup: &UiSetup, task_id: i32) {
@@ -351,6 +419,7 @@ unsafe fn open(setup: &UiSetup, beside: Option<HWND>, task_id: i32, title: &str,
         focusable: Cell::new(false),
         touchable: Cell::new(true),
         press: Cell::new(None),
+        owner: Cell::new(None),
     }));
     // On the monitor it will first be placed on, so the DPI it reports is that monitor's: where
     // the app's plane was left on the desktop, or else the monitor of the app's window.
@@ -359,7 +428,7 @@ unsafe fn open(setup: &UiSetup, beside: Option<HWND>, task_id: i32, title: &str,
         None => first_work_area(beside).map_or((0, 0), |work| (work.left, work.top)),
     };
     let hwnd = CreateWindowExW(
-        ex_style(false, true),
+        ex_style(false, true, false),
         wide(OVERLAY_CLASS).as_ptr(),
         wide(title).as_ptr(),
         WS_POPUP,
@@ -430,9 +499,10 @@ unsafe fn open(setup: &UiSetup, beside: Option<HWND>, task_id: i32, title: &str,
     );
 }
 
-/// Gives the window the styles of an overlay that may or may not take the focus and input.
-unsafe fn restyle(hwnd: HWND, focusable: bool, touchable: bool) {
-    let style = ex_style(focusable, touchable);
+/// Gives the window the styles of an overlay that may or may not take the focus and input,
+/// and that a task's window owns or not.
+unsafe fn restyle(hwnd: HWND, focusable: bool, touchable: bool, owned: bool) {
+    let style = ex_style(focusable, touchable, owned);
     SetWindowLongPtrW(hwnd, GWL_EXSTYLE, style as isize);
     if style & WS_EX_LAYERED != 0 {
         // A layered window shows nothing until it is given its opacity.
@@ -447,6 +517,30 @@ unsafe fn restyle(hwnd: HWND, focusable: bool, touchable: bool) {
         0,
         SWP_NOMOVE | SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE | SWP_FRAMECHANGED,
     );
+    if !owned {
+        // Taking WS_EX_TOPMOST away leaves a window in the topmost band; this one goes back
+        // there, and a window that lost its owner too.
+        SetWindowPos(
+            hwnd,
+            HWND_TOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    } else {
+        // Out of the topmost band, just above the window that owns it.
+        SetWindowPos(
+            hwnd,
+            HWND_NOTOPMOST,
+            0,
+            0,
+            0,
+            0,
+            SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+        );
+    }
 }
 
 /// Puts the window where its overlay is on the app's plane, at the overlay's size on its
@@ -477,6 +571,26 @@ unsafe fn place(hwnd: HWND) {
     data.pointer.set_scale(shown_scale);
     if let Some(presenter) = data.presenter.borrow().as_deref() {
         presenter.set_scale(shown_scale);
+    }
+    if let Some((_, owner)) = data.owner.get() {
+        // A dialog of the system: centred on the window of its task, on that window's monitor.
+        let mut rect: RECT = std::mem::zeroed();
+        if GetWindowRect(owner as HWND, &mut rect) != 0 {
+            let work =
+                work_of(MonitorFromWindow(owner as HWND, MONITOR_DEFAULTTONEAREST)).unwrap_or(work);
+            let at = owned_dialog_place(area(&rect), size, area(&work));
+            SetWindowPos(
+                hwnd,
+                std::ptr::null_mut(),
+                at.0,
+                at.1,
+                size.0 as i32,
+                size.1 as i32,
+                SWP_NOACTIVATE | SWP_NOZORDER,
+            );
+            remap_input(hwnd, data);
+            return;
+        }
     }
     let display = data.display.get();
     let placed = APP.with(|app| {
@@ -585,8 +699,9 @@ unsafe fn contact_of(
 
 /// A press begins on the window, at `at` on the desktop.
 unsafe fn begin_press(hwnd: HWND, data: &OverlayData, pointer_id: Option<u32>, at: (i32, i32)) {
-    // A second finger is the app's like the first, and moves nothing.
-    if data.press.get().is_some() {
+    // A second finger is the app's like the first, and moves nothing. A dialog of the system
+    // stays over its task's window: a press on it is the dialog's, never a drag.
+    if data.press.get().is_some() || data.owner.get().is_some() {
         return;
     }
     let Some(guest) = data.guest.get() else {
@@ -736,6 +851,13 @@ unsafe extern "system" fn overlay_proc(
             return 0;
         }
         WM_NCDESTROY => {
+            // A dialog of the system goes with the task window that owns it, when that closes
+            // first; its ID no longer names a window.
+            APP.with(|app| {
+                app.borrow_mut()
+                    .windows
+                    .retain(|_, open| *open != hwnd as isize)
+            });
             data.ime.detach();
             super::pointer::forget_contacts(hwnd);
             let data = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut OverlayData;
@@ -790,7 +912,7 @@ mod tests {
     #[test]
     fn fr41_an_overlay_window_is_borderless_on_top_and_out_of_the_taskbar() {
         for (focusable, touchable) in [(false, true), (true, true), (false, false)] {
-            let style = ex_style(focusable, touchable);
+            let style = ex_style(focusable, touchable, false);
             assert_ne!(style & WS_EX_TOPMOST, 0);
             assert_ne!(style & WS_EX_TOOLWINDOW, 0);
             assert_ne!(style & WS_EX_NOREDIRECTIONBITMAP, 0);
@@ -798,16 +920,27 @@ mod tests {
     }
 
     #[test]
+    fn fr41_a_system_anr_dialog_opens_a_host_window_over_its_apps_window() {
+        // Owned by its task's window: above that window, not above every window, and still
+        // out of the taskbar; a click does not activate a dialog that takes no focus.
+        let style = ex_style(false, true, true);
+        assert_eq!(style & WS_EX_TOPMOST, 0);
+        assert_ne!(style & WS_EX_TOOLWINDOW, 0);
+        assert_ne!(style & WS_EX_NOACTIVATE, 0);
+        assert_eq!(style & WS_EX_TRANSPARENT, 0);
+    }
+
+    #[test]
     fn fr41_a_click_activates_only_an_overlay_that_may_take_the_focus() {
-        assert_ne!(ex_style(false, true) & WS_EX_NOACTIVATE, 0);
-        assert_eq!(ex_style(true, true) & WS_EX_NOACTIVATE, 0);
+        assert_ne!(ex_style(false, true, false) & WS_EX_NOACTIVATE, 0);
+        assert_eq!(ex_style(true, true, false) & WS_EX_NOACTIVATE, 0);
     }
 
     #[test]
     fn fr41_the_pointer_passes_through_an_overlay_that_takes_no_input() {
         let through = WS_EX_LAYERED | WS_EX_TRANSPARENT;
-        assert_eq!(ex_style(false, false) & through, through);
-        assert_eq!(ex_style(false, true) & through, 0);
+        assert_eq!(ex_style(false, false, false) & through, through);
+        assert_eq!(ex_style(false, true, false) & through, 0);
     }
 
     #[test]

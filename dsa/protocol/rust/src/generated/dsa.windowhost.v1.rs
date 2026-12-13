@@ -533,6 +533,12 @@ pub struct SetOverlay {
     /// that does not, to whatever is under it.
     #[prost(bool, tag = "7")]
     pub touchable: bool,
+    /// For a dialog of the system about one of the app's tasks (an app not responding): that
+    /// task. Its window owns the overlay's window, which is not on top of every window but over
+    /// its owner, opens centred on it, and is modal to it: the owner takes no input while the
+    /// dialog is open. 0 for any other overlay.
+    #[prost(int32, tag = "8")]
+    pub owner_task_id: i32,
 }
 /// Window manager to window host: how the task's window is shown, as the app asks and the
 /// user's settings for the app say. Sent when the window opens unless the window is an

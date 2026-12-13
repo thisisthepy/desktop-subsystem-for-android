@@ -154,6 +154,40 @@ pub fn picture_in_picture(visible: Rect, task: (u32, u32)) -> Rect {
     }
 }
 
+/// Where the window of a dialog of the system about one task (an app not responding) goes:
+/// its frame's origin, in AppKit's points from the bottom left, for a dialog of `size` points
+/// over the task's window, whose frame is `owner`, on a screen whose usable area is `visible`.
+/// The rule is the core's ([`owned_dialog_place`]): centred on the owner and kept on the usable
+/// area, counted in pixels from that area's top left at `backing` pixels per point.
+pub fn owned_dialog_origin(
+    owner: Rect,
+    size: (f64, f64),
+    visible: Rect,
+    backing: f64,
+) -> (f64, f64) {
+    use dsa_host_core::compositor::overlay_windows::owned_dialog_place;
+    let backing = if backing > 0.0 { backing } else { 1.0 };
+    let pixels = |points: f64| (points * backing).round() as i32;
+    // From the usable area's top left, y down.
+    let top = visible.y + visible.height;
+    let owner_area = (
+        pixels(owner.x - visible.x),
+        pixels(top - (owner.y + owner.height)),
+        pixels(owner.x + owner.width - visible.x),
+        pixels(top - owner.y),
+    );
+    let work = (0, 0, pixels(visible.width), pixels(visible.height));
+    let at = owned_dialog_place(
+        owner_area,
+        (pixels(size.0).max(1) as u32, pixels(size.1).max(1) as u32),
+        work,
+    );
+    (
+        visible.x + f64::from(at.0) / backing,
+        top - f64::from(at.1) / backing - size.1,
+    )
+}
+
 /// Where the frame's layer goes in the window's content, in points from its top left (x, y,
 /// width, height), for the placement core gives the frame (`placement`, in client pixels) on
 /// a display of backing scale `backing`. The layer shows its drawable over exactly that
@@ -194,6 +228,38 @@ pub fn fill_colour(
 mod tests {
     use super::*;
     use dsa_host_core::compositor::window_sizing::vectors;
+
+    #[test]
+    fn fr41_a_system_anr_dialog_opens_a_host_window_over_its_apps_window() {
+        // A screen 1440 by 875 points of usable area above a 25 point Dock, at 2 pixels a point.
+        let visible = Rect {
+            x: 0.0,
+            y: 25.0,
+            width: 1440.0,
+            height: 875.0,
+        };
+        // Firefox's window 600 by 400 points, 200 points from the left and 100 from the top.
+        let owner = Rect {
+            x: 200.0,
+            y: 25.0 + 875.0 - 100.0 - 400.0,
+            width: 600.0,
+            height: 400.0,
+        };
+        // Its ANR dialog, 370 by 41 points, opens centred on it.
+        let (x, y) = owned_dialog_origin(owner, (370.0, 41.0), visible, 2.0);
+        assert_eq!(x, 200.0 + (600.0 - 370.0) / 2.0);
+        assert_eq!(y + 41.0 / 2.0, owner.y + 400.0 / 2.0);
+        // A window partly off the screen keeps the dialog on the usable area.
+        let off = Rect {
+            x: -500.0,
+            y: 700.0,
+            width: 600.0,
+            height: 400.0,
+        };
+        let (x, y) = owned_dialog_origin(off, (370.0, 41.0), visible, 2.0);
+        assert_eq!(x, 0.0);
+        assert_eq!(y + 41.0, 25.0 + 875.0);
+    }
 
     #[test]
     fn nfr8_macos_places_each_frame_as_the_shared_vectors_say() {

@@ -210,6 +210,15 @@ interface TaskActions {
     fun setOverlayDensity(window: String, densityDpi: Int): Boolean = false
 
     /**
+     * Lets the dialog of the system whose window is [window] (the identity hash that starts the
+     * window's name in SurfaceFlinger's list) take the keys, and no other dialog of the system;
+     * with null, none. Such a dialog is above every task on the default display, so it takes
+     * the keys only while the user works in its desktop window. False when the framework has
+     * no such change, has no such dialog, or refused.
+     */
+    fun setDialogFocus(window: String?): Boolean = false
+
+    /**
      * The density the overlay window [window] was last given ([setOverlayDensity]), which its
      * app still draws it at: 0 for none, or when this cannot tell.
      */

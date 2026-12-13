@@ -162,7 +162,8 @@ pub enum WindowChange {
     /// keyboard focus and takes pointer input. Comes with a window that opens for an app
     /// overlay window, after its [`WindowChange::Mode`], and with every change, as when the
     /// app moves the overlay. The window host places the window from it
-    /// ([`super::overlay_windows`]).
+    /// ([`super::overlay_windows`]). `owner_task_id` is the task whose window owns the overlay's
+    /// window, for a dialog of the system about that task; 0 for any other overlay.
     Overlay {
         task_id: i32,
         left: i32,
@@ -170,6 +171,7 @@ pub enum WindowChange {
         display: (u32, u32),
         focusable: bool,
         touchable: bool,
+        owner_task_id: i32,
     },
 }
 
@@ -275,6 +277,7 @@ impl Overlay {
             display: (self.task.max_width, self.task.max_height),
             focusable: overlay.focusable,
             touchable: overlay.touchable,
+            owner_task_id: overlay.owner_task_id,
         }
     }
 
@@ -5314,6 +5317,7 @@ mod tests {
             display: (3840, 3840),
             focusable,
             touchable,
+            owner_task_id: 0,
         }
     }
 

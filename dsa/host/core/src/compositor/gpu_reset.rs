@@ -430,6 +430,7 @@ impl GpuResetWindows {
                 display,
                 focusable,
                 touchable,
+                owner_task_id,
             } => WindowChange::Overlay {
                 task_id: window(task_id),
                 left,
@@ -437,6 +438,13 @@ impl GpuResetWindows {
                 display,
                 focusable,
                 touchable,
+                // The window of the task the dialog is about, which a GPU reset may have
+                // given to another task; none stays none.
+                owner_task_id: if owner_task_id == 0 {
+                    0
+                } else {
+                    window(owner_task_id)
+                },
             },
         }
     }

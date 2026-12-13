@@ -3888,6 +3888,7 @@ class OverlayWindow final :
     kFocusableFieldNumber = 2,
     kTouchableFieldNumber = 3,
     kDensityDpiFieldNumber = 4,
+    kOwnerTaskIdFieldNumber = 5,
   };
   // int32 window_type = 1;
   void clear_window_type();
@@ -3925,6 +3926,15 @@ class OverlayWindow final :
   void _internal_set_density_dpi(uint32_t value);
   public:
 
+  // int32 owner_task_id = 5;
+  void clear_owner_task_id();
+  int32_t owner_task_id() const;
+  void set_owner_task_id(int32_t value);
+  private:
+  int32_t _internal_owner_task_id() const;
+  void _internal_set_owner_task_id(int32_t value);
+  public:
+
   // @@protoc_insertion_point(class_scope:dsa.control.v1.OverlayWindow)
  private:
   class _Internal;
@@ -3937,6 +3947,7 @@ class OverlayWindow final :
     bool focusable_;
     bool touchable_;
     uint32_t density_dpi_;
+    int32_t owner_task_id_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
   };
   union { Impl_ _impl_; };
@@ -58485,6 +58496,26 @@ inline void OverlayWindow::_internal_set_density_dpi(uint32_t value) {
 inline void OverlayWindow::set_density_dpi(uint32_t value) {
   _internal_set_density_dpi(value);
   // @@protoc_insertion_point(field_set:dsa.control.v1.OverlayWindow.density_dpi)
+}
+
+// int32 owner_task_id = 5;
+inline void OverlayWindow::clear_owner_task_id() {
+  _impl_.owner_task_id_ = 0;
+}
+inline int32_t OverlayWindow::_internal_owner_task_id() const {
+  return _impl_.owner_task_id_;
+}
+inline int32_t OverlayWindow::owner_task_id() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.OverlayWindow.owner_task_id)
+  return _internal_owner_task_id();
+}
+inline void OverlayWindow::_internal_set_owner_task_id(int32_t value) {
+  
+  _impl_.owner_task_id_ = value;
+}
+inline void OverlayWindow::set_owner_task_id(int32_t value) {
+  _internal_set_owner_task_id(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.OverlayWindow.owner_task_id)
 }
 
 // -------------------------------------------------------------------

@@ -279,6 +279,7 @@ fn cases() -> BTreeMap<&'static str, Envelope> {
                     focusable: false,
                     touchable: true,
                     density_dpi: 0,
+                    owner_task_id: 0,
                 }),
                 ..TaskUpdated::default()
             })),

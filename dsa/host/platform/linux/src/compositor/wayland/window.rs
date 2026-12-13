@@ -91,6 +91,9 @@ pub struct Window {
     pub(crate) armed: Option<crate::compositor::window_menu::MoveSize>,
     /// Where the task is shown while in picture-in-picture, instead of its toplevel.
     pub(crate) pip: Option<super::pip::Pip>,
+    /// For the window of a dialog of the system about one task (an app not responding): that
+    /// task, whose toplevel is this one's parent ([`State::own_dialog`]).
+    pub(crate) dialog_owner: Option<i32>,
     /// Whether the app draws its own title bar, and whether the icon's cell shows the back
     /// arrow.
     pub title_bar: TitleBar,
@@ -219,6 +222,7 @@ impl State {
                 band_probed: None,
                 armed: None,
                 pip: None,
+                dialog_owner: None,
                 title_bar: TitleBar::default(),
                 icon: look.caption_icon(),
                 multiple_windows: look.multiple_windows,
@@ -387,8 +391,18 @@ impl State {
                 left,
                 top,
                 display,
+                owner_task_id,
                 ..
-            } => self.place_overlay(*task_id, *left, *top, *display),
+            } => {
+                // A dialog of the system about one of the app's tasks goes over that task's
+                // window; any other overlay where its app has it.
+                if *owner_task_id != 0 && self.windows.contains_key(owner_task_id) {
+                    self.own_dialog(*task_id, *owner_task_id);
+                } else {
+                    self.place_overlay(*task_id, *left, *top, *display);
+                }
+                self.block_owners();
+            }
             WindowChange::CaptionMode {
                 task_id,
                 app_drawn,
@@ -506,6 +520,8 @@ impl State {
             window.xdg_surface.destroy();
             window.surface.destroy();
         }
+        // A dialog of the system that went gives its owner's input back.
+        self.block_owners();
         if self.seat_state.keyboard_focus == Some(task_id) {
             self.seat_state.keyboard_focus = None;
         }

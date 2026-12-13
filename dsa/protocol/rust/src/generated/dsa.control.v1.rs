@@ -233,6 +233,12 @@ pub struct OverlayWindow {
     /// rest of its process, as every overlay the host gave no density.
     #[prost(uint32, tag = "4")]
     pub density_dpi: u32,
+    /// For a dialog of the system (an app not responding, an app that keeps stopping): the task
+    /// of the app it is about. The host shows it in a window that task's window owns, modal to
+    /// that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+    /// app with no task, which the host shows on its own. `package_name` is then that app's.
+    #[prost(int32, tag = "5")]
+    pub owner_task_id: i32,
 }
 /// Host to guest: the apps whose tasks start below the title bar, as the user chose for each
 /// (the per-app window setting). A task of one of these packages gets no status bar inset,

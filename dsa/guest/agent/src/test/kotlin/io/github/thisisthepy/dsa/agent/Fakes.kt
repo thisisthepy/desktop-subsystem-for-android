@@ -461,6 +461,14 @@ class FakeActions : TaskActions {
         return keepFocusTaken
     }
 
+    /** Each system dialog given the keys, in order: its window's name, or null for none. */
+    val dialogFocus = mutableListOf<String?>()
+
+    override fun setDialogFocus(window: String?): Boolean {
+        dialogFocus += window
+        return true
+    }
+
     /** Whether the framework can give an overlay window a density, and how often that was asked. */
     var overlayDensity = false
     var overlayDensityAsked = 0

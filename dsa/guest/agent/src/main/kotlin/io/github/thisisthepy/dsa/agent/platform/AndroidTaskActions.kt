@@ -619,6 +619,20 @@ class AndroidTaskActions(
         false
     }
 
+    /**
+     * Lets the dialog of the system whose window is [window] take the keys, or none with null,
+     * through the window manager's dsa-dialog-focus shell command (`cmd window dsa-dialog-focus
+     * <window>|none`), which DSA's framework adds and which needs the MANAGE_ACTIVITY_TASKS
+     * permission the agent holds. The window manager computes the focus again at once.
+     */
+    override fun setDialogFocus(window: String?): Boolean = try {
+        serviceShell(WINDOW_SERVICE, DIALOG_FOCUS_COMMAND, window ?: "none")
+        true
+    } catch (e: Exception) {
+        log.warn("the window manager did not give the keys to system dialog ${window ?: "none"}", e)
+        false
+    }
+
     /** The density the window manager says it gave the overlay window last, 0 for none. */
     override fun overlayDensity(window: String): Int = try {
         serviceShell(WINDOW_SERVICE, OVERLAY_DENSITY_COMMAND, window).toIntOrNull() ?: 0
@@ -742,6 +756,7 @@ class AndroidTaskActions(
         const val FORCED_DENSITY_COMMAND = "dsa-forced-density"
         const val CAPTION_BAND_COMMAND = "dsa-caption-band"
         const val KEEP_FOCUS_COMMAND = "dsa-keep-focus"
+        const val DIALOG_FOCUS_COMMAND = "dsa-dialog-focus"
         const val OVERLAY_DENSITY_COMMAND = "dsa-overlay-density"
         const val RETURN_SIZE_COMMAND = "dsa-return-size"
         const val TURN_SIZE_COMMAND = "dsa-turn-size"

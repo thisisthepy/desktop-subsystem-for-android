@@ -1992,6 +1992,10 @@ pub struct OverlayWindow {
     /// for it (SetOverlayDensity); 0 while it draws it as the rest of its process.
     #[prost(uint32, tag = "4")]
     pub density_dpi: u32,
+    /// For a dialog of the system about one app's task (an app not responding): that task, whose
+    /// window owns the overlay's window, which is modal to it. 0 for any other.
+    #[prost(int32, tag = "5")]
+    pub owner_task_id: i32,
 }
 /// The task ended.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

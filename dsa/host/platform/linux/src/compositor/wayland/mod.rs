@@ -23,7 +23,7 @@ mod shm;
 mod widgets;
 mod window;
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::os::fd::{AsFd, AsRawFd};
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -206,6 +206,9 @@ pub struct State {
         HashMap<String, dsa_host_core::compositor::overlay_windows::OverlayPlane>,
     /// The keyboard to touch maps of the task windows.
     pub(crate) key_maps: key_map::KeyMaps,
+    /// The tasks whose windows take no input: a dialog of the system about the task is open
+    /// over each ([`State::block_owners`]).
+    pub(crate) blocked: HashSet<i32>,
 }
 
 /// The connection to the desktop and everything shown on it.
@@ -320,6 +323,7 @@ impl Desktop {
             language,
             overlay_planes: HashMap::new(),
             key_maps: key_map::KeyMaps::new(language),
+            blocked: HashSet::new(),
         };
         if let Some(seat) = seat {
             state.seat_ready(seat);
@@ -403,7 +407,13 @@ impl State {
     }
 
     pub(crate) fn input(&self, input: impl Into<InputEvent>) {
-        self.events.send(Event::Input(input.into()));
+        let input = input.into();
+        // The window of a task a dialog of the system is about is modal to that dialog: none
+        // of its input reaches the app until the dialog goes.
+        if self.blocked.contains(&input.task_id()) {
+            return;
+        }
+        self.events.send(Event::Input(input));
     }
 
     /// The scale of the output with global name `name`.

@@ -117,6 +117,11 @@ pub struct OverlayWindow {
     /// for it ([`TaskRequest::SetOverlayDensity`]), in dots per inch; 0 while the app draws it
     /// as the rest of its process.
     pub density_dpi: u32,
+    /// For a dialog of the system about one app's task (an app not responding, an app that
+    /// keeps stopping): that task. Its window owns the overlay's window, which is modal to it
+    /// ([`crate::compositor::overlay_windows::owned_dialog_place`]). 0 for an app's overlay and
+    /// a system dialog about no task, which opens on its own.
+    pub owner_task_id: i32,
 }
 
 /// The first ID the guest gives an app overlay window. Android's task IDs stay far below it.

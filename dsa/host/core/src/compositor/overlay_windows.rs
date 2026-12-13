@@ -414,6 +414,35 @@ pub fn click_activates(focusable: bool) -> bool {
     focusable
 }
 
+/// Where the window of a dialog of the system about one task (an app not responding, an app
+/// that keeps stopping) goes, `size` large: centred on the window of that task, `owner` (its
+/// outer rectangle on the desktop), and kept on `work`, the work area of the owner's monitor.
+/// It is that window's dialog and not a free overlay, so it takes no place on the app's plane
+/// and is not remembered: it opens where the user looks at the app.
+pub fn owned_dialog_place(owner: Area, size: (u32, u32), work: Area) -> (i32, i32) {
+    let centre = |start: i32, end: i32, size: u32| -> i32 {
+        let mid = (i64::from(start) + i64::from(end)) / 2;
+        (mid - i64::from(size) / 2) as i32
+    };
+    kept_on(
+        (
+            centre(owner.0, owner.2, size.0),
+            centre(owner.1, owner.3, size.1),
+        ),
+        size,
+        work,
+    )
+}
+
+/// Whether the window of a task whose ID is `task_id` takes input while the dialogs of the
+/// system whose owners are `owners` are open: not while one of them is about it, so a dialog
+/// blocks its own app's window and no other.
+pub fn owner_takes_input(task_id: i32, owners: impl IntoIterator<Item = i32>) -> bool {
+    !owners
+        .into_iter()
+        .any(|owner| owner != 0 && owner == task_id)
+}
+
 /// The file an app's plane is remembered in, in `dir`; `None` for a name that is no package.
 fn place_file(dir: &Path, package: &str) -> Option<PathBuf> {
     is_valid_package(package).then(|| dir.join(format!("{package}.overlay.json")))
@@ -439,6 +468,30 @@ mod tests {
 
     const WORK: Area = (0, 0, 2560, 1400);
     const DISPLAY: (u32, u32) = (3840, 3840);
+
+    #[test]
+    fn fr41_a_system_anr_dialog_opens_a_host_window_over_its_apps_window() {
+        // Firefox's window at (400, 200), 1200 by 800; its ANR dialog 740 by 82 opens centred on it.
+        let owner = (400, 200, 1600, 1000);
+        assert_eq!(owned_dialog_place(owner, (740, 82), WORK), (630, 559));
+        // A window partly off its monitor keeps the dialog on the work area.
+        assert_eq!(
+            owned_dialog_place((-900, -300, 300, 300), (740, 82), WORK),
+            (0, 0)
+        );
+    }
+
+    #[test]
+    fn fr41_a_system_dialog_does_not_block_input_to_other_tasks() {
+        // A dialog about task 42 blocks task 42's window and no other.
+        assert!(!owner_takes_input(42, [42]));
+        assert!(owner_takes_input(7, [42]));
+        // A dialog about no task (the system's own) blocks no window.
+        assert!(owner_takes_input(7, [0]));
+        assert!(owner_takes_input(0, [0]));
+        // Once the dialog is gone (Wait), its app's window takes input again.
+        assert!(owner_takes_input(42, []));
+    }
 
     #[test]
     fn fr41_an_overlay_first_opens_where_it_lies_on_androids_display() {

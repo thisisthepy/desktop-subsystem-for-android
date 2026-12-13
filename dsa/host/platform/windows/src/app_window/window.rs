@@ -2788,9 +2788,8 @@ impl Ui {
             // An app overlay window is a window of another kind (`super::overlay`): no title
             // bar, no close button, above the others, placed where its app has it.
             if command.task_id().is_some_and(super::overlay::is_overlay) {
-                let beside = self.open.values().next().copied();
                 // SAFETY: on the windows' thread.
-                unsafe { super::overlay::command(&self.setup, beside, command) };
+                unsafe { super::overlay::command(&self.setup, &self.open, command) };
                 continue;
             }
             // SAFETY: plain Win32 calls on this thread's own windows.

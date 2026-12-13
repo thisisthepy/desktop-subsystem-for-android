@@ -539,6 +539,37 @@ fn watch_screen_parameters() {
 
 /// Tells the window manager when the window starts or stops keeping the size it was given
 /// (zoomed or in full screen).
+/// Which of the app's windows take no input, by task: each one a dialog of the system about
+/// its task is open over, as the core's rule says ([`owner_takes_input`]). `windows` are the
+/// app's windows: each one's task and, for a dialog's window, the task it is about.
+fn blocked_windows(windows: &[(i32, Option<i32>)]) -> Vec<(i32, bool)> {
+    use dsa_host_core::compositor::overlay_windows::owner_takes_input;
+    let owners: Vec<i32> = windows.iter().filter_map(|(_, owner)| *owner).collect();
+    windows
+        .iter()
+        .map(|(task_id, _)| {
+            (
+                *task_id,
+                !owner_takes_input(*task_id, owners.iter().copied()),
+            )
+        })
+        .collect()
+}
+
+/// Blocks the input of each window a dialog of the system is open over, and gives it back to
+/// each one whose dialogs all went. Called when a dialog opens, changes owner or closes.
+fn block_owners(windows: &HashMap<i32, TaskWindow>) {
+    let shown: Vec<(i32, Option<i32>)> = windows
+        .iter()
+        .map(|(task_id, window)| (*task_id, window.dialog_owner()))
+        .collect();
+    for (task_id, blocked) in blocked_windows(&shown) {
+        if let Some(window) = windows.get(&task_id) {
+            window.set_input_blocked(blocked);
+        }
+    }
+}
+
 fn report_held(reports: Option<&Reports>, task_id: i32, window: &mut TaskWindow) {
     if let (Some(held), Some(reports)) = (window.held_change(), reports) {
         report(reports, FromHost::Held { task_id, held });
@@ -585,6 +616,8 @@ fn handle(message: ToHost) {
             super::key_map::window_closed(task_id);
             let mut state = state.borrow_mut();
             state.windows.remove(&task_id);
+            // A dialog of the system that went gives its owner's input back.
+            block_owners(&state.windows);
             state.textures.retain(|_, (task, _)| *task != task_id);
             state.awaited.retain(|_, task| *task != task_id);
             if state.windows.is_empty() {
@@ -661,12 +694,27 @@ fn handle(message: ToHost) {
             left,
             top,
             display,
+            focusable,
             touchable,
-            ..
+            owner_task_id,
         } => STATE.with(|state| {
-            if let Some(window) = state.borrow_mut().windows.get_mut(&task_id) {
-                window.place_overlay((left, top), display, touchable);
+            let mut state = state.borrow_mut();
+            // A dialog of the system about one of the app's tasks goes over that task's window;
+            // any other overlay where its app has it.
+            let owner = (owner_task_id != 0)
+                .then(|| state.windows.get(&owner_task_id))
+                .flatten()
+                .map(|owner| owner.ns_window() as *const AnyObject);
+            if let Some(window) = state.windows.get_mut(&task_id) {
+                match owner {
+                    // SAFETY: the owner's window stays in the state on this thread meanwhile.
+                    Some(owner) => unsafe {
+                        window.own_dialog(owner_task_id, &*owner, focusable, touchable)
+                    },
+                    None => window.place_overlay((left, top), display, touchable),
+                }
             }
+            block_owners(&state.windows);
         }),
         // An app that starts below the title bar gets the standard one; every other window
         // has the unified title bar, whose name is hidden while the app draws its own. A forced
@@ -1202,6 +1250,22 @@ mod tests {
     use dsa_transport::{Connection, TransportError};
 
     const USER: &str = "test-user";
+
+    #[test]
+    fn fr41_a_system_dialog_does_not_block_input_to_other_tasks() {
+        // Firefox's task 42 with its ANR dialog (overlay 0x40000000), and its task 43.
+        let windows = [(42, None), (43, None), (0x4000_0000, Some(42))];
+        let blocked = blocked_windows(&windows);
+        assert!(blocked.contains(&(42, true)));
+        assert!(blocked.contains(&(43, false)));
+        // The dialog's own window takes input.
+        assert!(blocked.contains(&(0x4000_0000, false)));
+        // Once the dialog is gone (Wait), its app's window takes input again.
+        assert_eq!(
+            blocked_windows(&[(42, None), (43, None)]),
+            vec![(42, false), (43, false)]
+        );
+    }
 
     /// Connects to the in-memory local API as [`USER`].
     struct AsUser(MemoryLocalConnector);

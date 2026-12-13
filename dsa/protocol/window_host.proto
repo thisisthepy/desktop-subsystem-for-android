@@ -532,6 +532,11 @@ message SetOverlay {
   // Whether the overlay takes pointer input. The pointer passes through the window of one
   // that does not, to whatever is under it.
   bool touchable = 7;
+  // For a dialog of the system about one of the app's tasks (an app not responding): that
+  // task. Its window owns the overlay's window, which is not on top of every window but over
+  // its owner, opens centred on it, and is modal to it: the owner takes no input while the
+  // dialog is open. 0 for any other overlay.
+  int32 owner_task_id = 8;
 }
 
 // Window manager to window host: how the task's window is shown, as the app asks and the
