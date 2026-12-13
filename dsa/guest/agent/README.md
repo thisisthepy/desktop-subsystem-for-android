@@ -510,29 +510,38 @@ the app as ARM. One app is reported at most once every five minutes.
 
 The host sends one `PointerEvent` per pointer as it happens, with the position relative to
 the task. The agent adds the task's origin on the display, as it last reported it to the
-host, and injects a `MotionEvent` with `InputManager.injectInputEvent`, without waiting
-for the app (`input/PointerInput.kt`). This happens on a thread of its own, at the priority of
+host, and injects a finger's or a pen's `MotionEvent` with `InputManager.injectInputEvent`,
+without waiting for the app, or gives the mouse's event to the guest's mouse
+(`input/PointerInput.kt`). This happens on a thread of its own, at the priority of
 the framework's input threads, because the agent's other thread makes binder calls that can
 take hundreds of milliseconds while the framework is busy. A move still waiting there is
 replaced by a newer one of the same pointer, so a press never waits behind a queue of moves
 (`input/PointerQueue.kt`). Input for a task the host was not told about is
 dropped.
 
-- The mouse is `SOURCE_MOUSE`. A press is `ACTION_DOWN`, then `ACTION_BUTTON_PRESS` for
-  the button, so the right button is `BUTTON_SECONDARY`: a context click, not a long
-  press. A second button while one is down is only a button press. Hovering begins with
-  `ACTION_HOVER_ENTER` and ends before a press.
-- The wheel is `ACTION_SCROLL` with `AXIS_VSCROLL` and `AXIS_HSCROLL`, at the mouse's exact
-  place, in notches and in the parts of a notch a high resolution wheel or a precise touchpad
-  gives (half a notch is 0.5), each sent as it comes, never gathered into whole notches. Its
-  device is the guest's mouse: `dsa-channeld` makes it on uinput at boot ("DSA mouse", with
-  both wheels and their high resolution axes), and the agent finds it through
-  `InputManager`'s device events. The framework's input manager keeps that device for such a
-  scroll (framework patch 0024), where it counts every other injected event as the virtual
-  keyboard's, so `MotionEvent.getDevice()` is a mouse with the wheel axes and their ranges.
-  Nothing is written to the device; the injection carries every event. The framework's
-  `ScrollView`, `HorizontalScrollView`, `ListView` and `GridView` stretch their edge under the
-  wheel and spring back, as under a finger (framework patch 0023).
+- The mouse is a real mouse of the guest's, never injected: `dsa-channeld` makes "DSA
+  mouse" on uinput at boot, and the agent gives it each of the host's mouse events through the
+  daemon's `mouse` call (`input/GuestMouse.kt`). The daemon moves Android's own pointer to the
+  event's place as whole-pixel relative motion (`REL_X`, `REL_Y`) from where the pointer is,
+  presses and releases the primary, secondary and middle buttons as the host holds them, and
+  turns the wheels in the 120ths of a notch the host gives (`REL_WHEEL_HI_RES`,
+  `REL_HWHEEL_HI_RES`, with `REL_WHEEL` and `REL_HWHEEL` for each whole notch). Android's input
+  reader then makes the hover, the presses, the right button's context click, the drags and the
+  scrolls, from a mouse device, so `MotionEvent.getDevice()` is that mouse.
+- The daemon keeps where the pointer is. It starts from the place the framework reports
+  (`IInputManager.getCursorPositionInLogicalDisplay`), which the agent reads when the daemon
+  does not know it (the daemon or the agent started again, or pointer capture ended) and when
+  the display changes. The host draws its own cursor: the guest's displays hide theirs and do
+  not scale the mouse's motion (framework patch 0024).
+- The host's cancel releases the buttons. When the pointer leaves the window it is in, the
+  agent parks it at the display's bottom right pixel, so no app keeps a hover the user no longer
+  sees. Tasks never cover that pixel: they stay out of a one pixel strip on the right and at the
+  bottom of the display, which the host adds to the display's size, and a task the framework
+  opens over the whole display is made to fit. The largest size the host hears for a task is
+  the display less that strip. When the host or the agent goes away, the daemon releases every button
+  still down.
+- The framework's `ScrollView`, `HorizontalScrollView`, `ListView` and `GridView` stretch their
+  edge under the wheel and spring back, as under a finger (framework patch 0023).
 - Fingers are `SOURCE_TOUCHSCREEN` and a pen is `SOURCE_STYLUS` (its eraser end
   `TOOL_TYPE_ERASER`). Every finger down goes in each event of a touch: the second finger
   is `ACTION_POINTER_DOWN`, and lifting all but the last is `ACTION_POINTER_UP`.
@@ -545,11 +554,10 @@ dropped.
 - A finger scrolls and flings by moving: it is never `ACTION_SCROLL`, which only the
   wheel sends.
 
-Injection rather than a uinput device: a uinput device needs `/dev/uinput` opened by a
-process the SELinux policy allows, which an app is not, and a mouse there reports movement,
-not places. Injection takes each event's place, source, tool and buttons as they are. The
-guest's mouse on uinput only names the device of the wheel and of a captured mouse; its events
-are still injected.
+Fingers and the pen are injected rather than written to a uinput device: a uinput device
+needs `/dev/uinput` opened by a process the SELinux policy allows, which an app is not, so the
+guest's own devices (the mouse, the keyboard, the key map's touchscreen) are the daemon's.
+Injection takes each finger's and pen's place, source, tool and buttons as they are.
 
 ## Pointer capture
 
@@ -564,17 +572,11 @@ game does to turn its view with the mouse (`input/PointerCapture.kt`).
   moves, which ends a capture in Android.
 - While the task holds capture and its window is the active one, the host hides its pointer
   over the window, keeps it there, and sends the mouse's own motion, buttons and wheel
-  (`CapturedPointer`). The agent injects them as Android's input reader reports a captured
-  mouse: `SOURCE_MOUSE_RELATIVE`, the motion in `AXIS_RELATIVE_X` and `AXIS_RELATIVE_Y` and in
-  the pointer's place, `ACTION_MOVE`, `ACTION_DOWN`, `ACTION_UP`, `ACTION_BUTTON_PRESS`,
-  `ACTION_BUTTON_RELEASE` and `ACTION_SCROLL` in the reader's order. The framework hands them to
-  the view's `onCapturedPointerEvent`. A captured event for a task without capture is dropped.
-- Each captured event names the guest's mouse ("DSA mouse") as its device, as a real mouse's
-  captured events do, and the framework's input manager keeps that device for it (framework
-  patch 0028). So `MotionEvent.getDevice()` is that mouse, which the input reader lists with
-  `SOURCE_MOUSE_RELATIVE` and the ranges of `AXIS_RELATIVE_X` and `AXIS_RELATIVE_Y` while a
-  window holds capture, and with `SOURCE_MOUSE` otherwise; the agent knows it as the same
-  device either way.
+  (`CapturedPointer`). The agent gives them to the guest's mouse as its relative motion,
+  buttons and wheels, and Android's input reader reports the mouse as captured:
+  `SOURCE_MOUSE_RELATIVE`, the motion in `AXIS_RELATIVE_X` and `AXIS_RELATIVE_Y`, with the
+  mouse as the events' device. The framework hands them to the view's `onCapturedPointerEvent`.
+  A captured event for a task without capture is dropped.
 - When the window loses the focus, is minimized or closes, the host lets the capture go. The
   agent ends it as Android does when a window loses the focus
   (`InputManager.requestPointerCapture` with `UNCAPTURED`), so the app is told

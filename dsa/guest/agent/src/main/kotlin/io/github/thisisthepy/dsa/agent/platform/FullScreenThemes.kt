@@ -61,7 +61,7 @@ class FullScreenThemes(
 
     /**
      * The bounds to start [intent] at when the activity it starts sets android:windowFullscreen
-     * in its theme: the whole display ([launchBounds]), so the task opens at a size its full
+     * in its theme: the whole area tasks may cover ([launchBounds], [io.github.thisisthepy.dsa.agent.windowing.TaskArea]), so the task opens at a size its full
      * screen window keeps instead of being resized, and relaunched, right after its activity
      * is created. Null for any other activity, which takes the framework's default bounds, or
      * when the display's size cannot be read.
@@ -73,7 +73,11 @@ class FullScreenThemes(
         val size = Point()
         @Suppress("DEPRECATION")
         display.getRealSize(size)
-        return launchBounds(fullscreenTheme = true, displayWidth = size.x, displayHeight = size.y)
+        // The area tasks may cover: the display less the strip the mouse pointer parks in.
+        val area = io.github.thisisthepy.dsa.agent.windowing.TaskArea.of(
+            io.github.thisisthepy.dsa.agent.windowing.Size(size.x, size.y),
+        )
+        return launchBounds(fullscreenTheme = true, displayWidth = area.width, displayHeight = area.height)
             ?.let { Rect(it.left, it.top, it.right, it.bottom) }
     }
 

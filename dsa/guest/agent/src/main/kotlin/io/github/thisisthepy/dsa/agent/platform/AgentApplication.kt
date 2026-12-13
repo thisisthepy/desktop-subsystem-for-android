@@ -66,6 +66,7 @@ class AgentApplication : Application() {
             windowing = AndroidWindowing(this),
             injector = AndroidInputInjector(this),
             pointerCaptureWindows = AndroidPointerCapture(this, log),
+            cursorPosition = AndroidCursorPosition(),
             scheduler = HandlerScheduler(thread.looper),
             log = log,
             apps = AndroidAppInfoSource(this, log),

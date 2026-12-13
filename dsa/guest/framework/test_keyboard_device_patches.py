@@ -65,21 +65,22 @@ class KeyboardDevicePatchTests(unittest.TestCase):
                 body = "\n".join(added(text))
                 for use in USES:
                     self.assertIn(use, body)
-                # The key's flags join the wheel's on the one injection call.
+                # The key's flags join Android's own on the injection call.
                 self.assertIn("| dsaKeyPolicyFlags(event, injectIntoUid));", body)
                 # An injection into one uid's windows, and anything but a key, keep Android's way.
                 self.assertIn("if (injectIntoUid || !(event instanceof KeyEvent)) {", body)
                 # The user gets the key only when the window manager's policy passes it.
                 self.assertRegex(body, r"if \(\(actions & ACTION_PASS_TO_USER\) != 0\) \{\s+flags \|= WindowManagerPolicy.FLAG_PASS_TO_USER;")
 
-    def test_fr5_the_patch_stacks_on_the_wheels(self):
-        # 0026 changes the lines 0024 added, so 0024 comes first in each release.
+    def test_fr5_the_patch_changes_androids_own_injection_call(self):
+        # No patch before 0026 touches the injection call: the mouse is a device of its own,
+        # never injected, so 0026 changes Android's own line.
         for android in versions():
             with self.subTest(android=android):
-                self.assertIn("dsaWheelPolicyFlags", "\n".join(added(patch(android, "0024"))))
+                self.assertNotIn("FLAG_DISABLE_KEY_REPEAT", patch(android, "0024"))
                 removed = [line[1:] for line in patch(android, "0026").splitlines()
                            if line.startswith("-") and not line.startswith("---")]
-                self.assertIn("                            | dsaWheelPolicyFlags(event, injectIntoUid));", removed)
+                self.assertIn("                    WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT);", removed)
 
     def test_fr5_the_agent_finds_the_keyboard_the_daemon_makes(self):
         daemon = (REPO / KEYBOARD_SOURCE).read_text(encoding="utf-8")

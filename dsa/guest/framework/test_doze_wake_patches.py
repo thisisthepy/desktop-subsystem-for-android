@@ -6,7 +6,7 @@ An alarm or a push that wakes the guest in Doze reads memory back and says nothi
 so the power manager tells the agent: when it releases its wake lock suspend blocker (no wake lock
 keeps the CPU up any more), the device is still in Doze, and the blocker was acquired while the
 device was in Doze, it sends the agent's package a broadcast only a holder of DEVICE_POWER
-receives. Whether the patch applies to the pinned source, after 0028, is checked by
+receives. Whether the patch applies to the pinned source, after 0027, is checked by
 .github/scripts/framework/check-patches.sh in the framework build; these tests check what it
 changes, that it is told once per wake that began in Doze and at no other time, and that the
 agent listens for exactly what it sends."""

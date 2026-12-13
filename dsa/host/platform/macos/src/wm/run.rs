@@ -18,7 +18,7 @@ use dsa_host_core::compositor::resize_queue::{DrawnFrames, ResizeQueue};
 use dsa_host_core::compositor::task_watch::{follow_tasks, next_batch, send_request, TaskFeed};
 use dsa_host_core::compositor::window_hosts::{to_wire, HostId, ToHost};
 use dsa_host_core::compositor::GraphicsStreamKind;
-use dsa_host_core::guest_display::display_or_smallest;
+use dsa_host_core::guest_display::{display_for_area, display_or_smallest};
 use dsa_host_core::host_api::HostApiClient;
 use dsa_host_core::notifications::Notification;
 use dsa_host_core::tasks::{AppInfo, PinShortcutRequest, TaskRequest};
@@ -373,7 +373,11 @@ fn serve(places: Places, stop_signal: Stop) -> Result<(), String> {
         relay_socket(&places.user, GraphicsStreamKind::Command.port()),
         relay_socket(&places.user, GraphicsStreamKind::ProcessPipe.port()),
     );
-    let client = RendererClient::new(Arc::clone(&presenter), sockets, display_or_smallest(None));
+    let client = RendererClient::new(
+        Arc::clone(&presenter),
+        sockets,
+        display_for_area(display_or_smallest(None)),
+    );
     let fds: CurrentFds = Arc::default();
     let mut launcher = UnixLauncher::installed(fds);
     if let Some(program) = renderer_program() {

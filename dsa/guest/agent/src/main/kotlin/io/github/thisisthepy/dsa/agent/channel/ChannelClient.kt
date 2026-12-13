@@ -29,6 +29,15 @@ interface ChannelEndpoint {
      * display's width and height.
      */
     fun touch(pointerId: Int, action: Int, x: Float, y: Float)
+
+    /**
+     * Gives the daemon's mouse one call of the host's mouse: [kind] 0 moves the pointer to
+     * ([x], [y]) in display pixels, 1 says the pointer is there, 2 moves it by ([x], [y]) under
+     * pointer capture; [buttons] are the buttons down after it and [wheel] and [hwheel] the
+     * wheels' turn in 120ths of a notch. Throws IllegalStateException when the daemon does not
+     * know where the pointer is.
+     */
+    fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int)
 }
 
 /** The service manager, as far as the control daemon's service goes. */
@@ -115,6 +124,16 @@ class ChannelClient(
     fun touch(pointerId: Int, action: Int, x: Float, y: Float): Boolean {
         val current = endpoint ?: return false
         current.touch(pointerId, action, x, y)
+        return true
+    }
+
+    /**
+     * Gives the daemon's mouse one call ([ChannelEndpoint.mouse]); false when there is no
+     * connection. Throws when the daemon did not take it. Called on the input thread.
+     */
+    fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int): Boolean {
+        val current = endpoint ?: return false
+        current.mouse(kind, x, y, buttons, wheel, hwheel)
         return true
     }
 

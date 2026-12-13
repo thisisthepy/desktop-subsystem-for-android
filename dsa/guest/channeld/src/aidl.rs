@@ -28,6 +28,8 @@ pub const SEND: u32 = FIRST_CALL_TRANSACTION;
 pub const SUBSCRIBE: u32 = FIRST_CALL_TRANSACTION + 1;
 /// `IChannel.touch(int pointerId, int action, float x, float y)`.
 pub const TOUCH: u32 = FIRST_CALL_TRANSACTION + 2;
+/// `IChannel.mouse(int kind, float x, float y, int buttons, int wheel, int hwheel)`.
+pub const MOUSE: u32 = FIRST_CALL_TRANSACTION + 3;
 /// `IChannelListener.onFrame(in byte[] frame)`, one way.
 pub const ON_FRAME: u32 = FIRST_CALL_TRANSACTION;
 /// `IChannelListener.onProperty(String name, String value)`, one way.

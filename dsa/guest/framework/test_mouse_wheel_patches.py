@@ -1,16 +1,16 @@
-"""Tests for the framework patches of the mouse wheel: 0023 (framework.jar), which gives a
-framework list's edge the stretch under a mouse's wheel that it has under a finger, and 0024
-(services.jar), which keeps the guest's mouse as the device of the wheel the agent injects.
+"""Tests for the framework patches of the mouse: 0023 (framework.jar), which gives a framework
+list's edge the stretch under a mouse's wheel that it has under a finger, and 0024
+(services.jar), which leaves the guest's mouse pointer to the host and its motion unscaled.
 
 ScrollView, HorizontalScrollView and AbsListView (ListView, GridView) stretched their edge for a
 rotary encoder's step past the end and left a mouse's wheel out (`!event.isFromSource(
-InputDevice.SOURCE_MOUSE)`). The input manager injected every event as the virtual keyboard's,
-so MotionEvent.getDevice() of the wheel was no mouse. Whether the patches apply to the pinned
-source is checked by .github/scripts/framework/check-patches.sh in the framework build; these
-tests check what they change, for every Android release DSA ships."""
+InputDevice.SOURCE_MOUSE)`). The host's mouse reaches the guest as the events of a real mouse,
+"DSA mouse", which the control daemon makes on uinput and moves by the distance to the host's
+pointer, so the display must neither draw that pointer nor scale its motion. Whether the patches
+apply to the pinned source is checked by .github/scripts/framework/check-patches.sh in the
+framework build; these tests check what they change, for every Android release DSA ships."""
 
 import json
-import re
 import unittest
 from pathlib import Path
 
@@ -22,11 +22,8 @@ COMMITS = {"android16": "45034f0663f960d9ee5fb0a101a4732b71f6e2f4",
 WIDGETS = "core/java/android/widget"
 INPUT = "services/core/java/com/android/server/input/InputManagerService.java"
 MOUSE_SOURCE = "dsa/guest/channeld/src/guest_mouse.rs"
+AGENT_MOUSE = "dsa/guest/agent/src/main/kotlin/io/github/thisisthepy/dsa/agent/input/GuestMouse.kt"
 INJECTOR = "dsa/guest/agent/src/main/kotlin/io/github/thisisthepy/dsa/agent/platform/AndroidInputInjector.kt"
-# WindowManagerPolicyConstants' values, the same in Android 16 and 17.
-FLAG_FILTERED = 0x04000000
-FLAG_INTERACTIVE = 0x20000000
-FLAG_PASS_TO_USER = 0x40000000
 
 
 def versions():
@@ -73,16 +70,6 @@ def method(joined, signature):
     raise AssertionError(f"{signature} does not end")
 
 
-def wheel_policy(scroll, from_mouse, device_is_mouse_with_wheel, display, non_interactive,
-                 into_uid=False):
-    """dsaWheelPolicyFlags, as the patch writes it (checked against its text below)."""
-    if into_uid or not scroll or not from_mouse or not device_is_mouse_with_wheel:
-        return 0
-    if display in non_interactive:
-        return 0
-    return FLAG_FILTERED | FLAG_INTERACTIVE | FLAG_PASS_TO_USER
-
-
 class MouseWheelPatchTests(unittest.TestCase):
     def test_fr5_every_supported_android_has_both_patches_for_its_own_source(self):
         for android in versions():
@@ -126,62 +113,56 @@ class MouseWheelPatchTests(unittest.TestCase):
                 self.assertTrue(any("OVER_SCROLL_IF_CONTENT_SCROLLS && range > 0" in l for l in context))
                 self.assertTrue(any("!contentFits()" in l for l in context))
 
-    def test_fr5_the_wheel_keeps_the_guests_mouse_as_its_device(self):
+    def test_fr5_the_guests_display_leaves_the_mouse_pointer_to_the_host_unscaled(self):
         for android in versions():
             with self.subTest(android=android):
                 text = patch(android, "0024")
                 self.assertEqual(paths(text), [INPUT])
+                # Nothing of Android's is taken away: the patch only adds.
+                self.assertEqual(lines(text, "-", INPUT), [])
                 joined = "\n".join(lines(text, "+"))
-                # The injection adds the wheel's flags to Android's own.
-                self.assertIn("-                    WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT);", text)
-                self.assertIn("WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT\n"
-                              "                            | dsaWheelPolicyFlags(event, injectIntoUid));", joined)
-                body = method(joined, "private int dsaWheelPolicyFlags(InputEvent event, boolean injectIntoUid) {")
-                # Only an untargeted scroll from SOURCE_MOUSE naming a mouse with a wheel.
-                self.assertIn("if (injectIntoUid || !(event instanceof android.view.MotionEvent)) {", body)
-                self.assertIn("motion.getActionMasked() != android.view.MotionEvent.ACTION_SCROLL", body)
-                self.assertIn("!motion.isFromSource(InputDevice.SOURCE_MOUSE)", body)
-                self.assertIn("getInputDevice(motion.getDeviceId())", body)
-                self.assertIn("!device.supportsSource(InputDevice.SOURCE_MOUSE)", body)
-                self.assertIn("device.getMotionRange(android.view.MotionEvent.AXIS_VSCROLL,", body)
-                # The native policy a filtered event skips, applied as it applies it to an
-                # injected one: passed to the user only while its display is interactive.
-                self.assertIn("for (int nonInteractive : mDsaNonInteractiveDisplays) {", body)
-                self.assertIn("? Display.DEFAULT_DISPLAY : motion.getDisplayId();", body)
-                self.assertIn("return WindowManagerPolicy.FLAG_FILTERED | WindowManagerPolicy.FLAG_INTERACTIVE\n"
-                              "                | WindowManagerPolicy.FLAG_PASS_TO_USER;", body)
-                self.assertEqual(body.count("return 0;"), 4)
-                # Kept from the power manager's own event, the array the native side gets.
-                self.assertIn("mDsaNonInteractiveDisplays = nonInteractive;", joined)
-                self.assertIn("mNative.setNonInteractiveDisplays(nonInteractive);", joined)
-                self.assertIn("private volatile int[] mDsaNonInteractiveDisplays = new int[0];", joined)
+                # Every viewport the window manager gives: the pointer hidden, the motion unscaled.
+                self.assertIn("for (DisplayViewport viewport : viewports) {\n"
+                              "            dsaHostDrawsPointer(viewport.displayId);", joined)
+                # The file as the patch leaves it around its hunk: the added and the kept lines
+                # (a release's diff may keep the method's closing brace as context).
+                after = "\n".join(line[1:] for line in text.splitlines()
+                                  if line[:1] in ("+", " ") and not line.startswith("+++"))
+                body = method(after, "private void dsaHostDrawsPointer(int displayId) {")
+                self.assertIn("setPointerIconVisible(false, displayId);", body)
+                self.assertIn("setMouseScalingEnabledInternal(false, displayId);", body)
+                # The injected mouse is gone: no policy for injected wheels or captured events.
+                for gone in ("dsaWheelPolicyFlags", "dsaCapturedMousePolicyFlags", "FLAG_FILTERED"):
+                    self.assertNotIn(gone, joined)
                 # Nothing that waits or asks again: no timer, handler or thread.
                 for word in ("Handler", "postDelayed", "Thread", "sleep", "Timer"):
                     self.assertNotIn(word, joined)
 
-    def test_fr5_the_wheel_policy_passes_only_the_guests_wheel_on_an_interactive_display(self):
-        flags = FLAG_FILTERED | FLAG_INTERACTIVE | FLAG_PASS_TO_USER
-        self.assertEqual(wheel_policy(True, True, True, 0, []), flags)
-        self.assertEqual(wheel_policy(True, True, True, 0, [2]), flags)
-        # A display that is not interactive: unfiltered, as before, and dropped as before.
-        self.assertEqual(wheel_policy(True, True, True, 0, [0]), 0)
-        # Anything else keeps the virtual keyboard's device.
-        self.assertEqual(wheel_policy(False, True, True, 0, []), 0)
-        self.assertEqual(wheel_policy(True, False, True, 0, []), 0)
-        self.assertEqual(wheel_policy(True, True, False, 0, []), 0)
-        self.assertEqual(wheel_policy(True, True, True, 0, [], into_uid=True), 0)
+    def test_fr5_the_patch_calls_what_each_release_declares(self):
+        # The two calls the patch makes are InputManagerService's own private methods, at the
+        # frameworks/base commits the images are built from (the image test reads them there).
+        for android in versions():
+            with self.subTest(android=android):
+                text = patch(android, "0024")
+                context = [line for line in text.splitlines() if line.startswith(" ")]
+                # The patch goes where the viewports reach the native side.
+                self.assertTrue(any("mNative.setDisplayViewports(vArray);" in line for line in context))
 
-    def test_fr5_the_agent_finds_the_mouse_the_daemon_makes(self):
+    def test_fr5_the_mouse_is_the_daemons_device_and_never_injected(self):
         daemon = (REPO / MOUSE_SOURCE).read_text(encoding="utf-8")
-        agent = (REPO / INJECTOR).read_text(encoding="utf-8")
-        name = re.search(r'pub const NAME: &str = "([^"]+)";', daemon).group(1)
-        self.assertIn(f'const val GUEST_MOUSE = "{name}"', agent)
-        # Both wheels, so the framework gives the device AXIS_VSCROLL and AXIS_HSCROLL.
-        for axis in ("REL_WHEEL", "REL_HWHEEL", "REL_WHEEL_HI_RES", "REL_HWHEEL_HI_RES"):
+        agent = (REPO / AGENT_MOUSE).read_text(encoding="utf-8")
+        injector = (REPO / INJECTOR).read_text(encoding="utf-8")
+        self.assertIn('pub const NAME: &str = "DSA mouse";', daemon)
+        # Both wheels and their high resolution axes, so the reader turns them in 120ths.
+        for axis in ("REL_WHEEL", "REL_HWHEEL", "REL_WHEEL_HI_RES", "REL_HWHEEL_HI_RES", "REL_X", "REL_Y"):
             self.assertIn(f"(EV_REL, {axis}),", daemon)
-        # The agent learns of the device from the framework's events, not by asking per event.
-        self.assertIn("registerInputDeviceListener(this, Handler(Looper.getMainLooper()))", agent)
-        self.assertIn("override fun mouseDevice(): Int? = guestMouse", agent)
+        # The agent calls the daemon, and reads the framework's pointer only when the daemon
+        # does not know it.
+        self.assertIn("MouseChannel.MOVE_TO", agent)
+        self.assertIn("catch (e: IllegalStateException)", agent)
+        # Nothing of the mouse is injected any more.
+        for gone in ("GUEST_MOUSE", "mouseDevice", "AXIS_VSCROLL", "AXIS_RELATIVE_X"):
+            self.assertNotIn(gone, injector)
 
 
 if __name__ == "__main__":

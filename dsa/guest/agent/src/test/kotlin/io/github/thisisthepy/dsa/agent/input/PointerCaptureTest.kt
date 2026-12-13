@@ -1,9 +1,8 @@
 package io.github.thisisthepy.dsa.agent.input
 
-import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
-import io.github.thisisthepy.dsa.agent.FakeInjector
+import io.github.thisisthepy.dsa.agent.FakeMouseChannel
 import io.github.thisisthepy.dsa.agent.RecordingLog
 import io.github.thisisthepy.dsa.control.v1.CapturedPointer
 import io.github.thisisthepy.dsa.control.v1.Envelope
@@ -34,15 +33,16 @@ class PointerCaptureTest {
         }
     }
 
-    private val injector = FakeInjector()
+    private val daemon = FakeMouseChannel()
     private val windows = FakeWindows()
     private val log = RecordingLog()
+    private val mouse = GuestMouse(daemon, { 300f to 200f }, { 1200 to 800 }, log)
     private var focused: Int? = 7
     private val packages = mutableMapOf(7 to "com.example.game", 8 to "com.example.notes")
     private val sent = mutableListOf<Pair<Int, Boolean>>()
     private val navigation = mutableListOf<Triple<Int, Int, Boolean>>()
     private val capture = PointerCapture(
-        injector,
+        mouse,
         windows,
         focusedTask = { focused },
         tasks = { packages.keys },
@@ -74,14 +74,9 @@ class PointerCaptureTest {
         .setScrollY(scrollY)
         .build()
 
-    /** What was injected: action, action button, button state, x, y, relative x, relative y. */
-    private fun injected(): List<List<Number>> = injector.injected.map { motion ->
-        val pointer = motion.pointers.single()
-        listOf(
-            motion.action, motion.actionButton, motion.buttonState,
-            pointer.x, pointer.y, motion.relativeX, motion.relativeY,
-        )
-    }
+    /** What the guest's mouse was given: kind, x, y, buttons, wheel, hwheel. */
+    private fun given(): List<List<Number>> =
+        daemon.calls.map { listOf(it.kind, it.x, it.y, it.buttons, it.wheel, it.hwheel) }
 
     @Test
     fun fr5_a_capture_the_framework_grants_is_told_to_the_host_with_its_task() {
@@ -95,87 +90,36 @@ class PointerCaptureTest {
     }
 
     @Test
-    fun fr5_captured_motion_reaches_the_view_as_relative_mouse_motion() {
+    fun fr5_captured_motion_reaches_the_guests_mouse_as_relative_motion() {
         capture.changed(game, true, 10123)
         capture.handle(captured(dx = 3f, dy = -2f))
-        val motion = injector.injected.single()
-        assertEquals(InputDevice.SOURCE_MOUSE_RELATIVE, motion.source)
-        assertEquals(MotionEvent.ACTION_MOVE, motion.action)
-        assertEquals(MotionEvent.TOOL_TYPE_MOUSE, motion.pointers.single().toolType)
-        // The motion is both the pointer's place and its relative axes, as a captured mouse's.
-        assertEquals(listOf(listOf(MotionEvent.ACTION_MOVE, 0, 0, 3f, -2f, 3f, -2f)), injected())
-        assertEquals(0f, motion.pointers.single().pressure)
+        assertEquals(listOf(listOf(MouseChannel.CAPTURED, 3f, -2f, 0, 0, 0)), given())
     }
 
     @Test
-    fun fr5_captured_events_come_from_the_guests_mouse() {
-        // On Android a captured event comes from the mouse's input device, which games read
-        // (getDevice(), its sources and its motion ranges): every captured event names the
-        // guest's mouse, its motion, its buttons and its wheel alike.
-        injector.guestMouse = 0x51
+    fun fr5_captured_buttons_and_wheels_go_to_the_guests_mouse_as_the_host_holds_them() {
         capture.changed(game, true, 10123)
-        capture.handle(captured(dx = 3f, dy = -2f))
-        capture.handle(captured(buttons = MotionEvent.BUTTON_PRIMARY))
-        capture.handle(captured(buttons = 0))
-        capture.handle(captured(scrollY = 0.5f))
-        assertTrue(injector.injected.size >= 5)
-        assertEquals(setOf(0x51), injector.injected.map { it.deviceId }.toSet())
-        assertTrue(injector.injected.all { it.source == InputDevice.SOURCE_MOUSE_RELATIVE })
-    }
-
-    @Test
-    fun fr5_captured_buttons_go_down_and_up_as_the_input_reader_reports_them() {
-        capture.changed(game, true, 10123)
-        // The primary button goes down with a move, the secondary joins, both go up.
-        capture.handle(captured(dx = 1f, buttons = MotionEvent.BUTTON_PRIMARY))
-        capture.handle(captured(buttons = MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY))
-        capture.handle(captured(dx = 2f, buttons = MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY))
-        capture.handle(captured(buttons = MotionEvent.BUTTON_SECONDARY))
-        capture.handle(captured(buttons = 0))
         val both = MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY
+        capture.handle(captured(dx = 1f, buttons = MotionEvent.BUTTON_PRIMARY))
+        capture.handle(captured(buttons = both))
+        capture.handle(captured(dx = 2f, buttons = both))
+        capture.handle(captured(buttons = MotionEvent.BUTTON_SECONDARY))
+        capture.handle(captured(buttons = 0, scrollY = 0.5f, scrollX = -1f))
         assertEquals(
             listOf(
-                // The move first, with the buttons before it; then the down and the press.
-                listOf(MotionEvent.ACTION_MOVE, 0, 0, 1f, 0f, 1f, 0f),
-                listOf(MotionEvent.ACTION_DOWN, 0, MotionEvent.BUTTON_PRIMARY, 0f, 0f, 0f, 0f),
-                listOf(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_PRIMARY, 0f, 0f, 0f, 0f),
-                // A second button is only a press.
-                listOf(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.BUTTON_SECONDARY, both, 0f, 0f, 0f, 0f),
-                // A move while down is ACTION_MOVE with the buttons held.
-                listOf(MotionEvent.ACTION_MOVE, 0, both, 2f, 0f, 2f, 0f),
-                listOf(MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.BUTTON_PRIMARY, MotionEvent.BUTTON_SECONDARY, 0f, 0f, 0f, 0f),
-                // The last one up: its release, then ACTION_UP.
-                listOf(MotionEvent.ACTION_BUTTON_RELEASE, MotionEvent.BUTTON_SECONDARY, 0, 0f, 0f, 0f, 0f),
-                listOf(MotionEvent.ACTION_UP, 0, 0, 0f, 0f, 0f, 0f),
+                listOf(MouseChannel.CAPTURED, 1f, 0f, MotionEvent.BUTTON_PRIMARY, 0, 0),
+                listOf(MouseChannel.CAPTURED, 0f, 0f, both, 0, 0),
+                listOf(MouseChannel.CAPTURED, 2f, 0f, both, 0, 0),
+                listOf(MouseChannel.CAPTURED, 0f, 0f, MotionEvent.BUTTON_SECONDARY, 0, 0),
+                // The wheels in 120ths of a notch.
+                listOf(MouseChannel.CAPTURED, 0f, 0f, 0, 60, -120),
             ),
-            injected(),
+            given(),
         )
-        val pressures = injector.injected.map { it.pointers.single().pressure }
-        assertEquals(listOf(0f, 1f, 1f, 1f, 1f, 1f, 0f, 0f), pressures)
-        // Every event of the press keeps the time it went down.
-        val down = injector.injected[1].downTime
-        assertTrue(injector.injected.drop(1).all { it.downTime == down })
     }
 
     @Test
-    fun fr5_the_captured_wheel_scrolls_after_a_still_move_in_parts_of_a_notch() {
-        capture.changed(game, true, 10123)
-        capture.handle(captured(scrollY = 0.5f, scrollX = -1f))
-        assertEquals(
-            listOf(
-                listOf(MotionEvent.ACTION_MOVE, 0, 0, 0f, 0f, 0f, 0f),
-                listOf(MotionEvent.ACTION_SCROLL, 0, 0, 0f, 0f, 0f, 0f),
-            ),
-            injected(),
-        )
-        val scroll = injector.injected[1]
-        assertEquals(0.5f, scroll.vscroll)
-        assertEquals(-1f, scroll.hscroll)
-        assertTrue(injector.injected.all { it.source == InputDevice.SOURCE_MOUSE_RELATIVE })
-    }
-
-    @Test
-    fun fr5_a_captured_back_button_is_also_the_back_key() {
+    fun fr5_a_captured_back_button_is_the_back_key_and_presses_nothing() {
         capture.changed(game, true, 10123)
         capture.handle(captured(buttons = MotionEvent.BUTTON_BACK))
         capture.handle(captured(buttons = 0))
@@ -183,11 +127,7 @@ class PointerCaptureTest {
             listOf(Triple(7, KeyEvent.KEYCODE_BACK, true), Triple(7, KeyEvent.KEYCODE_BACK, false)),
             navigation,
         )
-        // Not a press of the pointer: no down or up, only the button's press and release.
-        assertEquals(
-            listOf(MotionEvent.ACTION_BUTTON_PRESS, MotionEvent.ACTION_BUTTON_RELEASE),
-            injector.injected.map { it.action },
-        )
+        assertTrue(daemon.calls.all { it.buttons == 0 })
     }
 
     @Test
@@ -195,7 +135,7 @@ class PointerCaptureTest {
         capture.handle(captured(dx = 5f))
         capture.changed(game, true, 10123)
         capture.handle(captured(dx = 5f, taskId = 8))
-        assertTrue(injector.injected.isEmpty())
+        assertTrue(daemon.calls.isEmpty())
     }
 
     @Test
@@ -208,13 +148,13 @@ class PointerCaptureTest {
         capture.changed(game, false, 10123)
         assertEquals(listOf(7 to true, 7 to false), sent)
         assertNull(capture.captureTask())
-        injector.injected.clear()
+        daemon.calls.clear()
         capture.handle(captured(dx = 1f))
-        assertTrue(injector.injected.isEmpty())
-        // A capture taken again starts with no button down.
-        capture.changed(game, true, 10123)
-        capture.handle(captured(dx = 1f))
-        assertEquals(listOf(listOf(MotionEvent.ACTION_MOVE, 0, 0, 1f, 0f, 1f, 0f)), injected())
+        assertTrue(daemon.calls.isEmpty())
+        // The mouse moves to a place again from where the framework says its pointer is: the
+        // daemon forgot the place under capture.
+        mouse.moveTo(10f, 10f, 0)
+        assertEquals(listOf(MouseChannel.PLACE, MouseChannel.MOVE_TO), daemon.calls.map { it.kind })
     }
 
     @Test

@@ -358,8 +358,8 @@ class AgentTest {
         tasks.change(full + appTask(4, bounds = defaultPlace))
         scheduler.runDue()
 
-        assertEquals(listOf(4 to TaskBounds(1372, 106, 1920, 1080)), actions.moved)
-        assertTrue(log.lines.any { it.startsWith("warn: the 1920x1080 display has no free place for task 4") })
+        assertEquals(listOf(4 to TaskBounds(1371, 105, 1919, 1079)), actions.moved)
+        assertTrue(log.lines.any { it.startsWith("warn: the 1919x1079 display has no free place for task 4") })
     }
 
     @Test
@@ -576,7 +576,7 @@ class AgentTest {
         resize(1, 1096, 1080)
         scheduler.runDue()
 
-        assertEquals(listOf(Triple(1, TaskBounds(0, 0, 1096, 1080), 320 as Int?)), actions.resized)
+        assertEquals(listOf(Triple(1, TaskBounds(0, 0, 1096, 1079), 320 as Int?)), actions.resized)
     }
 
     @Test
@@ -612,7 +612,7 @@ class AgentTest {
         scheduler.runDue()
 
         assertEquals(1, resizedBefore)
-        assertEquals(listOf(Triple(1, TaskBounds(0, 0, 1096, 1080), 320 as Int?)), actions.resized)
+        assertEquals(listOf(Triple(1, TaskBounds(0, 0, 1096, 1079), 320 as Int?)), actions.resized)
     }
 
     @Test
@@ -663,6 +663,15 @@ class AgentTest {
     }
 
     @Test
+    fun fr5_a_task_the_framework_opened_over_the_whole_display_leaves_the_mouse_pointers_strip_free() {
+        tasks.running = listOf(appTask(1, bounds = TaskBounds(0, 0, 1920, 1080)))
+        started()
+
+        // One pixel on the right and at the bottom stays free for the parked mouse pointer.
+        assertEquals(listOf(Triple(1, TaskBounds(0, 0, 1919, 1079), null as Int?)), actions.resized)
+    }
+
+    @Test
     fun fr4_a_task_is_never_larger_than_the_display_nor_past_its_edge() {
         tasks.running = listOf(appTask(1, bounds = TaskBounds(1500, 700, 1900, 1000)))
         started()
@@ -670,7 +679,7 @@ class AgentTest {
         resize(1, 4000, 600)
         scheduler.runDue()
 
-        assertEquals(listOf(Triple(1, TaskBounds(0, 480, 1920, 1080), null as Int?)), actions.resized)
+        assertEquals(listOf(Triple(1, TaskBounds(0, 479, 1919, 1079), null as Int?)), actions.resized)
     }
 
     @Test
@@ -1001,8 +1010,9 @@ class AgentTest {
 
         val update = taskUpdates().single()
         assertEquals(240, update.densityDpi)
-        assertEquals(1920, update.maxWidth)
-        assertEquals(1080, update.maxHeight)
+        // The display less the strip the mouse pointer parks in.
+        assertEquals(1919, update.maxWidth)
+        assertEquals(1079, update.maxHeight)
 
         // A new density is news.
         tasks.change(listOf(appTask(1, densityDpi = 320)))
@@ -1017,7 +1027,7 @@ class AgentTest {
             appTask(2, bounds = TaskBounds(548, 0, 1096, 974)),
         )
         started()
-        assertEquals(setOf(1920), taskUpdates().map { it.maxWidth }.toSet())
+        assertEquals(setOf(1919), taskUpdates().map { it.maxWidth }.toSet())
         val before = daemon.sentMessages().size
 
         // The host grew the display for a window on a lower-scale monitor; nothing about the
@@ -1027,7 +1037,7 @@ class AgentTest {
 
         val again = daemon.sentMessages().drop(before).filter { it.hasTaskUpdated() }.map { it.taskUpdated }
         assertEquals(setOf(1, 2), again.map { it.taskId }.toSet())
-        assertTrue(again.all { it.maxWidth == 4096 && it.maxHeight == 4096 })
+        assertTrue(again.all { it.maxWidth == 4095 && it.maxHeight == 4095 })
     }
 
     @Test
@@ -1111,21 +1121,16 @@ class AgentTest {
         daemon.deliver(pointerFrame(4, PointerAction.POINTER_ACTION_UP, 10.5f, 30f))
         scheduler.runDue()
 
+        // The guest's mouse moves to the place, presses the secondary button and lets it go;
+        // nothing is injected. appTask(4) sits at (40, 20) on the display.
+        assertTrue(injector.injected.isEmpty())
         assertEquals(
             listOf(
-                MotionEvent.ACTION_DOWN,
-                MotionEvent.ACTION_BUTTON_PRESS,
-                MotionEvent.ACTION_BUTTON_RELEASE,
-                MotionEvent.ACTION_UP,
+                listOf(0, 50.5f, 50f, MotionEvent.BUTTON_SECONDARY, 0, 0),
+                listOf(0, 50.5f, 50f, 0, 0, 0),
             ),
-            injector.injected.map { it.action },
+            daemon.mouseCalls,
         )
-        val down = injector.injected.first()
-        assertEquals(MotionEvent.BUTTON_SECONDARY, down.buttonState)
-        // appTask(4) sits at (40, 20) on the display.
-        assertEquals(50.5f, down.pointers.single().x)
-        assertEquals(50f, down.pointers.single().y)
-        assertEquals(MotionEvent.BUTTON_SECONDARY, injector.injected[1].actionButton)
         // Input is not a request: it reports nothing.
         assertEquals(sentBefore, daemon.sent.size)
     }

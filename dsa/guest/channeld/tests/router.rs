@@ -1523,3 +1523,56 @@ fn fr26_the_bluetooth_hal_is_told_by_its_domain() {
     assert!(bluetooth_hal_caller(Some("u:object_r:hal_bluetooth_default:s0")).is_err());
     assert!(bluetooth_hal_caller(None).is_err());
 }
+
+/// The guest's mouse, keeping every report it is given.
+struct MouseRecorder(Arc<Mutex<Vec<Vec<dsa_guest_channeld::gamepad::InputEvent>>>>);
+
+impl dsa_guest_channeld::guest_mouse::MouseDevice for MouseRecorder {
+    fn write(&mut self, events: &[dsa_guest_channeld::gamepad::InputEvent]) -> Result<(), String> {
+        self.0.lock().unwrap().push(events.to_vec());
+        Ok(())
+    }
+}
+
+#[test]
+fn fr5_the_agent_alone_moves_the_guests_mouse_and_its_buttons_go_up_with_the_host_or_the_agent() {
+    use dsa_guest_channeld::guest_mouse::{GuestMouse, BTN_LEFT};
+    let (router, _host) = router();
+    let written = Arc::new(Mutex::new(Vec::new()));
+    let mouse = Arc::new(GuestMouse::new(Box::new(MouseRecorder(written.clone()))));
+    let router = router.on_guest_mouse(Some(mouse.clone()));
+    let agent = Arc::new(Recorder::default());
+    let id = router.subscribe(AGENT, agent);
+    router.from_guest(AGENT, agent_connected()).unwrap();
+
+    // Only the agent, and a move to a place waits for the pointer's place.
+    assert!(matches!(
+        router.mouse(COMPOSER, 1, 0.0, 0.0, 0, 0, 0),
+        Err(SendError::NotAllowed(_))
+    ));
+    assert!(matches!(
+        router.mouse(AGENT, 0, 5.0, 5.0, 1, 0, 0),
+        Err(SendError::Unplaced(_))
+    ));
+    assert!(matches!(
+        router.mouse(AGENT, 7, 5.0, 5.0, 0, 0, 0),
+        Err(SendError::Malformed(_))
+    ));
+    router.mouse(AGENT, 1, 4.0, 4.0, 0, 0, 0).unwrap();
+    router.mouse(AGENT, 0, 5.0, 5.0, 1, 0, 0).unwrap();
+    assert_eq!(mouse.buttons(), 1);
+
+    // The host goes away: the button goes up.
+    router.host_lost();
+    assert_eq!(mouse.buttons(), 0);
+    let release = written.lock().unwrap().last().unwrap().clone();
+    assert_eq!(release[0].code, BTN_LEFT);
+    assert_eq!(release[0].value, 0);
+
+    // The agent goes away: its button goes up and the place it gave is forgotten.
+    router.host_connected();
+    router.mouse(AGENT, 0, 6.0, 5.0, 1, 0, 0).unwrap();
+    assert!(router.remove(id));
+    assert_eq!(mouse.buttons(), 0);
+    assert_eq!(mouse.place(), None);
+}

@@ -15,7 +15,7 @@ names an input device that is not virtual and is an alphabetic keyboard now goes
 (WindowManagerPolicy.FLAG_FILTERED), which keeps its device. A filtered key skips the native
 policy before queueing (NativeInputManager.interceptKeyBeforeQueueing), so the same is done
 here: the key is marked FLAG_INTERACTIVE while its display is interactive (from the
-interactivity the power manager last gave, kept by the wheel's patch), the window manager's
+interactivity the power manager last gave, which the service now keeps as it arrives), the window manager's
 policy is asked with the flags the native side gives a trusted injected key, and the key is
 passed to the user (FLAG_PASS_TO_USER) when the policy says so.
 
@@ -26,23 +26,26 @@ dispatcher still makes no key repeats of its own (FLAG_DISABLE_KEY_REPEAT).
 
 ---
 diff --git a/services/core/java/com/android/server/input/InputManagerService.java b/services/core/java/com/android/server/input/InputManagerService.java
+index 8f1392a..a93675e 100644
 --- a/services/core/java/com/android/server/input/InputManagerService.java
 +++ b/services/core/java/com/android/server/input/InputManagerService.java
-@@ -1036,7 +1036,8 @@
+@@ -1057,7 +1057,8 @@ public class InputManagerService extends IInputManager.Stub
+         try {
              result = mNative.injectInputEvent(event, injectIntoUid,
                      targetUid, mode, INJECTION_TIMEOUT_MILLIS,
-                     WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT
--                            | dsaWheelPolicyFlags(event, injectIntoUid));
-+                            | dsaWheelPolicyFlags(event, injectIntoUid)
+-                    WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT);
++                    WindowManagerPolicy.FLAG_DISABLE_KEY_REPEAT
 +                            | dsaKeyPolicyFlags(event, injectIntoUid));
          } finally {
              Binder.restoreCallingIdentity(ident);
          }
-@@ -1105,6 +1106,61 @@
+@@ -1083,6 +1084,65 @@ public class InputManagerService extends IInputManager.Stub
          }
-         return WindowManagerPolicy.FLAG_FILTERED | WindowManagerPolicy.FLAG_INTERACTIVE
-                 | WindowManagerPolicy.FLAG_PASS_TO_USER;
-+    }
+     }
+ 
++    // DSA: the newest display interactivity the power manager gave (setDisplayInteractivities),
++    // the displays it named not interactive, for the guest's keys (dsaKeyPolicyFlags).
++    private volatile int[] mDsaNonInteractiveDisplays = new int[0];
 +
 +    /**
 +     * DSA: the policy flags a key of the guest's keyboard is injected with.
@@ -97,16 +100,22 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
 +            }
 +        }
 +        return true;
-     }
- 
++    }
++
      @NonNull
-@@ -3801,7 +3857,8 @@
+     @Override
+     @EnforcePermission(anyOf = {
+@@ -3775,8 +3835,11 @@ public class InputManagerService extends IInputManager.Stub
+                     nonInteractiveDisplays.add(displayId);
+                 }
              }
-             final int[] nonInteractive =
-                     nonInteractiveDisplays.stream().mapToInt(Integer::intValue).toArray();
--            // DSA: kept for the guest's wheel, which skips the native policy (dsaWheelPolicyFlags).
-+            // DSA: kept for the guest's wheel and keys, which skip the native policy
-+            // (dsaWheelPolicyFlags, dsaKeyPolicyFlags).
-             mDsaNonInteractiveDisplays = nonInteractive;
-             mNative.setNonInteractiveDisplays(nonInteractive);
+-            mNative.setNonInteractiveDisplays(
+-                    nonInteractiveDisplays.stream().mapToInt(Integer::intValue).toArray());
++            final int[] nonInteractive =
++                    nonInteractiveDisplays.stream().mapToInt(Integer::intValue).toArray();
++            // DSA: kept for the guest's keys, which skip the native policy (dsaKeyPolicyFlags).
++            mDsaNonInteractiveDisplays = nonInteractive;
++            mNative.setNonInteractiveDisplays(nonInteractive);
              mBatteryController.onInteractiveChanged(globallyInteractive);
+             mKeyboardBacklightController.onInteractiveChanged(globallyInteractive);
+         }

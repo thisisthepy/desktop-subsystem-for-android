@@ -2096,12 +2096,14 @@ mod daemon {
                 None
             }
         };
-        // The mouse the host's wheel comes from, made now for the same reason, and kept until
-        // the daemon ends. Without it the wheel still scrolls, from no device of its own.
-        let _guest_mouse = match dsa_guest_channeld::guest_mouse::uinput::make() {
-            Ok(mouse) => Some(mouse),
+        // The mouse the host's mouse moves, made now for the same reason. Without it the
+        // agent is refused, and the mouse does nothing in the guest.
+        let guest_mouse = match dsa_guest_channeld::guest_mouse::uinput::make() {
+            Ok(device) => Some(Arc::new(dsa_guest_channeld::guest_mouse::GuestMouse::new(
+                device,
+            ))),
             Err(why) => {
-                say!("could not make the guest's mouse ({why}); the wheel scrolls without a device of its own");
+                say!("could not make the guest's mouse ({why}); the host's mouse does not reach Android");
                 None
             }
         };
@@ -2146,6 +2148,7 @@ mod daemon {
                 })
                 .on_gamepads(gamepads)
                 .on_key_map_touches(key_map_touches)
+                .on_guest_mouse(guest_mouse)
                 // /data as large as the host's volume, its free space the volume's.
                 // Its boot trims the disk once for each build, which the build's time and
                 // number name (a fingerprint can be longer than a property read returns).

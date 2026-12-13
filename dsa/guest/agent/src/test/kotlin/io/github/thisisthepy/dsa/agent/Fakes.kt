@@ -136,6 +136,14 @@ class FakeEndpoint : ChannelEndpoint {
         touches += listOf(pointerId, action, x, y)
     }
 
+    /** The mouse calls given to the daemon's mouse: kind, x, y, buttons, wheel and hwheel. */
+    val mouseCalls = mutableListOf<List<Number>>()
+
+    override fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int) {
+        if (dead) throw IllegalStateException("dead object")
+        mouseCalls += listOf(kind, x, y, buttons, wheel, hwheel)
+    }
+
     override fun onGone(onGone: () -> Unit) {
         gone = onGone
     }
@@ -538,11 +546,6 @@ class FakeInjector : InputInjector {
     var clock = 1000L
     var refuse = false
 
-    /** The guest's mouse's input device ID, as the framework lists it; null for none. */
-    var guestMouse: Int? = null
-
-    override fun mouseDevice(): Int? = guestMouse
-
     /** The guest's keyboard's input device ID, as the framework lists it; null for none. */
     var guestKeyboard: Int? = null
 
@@ -643,4 +646,51 @@ class FakeInjector : InputInjector {
         keys += key
         return true
     }
+}
+
+/**
+ * The control daemon's mouse, as the guest's mouse device takes it: the pointer's place in whole
+ * pixels once it is known, the buttons down, and every call it took. A move to a place before
+ * the place is known is refused with IllegalStateException, as the daemon refuses it; captured
+ * motion forgets the place.
+ */
+class FakeMouseChannel : io.github.thisisthepy.dsa.agent.input.MouseChannel {
+    data class Call(val kind: Int, val x: Float, val y: Float, val buttons: Int, val wheel: Int, val hwheel: Int)
+
+    val calls = mutableListOf<Call>()
+
+    /** Where the device has moved the framework's pointer; null while the daemon does not know. */
+    var place: Pair<Int, Int>? = null
+    var buttons = 0
+
+    /** False as when the daemon is not connected. */
+    var connected = true
+
+    /** The relative motion reported on the device, in order. */
+    val motion = mutableListOf<Pair<Int, Int>>()
+
+    override fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int): Boolean {
+        if (!connected) return false
+        when (kind) {
+            io.github.thisisthepy.dsa.agent.input.MouseChannel.MOVE_TO -> {
+                val (fromX, fromY) = place ?: throw IllegalStateException("the guest's pointer has no known place")
+                val target = Math.round(x) to Math.round(y)
+                if (target != Pair(fromX, fromY)) motion += (target.first - fromX) to (target.second - fromY)
+                place = target
+            }
+            io.github.thisisthepy.dsa.agent.input.MouseChannel.PLACE -> place = Math.round(x) to Math.round(y)
+            else -> {
+                place = null
+                if (x != 0f || y != 0f) motion += x.toInt() to y.toInt()
+            }
+        }
+        this.buttons = buttons
+        calls += Call(kind, x, y, buttons, wheel, hwheel)
+        return true
+    }
+
+    /** The calls that moved the pointer to a place, as (x, y, buttons). */
+    fun moves(): List<Triple<Float, Float, Int>> =
+        calls.filter { it.kind == io.github.thisisthepy.dsa.agent.input.MouseChannel.MOVE_TO }
+            .map { Triple(it.x, it.y, it.buttons) }
 }

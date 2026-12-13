@@ -1,6 +1,5 @@
 package io.github.thisisthepy.dsa.agent.input
 
-import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import io.github.thisisthepy.dsa.agent.Log
@@ -64,25 +63,20 @@ fun interface CaptureListener {
  * - The host lets go ([hostReleased]): its window lost the focus, was minimized or closed. The
  *   agent ends the window's capture as Android does when a window loses the focus, so the app is
  *   told; the framework then says the window lost it, as above.
- * - The host's CapturedPointer ([handle]) is injected as the framework's input reader reports a
- *   captured mouse (CursorInputMapper in its relative mode): SOURCE_MOUSE_RELATIVE, with the
- *   motion in AXIS_RELATIVE_X and AXIS_RELATIVE_Y and in the pointer's x and y, no acceleration.
- *   A move is ACTION_MOVE, with or without a button; then each button released is
- *   ACTION_BUTTON_RELEASE, the first of the primary, secondary and middle buttons to go down is
- *   ACTION_DOWN and the last to go up ACTION_UP, each button pressed is ACTION_BUTTON_PRESS, and
- *   the wheel is ACTION_SCROLL with AXIS_VSCROLL and AXIS_HSCROLL. Each names the guest's mouse
- *   ([InputInjector.mouseDevice]) as its device, as a real mouse's captured events name it, so the
- *   app's MotionEvent.getDevice() is that mouse, which the reader lists with
- *   SOURCE_MOUSE_RELATIVE and the relative axes while capture is held. The back and forward buttons
- *   are also Back and Forward keys, as the reader makes them. The framework hands these events
- *   to the capturing view's onCapturedPointerEvent. A CapturedPointer for a task that does not
- *   hold capture is dropped.
+ * - The host's CapturedPointer ([handle]) goes to the guest's mouse ([GuestMouse.captured]) as
+ *   its relative motion, its buttons and its wheels. The framework's input reader reports a
+ *   mouse as captured while a window holds capture (CursorInputMapper in its relative mode,
+ *   SOURCE_MOUSE_RELATIVE with AXIS_RELATIVE_X and AXIS_RELATIVE_Y), and hands its events to
+ *   the capturing view's onCapturedPointerEvent, from the mouse as their device. The back and
+ *   forward buttons are Back and Forward keys, as the reader makes them. A CapturedPointer for
+ *   a task that does not hold capture is dropped.
  *
  * [changed] and [hostReleased] are called on the agent's thread, which reads the focused task;
  * [handle] on the input thread. What the two share is kept under one lock.
  */
 class PointerCapture(
-    private val injector: InputInjector,
+    /** The guest's mouse, which the captured mouse moves. Called on the input thread. */
+    private val mouse: GuestMouse,
     private val windows: PointerCaptureWindows,
     /** The task that has the guest's input focus; null when none. Read on the agent's thread. */
     private val focusedTask: () -> Int?,
@@ -107,16 +101,14 @@ class PointerCapture(
     private var held: Held? = null
 
     /**
-     * How many captures began, guarded by [lock]: the input thread starts its buttons afresh
-     * with each.
+     * How many captures began, guarded by [lock]: the input thread starts its navigation
+     * buttons afresh with each.
      */
     private var generation = 0
 
-    // The input thread's own: the captured mouse's buttons as last injected, and since when the
-    // primary, secondary or middle button has been down.
-    private var injectedGeneration = -1
-    private var buttons = 0
-    private var downTime = 0L
+    // The input thread's own: the captured mouse's back and forward buttons as last seen.
+    private var seenGeneration = -1
+    private var navigation = 0
 
     /** The task that holds capture; null when none. */
     fun captureTask(): Int? = synchronized(lock) { held?.taskId }
@@ -205,85 +197,23 @@ class PointerCapture(
         tell(taskId, true)
     }
 
-    /** Injects the host's captured mouse. Called on the input thread. */
+    /** Moves the guest's mouse as the host's captured mouse moved. Called on the input thread. */
     fun handle(event: CapturedPointer) {
         val generationNow = synchronized(lock) {
             if (held?.taskId != event.taskId) return
             generation
         }
-        if (generationNow != injectedGeneration) {
-            injectedGeneration = generationNow
-            buttons = 0
-            downTime = 0L
+        if (generationNow != seenGeneration) {
+            seenGeneration = generationNow
+            navigation = 0
         }
         val taskId = event.taskId
-        val now = injector.now()
-        val last = buttons
-        val current = event.buttons and KNOWN_BUTTONS
-        buttons = current
-        val wasDown = last and DOWN_BUTTONS != 0
-        val down = current and DOWN_BUTTONS != 0
-        if (!wasDown && down) downTime = now
-        val downChanged = wasDown != down
-        val released = last and current.inv()
-        val pressed = current and last.inv()
-        val dx = finite(event.dx)
-        val dy = finite(event.dy)
-        val vscroll = finite(event.scrollY)
-        val hscroll = finite(event.scrollX)
-        val moved = dx != 0f || dy != 0f
-        val scrolled = vscroll != 0f || hscroll != 0f
-
-        if (moved || scrolled) {
-            inject(MotionEvent.ACTION_MOVE, 0, last, dx, dy, if (wasDown) 1f else 0f, relative = true)
-        }
-        navigationKeys(taskId, pressed, down = true)
-        if (downChanged || scrolled || released != 0 || pressed != 0) {
-            val pressure = if (down) 1f else 0f
-            var state = last
-            for (bit in bits(released)) {
-                state = state and bit.inv()
-                inject(MotionEvent.ACTION_BUTTON_RELEASE, bit, state, 0f, 0f, pressure)
-            }
-            if (downChanged) {
-                inject(if (down) MotionEvent.ACTION_DOWN else MotionEvent.ACTION_UP, 0, current, 0f, 0f, pressure)
-            }
-            for (bit in bits(pressed)) {
-                state = state or bit
-                inject(MotionEvent.ACTION_BUTTON_PRESS, bit, state, 0f, 0f, pressure)
-            }
-            if (scrolled) {
-                inject(MotionEvent.ACTION_SCROLL, 0, current, 0f, 0f, pressure, vscroll = vscroll, hscroll = hscroll)
-            }
-        }
-        navigationKeys(taskId, released, down = false)
-    }
-
-    private fun inject(
-        action: Int,
-        actionButton: Int,
-        buttonState: Int,
-        x: Float,
-        y: Float,
-        pressure: Float,
-        relative: Boolean = false,
-        vscroll: Float = 0f,
-        hscroll: Float = 0f,
-    ) {
-        val motion = InjectedMotion(
-            action = action,
-            source = InputDevice.SOURCE_MOUSE_RELATIVE,
-            deviceId = injector.mouseDevice() ?: PointerInput.MOUSE_DEVICE,
-            downTime = downTime,
-            buttonState = buttonState,
-            actionButton = actionButton,
-            pointers = listOf(InjectedPointer(0, MotionEvent.TOOL_TYPE_MOUSE, x, y, pressure)),
-            vscroll = vscroll,
-            hscroll = hscroll,
-            relativeX = if (relative) x else 0f,
-            relativeY = if (relative) y else 0f,
-        )
-        if (!injector.inject(motion)) log.warn("the framework refused a captured mouse event (action $action)")
+        val last = navigation
+        val current = event.buttons and NAVIGATION_BUTTONS
+        navigation = current
+        navigationKeys(taskId, current and last.inv(), down = true)
+        mouse.captured(event.dx, event.dy, event.buttons, vscroll = event.scrollY, hscroll = event.scrollX)
+        navigationKeys(taskId, last and current.inv(), down = false)
     }
 
     /** The Back and Forward keys of the back and forward buttons among [changedButtons]. */
@@ -306,16 +236,7 @@ class PointerCapture(
     }
 
     private companion object {
-        /** The buttons whose first press is ACTION_DOWN and whose last release is ACTION_UP. */
-        const val DOWN_BUTTONS = MotionEvent.BUTTON_PRIMARY or MotionEvent.BUTTON_SECONDARY or
-            MotionEvent.BUTTON_TERTIARY
-
-        /** Every button the host sends a captured mouse with, as the guest's own bits. */
-        const val KNOWN_BUTTONS = DOWN_BUTTONS or MotionEvent.BUTTON_BACK or MotionEvent.BUTTON_FORWARD
-
-        /** The set bits of [mask], lowest first, as the input reader takes them. */
-        fun bits(mask: Int): List<Int> = (0 until Int.SIZE_BITS).map { 1 shl it }.filter { mask and it != 0 }
-
-        fun finite(value: Float): Float = if (value.isFinite()) value else 0f
+        /** The buttons that are keys, not the mouse's own. */
+        const val NAVIGATION_BUTTONS = MotionEvent.BUTTON_BACK or MotionEvent.BUTTON_FORWARD
     }
 }

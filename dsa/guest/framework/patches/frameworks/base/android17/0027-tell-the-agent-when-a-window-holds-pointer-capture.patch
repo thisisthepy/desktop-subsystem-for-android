@@ -31,9 +31,10 @@ checks, and the dispatcher alone decides what the app gets.
 
 ---
 diff --git a/services/core/java/com/android/server/input/InputManagerService.java b/services/core/java/com/android/server/input/InputManagerService.java
+index e146caa..a8b8538 100644
 --- a/services/core/java/com/android/server/input/InputManagerService.java
 +++ b/services/core/java/com/android/server/input/InputManagerService.java
-@@ -94,6 +94,7 @@
+@@ -94,6 +94,7 @@ import android.hardware.lights.Light;
  import android.hardware.lights.LightState;
  import android.media.AudioManager;
  import android.os.Binder;
@@ -41,7 +42,7 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
  import android.os.CombinedVibration;
  import android.os.Environment;
  import android.os.Handler;
-@@ -1522,6 +1523,9 @@
+@@ -1502,6 +1503,9 @@ public class InputManagerService extends IInputManager.Stub
      }
  
      public void setFocusedDisplay(int displayId) {
@@ -51,7 +52,7 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
          mNative.setFocusedDisplay(displayId);
      }
  
-@@ -1543,7 +1547,122 @@
+@@ -1523,7 +1527,122 @@ public class InputManagerService extends IInputManager.Stub
              throw new IllegalArgumentException("Invalid pointer capture mode " + mode);
          }
  
@@ -175,7 +176,7 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
      }
  
      public void setInputDispatchMode(boolean enabled, boolean frozen) {
-@@ -1636,6 +1755,13 @@
+@@ -1616,6 +1735,13 @@ public class InputManagerService extends IInputManager.Stub
      }
  
      private void setDisplayEligibilityForPointerCapture(int displayId, boolean isEligible) {
@@ -189,7 +190,7 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
          mNative.setDisplayEligibilityForPointerCapture(displayId, isEligible);
      }
  
-@@ -2741,6 +2867,7 @@
+@@ -2721,6 +2847,7 @@ public class InputManagerService extends IInputManager.Stub
      // Native callback
      @SuppressWarnings("unused")
      private void notifyFocusChanged(IBinder oldToken, IBinder newToken) {

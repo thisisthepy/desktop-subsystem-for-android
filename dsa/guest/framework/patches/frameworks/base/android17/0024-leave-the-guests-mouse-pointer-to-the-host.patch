@@ -1,0 +1,62 @@
+Subject: InputManager: leave the guest's mouse pointer to the host, and its motion unscaled
+
+The host's mouse reaches the guest as the events of a real input device: the guest's control
+daemon makes "DSA mouse" on uinput at boot and writes the host's motion, buttons and wheel to it,
+so Android's input reader makes every hover, press, drag and scroll, with the reader's own
+timing, its high resolution wheel and its wheel velocity control. The daemon puts the mouse where
+the host's pointer is by moving it the distance between the two.
+
+Two things of the display get in the way of that, and both are what a display of a virtual
+device already turns off:
+
+- The pointer the display draws. The host draws the pointer over its own window of each task.
+  A pointer drawn on the guest's display lands in the frame of the task under it (the
+  hwcomposer gives a layer to the task whose bounds hold it), a second arrow beside the host's.
+- The pointer speed and acceleration. The motion the daemon writes is the exact distance in
+  pixels; scaled, the pointer would land somewhere else.
+
+So for each display the window manager gives a viewport, InputManagerService hides the mouse
+pointer (setPointerIconVisible, as InputManagerInternal does for a virtual display) and turns
+the mouse's scaling off (setMouseScalingEnabled, as a virtual device's display does). Both are
+set again with every viewport, which changes nothing natively while they hold
+(updateAdditionalDisplayInputProperties tells the native side only of a change).
+
+Nothing else changes: touches, the pen and the key map's touchscreen do not move the pointer,
+and while a window holds pointer capture the reader turns all scaling off anyway.
+
+Both versions make the same change. Applies to frameworks/base at
+94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (Android 17).
+---
+diff --git a/services/core/java/com/android/server/input/InputManagerService.java b/services/core/java/com/android/server/input/InputManagerService.java
+index fae546b..eebbe34 100644
+--- a/services/core/java/com/android/server/input/InputManagerService.java
++++ b/services/core/java/com/android/server/input/InputManagerService.java
+@@ -741,6 +741,28 @@ public class InputManagerService extends IInputManager.Stub
+             vArray[i] = viewports.get(i);
+         }
+         mNative.setDisplayViewports(vArray);
++        // DSA: the host draws the mouse pointer (dsaHostDrawsPointer).
++        for (DisplayViewport viewport : viewports) {
++            dsaHostDrawsPointer(viewport.displayId);
++        }
++    }
++
++    /**
++     * DSA: the guest's displays leave the mouse pointer to the host.
++     *
++     * The guest's mouse is a uinput device the guest's control daemon makes at boot, and the
++     * host's mouse reaches it as the device's own events, so the input reader makes every hover,
++     * press and scroll and moves the pointer. The host shows the pointer itself, over its own
++     * window of each task, so the pointer this display would draw is never shown: drawn on the
++     * display, it would land in the frame of the task under it, a second arrow beside the host's.
++     * The daemon puts the pointer where the host's is by moving it the distance between the two,
++     * so the motion is taken as it comes, without the pointer speed or the acceleration
++     * (the scaling a display of a virtual device can turn off, setMouseScalingEnabled). Both
++     * are set again with each viewport, which costs nothing while they hold.
++     */
++    private void dsaHostDrawsPointer(int displayId) {
++        setPointerIconVisible(false, displayId);
++        setMouseScalingEnabledInternal(false, displayId);
+     }
+ 
+     private void setDisplayTopologyInternal(DisplayTopologyGraph topology) {

@@ -3412,7 +3412,8 @@ fn fr4_a_window_that_opens_grows_the_guest_display_for_the_monitors_connected_th
         Monitor::at_dpi(2560, 1440, 120),
     ]);
     send_body(&mut agent, task_on_display(8, 2880));
-    assert_eq!(display_sizes_asked(&mut agent), vec![(4096, 4096)]);
+    // The display holds that area and the one-pixel strip the mouse pointer parks in.
+    assert_eq!(display_sizes_asked(&mut agent), vec![(4097, 4097)]);
     // Another report of a window that is open already opens nothing.
     send_body(&mut agent, task_on_display(8, 2880));
     assert!(display_sizes_asked(&mut agent).is_empty());

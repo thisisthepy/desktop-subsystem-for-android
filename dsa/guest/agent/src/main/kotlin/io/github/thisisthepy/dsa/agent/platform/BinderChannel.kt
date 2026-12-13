@@ -91,6 +91,10 @@ private class BinderChannel(
         channel.touch(pointerId, action, x, y)
     }
 
+    override fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int) {
+        channel.mouse(kind, x, y, buttons, wheel, hwheel)
+    }
+
     override fun subscribe(onFrame: (ByteArray) -> Unit, onProperty: (String, String) -> Unit) {
         val stub = object : IChannelListener.Stub() {
             override fun onFrame(frame: ByteArray?) {

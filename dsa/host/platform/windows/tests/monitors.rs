@@ -67,7 +67,7 @@ fn fr4_the_service_reads_the_monitors_the_users_session_recorded() {
     // What the VM then boots with: the image's own size is gone, so this one wins.
     assert_eq!(
         with_display_size("androidboot.dsa.display_width=1920", size),
-        "androidboot.dsa.display_width=2880 androidboot.dsa.display_height=2880"
+        "androidboot.dsa.display_width=2881 androidboot.dsa.display_height=2881"
     );
     std::fs::remove_dir_all(&dir).unwrap();
 }

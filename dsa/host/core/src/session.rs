@@ -7586,8 +7586,8 @@ impl Worker {
         }
     }
 
-    /// A task's window opens while the guest's display is `display` (as the agent reported it
-    /// with the task; 0 by 0 when unknown). The monitors connected now are read, and when they
+    /// A task's window opens while the guest's task area is `display` (the largest a task can
+    /// be, as the agent reported it with the task; 0 by 0 when unknown). The monitors connected now are read, and when they
     /// need a larger display ([`crate::guest_display::grown_for_window`]) the guest is told to
     /// grow it at once. Its hwcomposer only ever grows the display, and the agent reports every
     /// task again at the new size, which is the windows' new limit.
@@ -7615,6 +7615,8 @@ impl Worker {
             );
         }
         self.display_asked = Some((width, height));
+        // The display holds the task area and the strip the guest's mouse pointer parks in.
+        let (width, height) = crate::guest_display::display_for_area((width, height));
         self.send_body(Body::DisplaySize(control::DisplaySize { width, height }));
     }
 
