@@ -1158,7 +1158,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Actualizar</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Coloque en el escritorio los widgets que ofrecen sus aplicaciones de Android. Android se inicia al abrir esta página.
+    <value>Coloque en el escritorio los widgets que ofrecen sus aplicaciones de Android.
 • Cada widget tiene su propia ventana, debajo de las demás ventanas.
 • Mantenga pulsado un widget para editarlo: arrástrelo para moverlo y arrastre sus controladores para cambiar su tamaño.
 • Haga clic con el botón derecho en un widget para ver su configuración, sus tamaños y Quitar.</value>
@@ -1168,6 +1168,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Listo</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android no se está ejecutando</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie Android en la página General para ver y administrar los widgets.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>En su escritorio</value>
@@ -1676,7 +1682,7 @@ Si se indica, es Build.FINGERPRINT, digan lo que digan las partes de arriba.</va
     <value>Actualizar</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Las aplicaciones de Android instaladas en este equipo. Android se inicia al abrir esta página.
+    <value>Las aplicaciones de Android instaladas en este equipo.
 Abra una aplicación, cambie permisos, almacenamiento y notificaciones en Información de la aplicación, o desinstale las que instaló.
 También aparecen en Configuración de Windows, en Aplicaciones &gt; Aplicaciones instaladas.</value>
   </data>
@@ -1685,6 +1691,12 @@ También aparecen en Configuración de Windows, en Aplicaciones &gt; Aplicacione
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Listo</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android no se está ejecutando</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie Android en la página General para ver y administrar las aplicaciones instaladas.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Administrar aplicaciones</value>

@@ -1158,7 +1158,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Refresh</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop. Android dimulai saat Anda membuka halaman ini.
+    <value>Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop.
 • Setiap widget mendapat jendelanya sendiri, di bawah jendela Anda yang lain.
 • Tekan lama widget untuk mengeditnya: seret untuk memindahkannya, dan seret pegangannya untuk mengubah ukurannya.
 • Klik kanan widget untuk pengaturan, ukuran, dan Hapus.</value>
@@ -1168,6 +1168,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Selesai</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android tidak berjalan</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Mulai Android di halaman Umum untuk melihat dan mengelola widget.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>Di desktop Anda</value>
@@ -1676,7 +1682,7 @@ Jika diisi, inilah Build.FINGERPRINT, apa pun isi bagian di atas.</value>
     <value>Refresh</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Aplikasi Android yang terinstal di PC ini. Android dimulai saat Anda membuka halaman ini.
+    <value>Aplikasi Android yang terinstal di PC ini.
 Buka aplikasi, ubah izin, penyimpanan, dan pemberitahuannya di Info aplikasi, atau copot aplikasi yang Anda instal.
 Aplikasi ini juga tercantum di Pengaturan Windows pada Aplikasi &gt; Aplikasi yang diinstal.</value>
   </data>
@@ -1685,6 +1691,12 @@ Aplikasi ini juga tercantum di Pengaturan Windows pada Aplikasi &gt; Aplikasi ya
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Selesai</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android tidak berjalan</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Mulai Android di halaman Umum untuk melihat dan mengelola aplikasi yang terinstal.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Kelola aplikasi</value>

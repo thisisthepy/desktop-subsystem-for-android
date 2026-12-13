@@ -3471,6 +3471,142 @@ fn fr12_dsa_widgets_says_why_a_widget_was_not_placed() {
     assert_eq!(output.status.code(), Some(1));
 }
 
+#[test]
+fn fr12_dsa_widgets_if_running_and_watch_do_not_start_a_stopped_android() {
+    use dsa_cli::WidgetAction;
+    use dsa_host_core::widgets::{PreviewSource, WidgetPreview};
+    use std::io::{BufRead, BufReader};
+
+    let list_if = parse(&args("widgets list --if-running --json")).unwrap();
+    assert_eq!(list_if.widgets, Some(WidgetAction::List));
+    assert!(list_if.if_running);
+    let by_app_if = parse(&args("widgets list --by-app --if-running --json")).unwrap();
+    assert_eq!(by_app_if.widgets, Some(WidgetAction::ListByApp));
+    assert!(by_app_if.if_running);
+    let previews_if = parse(&args("widgets previews com.a/.One --if-running --json")).unwrap();
+    assert_eq!(
+        previews_if.widgets,
+        Some(WidgetAction::Previews(vec!["com.a/.One".into()]))
+    );
+    assert!(previews_if.if_running);
+    assert!(parse(&args("widgets add com.a/.One --if-running")).is_err());
+    assert!(parse(&args("widgets remove 1 --if-running")).is_err());
+    assert!(parse(&args("widgets settings 1 --if-running")).is_err());
+    assert!(parse(&args("widgets watch --if-running")).is_err());
+    assert!(parse(&args("status --if-running")).is_err());
+
+    let ((listener, _, user), endpoint) = local_pair();
+    let androids = Arc::new(FakeAndroids::default());
+    let _service = RunningService::start(listener, androids.clone());
+    offer_clock(&androids, &user);
+    androids
+        .of(&user)
+        .unwrap()
+        .widget_previews
+        .lock()
+        .unwrap()
+        .push(WidgetPreview {
+            provider: "com.example.clock/.ClockWidget".into(),
+            png: vec![0x89, b'P', b'N', b'G'],
+            source: PreviewSource::Layout,
+        });
+
+    let listed = json_of(&dsa(&endpoint, "widgets list --if-running --json"));
+    assert_eq!(listed["running"], false);
+    assert_eq!(listed["providers"].as_array().unwrap().len(), 0);
+    assert_eq!(listed["widgets"].as_array().unwrap().len(), 0);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let by_app = json_of(&dsa(&endpoint, "widgets list --by-app --if-running --json"));
+    assert_eq!(by_app["running"], false);
+    assert_eq!(by_app["apps"].as_array().unwrap().len(), 0);
+    assert_eq!(by_app["widgets"].as_array().unwrap().len(), 0);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let previews = json_of(&dsa(
+        &endpoint,
+        "widgets previews com.example.clock/.ClockWidget --if-running --json",
+    ));
+    assert_eq!(previews["running"], false);
+    assert_eq!(previews["previews"].as_array().unwrap().len(), 0);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let text = dsa(&endpoint, "widgets list --if-running");
+    assert!(text.status.success(), "{}", stderr(&text));
+    assert_eq!(stdout(&text), "Android is not running.");
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    // Watching placed widgets does not start a stopped Android either.
+    let mut child = Command::new(env!("CARGO_BIN_EXE_dsa"))
+        .args(["widgets", "watch", "--json", endpoint_flag(), &endpoint])
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .unwrap();
+    let mut line = String::new();
+    BufReader::new(child.stdout.take().unwrap())
+        .read_line(&mut line)
+        .unwrap();
+    let _ = child.kill();
+    let _ = child.wait();
+    let first: serde_json::Value = serde_json::from_str(line.trim()).unwrap();
+    assert_eq!(first["event"], "widgets");
+    assert_eq!(first["widgets"].as_array().unwrap().len(), 0);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    // Once Android runs, --if-running lists the gallery and previews normally.
+    let started = dsa(&endpoint, "start --wait");
+    assert!(started.status.success(), "{}", stderr(&started));
+    let by_app = json_of(&dsa(&endpoint, "widgets list --by-app --if-running --json"));
+    assert_eq!(by_app["running"], true);
+    assert_eq!(by_app["apps"][0]["package"], "com.example.clock");
+    let previews = json_of(&dsa(
+        &endpoint,
+        "widgets previews com.example.clock/.ClockWidget --if-running --json",
+    ));
+    assert_eq!(previews["running"], true);
+    assert_eq!(
+        previews["previews"][0]["provider"],
+        "com.example.clock/.ClockWidget"
+    );
+
+    // A widget already placed on the desktop stays listed when Android stops later, without
+    // starting Android again.
+    let added = json_of(&dsa(
+        &endpoint,
+        "widgets add com.example.clock/.ClockWidget --json",
+    ));
+    let widget_id = added["id"].as_i64().unwrap();
+    let stopped = dsa(&endpoint, "stop");
+    assert!(stopped.status.success(), "{}", stderr(&stopped));
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let listed = json_of(&dsa(&endpoint, "widgets list --if-running --json"));
+    assert_eq!(listed["running"], false);
+    assert_eq!(listed["providers"].as_array().unwrap().len(), 0);
+    assert_eq!(listed["widgets"].as_array().unwrap().len(), 1);
+    assert_eq!(listed["widgets"][0]["id"], widget_id);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let by_app = json_of(&dsa(&endpoint, "widgets list --by-app --if-running --json"));
+    assert_eq!(by_app["running"], false);
+    assert_eq!(by_app["apps"].as_array().unwrap().len(), 0);
+    assert_eq!(by_app["widgets"].as_array().unwrap().len(), 1);
+    assert_eq!(by_app["widgets"][0]["id"], widget_id);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let text = dsa(&endpoint, "widgets list --if-running");
+    assert!(text.status.success(), "{}", stderr(&text));
+    let text_out = stdout(&text);
+    assert!(text_out.contains("Android is not running."), "{text_out}");
+    assert!(text_out.contains("Placed widgets"), "{text_out}");
+    assert!(
+        text_out.contains("com.example.clock/.ClockWidget"),
+        "{text_out}"
+    );
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+}
+
 fn identity_service(listener: Box<dyn dsa_transport::local::LocalListener>) -> RunningService {
     identity_service_on(listener, None)
 }
@@ -3723,6 +3859,41 @@ fn fr23_dsa_apps_list_and_info_show_each_app_with_its_details() {
     let missing = dsa(&endpoint, "apps info com.example.missing");
     assert_eq!(missing.status.code(), Some(1));
     assert!(stderr(&missing).contains("no app of com.example.missing"));
+}
+
+#[test]
+fn fr23_dsa_apps_list_if_running_does_not_start_a_stopped_android() {
+    use dsa_cli::AppsAction;
+    let listed = parse(&args("apps list --if-running --json")).unwrap();
+    assert_eq!(listed.apps, Some(AppsAction::List));
+    assert!(listed.if_running);
+    let bare = parse(&args("apps --if-running")).unwrap();
+    assert_eq!(bare.apps, Some(AppsAction::List));
+    assert!(bare.if_running);
+    assert!(!parse(&args("apps list")).unwrap().if_running);
+    assert!(parse(&args("apps info com.example.notes --if-running")).is_err());
+    assert!(parse(&args("apps uninstall com.example.notes --if-running")).is_err());
+    assert!(parse(&args("apps settings --if-running")).is_err());
+
+    let ((listener, _, user), endpoint) = local_pair();
+    let androids = Arc::new(FakeAndroids::default());
+    let _service = RunningService::start(listener, androids.clone());
+
+    let stopped = json_of(&dsa(&endpoint, "apps list --if-running --json"));
+    assert_eq!(stopped["running"], false);
+    assert_eq!(stopped["apps"].as_array().unwrap().len(), 0);
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let text = dsa(&endpoint, "apps list --if-running");
+    assert!(text.status.success(), "{}", stderr(&text));
+    assert_eq!(stdout(&text), "Android is not running.");
+    assert_eq!(androids.of(&user).unwrap().state(), SessionState::Stopped);
+
+    let started = dsa(&endpoint, "start --wait");
+    assert!(started.status.success(), "{}", stderr(&started));
+    let running = json_of(&dsa(&endpoint, "apps list --if-running --json"));
+    assert_eq!(running["running"], true);
+    assert_eq!(running["apps"].as_array().unwrap().len(), 2);
 }
 
 #[test]

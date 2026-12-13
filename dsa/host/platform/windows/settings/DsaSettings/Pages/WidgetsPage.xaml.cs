@@ -23,7 +23,18 @@ public partial class WidgetsPage : Page
     {
         InitializeComponent();
         DataContext = ViewModel;
-        StatusFollow.Attach(this, _turns.Tell);
+        var refreshOnStatus = StatusFollow.Once(async news =>
+        {
+            if (ViewModel.ShouldRefreshFor(news))
+            {
+                await ViewModel.RefreshAsync();
+            }
+        });
+        StatusFollow.Attach(this, news =>
+        {
+            _turns.Tell(news);
+            refreshOnStatus(news);
+        });
         Loaded += async (_, _) =>
         {
             await ViewModel.RefreshAsync();

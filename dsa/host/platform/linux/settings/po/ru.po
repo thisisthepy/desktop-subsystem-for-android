@@ -390,8 +390,8 @@ msgstr "Журнал Android"
 msgid "About"
 msgstr "О программе"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Приложения Android на этом компьютере. Открывайте их, меняйте в разделе «Сведения о приложении» или удаляйте установленные вами.\nAndroid запускается, когда вы открываете эту страницу."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Приложения Android на этом компьютере. Открывайте их, меняйте в разделе «Сведения о приложении» или удаляйте установленные вами."
 
 msgid "Manage apps"
 msgstr "Управление приложениями"
@@ -531,8 +531,8 @@ msgstr "{0} остановлено."
 msgid "On your desktop"
 msgstr "На рабочем столе"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Размещайте на рабочем столе виджеты приложений Android. Каждый виджет получает своё окно, под остальными окнами.\nНажмите и удерживайте виджет, чтобы изменить его: перетащите, чтобы переместить, и тяните маркеры, чтобы изменить размер.\nЩёлкните виджет правой кнопкой: его настройки, размеры и «Удалить». Android запускается, когда вы открываете эту страницу."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Размещайте на рабочем столе виджеты приложений Android. Каждый виджет получает своё окно, под остальными окнами.\nНажмите и удерживайте виджет, чтобы изменить его: перетащите, чтобы переместить, и тяните маркеры, чтобы изменить размер.\nЩёлкните виджет правой кнопкой: его настройки, размеры и «Удалить»."
 
 msgid "Widgets your apps offer"
 msgstr "Виджеты ваших приложений"
@@ -2114,3 +2114,9 @@ msgstr "Список разрешённых не изменён"
 
 msgid "The allowlist is empty."
 msgstr "Список разрешённых пуст."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android не запущен.\nЗапустите Android на странице «Общие», чтобы просматривать установленные приложения и управлять ими."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android не запущен.\nЗапустите Android на странице «Общие», чтобы просматривать виджеты и управлять ими."

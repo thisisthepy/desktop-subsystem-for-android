@@ -9860,6 +9860,17 @@ impl ClientError {
             }
         )
     }
+
+    /// Whether the service answered that Android is not running.
+    pub fn is_not_running(&self) -> bool {
+        matches!(
+            self,
+            ClientError::Service {
+                code: ErrorCode::NotRunning,
+                ..
+            }
+        )
+    }
 }
 
 /// How long Android may take to start before opening an app gives up.

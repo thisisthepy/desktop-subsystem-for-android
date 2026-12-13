@@ -125,3 +125,23 @@ fn fr12_placing_or_removing_a_widget_shows_on_the_page_without_a_restart() {
     );
     assert_eq!(WidgetChange::read(r#"{"event":"other"}"#), None);
 }
+
+#[test]
+fn fr12_widgets_list_reads_stopped_android_without_starting_it() {
+    let stopped = Widgets::read(&json!({"running": false, "providers": [], "widgets": []}));
+    assert!(!stopped.running);
+    assert!(stopped.offers.is_empty());
+    assert!(stopped.placed.is_empty());
+
+    let stopped_with_placed =
+        Widgets::read(&json!({"running": false, "providers": [], "widgets": [placed(3, 10)]}));
+    assert!(!stopped_with_placed.running);
+    assert!(stopped_with_placed.offers.is_empty());
+    assert_eq!(stopped_with_placed.placed.len(), 1);
+    assert_eq!(stopped_with_placed.placed[0].id, 3);
+
+    let running =
+        Widgets::read(&json!({"running": true, "providers": [], "widgets": [placed(3, 10)]}));
+    assert!(running.running);
+    assert_eq!(running.placed.len(), 1);
+}

@@ -390,8 +390,8 @@ msgstr "Log Android"
 msgid "About"
 msgstr "Tentang"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Aplikasi Android di komputer ini. Buka, ubah di Info aplikasi, atau copot aplikasi yang Anda instal.\nAndroid dimulai saat Anda membuka halaman ini."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Aplikasi Android di komputer ini. Buka, ubah di Info aplikasi, atau copot aplikasi yang Anda instal."
 
 msgid "Manage apps"
 msgstr "Kelola aplikasi"
@@ -531,8 +531,8 @@ msgstr "{0} telah dihentikan."
 msgid "On your desktop"
 msgstr "Di desktop Anda"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop. Setiap widget mendapat jendelanya sendiri, di bawah jendela lain.\nTekan lama widget untuk mengeditnya: seret untuk memindahkannya, dan seret pegangannya untuk mengubah ukurannya.\nKlik kanan widget untuk pengaturan, ukuran, dan Hapus. Android dimulai saat Anda membuka halaman ini."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop. Setiap widget mendapat jendelanya sendiri, di bawah jendela lain.\nTekan lama widget untuk mengeditnya: seret untuk memindahkannya, dan seret pegangannya untuk mengubah ukurannya.\nKlik kanan widget untuk pengaturan, ukuran, dan Hapus."
 
 msgid "Widgets your apps offer"
 msgstr "Widget yang ditawarkan aplikasi Anda"
@@ -2114,3 +2114,9 @@ msgstr "Daftar izin tidak diubah"
 
 msgid "The allowlist is empty."
 msgstr "Daftar izin kosong."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan mengelola aplikasi yang terinstal."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan mengelola widget."

@@ -390,8 +390,8 @@ msgstr "Nhật ký Android"
 msgid "About"
 msgstr "Giới thiệu"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Các ứng dụng Android trên máy tính này. Mở chúng, thay đổi trong Thông tin ứng dụng, hoặc gỡ cài đặt các ứng dụng bạn đã cài.\nAndroid khởi động khi bạn mở trang này."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Các ứng dụng Android trên máy tính này. Mở chúng, thay đổi trong Thông tin ứng dụng, hoặc gỡ cài đặt các ứng dụng bạn đã cài."
 
 msgid "Manage apps"
 msgstr "Quản lý ứng dụng"
@@ -531,8 +531,8 @@ msgstr "Đã dừng {0}."
 msgid "On your desktop"
 msgstr "Trên desktop"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Đặt các widget mà ứng dụng Android cung cấp lên desktop. Mỗi widget có cửa sổ riêng, nằm dưới các cửa sổ khác.\nNhấn giữ một widget để chỉnh sửa: kéo để di chuyển, kéo các tay nắm để đổi kích thước.\nNhấp chuột phải vào widget để xem cài đặt, kích thước và Gỡ bỏ. Android khởi động khi bạn mở trang này."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
+msgstr "Đặt các widget mà ứng dụng Android cung cấp lên desktop. Mỗi widget có cửa sổ riêng, nằm dưới các cửa sổ khác.\nNhấn giữ một widget để chỉnh sửa: kéo để di chuyển, kéo các tay nắm để đổi kích thước.\nNhấp chuột phải vào widget để xem cài đặt, kích thước và Gỡ bỏ."
 
 msgid "Widgets your apps offer"
 msgstr "Widget mà ứng dụng cung cấp"
@@ -2114,3 +2114,9 @@ msgstr "Danh sách cho phép chưa được thay đổi"
 
 msgid "The allowlist is empty."
 msgstr "Danh sách cho phép đang trống."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
+msgstr "Android không chạy.\nKhởi động Android trên trang Chung để xem và quản lý các ứng dụng đã cài đặt."
+
+msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
+msgstr "Android không chạy.\nKhởi động Android trên trang Chung để xem và quản lý widget."

@@ -1158,7 +1158,7 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Refresh</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Place the widgets your Android apps offer on your desktop. Android starts when you open this page.
+    <value>Place the widgets your Android apps offer on your desktop.
 • Each widget gets a window of its own, below your other windows.
 • Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it.
 • Right-click a widget for its settings, its sizes and Remove.</value>
@@ -1168,6 +1168,12 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Done</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>Android is not running</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Start Android on the General page to view and manage widgets.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>On your desktop</value>
@@ -1676,7 +1682,7 @@ When set, it is Build.FINGERPRINT, whatever the parts above say.</value>
     <value>Refresh</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>The Android apps installed on this PC. Android starts when you open this page.
+    <value>The Android apps installed on this PC.
 Open an app, change its permissions, storage and notifications in App info, or uninstall an app you installed.
 They are also listed in Windows Settings under Apps &gt; Installed apps.</value>
   </data>
@@ -1685,6 +1691,12 @@ They are also listed in Windows Settings under Apps &gt; Installed apps.</value>
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Done</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>Android is not running</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Start Android on the General page to view and manage installed apps.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Manage apps</value>

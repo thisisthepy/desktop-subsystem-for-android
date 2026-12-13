@@ -124,7 +124,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
 
     let manage = group(
         "",
-        Some(&tr("The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page.")),
+        Some(&tr("The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.")),
     );
     let manage_row = link_row(
         &tr("Manage apps"),
@@ -190,6 +190,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     page.add(&rows.group);
 
     let apps: Rc<RefCell<Option<Vec<App>>>> = Rc::default();
+    let android_running: Rc<Cell<bool>> = Rc::new(Cell::new(true));
     let windows: Rc<RefCell<HashMap<String, AppWindow>>> = Rc::default();
     // Whether Android scales an app the System (forced) way yet.
     let forced: Rc<Cell<bool>> = Rc::default();
@@ -214,6 +215,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
             apps.clone(),
             windows.clone(),
         );
+        let android_running = android_running.clone();
         let search = search.clone();
         let reload = reload.clone();
         let forced = forced.clone();
@@ -225,6 +227,11 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         *render.borrow_mut() = Some(Rc::new(move || {
             rows.clear();
             following.borrow_mut().clear();
+            if !android_running.get() {
+                rows.group.set_description(None);
+                rows.note(&tr("Android is not running.\nStart Android on the General page to view and manage installed apps."));
+                return;
+            }
             let all = apps.borrow();
             let Some(all) = all.as_ref() else { return };
             let query = search.text().to_string();
@@ -291,6 +298,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     }
     {
         let (ctx, page, apps, windows) = (ctx.clone(), page.clone(), apps.clone(), windows.clone());
+        let android_running = android_running.clone();
         let render = render.clone();
         let forced = forced.clone();
         let scaled = scaled.clone();
@@ -298,6 +306,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         let defaults = defaults.clone();
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (page, apps, render) = (page.clone(), apps.clone(), render.clone());
+            let android_running = android_running.clone();
             let (windows, forced, scaled) = (windows.clone(), forced.clone(), scaled.clone());
             let (below, contract, defaults) = (below.clone(), contract.clone(), defaults.clone());
             request(
@@ -308,8 +317,9 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                         &tr("The apps could not be read or changed"),
                         r.as_ref().err(),
                     );
-                    if let Ok((list, settings)) = r {
-                        *apps.borrow_mut() = Some(list);
+                    if let Ok((listed, settings)) = r {
+                        android_running.set(listed.running);
+                        *apps.borrow_mut() = listed.running.then_some(listed.apps);
                         forced.set(settings.system_forced_available);
                         *scaled.borrow_mut() = settings.system_scaled_by_default;
                         *below.borrow_mut() = settings.below_title_bar_by_default;
@@ -350,6 +360,28 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         let again = reload_now.clone();
         refresh.connect_clicked(move |_| again());
         reload_now();
+    }
+    {
+        let (android_running, apps, reload) =
+            (android_running.clone(), apps.clone(), reload.clone());
+        follow_status(&page.root, move |news| {
+            let News::Status(status) = news else { return };
+            let running = matches!(
+                status.state,
+                crate::model::State::Active
+                    | crate::model::State::Dozing
+                    | crate::model::State::Frozen
+            );
+            let changed = (running && !android_running.get())
+                || (status.state == crate::model::State::Stopped
+                    && android_running.get()
+                    && apps.borrow().is_some());
+            if changed {
+                if let Some(reload) = reload.borrow().clone() {
+                    reload();
+                }
+            }
+        });
     }
     page.root.clone().upcast()
 }
@@ -1080,7 +1112,7 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let placed = group(
         &tr("On your desktop"),
-        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page.")),
+        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove.")),
     );
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     placed.set_header_suffix(Some(&refresh));
@@ -1107,13 +1139,17 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     page.root.prepend(&stack_banner);
 
     let reload: Hook = Rc::default();
+    let android_running: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+    let loaded: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     {
         let (ctx, page, slot) = (ctx.clone(), page.clone(), reload.clone());
         let (placed, offers) = (placed.clone(), offers.clone());
+        let (android_running, loaded) = (android_running.clone(), loaded.clone());
         let stack_banner = stack_banner.clone();
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (ctx2, page, slot) = (ctx.clone(), page.clone(), slot.clone());
             let (placed, offers) = (placed.clone(), offers.clone());
+            let (android_running, loaded) = (android_running.clone(), loaded.clone());
             let stack_banner = stack_banner.clone();
             request(
                 &ctx,
@@ -1124,10 +1160,14 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
                     placed.clear();
                     offers.clear();
                     let Ok(list) = r else { return };
-                    if list.placed.is_empty() {
+                    android_running.set(list.running);
+                    loaded.set(true);
+                    if list.placed.is_empty() && list.running {
                         placed.note(&tr("No widget is on your desktop yet."));
                     }
-                    if list.offers.is_empty() {
+                    if !list.running {
+                        offers.note(&tr("Android is not running.\nStart Android on the General page to view and manage widgets."));
+                    } else if list.offers.is_empty() {
                         offers.note(&tr("No app in Android offers a widget."));
                     }
                     let after = {
@@ -1233,7 +1273,27 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
         refresh.connect_clicked(move |_| again());
         reload_now();
     }
-    watch_widgets(&page.root, reload);
+    watch_widgets(&page.root, reload.clone());
+    {
+        follow_status(&page.root, move |news| {
+            let News::Status(status) = news else { return };
+            let running = matches!(
+                status.state,
+                crate::model::State::Active
+                    | crate::model::State::Dozing
+                    | crate::model::State::Frozen
+            );
+            let changed = (running && !android_running.get())
+                || (status.state == crate::model::State::Stopped
+                    && android_running.get()
+                    && loaded.get());
+            if changed {
+                if let Some(reload) = reload.borrow().clone() {
+                    reload();
+                }
+            }
+        });
+    }
     page.root.clone().upcast()
 }
 

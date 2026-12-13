@@ -18,8 +18,9 @@
 //! dsa settings device | set device.<field> <value> | reset device[.<field>]
 //! dsa memory [--watch | snapshot -o <file.zip>]
 //! dsa gpus
-//! dsa widgets [list [--by-app] | previews <provider>... | add <provider> | remove <id> | watch]
-//! dsa apps [list | info <package> | uninstall <package> | settings [<package>] |
+//! dsa widgets [list [--by-app] [--if-running] | previews <provider>... [--if-running] |
+//!     add <provider> | remove <id> | watch]
+//! dsa apps [list [--if-running] | info <package> | uninstall <package> | settings [<package>] |
 //!     run-as-arm <package> on|off [--erase-data] | root <package> off|ask|remember]
 //! dsa background [list | open <package> | stop <package>]
 //! dsa app-window [<package> [--fixed-size on|off] [--start-size <width>x<height>|auto]
@@ -242,9 +243,11 @@
 //! `preview_png` in base64, in the order asked.
 //!
 //! `dsa widgets watch` prints the placed widgets, then a line each time one is placed or
-//! removed, until it is stopped or Android stops. With `--json` each line is one JSON
-//! object: `{"event":"widgets","widgets":[...]}` first, then
+//! removed, until it is stopped or Android stops. It does not start Android. With `--json` each
+//! line is one JSON object: `{"event":"widgets","widgets":[...]}` first, then
 //! `{"event":"placed","widget":{...}}` or `{"event":"removed","id":N}`.
+//! With `--if-running`, `list`, `list --by-app` and `previews` do not start Android when it is
+//! stopped; with `--json` they print `"running": false` and empty lists.
 //!
 //! `dsa apps list` (or `dsa apps`) lists the apps installed in Android that a launcher lists,
 //! each with its package, name, version and size; `(system)` marks the apps that are part of
@@ -256,7 +259,9 @@
 //! exit code 1. Windows' list of installed apps runs it to uninstall an app from there.
 //! `dsa apps settings <package>` opens Android's own settings of the app (its permissions,
 //! storage and notifications) in a window, and `dsa apps settings` Android's list of every app.
-//! Android is started first when it is not running. With `--json`, `list` prints `apps`, each
+//! Android is started first when it is not running, unless `list` is given `--if-running`,
+//! which prints `"running": false` and an empty `apps` list under `--json` without starting it.
+//! With `--json`, `list` prints `running` and `apps`, each
 //! with `package`, `label`, `version_name`, `version_code`, `first_install_time_ms`,
 //! `last_update_time_ms`, `system_app`, `app_bytes`, `data_bytes`, `cache_bytes`,
 //! `total_bytes` and `icon_png` in base64; `info` prints one such object; `uninstall` prints
@@ -578,9 +583,9 @@ pub const USAGE: &str =
      tasks | settings [set <name> <value> | device | reset device[.<field>]] | \
      memory [--watch | snapshot -o <file.zip>] | \
      network | gpus | \
-     widgets [list [--by-app] | previews <provider>... | add <provider> | settings <id> | \
-     remove <id> | watch] | \
-     apps [list | info <package> | uninstall <package> | settings [<package>] | \
+     widgets [list [--by-app] [--if-running] | previews <provider>... [--if-running] | \
+     add <provider> | settings <id> | remove <id> | watch] | \
+     apps [list [--if-running] | info <package> | uninstall <package> | settings [<package>] | \
      run-as-arm <package> on|off [--erase-data] | root <package> off|ask|remember | \
      shortcut <package> <id> | desktop-shortcut <package>] | \
      background [list | open <package> | stop <package>] | \
@@ -1247,6 +1252,10 @@ pub struct Invocation {
     /// app follows an update this way while setup has stopped the service, so it does not
     /// start the old service again under setup.
     pub no_start: bool,
+    /// `dsa apps list --if-running` and `dsa widgets list|previews --if-running`: ask Android
+    /// only when it is already running, and print an empty answer without starting it when it
+    /// is stopped.
+    pub if_running: bool,
     /// `dsa status --watch`: print the status as it is, then again at each change, one JSON
     /// line each, and say when settings or the Android versions changed, until the process is
     /// ended. A settings app follows the service this way instead of asking every few
@@ -1309,6 +1318,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut android = None;
     let mut erase_data = false;
     let mut no_start = false;
+    let mut if_running = false;
     let mut watch = false;
     let mut backup_key = None;
     let mut delete_backups = false;
@@ -1977,6 +1987,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
                 erase_data = true
             }
             "--no-start" if command == Some(Command::Status) => no_start = true,
+            "--if-running" if matches!(command, Some(Command::Apps | Command::Widgets)) => {
+                if_running = true;
+            }
             "--watch" if matches!(command, Some(Command::Status | Command::Memory)) => watch = true,
             "--delete-backups" if command == Some(Command::BackupOff) => delete_backups = true,
             "reset-data" if command.is_none() => command = Some(Command::ResetData),
@@ -2082,6 +2095,27 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let command = command.ok_or(USAGE)?;
     let widgets = (command == Command::Widgets).then(|| widgets.unwrap_or(WidgetAction::List));
     let apps = (command == Command::Apps).then(|| apps.unwrap_or(AppsAction::List));
+    if if_running {
+        match command {
+            Command::Apps if matches!(apps, Some(AppsAction::List)) => {}
+            Command::Apps => return Err("--if-running goes with dsa apps list".into()),
+            Command::Widgets
+                if matches!(
+                    widgets,
+                    Some(WidgetAction::List | WidgetAction::ListByApp | WidgetAction::Previews(_))
+                ) => {}
+            Command::Widgets => {
+                return Err(
+                    "--if-running goes with dsa widgets list or dsa widgets previews".into(),
+                );
+            }
+            _ => {
+                return Err(
+                    "--if-running goes with dsa apps list or dsa widgets list or previews".into(),
+                );
+            }
+        }
+    }
     let app_window =
         (command == Command::AppWindow).then(|| app_window.unwrap_or(AppWindowAction::List));
     match &games {
@@ -2217,6 +2251,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         android,
         erase_data,
         no_start,
+        if_running,
         watch,
         backup_key,
         delete_backups,
@@ -2421,14 +2456,61 @@ pub fn describe_widgets(providers: &[WidgetProvider], placed: &[Widget]) -> Stri
     out
 }
 
-/// `dsa widgets`: makes sure Android runs (and, on Windows, the window manager that shows the
-/// widgets), then lists, places or removes widgets.
+/// What `dsa widgets list --if-running` prints when Android is stopped: says so, then lists any
+/// widgets still placed on the desktop.
+fn describe_widgets_stopped(placed: &[Widget]) -> String {
+    let mut out = String::from("Android is not running.");
+    if !placed.is_empty() {
+        out.push_str("\nPlaced widgets (dsa widgets remove <id>):");
+        for widget in placed {
+            let _ = write!(
+                out,
+                "\n  {}  {} ({}) at {},{} {}x{} dp",
+                widget.widget_id,
+                widget.provider.label,
+                widget.provider.provider,
+                widget.placement.x,
+                widget.placement.y,
+                widget.placement.width_dp,
+                widget.placement.height_dp
+            );
+        }
+    }
+    out
+}
+
+/// `dsa widgets`: makes sure Android runs (except for `watch` and `--if-running` queries), then
+/// lists, places, watches or removes widgets.
 fn widgets(
     invocation: &Invocation,
     mut client: HostApiClient,
     connector: &mut dyn Connector,
 ) -> Result<String, String> {
     let action = invocation.widgets.clone().unwrap_or(WidgetAction::List);
+    // Watching placed widgets follows the service's stream across restarts and needs no running
+    // Android.
+    if matches!(action, WidgetAction::Watch) {
+        let mut stream = client.watch_widgets().map_err(|e| e.to_string())?;
+        let stdout = std::io::stdout();
+        let mut out = stdout.lock();
+        let first = widgets_now_line(stream.current(), invocation.json);
+        if !print_line(&mut out, &first) {
+            return Ok(String::new());
+        }
+        loop {
+            match stream.next(Duration::from_secs(60)) {
+                Ok(Some(event)) => {
+                    if let Some(line) = widget_event_line(&event, invocation.json) {
+                        if !print_line(&mut out, &line) {
+                            return Ok(String::new());
+                        }
+                    }
+                }
+                Ok(None) => {}
+                Err(e) => return Err(format!("the watch on the widgets ended: {e}")),
+            }
+        }
+    }
     #[cfg(windows)]
     if invocation.endpoint.is_none()
         && matches!(
@@ -2438,45 +2520,104 @@ fn widgets(
     {
         ensure_window_manager()?;
     }
-    client
-        .ensure_running(OPEN_START_TIMEOUT, || status_watch(&mut *connector), |_| {})
-        .map_err(|e| format!("Android did not start: {e}"))?;
-    drop(client);
-    let mut client = connect(connector, None, false, Duration::from_secs(10))?;
+    let mut client = if invocation.if_running {
+        client
+    } else {
+        client
+            .ensure_running(OPEN_START_TIMEOUT, || status_watch(&mut *connector), |_| {})
+            .map_err(|e| format!("Android did not start: {e}"))?;
+        drop(client);
+        connect(connector, None, false, Duration::from_secs(10))?
+    };
     match action {
         WidgetAction::List => {
-            let providers = client.widget_providers().map_err(|e| e.to_string())?;
+            let providers = match client.widget_providers() {
+                Ok(providers) => Some(providers),
+                Err(ref e) if invocation.if_running && e.is_not_running() => None,
+                Err(e) => return Err(e.to_string()),
+            };
             let (placed, _) = client.widgets().map_err(|e| e.to_string())?;
-            Ok(if invocation.json {
-                json!({
-                    "providers": providers.iter().map(provider_json).collect::<Vec<_>>(),
-                    "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
-                })
-                .to_string()
-            } else {
-                describe_widgets(&providers, &placed)
+            Ok(match providers {
+                None => {
+                    if invocation.json {
+                        json!({
+                            "running": false,
+                            "providers": [],
+                            "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
+                        })
+                        .to_string()
+                    } else {
+                        describe_widgets_stopped(&placed)
+                    }
+                }
+                Some(providers) => {
+                    if invocation.json {
+                        json!({
+                            "running": true,
+                            "providers": providers.iter().map(provider_json).collect::<Vec<_>>(),
+                            "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
+                        })
+                        .to_string()
+                    } else {
+                        describe_widgets(&providers, &placed)
+                    }
+                }
             })
         }
         WidgetAction::ListByApp => {
-            let gallery = client.widget_gallery().map_err(|e| e.to_string())?;
-            let apps = group_by_app(&gallery.providers, &gallery.app_icons);
+            let gallery = match client.widget_gallery() {
+                Ok(gallery) => Some(gallery),
+                Err(ref e) if invocation.if_running && e.is_not_running() => None,
+                Err(e) => return Err(e.to_string()),
+            };
             let (placed, _) = client.widgets().map_err(|e| e.to_string())?;
-            Ok(if invocation.json {
-                json!({
-                    "apps": apps.iter().map(widget_app_json).collect::<Vec<_>>(),
-                    "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
-                })
-                .to_string()
-            } else {
-                describe_widget_apps(&apps, &placed)
+            Ok(match gallery {
+                None => {
+                    if invocation.json {
+                        json!({
+                            "running": false,
+                            "apps": [],
+                            "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
+                        })
+                        .to_string()
+                    } else {
+                        describe_widgets_stopped(&placed)
+                    }
+                }
+                Some(gallery) => {
+                    let apps = group_by_app(&gallery.providers, &gallery.app_icons);
+                    if invocation.json {
+                        json!({
+                            "running": true,
+                            "apps": apps.iter().map(widget_app_json).collect::<Vec<_>>(),
+                            "widgets": placed.iter().map(widget_json).collect::<Vec<_>>(),
+                        })
+                        .to_string()
+                    } else {
+                        describe_widget_apps(&apps, &placed)
+                    }
+                }
             })
         }
         WidgetAction::Previews(providers) => {
-            let previews = client
-                .widget_previews(&providers)
-                .map_err(|e| format!("the widgets' previews were not drawn: {e}"))?;
+            let previews = match client.widget_previews(&providers) {
+                Ok(previews) => previews,
+                Err(ref e) if invocation.if_running && e.is_not_running() => {
+                    return Ok(if invocation.json {
+                        json!({
+                            "running": false,
+                            "previews": [],
+                        })
+                        .to_string()
+                    } else {
+                        "Android is not running.".into()
+                    });
+                }
+                Err(e) => return Err(format!("the widgets' previews were not drawn: {e}")),
+            };
             Ok(if invocation.json {
                 json!({
+                    "running": true,
                     "previews": previews.iter().map(preview_json).collect::<Vec<_>>(),
                 })
                 .to_string()
@@ -2535,28 +2676,7 @@ fn widgets(
                 format!("Removed widget {id}")
             })
         }
-        WidgetAction::Watch => {
-            let mut stream = client.watch_widgets().map_err(|e| e.to_string())?;
-            let stdout = std::io::stdout();
-            let mut out = stdout.lock();
-            let first = widgets_now_line(stream.current(), invocation.json);
-            if !print_line(&mut out, &first) {
-                return Ok(String::new());
-            }
-            loop {
-                match stream.next(Duration::from_secs(60)) {
-                    Ok(Some(event)) => {
-                        if let Some(line) = widget_event_line(&event, invocation.json) {
-                            if !print_line(&mut out, &line) {
-                                return Ok(String::new());
-                            }
-                        }
-                    }
-                    Ok(None) => {}
-                    Err(e) => return Err(format!("the watch on the widgets ended: {e}")),
-                }
-            }
-        }
+        WidgetAction::Watch => unreachable!("handled above"),
     }
 }
 
@@ -2826,17 +2946,28 @@ fn apps(
     {
         ensure_window_manager()?;
     }
-    client
-        .ensure_running(OPEN_START_TIMEOUT, || status_watch(&mut *connector), |_| {})
-        .map_err(|e| format!("Android did not start: {e}"))?;
-    drop(client);
-    let mut client = connect(connector, None, false, Duration::from_secs(10))?;
+    let mut client = if invocation.if_running {
+        client
+    } else {
+        client
+            .ensure_running(OPEN_START_TIMEOUT, || status_watch(&mut *connector), |_| {})
+            .map_err(|e| format!("Android did not start: {e}"))?;
+        drop(client);
+        connect(connector, None, false, Duration::from_secs(10))?
+    };
     match action {
         AppsAction::List => {
-            let apps = client
-                .refreshed_apps()
-                .map_err(|e| e.to_string())?
-                .unwrap_or_default();
+            let apps = match client.refreshed_apps() {
+                Ok(apps) => apps.unwrap_or_default(),
+                Err(ref e) if invocation.if_running && e.is_not_running() => {
+                    return Ok(if invocation.json {
+                        json!({ "running": false, "apps": [] }).to_string()
+                    } else {
+                        "Android is not running.".into()
+                    });
+                }
+                Err(e) => return Err(e.to_string()),
+            };
             let translation = translates_arm64(&mut client);
             Ok(if invocation.json {
                 let apps: Vec<Value> = apps
@@ -2847,7 +2978,7 @@ fn apps(
                         value
                     })
                     .collect();
-                json!({ "apps": apps }).to_string()
+                json!({ "running": true, "apps": apps }).to_string()
             } else {
                 describe_apps(&apps)
             })

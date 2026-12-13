@@ -42,6 +42,9 @@
                             IsOpen="{Binding HasError, Mode=OneWay}" Message="{Binding Error, Mode=OneWay}" />
                 <ui:InfoBar Title="{l:Text AppsDoneBar.Title}" Severity="Success" IsClosable="False"
                             IsOpen="{Binding HasMessage, Mode=OneWay}" Message="{Binding Message, Mode=OneWay}" />
+                <ui:InfoBar Title="{l:Text AppsNotRunningBar.Title}" Message="{l:Text AppsNotRunningBar.Message}"
+                            Severity="Informational" IsClosable="False"
+                            IsOpen="{Binding AndroidNotRunning, Mode=OneWay}" />
 
                 <!-- Android's own list of apps, as WSA's "Manage apps" opened it. -->
                 <ui:CardAction Icon="{ui:SymbolIcon AppsList24}" Click="OnManage"

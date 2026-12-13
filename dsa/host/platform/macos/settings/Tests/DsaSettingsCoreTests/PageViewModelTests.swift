@@ -10,7 +10,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr17_apps_page_finds_apps_by_name_or_package() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app),\#(system)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app),\#(system)]}"#)
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await apps.refresh()
         XCTAssertEqual(apps.rows.map(\.label), ["Notes", "Settings"])
@@ -28,7 +28,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_an_apps_option_card_opens_for_app_info_and_stays_as_the_user_left_it() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app),\#(system)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app),\#(system)]}"#)
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await apps.refresh()
         // Every card starts closed.
@@ -49,7 +49,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr17_an_uninstall_android_refuses_says_why() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.fail("apps uninstall org.example.notes --json", "dsa: not uninstalled (blocked): DELETE_FAILED_DEVICE_POLICY_MANAGER")
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await apps.refresh()
@@ -69,7 +69,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr25_the_run_as_arm_switch_is_off_with_its_reason_when_it_cannot_be_changed() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", armList(translation: false))
+        cli.answer("apps list --if-running --json", armList(translation: false))
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await apps.refresh()
         XCTAssertNil(apps.error)
@@ -89,7 +89,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr25_turning_run_as_arm_on_keeps_the_data_or_asks_before_it_goes() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", armList(translation: true))
+        cli.answer("apps list --if-running --json", armList(translation: true))
         cli.fail("apps run-as-arm com.example.game on --json",
                  "dsa: not changed (data-would-be-erased): com.example.game: Android cannot change how the app runs and keep its data")
         cli.answer("apps run-as-arm com.example.game on --erase-data --json",
@@ -117,7 +117,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr17_app_window_settings_go_through_app_window() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json", #"{"apps":[]}"#)
         cli.answer("app-window org.example.notes --fixed-size off --start-size 412x915 --dpi-scaling auto --fullscreen default --immersive default --json",
                    #"{"apps":[{"package":"org.example.notes","fixed_size":false,"start_size":[412,915]}]}"#)
@@ -132,7 +132,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr4_dpi_scaling_choice_is_read_and_sent() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[{"package":"org.example.notes","fixed_size":false,"start_size":null,"dpi_scaling":"system"}],"system_forced_available":false}"#)
         cli.answer("app-window org.example.notes --fixed-size off --start-size auto --dpi-scaling app --fullscreen default --immersive default --json",
@@ -156,7 +156,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr4_system_forced_is_marked_not_available_yet() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         // A dsa that does not say whether Android can do it counts as one that cannot yet.
         cli.answer("app-window --json",
                    #"{"apps":[{"package":"org.example.notes","fixed_size":false,"start_size":null,"dpi_scaling":"system-forced"}]}"#)
@@ -176,7 +176,7 @@ final class PageViewModelTests: XCTestCase {
     func test_fr4_youtube_scales_the_system_way_by_default() async {
         let youtube = app.replacingOccurrences(of: "org.example.notes", with: "com.google.android.youtube")
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(youtube),\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(youtube),\#(app)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[],"system_scaled_by_default":["com.google.android.youtube"]}"#)
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
@@ -197,7 +197,7 @@ final class PageViewModelTests: XCTestCase {
     func test_fr4_the_users_choice_wins_over_the_built_in_list() async {
         let youtube = app.replacingOccurrences(of: "org.example.notes", with: "com.google.android.youtube")
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(youtube)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(youtube)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[{"package":"com.google.android.youtube","dpi_scaling":"app"}],"system_scaled_by_default":["com.google.android.youtube"]}"#)
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
@@ -209,7 +209,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_an_apps_full_screen_choice_wins_over_the_default() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[{"package":"org.example.notes","fixed_size":false,"start_size":null,"fullscreen":"window"}],"defaults":{"fullscreen":"screen","immersive":"window"}}"#)
         cli.answer("app-window org.example.notes --fixed-size off --start-size auto --dpi-scaling auto --fullscreen window --immersive screen --json",
@@ -235,7 +235,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_follow_the_default_says_where_the_default_shows_now() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[],"defaults":{"fullscreen":"window","immersive":"screen"}}"#)
         cli.answer("settings set app-fullscreen screen --json", #"{"app_fullscreen":"screen","app_immersive":"screen"}"#)
@@ -271,7 +271,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_the_below_title_bar_switch_is_read_and_changed() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         // An entry from a dsa that does not name the switch reads as off.
         cli.answer("app-window --json",
                    #"{"apps":[{"package":"org.example.notes","fixed_size":true,"start_size":null}]}"#)
@@ -305,7 +305,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_changing_another_window_setting_never_sends_the_below_title_bar_switch() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json",
                    #"{"apps":[],"below_title_bar_by_default":["org.example.notes"]}"#)
         cli.answer("app-window org.example.notes --fixed-size on --start-size auto --dpi-scaling auto --fullscreen default --immersive default --json",
@@ -325,7 +325,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_the_title_bar_contract_switch_is_read_and_changed() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         // The notes app stands for an app on DSA's built-in list (Firefox, in DSA itself).
         cli.answer("app-window --json",
                    #"{"apps":[],"title_bar_contract_by_default":["org.example.notes",""]}"#)
@@ -362,7 +362,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr30_a_dsa_that_names_no_title_bar_contract_list_lets_no_app_draw_in_the_title_bar() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[\#(app)]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[\#(app)]}"#)
         cli.answer("app-window --json", #"{"apps":[]}"#)
         let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await apps.refresh()
@@ -380,7 +380,7 @@ final class PageViewModelTests: XCTestCase {
 
     func test_fr17_widgets_placed_elsewhere_show_on_the_page() async {
         let cli = FakeCli()
-        cli.answer("widgets list --json", #"{"providers":[{"provider":"org.example/.Clock","package":"org.example","label":"Clock","default_width_dp":110,"default_height_dp":40,"needs_configuration":true}],"widgets":[]}"#)
+        cli.answer("widgets list --if-running --json", #"{"providers":[{"provider":"org.example/.Clock","package":"org.example","label":"Clock","default_width_dp":110,"default_height_dp":40,"needs_configuration":true}],"widgets":[]}"#)
         cli.streams["widgets watch --json"] = [
             #"{"event":"placed","widget":{"id":3,"provider":"org.example/.Clock","label":"Clock","placement":{"x":10,"y":20,"width_dp":110,"height_dp":40}}}"#,
             "not json",
@@ -400,7 +400,7 @@ final class PageViewModelTests: XCTestCase {
     func test_fr12_the_widget_picked_for_a_stack_joins_it_and_a_refused_one_says_why() async {
         let cli = FakeCli()
         let clock = #"{"id":7,"provider":"org.example/.Clock","label":"Clock","placement":{"x":10,"y":20,"width_dp":180,"height_dp":110}}"#
-        cli.answer("widgets list --json", #"{"providers":[],"widgets":[]}"#)
+        cli.answer("widgets list --if-running --json", #"{"providers":[],"widgets":[]}"#)
         cli.fail("widgets add org.example/.Note --stack-with 12 --json",
                  "dsa: the widget was not placed: widget 8 cannot be 180 by 110 dp, the size of the widget stack, so it was not added to it")
         cli.answer("widgets add org.example/.Clock --stack-with 12 --json", clock)
@@ -422,13 +422,13 @@ final class PageViewModelTests: XCTestCase {
         let cli = FakeCli()
         let icon = Data([0x89, 0x50, 0x4E, 0x47])
         let preview = Data([0x89, 0x50, 0x4E, 0x47, 0x01])
-        cli.answer("widgets list --json", """
+        cli.answer("widgets list --if-running --json", """
             {"providers":[\
             {"provider":"org.example/.Clock","package":"org.example","label":"Clock","preview_png":"\(preview.base64EncodedString())","default_width_dp":180,"default_height_dp":110},\
             {"provider":"org.notes/.Notes","package":"org.notes","label":"Notes","default_width_dp":110,"default_height_dp":40}\
             ],"widgets":[]}
             """)
-        cli.answer("apps list --json", #"{"apps":[{"package":"org.notes","label":"Notes","icon_png":"\#(icon.base64EncodedString())"}]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[{"package":"org.notes","label":"Notes","icon_png":"\#(icon.base64EncodedString())"}]}"#)
         let widgets = WidgetsViewModel(service: DsaService(cli: cli), text: KeyText(), stream: cli)
         await widgets.refresh()
         // The widget's own preview first; its app's icon for one that has none.
@@ -437,6 +437,59 @@ final class PageViewModelTests: XCTestCase {
         // The icons are read once, not on every refresh.
         await widgets.refresh()
         XCTAssertEqual(cli.calls.filter { $0.first == "apps" }.count, 1)
+    }
+
+    func test_fr23_apps_page_does_not_start_android_when_stopped_and_refreshes_when_it_starts() async {
+        let cli = FakeCli()
+        cli.answer("apps list --if-running --json", #"{"running":false,"apps":[]}"#)
+        let apps = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
+        await apps.refresh()
+        XCTAssertNil(apps.error)
+        XCTAssertTrue(apps.androidNotRunning)
+        XCTAssertFalse(apps.hasNoApps)
+        XCTAssertTrue(apps.rows.isEmpty)
+        XCTAssertEqual(apps.count, "")
+        XCTAssertFalse(apps.shouldRefresh(for: .status(StatusInfo(state: .stopped))))
+        XCTAssertTrue(apps.shouldRefresh(for: .status(StatusInfo(state: .active))))
+
+        cli.answer("apps list --if-running --json", #"{"running":true,"apps":[\#(app)]}"#)
+        await apps.refresh()
+        XCTAssertFalse(apps.androidNotRunning)
+        XCTAssertEqual(apps.rows.count, 1)
+        XCTAssertTrue(apps.shouldRefresh(for: .status(StatusInfo(state: .stopped))))
+    }
+
+    func test_fr12_widgets_page_does_not_start_android_when_stopped_and_refreshes_when_it_starts() async {
+        let cli = FakeCli()
+        cli.answer("widgets list --if-running --json", #"{"running":false,"providers":[],"widgets":[]}"#)
+        let widgets = WidgetsViewModel(service: DsaService(cli: cli), text: KeyText(), stream: cli)
+        await widgets.refresh()
+        XCTAssertNil(widgets.error)
+        XCTAssertTrue(widgets.androidNotRunning)
+        XCTAssertFalse(widgets.hasNoOffers)
+        XCTAssertFalse(widgets.hasNoPlaced)
+        XCTAssertTrue(widgets.offers.isEmpty)
+        XCTAssertTrue(widgets.placed.isEmpty)
+        widgets.apply(.all([]))
+        XCTAssertTrue(widgets.androidNotRunning)
+        XCTAssertFalse(widgets.hasNoPlaced)
+        XCTAssertTrue(widgets.shouldRefresh(for: .status(StatusInfo(state: .active))))
+
+        cli.answer("widgets list --if-running --json", #"{"running":true,"providers":[],"widgets":[]}"#)
+        await widgets.refresh()
+        XCTAssertFalse(widgets.androidNotRunning)
+        XCTAssertTrue(widgets.hasNoOffers)
+        XCTAssertTrue(widgets.hasNoPlaced)
+        XCTAssertTrue(widgets.shouldRefresh(for: .status(StatusInfo(state: .stopped))))
+
+        cli.answer("widgets list --if-running --json",
+                   #"{"running":false,"providers":[],"widgets":[{"id":7,"provider":"org.example/.Clock","label":"Clock","app":"Clock App","placement":{"x":10,"y":20,"width_dp":180,"height_dp":110}}]}"#)
+        await widgets.refresh()
+        XCTAssertTrue(widgets.androidNotRunning)
+        XCTAssertFalse(widgets.hasNoOffers)
+        XCTAssertFalse(widgets.hasNoPlaced)
+        XCTAssertTrue(widgets.offers.isEmpty)
+        XCTAssertEqual(widgets.placed.map(\.id), [7])
     }
 
     func test_fr17_background_apps_show_what_they_play() async {

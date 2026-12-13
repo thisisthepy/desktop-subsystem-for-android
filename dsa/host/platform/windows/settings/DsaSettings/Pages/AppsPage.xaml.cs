@@ -17,6 +17,14 @@ public partial class AppsPage : Page
     {
         InitializeComponent();
         DataContext = ViewModel;
+        StatusFollow.Attach(this, StatusFollow.Once(async news =>
+        {
+            if (ViewModel.ShouldRefreshFor(news))
+            {
+                await ViewModel.RefreshAsync();
+                ShowHighlighted();
+            }
+        }));
         Loaded += async (_, _) =>
         {
             await ViewModel.RefreshAsync();

@@ -50,7 +50,7 @@ public class AppsViewModelTests
     [Fact]
     public async Task Fr23_the_apps_page_lists_each_app_with_its_icon_version_size_and_date()
     {
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         await vm.RefreshAsync();
         Assert.False(vm.HasError, vm.Error);
         Assert.Equal(new[] { "Notes", "Settings" }, vm.Rows.Select(r => r.Label));
@@ -73,7 +73,7 @@ public class AppsViewModelTests
     [Fact]
     public async Task Nfr1_the_apps_page_lets_go_of_the_apps_and_their_icons_when_left()
     {
-        var (vm, cli) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, cli) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         await vm.RefreshAsync();
         Assert.Equal(2, vm.Rows.Count);
         vm.Release();
@@ -82,13 +82,13 @@ public class AppsViewModelTests
         // Shown again, it lists them afresh.
         await vm.RefreshAsync();
         Assert.Equal(2, vm.Rows.Count);
-        Assert.Equal(2, cli.Calls.Count(c => c == "apps list --json"));
+        Assert.Equal(2, cli.Calls.Count(c => c == "apps list --if-running --json"));
     }
 
     [Fact]
     public async Task Fr23_search_finds_an_app_by_name_or_package()
     {
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         await vm.RefreshAsync();
         vm.Search = "note";
         Assert.Equal(new[] { "Notes" }, vm.Rows.Select(r => r.Label));
@@ -111,7 +111,7 @@ public class AppsViewModelTests
         Assert.Null(StartArguments.AppOf(new[] { "DsaSettings.exe", "--app", "../evil" }));
         Assert.Null(StartArguments.AppOf(new[] { "DsaSettings.exe", "--app", "notes" }));
 
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         vm.Search = "set";
         vm.Highlight("com.example.notes");
         await vm.RefreshAsync();
@@ -131,7 +131,7 @@ public class AppsViewModelTests
     [Fact]
     public async Task Fr30_an_apps_option_card_stays_open_when_the_list_is_read_again()
     {
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         await vm.RefreshAsync();
         // Every card starts closed.
         Assert.All(vm.Rows, r => Assert.False(r.IsExpanded));
@@ -155,7 +155,7 @@ public class AppsViewModelTests
     [Fact]
     public async Task Fr30_app_info_of_a_window_opens_the_apps_option_card()
     {
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         vm.Highlight("com.example.notes");
         await vm.RefreshAsync();
         Assert.Equal(new[] { true, false }, vm.Rows.Select(r => r.IsExpanded));
@@ -176,7 +176,7 @@ public class AppsViewModelTests
         Assert.Equal("", SettingText.FirstLine(""));
 
         // The root row says why its level cannot be chosen, under its name.
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", List));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", List));
         await vm.RefreshAsync();
         var notes = vm.Rows.Single(r => r.Package == "com.example.notes");
         Assert.True(notes.HasRootTip);
@@ -187,7 +187,7 @@ public class AppsViewModelTests
     public async Task Fr23_open_app_info_and_manage_apps_go_through_dsa()
     {
         var (vm, cli) = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("settings --json", "{}")
             .Answer("launch com.example.notes", "Launching com.example.notes")
             .Answer("apps settings com.example.notes --json", "{\"opened\":\"com.example.notes\"}")
@@ -198,7 +198,7 @@ public class AppsViewModelTests
         await vm.ManageAsync();
         Assert.False(vm.HasError, vm.Error);
         Assert.Equal(
-            new[] { "apps list --json", "settings --json", "launch com.example.notes", "apps settings com.example.notes --json", "apps settings --json" },
+            new[] { "apps list --if-running --json", "settings --json", "launch com.example.notes", "apps settings com.example.notes --json", "apps settings --json" },
             cli.Calls);
     }
 
@@ -206,12 +206,12 @@ public class AppsViewModelTests
     public async Task Fr23_uninstalling_a_user_app_removes_it_from_the_list()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("apps uninstall com.example.notes --json",
                 "{\"package\":\"com.example.notes\",\"uninstalled\":true,\"status\":\"uninstalled\",\"message\":\"Success\"}");
         var (vm, _) = Make(cli);
         await vm.RefreshAsync();
-        cli.Answer("apps list --json", AfterUninstall);
+        cli.Answer("apps list --if-running --json", AfterUninstall);
         await vm.UninstallAsync("com.example.notes");
         Assert.False(vm.HasError, vm.Error);
         Assert.Equal("uninstalled Notes", vm.Message);
@@ -222,7 +222,7 @@ public class AppsViewModelTests
     public async Task Fr7_create_desktop_shortcut_puts_the_app_on_the_desktop_through_dsa()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("apps desktop-shortcut com.example.notes --json",
                 "{\"package\":\"com.example.notes\",\"created\":true,\"path\":\"C:\\\\Users\\\\me\\\\Desktop\\\\Notes.lnk\"}");
         var (vm, _) = Make(cli);
@@ -237,7 +237,7 @@ public class AppsViewModelTests
     public async Task Fr7_a_desktop_shortcut_that_could_not_be_made_says_why()
     {
         var (vm, _) = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Fail("apps desktop-shortcut com.example.notes --json",
                 "dsa: Notes has no program to start yet"));
         await vm.RefreshAsync();
@@ -250,7 +250,7 @@ public class AppsViewModelTests
     public async Task Fr23_a_refused_uninstall_says_why_in_the_users_language()
     {
         var (vm, _) = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Fail("apps uninstall com.android.settings --json",
                 "dsa: not uninstalled (system-app): The app is part of Android and cannot be uninstalled"));
         await vm.RefreshAsync();
@@ -278,7 +278,7 @@ public class AppsViewModelTests
     [Fact]
     public async Task Fr25_the_run_as_arm_switch_is_off_with_its_reason_when_it_cannot_be_changed()
     {
-        var (vm, _) = Make(new FakeCli().Answer("apps list --json", ArmList(translation: false)));
+        var (vm, _) = Make(new FakeCli().Answer("apps list --if-running --json", ArmList(translation: false)));
         await vm.RefreshAsync();
         Assert.False(vm.HasError, vm.Error);
         var game = vm.Rows.Single(r => r.Package == "com.example.game");
@@ -301,7 +301,7 @@ public class AppsViewModelTests
     public async Task Fr25_turning_run_as_arm_on_keeps_the_data_or_asks_before_it_goes()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", ArmList(translation: true))
+            .Answer("apps list --if-running --json", ArmList(translation: true))
             .Fail("apps run-as-arm com.example.game on --json",
                 "dsa: not changed (data-would-be-erased): com.example.game: Android cannot change how the app runs and keep its data")
             .Answer("apps run-as-arm com.example.game on --erase-data --json",
@@ -332,7 +332,7 @@ public class AppsViewModelTests
     public async Task Fr25_a_switch_that_keeps_the_data_asks_nothing()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", ArmList(translation: true))
+            .Answer("apps list --if-running --json", ArmList(translation: true))
             .Answer("apps run-as-arm com.example.game on --json",
                 "{\"package\":\"com.example.game\",\"status\":\"done\",\"on\":true,\"message\":\"\"}")
             .Fail("apps run-as-arm com.example.notes on --json",
@@ -350,10 +350,35 @@ public class AppsViewModelTests
     [Fact]
     public async Task Fr23_a_service_that_cannot_be_reached_is_said_so()
     {
-        var (vm, _) = Make(new FakeCli().Fail("apps list --json", "dsa: cannot reach the DSA service"));
+        var (vm, _) = Make(new FakeCli().Fail("apps list --if-running --json", "dsa: cannot reach the DSA service"));
         await vm.RefreshAsync();
         Assert.True(vm.HasError);
         Assert.StartsWith("Problem_ServiceUnreachable", vm.Error);
         Assert.Empty(vm.Rows);
+    }
+
+    [Fact]
+    public async Task Fr23_the_apps_page_does_not_start_android_when_stopped_and_refreshes_when_it_starts()
+    {
+        var cli = new FakeCli().Answer("apps list --if-running --json", "{\"running\":false,\"apps\":[]}");
+        var (vm, _) = Make(cli);
+        await vm.RefreshAsync();
+        Assert.False(vm.HasError, vm.Error);
+        Assert.True(vm.AndroidNotRunning);
+        Assert.False(vm.HasNoApps);
+        Assert.Empty(vm.Rows);
+        Assert.Equal("", vm.Count);
+        Assert.Equal(new[] { "apps list --if-running --json" }, cli.Calls);
+
+        Assert.False(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Stopped, null, null))));
+        Assert.False(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Starting, null, null))));
+        Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Active, null, null))));
+        Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Dozing, null, null))));
+
+        cli.Answer("apps list --if-running --json", List);
+        await vm.RefreshAsync();
+        Assert.False(vm.AndroidNotRunning);
+        Assert.Equal(2, vm.Rows.Count);
+        Assert.True(vm.ShouldRefreshFor(new StatusNews(StatusNewsKind.Status, new StatusInfo(SessionState.Stopped, null, null))));
     }
 }

@@ -27,6 +27,9 @@
                             IsOpen="{Binding HasError, Mode=OneWay}" Message="{Binding Error, Mode=OneWay}" />
                 <ui:InfoBar Title="{l:Text WidgetsDoneBar.Title}" Severity="Success" IsClosable="False"
                             IsOpen="{Binding HasMessage, Mode=OneWay}" Message="{Binding Message, Mode=OneWay}" />
+                <ui:InfoBar Title="{l:Text WidgetsNotRunningBar.Title}" Message="{l:Text WidgetsNotRunningBar.Message}"
+                            Severity="Informational" IsClosable="False"
+                            IsOpen="{Binding AndroidNotRunning, Mode=OneWay}" />
                 <!-- Opened by a widget's Create widget stack: the widget chosen joins its stack. -->
                 <ui:InfoBar Title="{l:Text WidgetsStackBar.Title}" Severity="Informational" IsClosable="False"
                             Message="{l:Text WidgetsStackBar.Message}"
