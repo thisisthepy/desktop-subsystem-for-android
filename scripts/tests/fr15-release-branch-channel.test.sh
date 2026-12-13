@@ -57,23 +57,46 @@ done
 [[ "$(bash "$decide" refs/heads/release)" == release ]] || fail "release is refused for the images"
 [[ "$(bash "$decide" refs/heads/preview)" == preview ]] || fail "preview is refused for the images"
 
-# Development builds come from preview only, and a release takes the prebuilt translator and
-# framework from runs on preview, where it is prepared.
-grep -Fq 'if [[ "$branch" != preview ]]; then' "$image" \
-    || fail "the image release makes a Development build from another branch than preview"
-for dev in "$root/.github/workflows/dev-build.yml" "$root/.github/workflows/dev-build-arm64.yml"; do
-    grep -Fq 'if [[ "$REF" != refs/heads/preview ]]; then' "$dev" \
-        || fail "$(basename "$dev") makes a Development build from another branch than preview"
+# fr15_development_builds_run_from_preview_and_develop
+# A Development build publishes nothing, so preview and develop both make one; main, release,
+# another branch, a tag or a pull request ref is refused with the reason.
+[[ "$(bash "$decide" --development refs/heads/preview)" == preview ]] \
+    || fail "a Development build of preview is refused"
+[[ "$(bash "$decide" --development refs/heads/develop)" == develop ]] \
+    || fail "a Development build of develop is refused"
+for ref in refs/heads/main refs/heads/release refs/heads/feat/x refs/tags/v0.1.10 refs/pull/12/merge; do
+    refused --development "$ref" || fail "a Development build of $ref was accepted"
+    [[ -n "$(reason --development "$ref")" ]] || fail "refusing a Development build of $ref gives no reason"
 done
-grep -Fq -- '--workflow translator.yml --branch preview' "$image" \
-    || fail "the image release takes the translator from another branch than preview"
-grep -Fq -- '--workflow framework.yml --branch preview' "$image" \
-    || fail "the image release takes the framework from another branch than preview"
-if grep -Fq -- '--branch develop' "$image"; then
-    fail "the image release still takes a prebuilt part from develop"
+[[ "$(reason --development refs/heads/main)" == *"branch main"* ]] \
+    || fail "refusing a Development build of main does not name it"
+# develop still publishes nothing.
+refused refs/heads/develop 1.2.1 prerelease || fail "develop published a pre-release"
+grep -Fq 'release-branch-channel.sh --development "$REF")"' "$image" \
+    || fail "the image release does not check a Development build's branch"
+for dev in "$root/.github/workflows/dev-build.yml" "$root/.github/workflows/dev-build-arm64.yml"; do
+    grep -Fq 'release-branch-channel.sh --development "$REF"' "$dev" \
+        || fail "$(basename "$dev") does not check its branch for a Development build"
+    if grep -Fq 'refs/heads/preview ]]' "$dev"; then
+        fail "$(basename "$dev") still makes Development builds from preview only"
+    fi
+done
+
+# A release takes the prebuilt translator, framework and DocumentsUI from runs on preview,
+# where it is prepared; a Development build from runs on the branch it builds.
+prebuilt="PREBUILT_BRANCH: \${{ inputs.dev_build && github.ref_name || 'preview' }}"
+grep -Fq "$prebuilt" "$image" || fail "the image release does not choose the prebuilt parts' branch"
+grep -Fq -- '--workflow translator.yml --branch "$PREBUILT_BRANCH"' "$image" \
+    || fail "the image release takes the translator from a fixed branch"
+grep -Fq -- '--workflow framework.yml --branch "$PREBUILT_BRANCH"' "$image" \
+    || fail "the image release takes the framework from a fixed branch"
+if grep -Eq -- '--branch (develop|preview)' "$image"; then
+    fail "the image release takes a prebuilt part from a fixed branch"
 fi
-grep -Fq 'FRAMEWORK_BRANCH: preview' "$image" \
-    || fail "the image release takes DocumentsUI from another branch than preview"
+grep -Fq "FRAMEWORK_BRANCH: \${{ inputs.dev_build && github.ref_name || 'preview' }}" "$image" \
+    || fail "the image release takes DocumentsUI from another branch than its own or preview"
+grep -Fq -- '--branch "${GITHUB_REF_NAME:-preview}"' "$root/.github/scripts/release/dev-build-plan.sh" \
+    || fail "a Development build compares with the last Development build of another branch"
 
 # The release sync turns preview, not develop, into the release branch and its pull request
 # into main.

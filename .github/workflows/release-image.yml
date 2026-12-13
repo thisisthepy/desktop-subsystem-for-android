@@ -13,8 +13,9 @@
 #
 # What a run may publish depends on the branch it runs on
 # (.github/scripts/release/release-branch-channel.sh), checked before anything is built:
-# release publishes reviewed releases, preview publishes pre-releases and Development builds
-# only, and main, develop, any other branch or a tag fails without publishing anything.
+# release publishes reviewed releases, preview publishes pre-releases only, and main, develop,
+# any other branch or a tag fails without publishing anything. A Development build, which
+# publishes nothing, is made from preview or develop.
 # Every release's tag names the commit
 # the run built (.github/scripts/release/check-release-tag.sh). A release also runs only in
 # the official repository (.github/scripts/release/official-repository.sh): in a fork the
@@ -57,13 +58,13 @@
 #
 # Each x86_64 image's release also carries the default ARM translation package
 # (arm-translation.zip, described in its image.json): the Digitalis package the newest
-# passing "Translator build" run on preview made from the pinned lock. Run that workflow
+# passing "Translator build" run on preview (a Development build: on its own branch) made from the pinned lock. Run that workflow
 # first when dsa/guest/arm-translation/digitalis-lock.json changes. arm64 images never
 # carry one, as ARM apps run on them without translation.
 #
 # Each image carries the patched SurfaceFlinger, libhwui and libEGL that recover from a GPU
 # device loss (described in its image.json under "framework"): the files the newest passing
-# "Framework build" run on preview made for that Android version and architecture from the
+# "Framework build" run on preview (a Development build: on its own branch) made for that Android version and architecture from the
 # pinned lock and patches. Run that workflow first when dsa/guest/framework changes. A
 # development build needs only the newest Android's files of its architecture, so it takes
 # them from the newest run whose job for those passed, without waiting for that run's other
@@ -219,20 +220,17 @@ jobs:
           REPLACE: ${{ inputs.replace_release }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          # A development build publishes nothing, and is made from preview only, where the
-          # next release is prepared. Its installer goes on the pre-release channel, as every
-          # build from preview does, and its version is <next pre-release>-dev.<run number>.
+          # A development build publishes nothing, so it is made from preview or develop.
+          # Its installer goes on the pre-release channel, and its version is
+          # <next pre-release>-dev.<run number>. The run number is the Development build
+          # workflow's, which both branches share, so their builds never collide.
           if [[ "$DEV_BUILD" == true ]]; then
-            branch="$(.github/scripts/release/release-branch-channel.sh "$REF")"
-            if [[ "$branch" != preview ]]; then
-              echo "::error::A Development build is made from preview only, not from $branch." >&2
-              exit 1
-            fi
+            branch="$(.github/scripts/release/release-branch-channel.sh --development "$REF")"
             if [[ -n "$VERSION" && ! "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+-dev\.[0-9]+$ ]]; then
               echo "::error::A Development build's installer is <major>.<minor>.<patch>-dev.<run number>, not $VERSION." >&2
               exit 1
             fi
-            echo "A Development build of preview${VERSION:+ with the installer $VERSION}; nothing is published"
+            echo "A Development build of $branch${VERSION:+ with the installer $VERSION}; nothing is published"
             echo "channel=prerelease" >> "$GITHUB_OUTPUT"
             echo "image_channel=development" >> "$GITHUB_OUTPUT"
             exit 0
@@ -776,7 +774,8 @@ jobs:
           if-no-files-found: error
 
   # What the images take from the newest passing runs of other workflows on preview, where
-  # the release is prepared (release is a copy of it): the
+  # the release is prepared (release is a copy of it), or for a Development build on the
+  # branch it builds (PREBUILT_BRANCH): the
   # default translator, the packages of the Translator build whose versions are the ones the
   # lock pins now, and the patched framework, the files of the Framework build whose versions
   # are the ones the lock and the patches name now, for every image. Two lookups of a few
@@ -792,6 +791,7 @@ jobs:
       actions: read
     env:
       GH_TOKEN: ${{ github.token }}
+      PREBUILT_BRANCH: ${{ inputs.dev_build && github.ref_name || 'preview' }}
     outputs:
       translator_run_id: ${{ steps.translator.outputs.run_id }}
       framework_run_id: ${{ steps.framework.outputs.run_id }}
@@ -810,7 +810,7 @@ jobs:
             wanted+=("arm-translation-$android-$(python3 dsa/guest/arm-translation/digitalis_lock.py version "$android")")
           done
           echo "looking for ${wanted[*]}"
-          for run in $(gh run list --repo "${{ github.repository }}" --workflow translator.yml --branch preview                          --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
+          for run in $(gh run list --repo "${{ github.repository }}" --workflow translator.yml --branch "$PREBUILT_BRANCH"                        --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
             names="$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts?per_page=100"                        --jq '[.artifacts[] | select(.expired | not) | .name]')"
             if jq -e --args '. as $have | $ARGS.positional | all(. as $w | $have | index($w))' "${wanted[@]}" <<<"$names" >/dev/null; then
               echo "run $run has them"
@@ -818,7 +818,7 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::No passing Translator build run on preview has ${wanted[*]}. Run the Translator build workflow on preview, or release with arm_translation off."
+          echo "::error::No passing Translator build run on $PREBUILT_BRANCH has ${wanted[*]}. Run the Translator build workflow on $PREBUILT_BRANCH, or release with arm_translation off."
           exit 1
 
       - name: Find the Framework build run with the pinned files
@@ -830,7 +830,7 @@ jobs:
         run: |
           if [[ "$DEV_BUILD" == true ]]; then
             # A development build makes only the newest Android's image of one architecture, so it takes the
-            # files of the newest Framework build run on preview whose job for those passed,
+            # files of the newest Framework build run on its branch whose job for those passed,
             # while that run's other jobs are still building or after they failed. The name
             # is that of framework.yml's framework job, the one that keeps the artifact once
             # services.jar has joined the native files.
@@ -844,7 +844,7 @@ jobs:
             services_job="Build services.jar (ubuntu-24.04, $android)"
             echo "looking for $name from a passing \"$job\", with services.jar if a run has it"
             fallback=""
-            for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch preview \
+            for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch "$PREBUILT_BRANCH" \
                            --limit 30 --json databaseId --jq '.[].databaseId'); do
               conclusion="$(gh api "repos/${{ github.repository }}/actions/runs/$run/jobs?per_page=100" \
                               --jq ".jobs[] | select(.name == \"$job\") | .conclusion")"
@@ -869,7 +869,7 @@ jobs:
               echo "run_id=$fallback" >> "$GITHUB_OUTPUT"
               exit 0
             fi
-            echo "::error::No Framework build run on preview has a passing \"$job\" with $name. Run the Framework build workflow on preview; with android set to $android and arch to $DEV_ARCH is enough."
+            echo "::error::No Framework build run on $PREBUILT_BRANCH has a passing \"$job\" with $name. Run the Framework build workflow on $PREBUILT_BRANCH; with android set to $android and arch to $DEV_ARCH is enough."
             exit 1
           fi
           wanted=()
@@ -880,7 +880,7 @@ jobs:
             done
           done
           echo "looking for ${wanted[*]}"
-          for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch preview \
+          for run in $(gh run list --repo "${{ github.repository }}" --workflow framework.yml --branch "$PREBUILT_BRANCH" \
                          --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
             names="$(gh api "repos/${{ github.repository }}/actions/runs/$run/artifacts?per_page=100" \
                        --jq '[.artifacts[] | select(.expired | not) | .name]')"
@@ -890,7 +890,7 @@ jobs:
               exit 0
             fi
           done
-          echo "::error::No passing Framework build run on preview has ${wanted[*]}. Run the Framework build workflow on preview, or release with framework off."
+          echo "::error::No passing Framework build run on $PREBUILT_BRANCH has ${wanted[*]}. Run the Framework build workflow on $PREBUILT_BRANCH, or release with framework off."
           exit 1
 
       # The Framework and Translator builds run only by hand, so one can be forgotten after
@@ -1065,7 +1065,7 @@ jobs:
       - name: Download the patched DocumentsUI
         env:
           GH_TOKEN: ${{ github.token }}
-          FRAMEWORK_BRANCH: preview
+          FRAMEWORK_BRANCH: ${{ inputs.dev_build && github.ref_name || 'preview' }}
         run: |
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps system-screens

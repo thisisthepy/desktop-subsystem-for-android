@@ -54,12 +54,16 @@ function New-Run([string]$repo, [string]$head = $repo, [string]$path = '.github/
     }
 }
 
-Check 'a_forks_own_development_build_of_develop_is_accepted' (Test-DevBuildRun (New-Run $fork) $fork) $null
+Check 'fr15_a_forks_own_development_build_of_preview_is_accepted' (Test-DevBuildRun (New-Run $fork) $fork) $null
+Check 'fr15_a_development_build_of_develop_is_accepted' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'develop') $fork) $null
+Check 'fr15_the_branch_parameter_accepts_its_own_branch' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'develop') $fork 'develop') $null
+Check 'fr15_the_branch_parameter_refuses_the_other_branch' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'develop') $fork 'preview') 'run 42 was made from develop, not preview'
 Check 'the_official_development_build_is_accepted' (Test-DevBuildRun (New-Run $official) $official) $null
 Check 'a_run_of_another_repository_is_refused' (Test-DevBuildRun (New-Run $official) $fork) "run 42 is in $official, not $fork"
 Check 'a_run_that_built_another_repositorys_code_is_refused' (Test-DevBuildRun (New-Run $fork 'other/fork') $fork) "run 42 built other/fork, not $fork"
 Check 'a_run_of_another_workflow_is_refused' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/test.yml') $fork) 'run 42 is not a Development build (it is .github/workflows/test.yml)'
-Check 'a_run_of_another_branch_is_refused' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'feat/x') $fork) 'run 42 was made from feat/x, not preview'
+Check 'fr15_a_run_of_another_branch_is_refused' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'feat/x') $fork) 'run 42 was made from feat/x, not preview or develop'
+Check 'fr15_a_run_of_main_is_refused' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'main') $fork) 'run 42 was made from main, not preview or develop'
 Check 'a_failed_run_is_refused' (Test-DevBuildRun (New-Run $fork $fork '.github/workflows/dev-build.yml' 'preview' 'failure') $fork) 'run 42 did not pass (it is completed, failure)'
 
 # The script checks the service's verdict and installs only what it checked; those checks stay.
