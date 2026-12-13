@@ -24,6 +24,7 @@ namespace Dsa.Setup
         private const int WmSettingChange = 0x001A;
         private const string InstallFolder = "InstallFolder";
         private const string DataFolder = "DataFolder";
+        private const string UserDataFolderVariable = "UserDataFolder";
 
         private readonly SetupApplication app;
         private bool dark;
@@ -398,12 +399,15 @@ namespace Dsa.Setup
             this.OptionsHeader.Text = Text.OptionsHeader;
             this.OptionsProgramLabel.Text = Text.OptionsProgramLabel;
             this.OptionsDataLabel.Text = Text.OptionsDataLabel;
+            this.OptionsUserLabel.Text = Text.OptionsUserLabel;
+            AutomationProperties.SetName(this.UserFolderBox, Text.OptionsUserLabel);
             AutomationProperties.SetName(this.ProgramFolderBox, Text.OptionsProgramLabel);
             AutomationProperties.SetName(this.DataFolderBox, Text.OptionsDataLabel);
             this.HelpHeader.Text = Text.HelpHeader;
             this.ChangeButton.Content = Text.ChangeButton;
             this.BrowseProgram.Content = Text.BrowseButton;
             this.BrowseData.Content = Text.BrowseButton;
+            this.BrowseUser.Content = Text.BrowseButton;
             this.CancelButton.Content = Text.CancelButton;
             this.CloseButton.Content = Text.CloseButton;
             this.UninstallButton.Content = Text.UninstallButton;
@@ -422,6 +426,7 @@ namespace Dsa.Setup
             AutomationProperties.SetHelpText(this.ChangeButton, Text.LocationHeader);
             AutomationProperties.SetHelpText(this.BrowseProgram, Text.BrowseProgramTitle);
             AutomationProperties.SetHelpText(this.BrowseData, Text.BrowseDataTitle);
+            AutomationProperties.SetHelpText(this.BrowseUser, Text.BrowseUserTitle);
             // The progress bar's name until a task names it for what it measures.
             AutomationProperties.SetName(this.Progress, Text.ProgressInstall);
         }
@@ -651,6 +656,7 @@ namespace Dsa.Setup
             this.Pressed(sender);
             this.ProgramFolderBox.Text = this.app.GetFolder(InstallFolder);
             this.DataFolderBox.Text = this.app.GetFolder(DataFolder);
+            this.UserFolderBox.Text = this.ShownUserFolder();
             // Showing the screen puts the focus in its first field.
             this.Show(Screen.Options);
             this.ProgramFolderBox.SelectAll();
@@ -666,6 +672,25 @@ namespace Dsa.Setup
         {
             this.Pressed(sender);
             this.Browse(this.DataFolderBox, Text.BrowseDataTitle);
+        }
+
+        private void OnBrowseUser(object sender, RoutedEventArgs e)
+        {
+            this.Pressed(sender);
+            this.Browse(this.UserFolderBox, Text.BrowseUserTitle);
+        }
+
+        /// <summary>The folder for each user's data as chosen now, as an earlier installation
+        /// recorded it, or the default.</summary>
+        private string ShownUserFolder()
+        {
+            var chosen = this.app.GetFolder(UserDataFolderVariable);
+            if (!string.IsNullOrWhiteSpace(chosen))
+            {
+                return chosen;
+            }
+
+            return UserDataFolder.Installed() ?? UserDataFolder.Default;
         }
 
         private void Browse(TextBox box, string title)
@@ -689,6 +714,14 @@ namespace Dsa.Setup
             this.Pressed(sender);
             var program = Clean(this.ProgramFolderBox.Text);
             var data = Clean(this.DataFolderBox.Text);
+            var user = UserDataFolder.Normalize(this.UserFolderBox.Text);
+            if (user == null)
+            {
+                MessageBox.Show(this, Text.OptionsInvalid, Text.Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                this.UserFolderBox.Focus();
+                return;
+            }
+
             if (program == null || data == null)
             {
                 MessageBox.Show(this, Text.OptionsInvalid, Text.Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -698,6 +731,7 @@ namespace Dsa.Setup
 
             this.app.SetFolder(InstallFolder, program);
             this.app.SetFolder(DataFolder, data);
+            this.app.SetFolder(UserDataFolderVariable, user);
             this.ShowInstall();
         }
 

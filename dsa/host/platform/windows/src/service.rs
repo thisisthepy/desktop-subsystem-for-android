@@ -109,7 +109,9 @@ fn trim_while_stopped(session: std::sync::Weak<Session>) {
 /// cannot see them itself. Without a record the display is the smallest square, so a window
 /// can still be taller than the image's default display, at the density of a 100% monitor.
 fn follow_monitors(vm: &mut AndroidVmConfig, sid: &str) {
-    let dir = local_app_data(sid).ok();
+    let dir = crate::paths::user_root_of(sid)
+        .ok()
+        .map(|root| root.dir().to_path_buf());
     let display = dir.as_deref().and_then(recorded_display);
     let size = display.unwrap_or_else(|| display_or_smallest(None));
     vm.kernel_cmdline = with_display_size(&vm.kernel_cmdline, size);
@@ -145,9 +147,7 @@ pub fn host_logs_of(config: &HostConfig, sid: &str) -> Vec<HostFile> {
             });
         }
     }
-    let user_root = local_app_data(sid)
-        .ok()
-        .map(|dir| crate::paths::UserRoot::in_local_app_data(&dir));
+    let user_root = crate::paths::user_root_of(sid).ok();
     // A log in the user's own folder is checked as the user (and never through a link or a
     // hard link), so the service does not open what the user pointed a link at.
     let plain_in_user_root = |path: &Path| -> bool {
@@ -240,11 +240,8 @@ fn serve_host_services(
     use dsa_host_core::host_keys::{HostKeyStore, NoKeyStore};
     use dsa_host_core::passkeys::PasskeyService;
 
-    let keys: Arc<dyn HostKeyStore> = match local_app_data(sid) {
-        Ok(local) => Arc::new(crate::credential_store::for_user(
-            sid,
-            &crate::paths::UserRoot::in_local_app_data(&local).keys(),
-        )),
+    let keys: Arc<dyn HostKeyStore> = match crate::paths::user_root_of(sid) {
+        Ok(root) => Arc::new(crate::credential_store::for_user(sid, &root.keys())),
         Err(why) => {
             eprintln!(
                 "{sid}: keys: the user's DSA folder cannot be found, so no key is kept: {why}"
@@ -344,6 +341,10 @@ pub fn create_user_android(
                 .map(std::path::Path::to_path_buf)
         })
         .flatten();
+    if user.disk_in_profile {
+        let location = crate::paths::UserDataLocation::recorded()?;
+        crate::user_data_folder::prepare(&location, sid)?;
+    }
     prepare_user_disk_folder(&user.config.data_disk, !user.disk_in_profile)?;
     if let Some(root) = &user_root {
         {
@@ -716,7 +717,8 @@ pub fn create_user_android(
             dsa_host_core::guest_refresh::follow_monitors(
                 watched,
                 || {
-                    local_app_data(&owner)
+                    crate::paths::user_root_of(&owner)
+                        .map(|root| root.dir().to_path_buf())
                         .ok()
                         .and_then(|dir| crate::monitors::recorded_refresh(&dir))
                 },
@@ -730,7 +732,8 @@ pub fn create_user_android(
     // recorded, and the guest's display grows when they need more of it.
     let owner = sid.to_string();
     session.set_monitor_source(Arc::new(move || {
-        local_app_data(&owner)
+        crate::paths::user_root_of(&owner)
+            .map(|root| root.dir().to_path_buf())
             .ok()
             .and_then(|dir| crate::monitors::recorded_monitors(&dir))
     }));
@@ -881,12 +884,39 @@ fn move_user_disks(config: &HostConfig, build: &str) {
     }
 }
 
+/// Moves every user's DSA folder to the location the installer recorded, when it differs from
+/// the one last applied. It runs as the service starts, before any user's Android does: an
+/// installation that changes the location stops the service, and so Android, first. While
+/// it moves, the service tells the service manager its start goes on after every file and every
+/// 64 MiB copied, so a move across drives never runs past the start's wait hint.
+fn move_user_data_folders(config: &HostConfig, build: &str) {
+    let current = match crate::paths::UserDataLocation::recorded() {
+        Ok(location) => location,
+        Err(why) => {
+            eprintln!("{build}: the users' DSA folders stay where they are: {why}");
+            return;
+        }
+    };
+    let users: Vec<String> = crate::profile::profiles()
+        .into_iter()
+        .map(|(sid, _)| sid)
+        .filter(|sid| crate::vm::is_sid(sid))
+        .collect();
+    for note in crate::user_data_folder::apply_change(
+        &config.machine_root(),
+        &current,
+        &users,
+        &crate::paths::user_folder_of,
+    ) {
+        eprintln!("{build}: {note}");
+    }
+}
+
 /// Moves one user's add-on and pstore disks out of their folder, as [`move_user_disks`] does.
 fn move_disks_of(machine: &crate::paths::MachineRoot, sid: &str, build: &str) {
-    let Ok(local) = local_app_data(sid) else {
+    let Ok(root) = crate::paths::user_root_of(sid) else {
         return;
     };
-    let root = crate::paths::UserRoot::in_local_app_data(&local);
     for note in crate::machine_user_folder::migrate_disks(machine, &root, sid) {
         eprintln!("{build}: {sid}: {note}");
     }
@@ -1113,6 +1143,7 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
     for note in &config.package_notes {
         eprintln!("{build}: {note}");
     }
+    move_user_data_folders(&config, build);
     prepare_machine_tmp(&config, build);
     let store = service_settings_store(&config, build);
     // Group Policy wins over what users choose, and is followed without a restart.

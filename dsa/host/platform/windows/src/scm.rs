@@ -290,6 +290,27 @@ pub fn ring_when_listening(bell: &dsa_host_core::queue::Bell) {
     LISTENING.get_or_init(Default::default).add(bell.clone());
 }
 
+/// The checkpoint of the start the service reports while work before its local API (moving the
+/// users' folders) goes on, and whether it already reported running.
+static START_CHECKPOINT: AtomicU32 = AtomicU32::new(0);
+static REPORTED_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Tells the SCM the start goes on, with the next checkpoint: called each time the work before
+/// the local API makes progress (a file or a part of one moved), so a long move never looks
+/// hung, however long it takes. Does nothing outside the service or once it runs.
+pub fn report_start_progress() {
+    let Some(shared) = STATE.get() else { return };
+    let _order = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
+    if REPORTED_RUNNING.load(Ordering::Relaxed)
+        || shared.stopped.load(Ordering::Relaxed)
+        || shared.stop.is_stopped()
+    {
+        return;
+    }
+    let checkpoint = START_CHECKPOINT.fetch_add(1, Ordering::Relaxed) + 1;
+    report_with_checkpoint(SERVICE_START_PENDING, 0, 30_000, checkpoint);
+}
+
 /// Tells the SCM the service runs: called by the body once its local API listens, so that
 /// running means a client can connect ([`ServiceStartWatch`]). Does nothing in a process the
 /// SCM did not start, or once the service has reported itself stopped.
@@ -302,6 +323,7 @@ pub fn report_listening() {
     if shared.stopped.load(Ordering::Relaxed) || shared.stop.is_stopped() {
         return;
     }
+    REPORTED_RUNNING.store(true, Ordering::Relaxed);
     report(SERVICE_RUNNING, 0, 0);
 }
 

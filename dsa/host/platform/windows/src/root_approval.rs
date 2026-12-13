@@ -828,8 +828,7 @@ mod os {
             }
             let (package, app) = prompt_program(request);
             let package = &package;
-            let apps_dir = crate::host_config::local_app_data(&self.sid)
-                .map(|dir| crate::paths::UserRoot::in_local_app_data(&dir).apps());
+            let apps_dir = crate::paths::user_root_of(&self.sid).map(|root| root.apps());
             let apps_dir = match apps_dir {
                 Ok(dir) => dir,
                 Err(why) => {

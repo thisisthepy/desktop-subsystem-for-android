@@ -60,6 +60,12 @@ pub fn app_folders_of_every_user() -> Vec<PathBuf> {
         if local != default_local {
             folders.push(UserRoot::in_local_app_data(&default_local).apps());
         }
+        // The folder at the location the installer recorded, when it is another.
+        if let Ok(root) = crate::paths::user_root_of(&sid) {
+            if !folders.contains(&root.apps()) {
+                folders.push(root.apps());
+            }
+        }
     }
     folders
 }

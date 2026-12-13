@@ -114,6 +114,24 @@ namespace Dsa.Setup
                 this.Log("could not apply the command line variables: " + e.Message);
             }
 
+            // UserDataFolder=... from the command line follows the same rules as the Options
+            // screen: a folder in this user's own profile becomes the variable form, so other
+            // users never share it.
+            var userFolder = this.ReadVariable("UserDataFolder");
+            if (!string.IsNullOrWhiteSpace(userFolder))
+            {
+                var normalized = UserDataFolder.Normalize(userFolder);
+                if (normalized == null)
+                {
+                    this.Log("UserDataFolder is not a full path or a user's folder, so it is ignored: " + userFolder);
+                    this.engine.SetVariableString("UserDataFolder", string.Empty, false);
+                }
+                else
+                {
+                    this.engine.SetVariableString("UserDataFolder", normalized, false);
+                }
+            }
+
             this.Version = this.engine.GetVariableVersion("WixBundleVersion");
             this.AndroidMajor = this.ReadVariable("AndroidMajor");
             this.PackageArchitecture = this.ReadVariable("PackageArchitecture");

@@ -440,6 +440,12 @@ mod windows_host {
             if local != default_local {
                 roots.push(UserRoot::in_profile(&profile));
             }
+            // The folder at the location the installer recorded, when it is another.
+            if let Ok(root) = dsa_host_windows::paths::user_root_of(&sid) {
+                if !roots.contains(&root) {
+                    roots.push(root);
+                }
+            }
             for root in &roots {
                 for why in remove_user_files(root, &programs) {
                     eprintln!("{sid}: {why}");

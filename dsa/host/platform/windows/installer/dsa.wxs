@@ -23,6 +23,8 @@
   on the command line or from setup.exe's Options. The configuration names them as
   {program} and {data}, which the service fills in. The package records both, and a later
   version installed over it (as the service does when it updates DSA) keeps them.
+  USERDATAFOLDER chooses where each user's folder is (%LOCALAPPDATA%\DSA by default); it is
+  recorded as UserDataFolder and kept the same way, but a new value replaces it.
 
   Build variables (-d): Version, ProductName (with " (test package)" after it for a
   package that only tests the installer), SourceDir (the built binaries and
@@ -87,6 +89,18 @@
         <Property Id="DATAFOLDER">
             <RegistrySearch Id="InstalledDataFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="DataFolder" Type="raw" Bitness="always64" />
         </Property>
+        <!-- Where each user's DSA folder is: a folder below %LOCALAPPDATA%, %APPDATA% or
+             %USERPROFILE%, kept with the variable so each user gets their own, or any other
+             folder, which then holds users\<SID> for each user. Unlike the two folders above,
+             a value given on the command line wins over the recorded one, so it can be changed
+             later; the service then moves each user's folder there as it starts. Without
+             either, it is %LOCALAPPDATA%\DSA (the service reads an empty value so). -->
+        <Property Id="USERDATAFOLDER" Secure="yes" />
+        <Property Id="INSTALLEDUSERDATAFOLDER">
+            <RegistrySearch Id="InstalledUserDataFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="UserDataFolder" Type="raw" Bitness="always64" />
+        </Property>
+        <SetProperty Id="USERDATAFOLDER" Value="[INSTALLEDUSERDATAFOLDER]" After="AppSearch" Sequence="both"
+                     Condition="NOT USERDATAFOLDER AND INSTALLEDUSERDATAFOLDER" />
 
         <?if $(Arch) = arm64 ?>
         <!-- The machine's own processor, read from the registry rather than from the
@@ -499,6 +513,7 @@
             <Component Id="InstalledFolders" Guid="5e6764b9-ac6a-419f-ad0e-f69724d05a5a">
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="InstallFolder" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="DataFolder" Type="string" Value="[DATAFOLDER]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="UserDataFolder" Type="string" Value="[USERDATAFOLDER]" />
             </Component>
             <!-- Folders alone cannot have a generated GUID, so these two have fixed ones. -->
             <Component Id="LogFolder" Directory="LOGFOLDER" Guid="3881831f-c7d6-4709-9747-1f68e230d7e4">

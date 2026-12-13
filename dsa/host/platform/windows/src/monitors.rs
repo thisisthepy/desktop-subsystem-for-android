@@ -37,12 +37,12 @@ use dsa_host_core::guest_refresh;
 /// More than any real record.
 const MAX_RECORD_BYTES: u64 = 4096;
 
-/// Opens the plain record file `path` below `local_app_data`, refusing links and hard links
+/// Opens the plain record file `path` in the user's DSA folder `local_app_data`, refusing links and hard links
 /// in the user's folder.
 fn open_record(local_app_data: &Path, path: &Path) -> Option<std::fs::File> {
     #[cfg(windows)]
     {
-        let root = crate::paths::UserRoot::in_local_app_data(local_app_data);
+        let root = crate::paths::UserRoot::from_dir(local_app_data);
         if std::fs::symlink_metadata(root.dir()).is_ok() {
             crate::safe_fs::guard_files(root.dir(), &[path]).ok()?;
         }
@@ -52,18 +52,18 @@ fn open_record(local_app_data: &Path, path: &Path) -> Option<std::fs::File> {
     std::fs::File::open(path).ok()
 }
 
-/// Where the monitors are recorded, below a user's local application data.
+/// Where the monitors are recorded, in a user's DSA folder.
 pub fn record_path(local_app_data: &Path) -> PathBuf {
-    crate::paths::UserRoot::in_local_app_data(local_app_data).monitors()
+    crate::paths::UserRoot::from_dir(local_app_data).monitors()
 }
 
-/// The guest display for the monitors recorded below `local_app_data`, when there is a record
+/// The guest display for the monitors recorded in the user's DSA folder `local_app_data`, when there is a record
 /// with a usable monitor in it.
 pub fn recorded_display(local_app_data: &Path) -> Option<(u32, u32)> {
     display_for(&recorded_monitors(local_app_data)?)
 }
 
-/// The monitors recorded below `local_app_data`, when there is a record. The service reads
+/// The monitors recorded in the user's DSA folder `local_app_data`, when there is a record. The service reads
 /// them when it starts the VM and each time a task's window opens, when the guest's display
 /// grows if they need more of it.
 pub fn recorded_monitors(local_app_data: &Path) -> Option<Vec<Monitor>> {
@@ -85,10 +85,10 @@ pub fn write_record(local_app_data: &Path, monitors: &[Monitor]) -> std::io::Res
 /// Where the fastest monitor's refresh rate is recorded, below a user's local application
 /// data.
 pub fn refresh_record_path(local_app_data: &Path) -> PathBuf {
-    crate::paths::UserRoot::in_local_app_data(local_app_data).monitor_refresh()
+    crate::paths::UserRoot::from_dir(local_app_data).monitor_refresh()
 }
 
-/// The refresh rate of the fastest monitor recorded below `local_app_data`, in hertz, when
+/// The refresh rate of the fastest monitor recorded in the user's DSA folder `local_app_data`, in hertz, when
 /// there is a record with a rate in it.
 pub fn recorded_refresh(local_app_data: &Path) -> Option<u32> {
     let file = open_record(local_app_data, &refresh_record_path(local_app_data))?;
@@ -108,12 +108,12 @@ pub fn write_refresh_record(local_app_data: &Path, hz: u32) -> std::io::Result<(
     std::fs::rename(&partial, &path)
 }
 
-/// Where the main monitor's DPI is recorded, below a user's local application data.
+/// Where the main monitor's DPI is recorded, in a user's DSA folder.
 pub fn density_record_path(local_app_data: &Path) -> PathBuf {
-    crate::paths::UserRoot::in_local_app_data(local_app_data).monitor_density()
+    crate::paths::UserRoot::from_dir(local_app_data).monitor_density()
 }
 
-/// The density Android starts at for the main monitor recorded below `local_app_data`: that
+/// The density Android starts at for the main monitor recorded in the user's DSA folder `local_app_data`: that
 /// monitor's, or a 100% monitor's when there is no record.
 pub fn recorded_density(local_app_data: &Path) -> u32 {
     let dpi = open_record(local_app_data, &density_record_path(local_app_data)).and_then(|file| {
@@ -289,7 +289,7 @@ mod session {
     }
 
     fn local_app_data() -> Option<PathBuf> {
-        crate::paths::UserRoot::current().and_then(|root| root.dir().parent().map(PathBuf::from))
+        crate::paths::UserRoot::current().map(|root| root.dir().to_path_buf())
     }
 
     /// Records this session's monitors for the service.
@@ -303,7 +303,7 @@ mod session {
         if monitors.is_empty() {
             return Ok(());
         }
-        let dir = local_app_data().ok_or("this user's local application data folder is unknown")?;
+        let dir = local_app_data().ok_or("this user's DSA folder is unknown")?;
         write_record(&dir, monitors).map_err(|e| format!("recording the monitors: {e}"))?;
         write_density_record(&dir, dpi)
             .map_err(|e| format!("recording the main monitor's scale: {e}"))?;

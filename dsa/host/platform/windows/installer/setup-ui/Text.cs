@@ -261,20 +261,20 @@ namespace Dsa.Setup
             "Folder untuk image, pengaturan, dan log Android",
             "Android görüntüleri, ayarları ve günlükleri için klasör");
         public static string OptionsDataNote => Pick(
-            "Each user's Android data is kept in their own profile, under AppData\\Local\\DSA.",
-            "사용자마다 Android 데이터는 각자의 프로필 아래 AppData\\Local\\DSA에 보관됩니다.",
-            "各ユーザーの Android データは、そのユーザーのプロファイルの AppData\\Local\\DSA に保存されます。",
-            "每个用户的 Android 数据保存在其个人配置文件的 AppData\\Local\\DSA 下。",
-            "每位使用者的 Android 資料保存在其設定檔的 AppData\\Local\\DSA 下。",
-            "Los datos de Android de cada usuario se guardan en su propio perfil, en AppData\\Local\\DSA.",
-            "Les données Android de chaque utilisateur sont conservées dans son propre profil, sous AppData\\Local\\DSA.",
-            "Die Android-Daten jedes Benutzers liegen in seinem eigenen Profil unter AppData\\Local\\DSA.",
-            "Os dados do Android de cada usuário ficam no próprio perfil, em AppData\\Local\\DSA.",
-            "Данные Android каждого пользователя хранятся в его собственном профиле, в папке AppData\\Local\\DSA.",
-            "I dati di Android di ogni utente sono conservati nel suo profilo, in AppData\\Local\\DSA.",
-            "Dữ liệu Android của từng người dùng được lưu trong hồ sơ riêng của họ, tại AppData\\Local\\DSA.",
-            "Data Android setiap pengguna disimpan di profilnya sendiri, di AppData\\Local\\DSA.",
-            "Her kullanıcının Android verileri kendi profilinde, AppData\\Local\\DSA altında tutulur.");
+            "A folder in your own profile becomes each user's own. Any other folder gets one private folder per user. Changing it later moves everyone's data there.",
+            "내 프로필 안의 폴더는 사용자마다 각자의 폴더가 됩니다. 다른 폴더에는 사용자마다 그 사용자만 여는 폴더가 생깁니다. 나중에 바꾸면 모두의 데이터가 그곳으로 옮겨집니다.",
+            "自分のプロファイル内のフォルダーは、ユーザーごとにそれぞれのフォルダーになります。ほかのフォルダーには、ユーザーごとに本人だけが開けるフォルダーが作られます。あとで変更すると、全員のデータがそこへ移動します。",
+            "你个人配置文件中的文件夹会成为每个用户各自的文件夹。其他文件夹中会为每个用户创建仅本人可访问的文件夹。以后更改时，所有人的数据都会移到那里。",
+            "你設定檔中的資料夾會成為每位使用者各自的資料夾。其他資料夾中會為每位使用者建立僅本人可存取的資料夾。之後變更時，所有人的資料都會移到那裡。",
+            "Una carpeta de su propio perfil pasa a ser la de cada usuario. En cualquier otra carpeta, cada usuario tiene una carpeta privada. Si la cambia más adelante, los datos de todos se mueven allí.",
+            "Un dossier de votre profil devient celui de chaque utilisateur. Tout autre dossier reçoit un dossier privé par utilisateur. Le changer plus tard y déplace les données de tous.",
+            "Ein Ordner in Ihrem eigenen Profil wird für jeden Benutzer zu dessen eigenem. Jeder andere Ordner erhält einen privaten Ordner pro Benutzer. Eine spätere Änderung verschiebt die Daten aller dorthin.",
+            "Uma pasta no seu próprio perfil passa a ser a de cada usuário. Qualquer outra pasta recebe uma pasta privada por usuário. Alterá-la depois move os dados de todos para lá.",
+            "Папка в вашем профиле становится собственной папкой каждого пользователя. В любой другой папке у каждого пользователя будет своя закрытая папка. При последующем изменении данные всех перемещаются туда.",
+            "Una cartella nel tuo profilo diventa quella di ogni utente. Qualsiasi altra cartella riceve una cartella privata per utente. Se la cambi in seguito, i dati di tutti vengono spostati lì.",
+            "Thư mục trong hồ sơ của bạn sẽ trở thành thư mục riêng của từng người dùng. Thư mục khác sẽ có một thư mục riêng cho mỗi người dùng. Đổi sau này sẽ chuyển dữ liệu của mọi người sang đó.",
+            "Folder di profil Anda sendiri menjadi folder milik setiap pengguna. Folder lain mendapat satu folder pribadi per pengguna. Mengubahnya nanti memindahkan data semua orang ke sana.",
+            "Kendi profilinizdeki bir klasör her kullanıcının kendi klasörü olur. Başka bir klasörde her kullanıcı için özel bir klasör oluşturulur. Daha sonra değiştirmek herkesin verilerini oraya taşır.");
         public static string OptionsInvalid => Pick(
             "Choose a full path, such as C:\\Program Files\\DSA.",
             "C:\\Program Files\\DSA처럼 전체 경로를 고르세요.",
@@ -943,7 +943,67 @@ namespace Dsa.Setup
         // The switches start each entry at the left, and what one does follows indented by four
         // spaces, on as many lines in every language as in English. The help is set in a
         // fixed-width font, so the columns line up.
-        public static string HelpText => Pick(
+        public static string HelpText => HelpTextFolders + "\n" + HelpUserFolder;
+        private static string HelpUserFolder => Pick(
+            "UserDataFolder=<folder>\n" +
+            "    sets where each user's Android data is kept.",
+            "UserDataFolder=<폴더>\n" +
+            "    사용자마다 Android 데이터를 둘 곳을 정합니다.",
+            "UserDataFolder=<フォルダー>\n" +
+            "    各ユーザーの Android データを置く場所を設定します。",
+            "UserDataFolder=<文件夹>\n" +
+            "    设置每个用户的 Android 数据的存放位置。",
+            "UserDataFolder=<資料夾>\n" +
+            "    設定每位使用者的 Android 資料存放位置。",
+            "UserDataFolder=<carpeta>\n" +
+            "    establece dónde se guardan los datos de Android de cada usuario.",
+            "UserDataFolder=<dossier>\n" +
+            "    définit où sont conservées les données Android de chaque utilisateur.",
+            "UserDataFolder=<Ordner>\n" +
+            "    legt fest, wo die Android-Daten jedes Benutzers liegen.",
+            "UserDataFolder=<pasta>\n" +
+            "    define onde ficam os dados do Android de cada usuário.",
+            "UserDataFolder=<папка>\n" +
+            "    задает, где хранятся данные Android каждого пользователя.",
+            "UserDataFolder=<cartella>\n" +
+            "    imposta dove sono conservati i dati di Android di ogni utente.",
+            "UserDataFolder=<thư mục>\n" +
+            "    đặt nơi lưu dữ liệu Android của từng người dùng.",
+            "UserDataFolder=<folder>\n" +
+            "    menetapkan tempat data Android setiap pengguna disimpan.",
+            "UserDataFolder=<klasör>\n" +
+            "    her kullanıcının Android verilerinin tutulacağı yeri belirler.");
+        public static string OptionsUserLabel => Pick(
+            "Folder for each user's Android data",
+            "사용자마다 Android 데이터를 둘 폴더",
+            "各ユーザーの Android データを置くフォルダー",
+            "存放每个用户 Android 数据的文件夹",
+            "存放每位使用者 Android 資料的資料夾",
+            "Carpeta para los datos de Android de cada usuario",
+            "Dossier des données Android de chaque utilisateur",
+            "Ordner für die Android-Daten jedes Benutzers",
+            "Pasta para os dados do Android de cada usuário",
+            "Папка для данных Android каждого пользователя",
+            "Cartella per i dati di Android di ogni utente",
+            "Thư mục chứa dữ liệu Android của từng người dùng",
+            "Folder untuk data Android setiap pengguna",
+            "Her kullanıcının Android verileri için klasör");
+        public static string BrowseUserTitle => Pick(
+            "Choose the folder for each user's Android data",
+            "사용자마다 Android 데이터를 둘 폴더 선택",
+            "各ユーザーの Android データを置くフォルダーの選択",
+            "选择存放每个用户 Android 数据的文件夹",
+            "選擇存放每位使用者 Android 資料的資料夾",
+            "Elija la carpeta para los datos de Android de cada usuario",
+            "Choisissez le dossier des données Android de chaque utilisateur",
+            "Ordner für die Android-Daten jedes Benutzers auswählen",
+            "Escolha a pasta para os dados do Android de cada usuário",
+            "Выберите папку для данных Android каждого пользователя",
+            "Scegli la cartella per i dati di Android di ogni utente",
+            "Chọn thư mục chứa dữ liệu Android của từng người dùng",
+            "Pilih folder untuk data Android setiap pengguna",
+            "Her kullanıcının Android verileri için klasörü seçin");
+        private static string HelpTextFolders => Pick(
             "/install | /repair | /uninstall | /layout [folder]\n" +
             "    installs, repairs, uninstalls or copies the setup\n" +
             "    files to a folder.\n" +

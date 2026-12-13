@@ -89,6 +89,37 @@ pub fn local_app_data(sid: &str) -> Result<PathBuf, String> {
     Ok(resolve(&profile, moved.as_deref()))
 }
 
+/// The roaming application data folder of the user with SID `sid`: the place their own
+/// "AppData" setting names (read from their registry hive, loaded while they are signed in),
+/// or the profile's `AppData\Roaming`.
+pub fn roaming_app_data(sid: &str) -> Result<PathBuf, String> {
+    let profile = profile_folder(sid)?;
+    let moved = read_string(
+        HKEY_USERS,
+        &format!(r"{sid}\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"),
+        "AppData",
+        false,
+    )
+    .unwrap_or(None);
+    let profile = profile.to_string_lossy().into_owned();
+    if let Some(moved) = moved {
+        let marker = "%USERPROFILE%";
+        let expanded = match moved.get(..marker.len()) {
+            Some(head) if head.eq_ignore_ascii_case(marker) => {
+                format!("{profile}{}", &moved[marker.len()..])
+            }
+            _ => moved.clone(),
+        };
+        if !expanded.contains('%') && !expanded.is_empty() {
+            return Ok(PathBuf::from(expanded));
+        }
+    }
+    Ok(PathBuf::from(format!(
+        "{}\\AppData\\Roaming",
+        profile.trim_end_matches('\\')
+    )))
+}
+
 /// The profile folder (home folder, `C:\Users\<name>`) of the user with SID `sid`.
 pub fn profile_folder(sid: &str) -> Result<PathBuf, String> {
     read_string(

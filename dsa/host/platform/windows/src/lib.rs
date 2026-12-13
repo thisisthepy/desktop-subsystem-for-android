@@ -185,6 +185,8 @@ pub mod ui_automation;
 pub mod ui_language;
 pub mod uninstall;
 #[cfg(windows)]
+pub mod user_data_folder;
+#[cfg(windows)]
 pub mod user_disk;
 #[cfg(windows)]
 pub mod user_registry;
