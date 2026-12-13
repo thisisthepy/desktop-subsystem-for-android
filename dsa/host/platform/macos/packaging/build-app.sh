@@ -115,6 +115,13 @@ devices_helper=""
 if [[ -f "$programs/dsa-devices" ]]; then
     devices_helper="$(make_helper "DSA Devices.app" dsa-devices dsa-devices-Info.plist)"
 fi
+# DSA's menu bar item, with [Stop all] and [Start]. It carries the menu bar image itself.
+tray_helper=""
+if [[ -f "$programs/dsa-tray" ]]; then
+    tray_helper="$(make_helper "DSA Tray.app" dsa-tray dsa-tray-Info.plist)"
+    cp "$here/icon/MenuBarTemplate.png" "$here/icon/MenuBarTemplate@2x.png" \
+        "$tray_helper/Contents/Resources/"
+fi
 # The agents DSA.app registers through SMAppService (dsa-hostd install-agent), so macOS names
 # them DSA in its background item notices and Login Items settings. Each property list names
 # its program relative to the bundle and is sealed by the app's signature below. One whose
@@ -133,6 +140,9 @@ if [[ -n "$wm_helper" ]]; then
 fi
 if [[ -n "$devices_helper" ]]; then
     add_agent io.github.thisisthepy.dsa.devices
+fi
+if [[ -n "$tray_helper" ]]; then
+    add_agent io.github.thisisthepy.dsa.tray
 fi
 if [[ -n "$renderer" ]]; then
     frameworks="$app/Contents/Frameworks"
@@ -290,6 +300,9 @@ if [[ "$devices_entitlements" == "$out/"* ]]; then
 fi
 if [[ -n "$wm_helper" ]]; then
     sign "$wm_helper"
+fi
+if [[ -n "$tray_helper" ]]; then
+    sign "$tray_helper"
 fi
 sign "$helper"
 sign "$app"

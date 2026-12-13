@@ -27,6 +27,11 @@ path = "src/bin/dsa-devices.rs"
 name = "dsa-compositor"
 path = "src/bin/dsa-compositor.rs"
 
+# DSA's own icon in the panel, with [Stop all] and [Start].
+[[bin]]
+name = "dsa-tray"
+path = "src/bin/dsa-tray.rs"
+
 # The graphics renderer, which the compositor starts beside itself.
 [[bin]]
 name = "dsa-gfx"

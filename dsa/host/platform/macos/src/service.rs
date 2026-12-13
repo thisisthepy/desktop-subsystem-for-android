@@ -112,6 +112,9 @@ impl WindowManagerHost for ProgramWindowManager {
 
     fn start(&mut self) -> Result<(), String> {
         if let Some(target) = &self.launchd {
+            // The menu bar item's [Stop all] disables the agent to keep it down; Android
+            // starting again by any way (an app opened, [Start]) brings it back.
+            let _ = crate::launchd::launchctl(&["enable".to_string(), target.clone()]);
             let kickstart = ["kickstart".to_string(), target.clone()];
             return crate::launchd::launchctl(&kickstart);
         }

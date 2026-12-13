@@ -25,6 +25,12 @@ pub const WINDOW_MANAGER_HELPER: &str = "DSA Window Manager.app";
 /// The device lender's helper bundle in `Contents/Helpers`.
 pub const DEVICES_HELPER: &str = "DSA Devices.app";
 
+/// The menu bar item's helper bundle in `Contents/Helpers`.
+pub const TRAY_HELPER: &str = "DSA Tray.app";
+
+/// The menu bar item's program name.
+pub const TRAY_PROGRAM: &str = "dsa-tray";
+
 /// The window manager's program name.
 pub const WINDOW_MANAGER_PROGRAM: &str = "dsa-wm";
 

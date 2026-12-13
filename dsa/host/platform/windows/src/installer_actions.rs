@@ -16,8 +16,9 @@ use std::path::{Path, PathBuf};
 /// The programs in the program folder that run in a user's session and are ended. The
 /// service is stopped by Windows Installer itself, and `dsa.exe` is left alone: it may be
 /// the very command (`dsa update`) that is waiting for this installation to finish.
-const SESSION_PROGRAMS: [&str; 5] = [
+const SESSION_PROGRAMS: [&str; 6] = [
     "dsa-wm.exe",
+    "dsa-tray.exe",
     "dsa-gfx.exe",
     "dsa-compositor.exe",
     "dsa-app-window.exe",

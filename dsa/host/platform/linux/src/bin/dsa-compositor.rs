@@ -117,7 +117,18 @@ fn single_instance() -> Result<Option<std::fs::File>, String> {
         .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
     // SAFETY: locks a file this process holds open.
     let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    Ok(locked.then_some(file))
+    if !locked {
+        return Ok(None);
+    }
+    // The lock says which process holds it, so the panel icon's [Stop all] can end this one.
+    let mut file = file;
+    {
+        use std::io::Write;
+        let _ = file.set_len(0);
+        let _ = write!(file, "{}", std::process::id());
+        let _ = file.flush();
+    }
+    Ok(Some(file))
 }
 
 /// Writes an XDG autostart entry that starts this program with the session.

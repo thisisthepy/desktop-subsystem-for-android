@@ -154,6 +154,12 @@
             </Directory>
         </StandardDirectory>
 
+        <!-- DSA's notification area icon; it has a window, which is asked to close. -->
+        <util:CloseApplication Id="CloseTray"
+                               Target="dsa-tray.exe"
+                               CloseMessage="yes"
+                               PromptToContinue="no"
+                               RebootPrompt="no" />
         <util:CloseApplication Id="CloseWindowManager"
                                Target="dsa-wm.exe"
                                CloseMessage="yes"
@@ -262,6 +268,11 @@
             <Component Id="DsaExe" Guid="*">
                 <File Id="DsaExe" Source="$(SourceDir)\dsa.exe" KeyPath="yes" />
                 <Environment Id="Path" Name="PATH" Value="[INSTALLFOLDER]" Part="last" Action="set" System="yes" Permanent="no" />
+            </Component>
+            <!-- DSA's own notification area icon, with [Stop all] and [Start]. It is a program
+                 of its own because [Stop all] ends the window manager. -->
+            <Component Id="TrayExe" Guid="*">
+                <File Id="TrayExe" Source="$(SourceDir)\dsa-tray.exe" KeyPath="yes" />
             </Component>
             <Component Id="WindowManagerExe" Guid="*">
                 <File Id="WindowManagerExe" Source="$(SourceDir)\dsa-wm.exe" KeyPath="yes" />
@@ -437,6 +448,14 @@
                                Type="string" Value="Android" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Explorer\HideDesktopIcons\NewStartPanel"
                                Name="{6F1D4E2A-3B7C-4D85-9A1E-7C2B5D8F0A43}" Type="integer" Value="1" />
+            </Component>
+            <Component Id="TrayRun" Guid="3b8e0f62-9d4a-4c1e-8f57-2a6d9c0b71e4">
+                <RegistryValue Root="HKLM"
+                               Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Run"
+                               Name="DsaTray"
+                               Type="string"
+                               Value="&quot;[INSTALLFOLDER]dsa-tray.exe&quot;"
+                               KeyPath="yes" />
             </Component>
             <Component Id="WindowManagerRun" Guid="c1904da8-fec3-46a3-9d9f-676d1873a52e">
                 <RegistryValue Root="HKLM"

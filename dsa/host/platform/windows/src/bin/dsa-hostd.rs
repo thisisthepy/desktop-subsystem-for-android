@@ -232,9 +232,13 @@ mod windows_host {
             }
             [mode] if mode == "start-window-managers" => {
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
-                let program = exe.with_file_name("dsa-wm.exe");
-                for why in dsa_host_windows::window_manager::start_for_signed_in_users(&program) {
-                    eprintln!("{why}");
+                // The window manager and DSA's notification area icon, as signing in starts both.
+                for name in ["dsa-wm.exe", "dsa-tray.exe"] {
+                    let program = exe.with_file_name(name);
+                    for why in dsa_host_windows::window_manager::start_for_signed_in_users(&program)
+                    {
+                        eprintln!("{why}");
+                    }
                 }
                 Ok(())
             }
@@ -409,10 +413,12 @@ mod windows_host {
             eprintln!("{why}");
         }
         scm::WindowsServiceStarter::new(SERVICE, Duration::from_secs(60)).start()?;
-        for why in
-            dsa_host_windows::window_manager::start_for_signed_in_users(&folder.join("dsa-wm.exe"))
-        {
-            eprintln!("{why}");
+        for name in ["dsa-wm.exe", "dsa-tray.exe"] {
+            for why in
+                dsa_host_windows::window_manager::start_for_signed_in_users(&folder.join(name))
+            {
+                eprintln!("{why}");
+            }
         }
         Ok(())
     }

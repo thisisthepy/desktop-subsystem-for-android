@@ -11,14 +11,22 @@ use std::thread::{self, JoinHandle};
 
 use dsa_transport::Stop;
 
-use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
+use windows_sys::Win32::Foundation::{
+    CloseHandle, HANDLE, HWND, LPARAM, LRESULT, WAIT_OBJECT_0, WPARAM,
+};
 use windows_sys::Win32::System::Console::SetConsoleCtrlHandler;
 use windows_sys::Win32::System::LibraryLoader::GetModuleHandleW;
+use windows_sys::Win32::System::Threading::{CreateEventW, INFINITE};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW, PostQuitMessage,
-    RegisterClassExW, TranslateMessage, MSG, WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION,
-    WNDCLASSEXW, WS_POPUP,
+    CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, MsgWaitForMultipleObjects,
+    PeekMessageW, PostQuitMessage, RegisterClassExW, TranslateMessage, MSG, PM_REMOVE, QS_ALLINPUT,
+    WM_CLOSE, WM_ENDSESSION, WM_QUERYENDSESSION, WM_QUIT, WNDCLASSEXW, WS_POPUP,
 };
+
+/// The event, in the user's session, that ends the window manager when it is set. The
+/// notification area icon's [Stop all] sets it once Android is stopped. It exists exactly while
+/// a window manager runs in the session.
+pub const QUIT_EVENT: &str = r"Local\DSA_WindowManager_Quit";
 
 static GLOBAL_STOP: AtomicBool = AtomicBool::new(false);
 
@@ -127,17 +135,47 @@ impl SignOutListener {
                     )
                 };
 
+                // The notification area's [Stop all] sets this event once Android is stopped;
+                // the loop waits on it beside the messages, so it needs no thread of its own.
+                let quit_name = wide(QUIT_EVENT);
+                // SAFETY: an auto-reset event in this session's namespace, closed below.
+                let quit = unsafe { CreateEventW(null(), 0, 0, quit_name.as_ptr()) };
+                let waits: &[HANDLE] = if quit.is_null() {
+                    &[]
+                } else {
+                    std::slice::from_ref(&quit)
+                };
                 let mut msg: MSG = unsafe { std::mem::zeroed() };
-                while !flag.is_stopped() && !GLOBAL_STOP.load(Ordering::Relaxed) {
-                    // SAFETY: message loop.
-                    let result = unsafe { GetMessageW(&mut msg, null_mut(), 0, 0) };
-                    if result <= 0 {
+                'messages: while !flag.is_stopped() && !GLOBAL_STOP.load(Ordering::Relaxed) {
+                    // SAFETY: waits on a live event (or none) and this thread's messages.
+                    let woke = unsafe {
+                        MsgWaitForMultipleObjects(
+                            waits.len() as u32,
+                            waits.as_ptr(),
+                            0,
+                            INFINITE,
+                            QS_ALLINPUT,
+                        )
+                    };
+                    if !waits.is_empty() && woke == WAIT_OBJECT_0 {
+                        end();
                         break;
                     }
-                    unsafe {
-                        TranslateMessage(&msg);
-                        DispatchMessageW(&msg);
+                    // SAFETY: the usual handling of this thread's messages; sent ones, such
+                    // as WM_ENDSESSION, are delivered inside PeekMessageW.
+                    while unsafe { PeekMessageW(&mut msg, null_mut(), 0, 0, PM_REMOVE) } != 0 {
+                        if msg.message == WM_QUIT {
+                            break 'messages;
+                        }
+                        unsafe {
+                            TranslateMessage(&msg);
+                            DispatchMessageW(&msg);
+                        }
                     }
+                }
+                if !quit.is_null() {
+                    // SAFETY: the event made above, closed once.
+                    unsafe { CloseHandle(quit) };
                 }
                 flag.stop();
 

@@ -22,7 +22,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, WM_LABEL};
+use crate::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, TRAY_LABEL, WM_LABEL};
 
 /// The environment variable a bundled agent sets to the file name of its log, which the
 /// program opens itself in the user's `logs` folder.
@@ -80,8 +80,17 @@ pub const DEVICES: BundledAgent = BundledAgent {
     log: "dsa-devices.log",
 };
 
-/// The three agents, in the order they are registered.
-pub const AGENTS: [BundledAgent; 3] = [HOSTD, WINDOW_MANAGER, DEVICES];
+/// DSA's menu bar item, with [Stop all] and [Start].
+pub const TRAY: BundledAgent = BundledAgent {
+    label: TRAY_LABEL,
+    program: "Contents/Helpers/DSA Tray.app/Contents/MacOS/dsa-tray",
+    arguments: &[],
+    mach_service: None,
+    log: "dsa-tray.log",
+};
+
+/// The agents, in the order they are registered.
+pub const AGENTS: [BundledAgent; 4] = [HOSTD, WINDOW_MANAGER, DEVICES, TRAY];
 
 fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -283,13 +292,14 @@ pub enum MigrationStep {
 /// each booted out before its property list is removed.
 pub fn legacy_migration(home: &Path, uid: u32) -> Vec<MigrationStep> {
     use crate::launchd::{
-        devices_plist_path, devices_service_target, plist_path, service_target, wm_plist_path,
-        wm_service_target,
+        devices_plist_path, devices_service_target, plist_path, service_target, tray_plist_path,
+        tray_service_target, wm_plist_path, wm_service_target,
     };
     [
         (service_target(uid), plist_path(home)),
         (wm_service_target(uid), wm_plist_path(home)),
         (devices_service_target(uid), devices_plist_path(home)),
+        (tray_service_target(uid), tray_plist_path(home)),
     ]
     .into_iter()
     .flat_map(|(target, plist)| {

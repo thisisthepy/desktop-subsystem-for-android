@@ -68,8 +68,8 @@ final class AppModel: ObservableObject {
     }
 }
 
-/// DSA.app's own program on macOS: the settings window in the style of System Settings, the
-/// menu bar item with Android's state, and the Dock icon. It is a thin client of the DSA
+/// DSA.app's own program on macOS: the settings window in the style of System Settings and
+/// the Dock icon. It is a thin client of the DSA
 /// service's local API, through the dsa command beside it.
 @main
 struct DsaSettingsApp: App {
@@ -92,19 +92,12 @@ struct DsaSettingsApp: App {
             }
             CommandGroup(replacing: .newItem) {}
         }
-
-        MenuBarExtra {
-            MenuBarContent()
-                .environmentObject(model)
-                .environmentObject(model.general)
-        } label: {
-            Image(nsImage: MenuBarIcon.template)
-        }
     }
 }
 
 final class AppDelegate: NSObject, NSApplicationDelegate {
-    /// The menu bar item keeps the app running after its window closes.
+    /// The app keeps running after its window closes, as it did when it had the menu bar item
+    /// (now dsa-tray's), so the item's [Open settings] finds it running.
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { false }
 }
 

@@ -11,6 +11,7 @@ pub mod install_policy;
 pub mod key_map;
 pub mod pin_shortcut;
 pub mod root_approval;
+pub mod stack_tray;
 pub mod window_menu;
 
 /// `template` with each `{name}` among `values` replaced by its value, in one pass, so a value

@@ -1,0 +1,16 @@
+# DSA's own icon in the desktop's panel, with [Stop all] and [Start]. A unit of its own, apart
+# from the compositor's, because [Stop all] ends the compositor and the icon stays.
+[Unit]
+Description=Desktop Subsystem for Android panel icon
+Documentation=https://github.com/thisisthepy/desktop-subsystem-for-android
+PartOf=graphical-session.target
+After=graphical-session.target
+
+[Service]
+Type=simple
+ExecStart=/usr/lib/dsa/bin/dsa-tray
+Restart=on-failure
+RestartSec=2
+
+[Install]
+WantedBy=graphical-session.target

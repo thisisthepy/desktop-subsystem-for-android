@@ -27,6 +27,7 @@ fn main() {
         Some(&names::RENDERER_NAMES),
         ICON,
     );
+    embed("dsa-tray", names::TRAY, Some(&names::TRAY_NAMES), ICON);
     // Each app's copy of the window host gets the app's name and icon instead. The installed
     // one also carries the words Explorer and the Start menu show for DSA, in every interface
     // language, which the installer points at as indirect strings, and the icon of Android's

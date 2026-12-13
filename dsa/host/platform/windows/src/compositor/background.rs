@@ -885,7 +885,7 @@ impl Drop for WindowsTray {
 }
 
 #[cfg(windows)]
-mod win {
+pub(crate) mod win {
     use std::cell::RefCell;
     use std::collections::HashMap;
     use std::ptr::{null, null_mut};
@@ -1447,9 +1447,42 @@ mod win {
             // SAFETY: a system icon, which is never destroyed.
             (unsafe { LoadIconW(null_mut(), IDI_APPLICATION) }, false)
         };
-        let Some(pixels) = pixels else {
-            return fallback();
-        };
+        match pixels.and_then(|pixels| icon_from_pixels(&pixels, size)) {
+            Some(icon) => (icon, themed),
+            None => fallback(),
+        }
+    }
+
+    /// The notification area's icon size for the DPI of `window`, in pixels.
+    pub(crate) fn small_icon_size(window: HWND) -> u32 {
+        // SAFETY: plain calls; the DPI of a window of this thread.
+        (unsafe {
+            let dpi = GetDpiForWindow(window).max(96);
+            GetSystemMetricsForDpi(SM_CXSMICON, dpi).max(16)
+        }) as u32
+    }
+
+    /// DSA's own notification area icon at the size of the notification area for `window`,
+    /// drawn for the taskbar's current theme; the default application icon when it cannot be
+    /// read. The caller destroys it unless it is the default one, which the flag says.
+    pub(crate) fn dsa_icon(window: HWND) -> (HICON, bool) {
+        let size = small_icon_size(window);
+        let pixels = crate::compositor::widgets::png::Decoder::new()
+            .ok()
+            .zip(dsa_tray_png(size))
+            .and_then(|(decoder, png)| decoder.decode_straight(&png, size, size).ok());
+        match pixels.and_then(|pixels| icon_from_pixels(&pixels, size)) {
+            Some(icon) => (icon, true),
+            // SAFETY: a system icon, which is never destroyed.
+            None => (unsafe { LoadIconW(null_mut(), IDI_APPLICATION) }, false),
+        }
+    }
+
+    /// An icon of `size` pixels on a side from straight BGRA `pixels`.
+    fn icon_from_pixels(pixels: &[u8], size: u32) -> Option<HICON> {
+        if pixels.len() < (size * size * 4) as usize {
+            return None;
+        }
         // SAFETY: a DIB section of the given size, filled from `pixels`, and a mask bitmap,
         // both deleted once the icon has copied them.
         unsafe {
@@ -1471,9 +1504,13 @@ mod win {
             let color =
                 CreateDIBSection(null_mut(), &info, DIB_RGB_COLORS, &mut bits, null_mut(), 0);
             if color.is_null() || bits.is_null() {
-                return fallback();
+                return None;
             }
-            std::ptr::copy_nonoverlapping(pixels.as_ptr(), bits as *mut u8, pixels.len());
+            std::ptr::copy_nonoverlapping(
+                pixels.as_ptr(),
+                bits as *mut u8,
+                (size * size * 4) as usize,
+            );
             let mask = CreateBitmap(size as i32, size as i32, 1, 1, null());
             let info = ICONINFO {
                 fIcon: 1,
@@ -1485,11 +1522,7 @@ mod win {
             let icon = CreateIconIndirect(&info);
             DeleteObject(color);
             DeleteObject(mask);
-            if icon.is_null() {
-                fallback()
-            } else {
-                (icon, themed)
-            }
+            (!icon.is_null()).then_some(icon)
         }
     }
 

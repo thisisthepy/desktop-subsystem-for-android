@@ -284,6 +284,11 @@ if has_program dsa-compositor; then
     install -m 0644 "$here/systemd/90-dsa-user.preset" "$stage/usr/lib/systemd/user-preset/"
     user_units+=(dsa-compositor.service)
 fi
+if has_program dsa-tray; then
+    install -m 0644 "$here/systemd/dsa-tray.service" "$stage/usr/lib/systemd/user/"
+    install -m 0644 "$here/systemd/90-dsa-user.preset" "$stage/usr/lib/systemd/user-preset/"
+    user_units+=(dsa-tray.service)
+fi
 install -m 0644 "$here/udev/70-dsa.rules" "$stage/usr/lib/udev/rules.d/"
 install -m 0644 "$here/udev/dsa-modules.conf" "$stage/usr/lib/modules-load.d/dsa.conf"
 

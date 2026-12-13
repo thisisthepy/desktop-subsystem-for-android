@@ -54,6 +54,8 @@ pub mod signals;
 pub mod socket;
 #[cfg(unix)]
 pub mod socket_starts;
+#[cfg(unix)]
+pub mod stack_tray;
 pub mod vhdx;
 #[cfg(unix)]
 pub mod wake;
