@@ -249,6 +249,12 @@
 (typeattributeset property_type (dsa_graphics_memory_prop))
 (typeattributeset vendor_property_type (dsa_graphics_memory_prop))
 (allow vendor_init dsa_graphics_memory_prop (file (read open getattr map)))
+; DSA's sync device, /dev/dsa_sync (dsa_sync in DSA's kernel), is labelled gpu_device too
+; (make-image.py): each process that draws with the GPU makes the sync files of the Vulkan fences
+; it exports there, on a timeline of its own. The platform's policy opens gpu_device to every such
+; domain (untrusted, isolated, platform and privileged apps, system_server, SurfaceFlinger, the
+; composer) on Android 16 and 17, and its neverallows keep untrusted apps from a device type of
+; DSA's own. init sets the node's mode (dsa-memory.rc).
 (allow vendor_init gpu_device (chr_file (getattr setattr)))
 
 ; The memory the host shares for the PDFs apps print (dsa_print_documents in DSA's kernel,

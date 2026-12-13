@@ -18,13 +18,25 @@ namespace base {
 
 enum LogSeverity { VERBOSE, DEBUG, INFO, WARNING, ERROR, FATAL_WITHOUT_ABORT, FATAL };
 
+inline int logPriority(LogSeverity severity) {
+    static const int kPriority[] = {ANDROID_LOG_VERBOSE, ANDROID_LOG_DEBUG, ANDROID_LOG_INFO, ANDROID_LOG_WARN,
+                                    ANDROID_LOG_ERROR,   ANDROID_LOG_FATAL, ANDROID_LOG_FATAL};
+    return kPriority[severity];
+}
+
+// Whether a line of `severity` is written at all. libbase writes nothing below INFO unless the
+// tag's log level asks for it, and neither does this: the platform's parameter helpers write
+// a VERBOSE line for every value range they narrow, over a thousand per configure, and each
+// was formatted and sent to logd although nobody asked for them.
+inline bool shouldLog(LogSeverity severity, const char* tag) {
+    return severity >= INFO || __android_log_is_loggable(logPriority(severity), tag, ANDROID_LOG_INFO) != 0;
+}
+
 class LogMessage {
    public:
     LogMessage(LogSeverity severity, const char* tag) : mSeverity(severity), mTag(tag) {}
     ~LogMessage() {
-        static const int kPriority[] = {ANDROID_LOG_VERBOSE, ANDROID_LOG_DEBUG, ANDROID_LOG_INFO, ANDROID_LOG_WARN,
-                                        ANDROID_LOG_ERROR,   ANDROID_LOG_FATAL, ANDROID_LOG_FATAL};
-        __android_log_write(kPriority[mSeverity], mTag, mStream.str().c_str());
+        __android_log_write(logPriority(mSeverity), mTag, mStream.str().c_str());
         if (mSeverity == FATAL) {
             abort();
         }
@@ -57,7 +69,12 @@ class LogMessage {
         return (severity);                        \
     }())
 
-#define LOG(severity) ::android::base::LogMessage(DSA_LOG_SEVERITY(severity), LOG_TAG).stream()
+// The stream is not even formatted for a line that is not written.
+#define LOG(severity)                                                             \
+    if (!::android::base::shouldLog(DSA_LOG_SEVERITY(severity), LOG_TAG))         \
+        ;                                                                         \
+    else                                                                          \
+        ::android::base::LogMessage(DSA_LOG_SEVERITY(severity), LOG_TAG).stream()
 
 #define CHECK(condition) \
     if (condition)       \

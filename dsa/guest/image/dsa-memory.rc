@@ -136,10 +136,13 @@ on property:vendor.dsa.print_documents=*
 # its own graphics memory: SELinux opens the graphics device as it opens the GPU's, and the
 # driver lets each file map only the grants whose keys the host's renderer gave that process.
 # The agent, an app with a uid of its own, maps the print documents' device: every user may open
-# it, and SELinux opens it to the agent's domain and no other (memory.cil).
+# it, and SELinux opens it to the agent's domain and no other (memory.cil). Every process that
+# draws with the GPU makes the sync files of the fences it exports on the sync device, which
+# SELinux opens as it opens the GPU's; each open file is a timeline of that process alone.
 on early-boot
     chmod 0444 /dev/dsa_video_pictures
     chmod 0666 /dev/dsa_graphics_memory
+    chmod 0666 /dev/dsa_sync
     chmod 0666 /dev/dsa_print_documents
 
 # A second zram device for memory the guest gains after boot. fs_mgr sizes zram0 once, from the

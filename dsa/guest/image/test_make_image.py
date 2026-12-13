@@ -12668,6 +12668,42 @@ class AppGraphicsMemoryAccessTests(unittest.TestCase):
             encoding="utf-8")
         self.assertIn('"' + make_image.VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT.decode() + ", errno", header)
 
+    def test_pr3_an_image_whose_apps_cannot_open_the_sync_device_is_refused(self):
+        problems = self.problems(file_contexts=self.FILE_CONTEXTS.replace(make_image.SYNC_DEVICE_CONTEXT, ""))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("/dev/dsa_sync", problems[0])
+
+
+class SyncDeviceImageTests(unittest.TestCase):
+    """DSA's sync device, where each process's Vulkan driver makes the sync files of the fences it
+    exports. Every domain that draws with the GPU opens it, on every supported release."""
+
+    HERE = Path(make_image.__file__).parent
+    MEMORY = (HERE / "sepolicy/memory.cil").read_text()
+    RC = (HERE / "dsa-memory.rc").read_text()
+
+    def test_pr3_every_gpu_user_opens_the_sync_device_on_every_release(self):
+        supported = json.loads((Path(make_image.__file__).parents[2] / "android-versions.json").read_text())
+        self.assertEqual(sorted(supported["supported_majors"]), [16, 17])
+        for android in supported["supported_majors"]:
+            with self.subTest(android=android):
+                # gpu_device: the platform policy of 16 and 17 opens it to untrusted, isolated,
+                # platform and privileged apps, system_server, SurfaceFlinger and the composer,
+                # and lets untrusted apps open no device type of DSA's own.
+                self.assertEqual(make_image.SYNC_DEVICE_CONTEXT, "/dev/dsa_sync u:object_r:gpu_device:s0")
+                for codec2 in (False, True):
+                    contexts = make_image.update_vendor_file_contexts("", codec2=codec2).splitlines()
+                    self.assertEqual(contexts.count(make_image.SYNC_DEVICE_CONTEXT), 1)
+                # Every user may open the node ueventd made root's; init may change its mode.
+                early_boot = self.RC.replace("\r\n", "\n").split("on early-boot\n", 1)[1].split("\n\n", 1)[0]
+                self.assertIn("    chmod 0666 /dev/dsa_sync", early_boot)
+                self.assertIn("(allow vendor_init gpu_device (chr_file (getattr setattr)))", self.MEMORY)
+                self.assertNotIn("dsa_sync_device", self.MEMORY)
+
+    def test_pr3_the_kernel_makes_the_node_the_image_labels(self):
+        patch = (Path(make_image.__file__).parents[2] / "kernel/patches/dsa-sync-file.patch").read_text()
+        self.assertIn('+\t.name = "dsa_sync",', patch)
+
 
 class DxgDriverTests(unittest.TestCase):
     """The image's half of the dxg graphics path: the drivers ride along only with --dxg-drivers,

@@ -419,6 +419,15 @@ class GraphicsMemory {
         return mWindowLength;
     }
 
+    // The renderer's pointer to the grants table, or null before the table is attached. The
+    // service shares it as it shares the window's pieces, and it is backed for as long as the
+    // VM runs, so a driver can be asked which memory types it imports that memory into before
+    // any grant exists.
+    uint8_t* table() const {
+        std::lock_guard<std::mutex> lock(mMutex);
+        return mGrants;
+    }
+
     // A grant of at least `size` bytes, in whole granules, for the guest process `owner`, with
     // new memory behind it. Grants the guest has let go of since are taken back first, so their
     // memory goes back before more is asked for.

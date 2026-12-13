@@ -89,12 +89,24 @@ class FailureThrottle {
     uint32_t mCount = 0;
 };
 
-// Whether a decoder session has starved: pictures keep coming from the host, yet no buffer of
-// the surface has come back for any of them for `limit`. The surface's consumer then holds
-// every buffer and gives none back (a texture its app no longer updates, or buffers the
-// allocator still counts as the component's), and waiting longer only drops every picture
-// while the screen keeps one frame for minutes. It says so once per run; a picture that is
-// shown, a flush or a stop ends the run.
+// What a picture's ask for a buffer of its surface came to.
+enum class SurfaceAnswer {
+    // A buffer came, free to write.
+    Given,
+    // A buffer came, but its consumer still held it when the wait for its fence ended.
+    Late,
+    // No buffer came back within the wait: every buffer is with the consumer. A consumer that
+    // is slow (a busy guest, an app that draws late or not at all for a while) answers so.
+    Waited,
+    // The surface's allocator refused the ask with an error other than "wait": the surface
+    // is gone (abandoned, disconnected), and no wait brings a buffer back.
+    Refused,
+};
+
+// Whether a decoder session has lost its surface: pictures keep coming from the host, yet the
+// surface's allocator has refused every ask for one of them for `limit`. Waiting longer then
+// only drops every picture while the screen keeps one frame for minutes, so the session is
+// reported broken, once per run; a picture that is shown, a flush or a stop ends the run.
 class StarvationWatch {
    public:
     using Clock = std::chrono::steady_clock;
@@ -103,6 +115,18 @@ class StarvationWatch {
     // A picture was dropped for want of a buffer at `now`. True once, when the run has lasted
     // the limit and at least `pictures` pictures.
     bool noBuffer(Clock::time_point now);
+    // A picture was dropped at `now` with `answer` from its surface. Only a refusal counts
+    // toward the run; any other answer ends it. A consumer that is merely slow keeps every
+    // buffer for a while and gives them back later, which is waited for and never reported:
+    // an error then makes the app tear down its video surface (a black flash in Chrome) for
+    // a surface that was fine. True once, as noBuffer.
+    bool dropped(SurfaceAnswer answer, Clock::time_point now) {
+        if (answer != SurfaceAnswer::Refused) {
+            reset();
+            return false;
+        }
+        return noBuffer(now);
+    }
     void reset() {
         mStarving = false;
         mReported = false;

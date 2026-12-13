@@ -136,6 +136,16 @@ each app's PDF into the slot the host named. `drivers/misc/dsa_shared_regions.c`
 (`CONFIG_DSA_SHARED_REGIONS`) binds the virtio device a macOS 27 host gives the guest instead,
 reads where its shared memory region is, and hands it to the same driver.
 
+An app's Vulkan driver exports a fence as a sync file (ANGLE does for each EGL native fence), and a
+Hyper-V VM has no virtio-gpu or goldfish sync device to make one the host's work signals.
+`patches/dsa-sync-file.patch` adds `/dev/dsa_sync` (`CONFIG_DSA_SYNC`): each process that opens it
+gets a timeline of its own, `DSA_SYNC_CREATE` returns an unsignalled sync file for the next point,
+and `DSA_SYNC_SIGNAL` signals every point up to the one it names, in order, with an error when the
+host's wait failed. The guest's Vulkan driver hands the sync file to the app at once and signals it
+from one thread per process once the host has finished the fence. Points a process leaves are
+signalled with an error when it exits. `CONFIG_SW_SYNC` is not used: its timelines live in
+debugfs, which Android keeps from apps.
+
 gralloc's buffers are dumb buffers of the vkms card: shmem objects that a CPU writes through a
 mapping which inserts the pages by PFN, so the writes never mark a page dirty. minigbm unmaps a
 buffer at every unlock, and once no mapping holds an object upstream puts its pages clean, which

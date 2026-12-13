@@ -31,6 +31,7 @@
 #include "config_rules.h"
 #include "fake_port_news.h"
 #include "host_link.h"
+#include "mapped_buffers.h"
 #include "output_buffer.h"
 #include "output_gate.h"
 #include "picture_copy.h"
@@ -39,6 +40,9 @@
 #include "send_queue.h"
 #include "test_main.h"
 #include "video_messages.h"
+
+// The platform sources' logging, as the HAL builds them (shim/android-base).
+#include "android-base/logging.h"
 
 using namespace dsa::codec2;
 
@@ -259,6 +263,155 @@ TEST(fr26_a_session_whose_surface_gives_no_buffer_back_is_reported_once_to_recov
     }
     EXPECT_EQ(reported, 1);
     EXPECT_TRUE(watch.noBuffer(start + std::chrono::seconds(11)));
+}
+
+TEST(fr26_a_slow_consumer_is_never_reported_as_a_lost_surface) {
+    using std::chrono::milliseconds;
+    StarvationWatch watch(std::chrono::seconds(10), 10);
+    const auto start = StarvationWatch::Clock::now();
+    int reported = 0;
+    // A minute of pictures dropped because the consumer kept every buffer, with now and then
+    // one that came back only after the fence wait: the surface is slow, not lost.
+    for (int i = 0; i < 600; ++i) {
+        const SurfaceAnswer answer = i % 50 == 49 ? SurfaceAnswer::Late : SurfaceAnswer::Waited;
+        reported += watch.dropped(answer, start + milliseconds(100 * i)) ? 1 : 0;
+    }
+    EXPECT_EQ(reported, 0);
+    // A consumer that gives nothing back for the whole minute is still only slow.
+    for (int i = 0; i < 600; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Waited, start + std::chrono::seconds(60) + milliseconds(100 * i))
+                        ? 1
+                        : 0;
+    }
+    EXPECT_EQ(reported, 0);
+}
+
+TEST(fr26_a_surface_that_refuses_every_buffer_is_reported_once) {
+    using std::chrono::milliseconds;
+    StarvationWatch watch(std::chrono::seconds(10), 10);
+    const auto start = StarvationWatch::Clock::now();
+    int reported = 0;
+    for (int i = 0; i < 200; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Refused, start + milliseconds(100 * i)) ? 1 : 0;
+    }
+    EXPECT_EQ(reported, 1);
+    // A buffer that comes ends the run; refusals start a new one that waits its full limit.
+    EXPECT_TRUE(!watch.dropped(SurfaceAnswer::Given, start + std::chrono::seconds(21)));
+    reported = 0;
+    for (int i = 0; i < 50; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Refused, start + std::chrono::seconds(22) + milliseconds(100 * i))
+                        ? 1
+                        : 0;
+    }
+    EXPECT_EQ(reported, 0);
+}
+
+TEST(fr26_the_platforms_verbose_lines_are_not_written_unless_their_tag_asks) {
+    gLoggablePriority = ANDROID_LOG_INFO;
+    const int before = gLogLinesWritten;
+    int formatted = 0;
+    const auto counted = [&formatted] {
+        ++formatted;
+        return "Range(0..1)";
+    };
+    for (int i = 0; i < 1000; ++i) {
+        LOG(VERBOSE) << "NA.limitTo(" << counted() << ")";
+        LOG(DEBUG) << counted();
+    }
+    EXPECT_EQ(gLogLinesWritten, before);
+    EXPECT_EQ(formatted, 0);  // not even formatted
+    LOG(WARNING) << "kept";
+    LOG(ERROR) << "kept";
+    EXPECT_EQ(gLogLinesWritten, before + 2);
+    // A tag set to verbose (setprop log.tag.<tag> V) gets them again.
+    gLoggablePriority = ANDROID_LOG_VERBOSE;
+    LOG(VERBOSE) << counted();
+    EXPECT_EQ(gLogLinesWritten, before + 3);
+    gLoggablePriority = ANDROID_LOG_INFO;
+}
+
+// A minigbm handle's words after its native_handle header, as cros_gralloc_handle packs them.
+std::vector<int> crosHandleWords(uint32_t id, int fd, uint32_t firstOffset, uint64_t total, uint64_t reserved) {
+    std::vector<int> words(36, 0);
+    for (int i = 0; i < 5; ++i) {
+        words[i] = -1;
+    }
+    words[0] = fd;
+    words[9] = static_cast<int>(firstOffset);
+    words[17] = static_cast<int>(id);
+    words[26] = static_cast<int>(0xABCDDCBAu);
+    std::memcpy(&words[32], &reserved, sizeof(reserved));
+    std::memcpy(&words[34], &total, sizeof(total));
+    return words;
+}
+
+TEST(pr4_a_minigbm_handle_says_its_buffer_id_memory_and_first_plane) {
+    const std::vector<int> words = crosHandleWords(42, 7, 0, 3133440 + 4096, 4096);
+    // Three plane descriptors, then the rest as ints.
+    const std::optional<GrallocLayout> layout = grallocLayout(words.data(), 3, 33);
+    EXPECT_TRUE(layout.has_value());
+    EXPECT_EQ(layout->id, 42u);
+    EXPECT_EQ(layout->fd, 7);
+    EXPECT_EQ(layout->planeBytes, 3133440u);
+    EXPECT_EQ(layout->firstPlaneOffset, 0u);
+    std::vector<int> other = words;
+    other[26] = 0;  // not minigbm's magic
+    EXPECT_TRUE(!grallocLayout(other.data(), 3, 33).has_value());
+    EXPECT_TRUE(!grallocLayout(words.data(), 3, 20).has_value());  // too short to be one
+}
+
+TEST(pr4_a_buffer_in_its_surfaces_rotation_is_mapped_once) {
+    int unmapped = 0;
+    MappedBuffers buffers([&unmapped](const MappedBuffer&) { ++unmapped; });
+    int mapped = 0;
+    // Eight buffers handed out in turn for a thousand pictures, as a surface's queue does.
+    for (uint32_t picture = 0; picture < 1000; ++picture) {
+        const uint32_t id = 100 + picture % 8;
+        if (buffers.handedOut(id) == nullptr) {
+            ++mapped;
+            buffers.add(id, MappedBuffer{});
+        }
+    }
+    EXPECT_EQ(mapped, 8);
+    EXPECT_EQ(unmapped, 0);
+    EXPECT_EQ(buffers.size(), 8u);
+    // One the consumer holds a little longer than the others stays mapped.
+    for (uint32_t picture = 0; picture < 14; ++picture) {
+        const uint32_t id = 100 + picture % 7;
+        EXPECT_TRUE(buffers.handedOut(id) != nullptr);
+    }
+    EXPECT_TRUE(buffers.handedOut(107) != nullptr);
+    EXPECT_EQ(unmapped, 0);
+}
+
+TEST(pr4_a_buffer_that_left_the_rotation_is_unmapped) {
+    std::vector<uint32_t> unmapped;
+    MappedBuffers buffers([&unmapped](const MappedBuffer& m) { unmapped.push_back(static_cast<uint32_t>(m.fd)); });
+    for (uint32_t id = 1; id <= 4; ++id) {
+        EXPECT_TRUE(buffers.handedOut(id) == nullptr);
+        MappedBuffer m;
+        m.fd = static_cast<int>(id);
+        buffers.add(id, m);
+    }
+    // The surface made new buffers in place of the old ones (same size, same surface): the
+    // old ones are not handed out again, and their mappings go while the new ones turn.
+    for (uint32_t picture = 0; picture < 40; ++picture) {
+        const uint32_t id = 11 + picture % 4;
+        if (buffers.handedOut(id) == nullptr) {
+            MappedBuffer m;
+            m.fd = static_cast<int>(id);
+            buffers.add(id, m);
+        }
+    }
+    std::sort(unmapped.begin(), unmapped.end());
+    EXPECT_EQ(unmapped, (std::vector<uint32_t>{1, 2, 3, 4}));
+    EXPECT_EQ(buffers.size(), 4u);
+    // A failed write forgets one; a new surface, a stop or a reset forgets them all.
+    buffers.forget(11);
+    EXPECT_EQ(buffers.size(), 3u);
+    buffers.clear();
+    EXPECT_EQ(buffers.size(), 0u);
+    EXPECT_EQ(unmapped.size(), 8u);
 }
 
 TEST(fr26_a_failure_on_every_picture_is_logged_once_in_a_while) {

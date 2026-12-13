@@ -108,11 +108,28 @@ mkdir -p "$out"
     "$here/color_buffer_tiling_test.cpp" -o "$out/color_buffer_tiling_test"
 "$out/color_buffer_tiling_test"
 
+# Which query a ColorBuffer format is made with where the driver refuses gfxstream's own (patch
+# 0056).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/color_buffer_formats_test.cpp" -o "$out/color_buffer_formats_test"
+"$out/color_buffer_formats_test"
+
+# Which guest physical device is the renderer's, with or without a device UUID (patch 0057).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/device_match_test.cpp" -o "$out/device_match_test"
+"$out/device_match_test"
+
 # The graphics memory the host shares with the guest: the renderer's grants and the guest
 # kernel's side of them, over a fake region (patch 0037, guest/mesa 0015).
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$here/../include" \
     "$here/graphics_memory_test.cpp" -o "$out/graphics_memory_test"
 "$out/graphics_memory_test"
+
+# How a guest's buffer is made where its memory may be a grant of the shared graphics memory:
+# with the host-allocation handle type only where that costs it no memory type (patch 0055).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/buffer_import_test.cpp" -o "$out/buffer_import_test"
+"$out/buffer_import_test"
 
 # The guest driver's own line for each grant over 16 MiB (guest/mesa 0019).
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
@@ -150,6 +167,12 @@ mkdir -p "$out"
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
     "$here/pipeline_failure_test.cpp" -o "$out/pipeline_failure_test"
 "$out/pipeline_failure_test"
+
+# The YCbCr conversions and samplers of a guest app, fitted to what the host GPU offers for both
+# tilings (the renderer's wrapper of every device's table).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/ycbcr_conversion_test.cpp" -o "$out/ycbcr_conversion_test"
+"$out/ycbcr_conversion_test"
 
 # The upstream headers are not ours to warn about.
 upstream=(

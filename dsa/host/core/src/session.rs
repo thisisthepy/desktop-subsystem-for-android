@@ -273,8 +273,8 @@ pub enum StopReason {
     /// The launcher could not start the guest.
     GuestFailedToStart(String),
     /// The host did not run the guest: it refused to create or start it, or the guest's
-    /// process ended before the guest printed anything ([`GuestLauncher::failure_side`]). The
-    /// image is not to blame. `diagnostics` is what the launcher could tell about the boot.
+    /// process ended before the guest printed anything, or it printed nothing until its agent
+    /// was given up on ([`GuestLauncher::failure_side`]). The image is not to blame. `diagnostics` is what the launcher could tell about the boot.
     HostFailed {
         why: String,
         diagnostics: Option<String>,
@@ -317,6 +317,16 @@ pub enum StopReason {
     /// What the guest cannot run without was lost while it ran and did not come back. The
     /// guest was stopped so that it does not crash-loop; a new start waits for it.
     PrerequisiteLost(String),
+}
+
+/// The account of a boot whose agent did not connect within `waited` while its guest never
+/// ran.
+fn never_ran(waited: Duration) -> String {
+    format!(
+        "the agent did not connect to the control channel within {:.1} s, and the guest printed \
+         nothing in that time, so its kernel never started",
+        waited.as_secs_f64()
+    )
 }
 
 impl fmt::Display for StopReason {
@@ -588,9 +598,9 @@ pub trait GuestLauncher: Send + 'static {
     }
 
     /// Which side the start that just failed failed on: the host, when it never ran the
-    /// guest, or the guest. The session asks right after a start failed or the guest ended
-    /// during boot, before it stops the guest. Only a guest-side failure counts against the
-    /// image. The default, for a launcher that cannot tell, is the guest.
+    /// guest, or the guest. The session asks right after a start failed, the guest ended
+    /// during boot, or its agent did not connect in time, before it stops the guest. Only a
+    /// guest-side failure counts against the image. The default, for a launcher that cannot tell, is the guest.
     fn failure_side(&mut self) -> crate::start_failure::FailureSide {
         crate::start_failure::FailureSide::Guest
     }
@@ -2241,6 +2251,8 @@ impl Session {
             next_diagnosis: Instant::now(),
             guest_is_idle: false,
             stall_doze: None,
+            retry_boot: false,
+            silent_retried: false,
             frozen_at: None,
             links_in_android: false,
             link_gate: LinkGate::default(),
@@ -5869,6 +5881,12 @@ struct Worker {
     /// Set when a stall interrupted Doze with the agent still there: how long the freeze timer
     /// had counted, if it was still counting. Time spent stalled does not count.
     stall_doze: Option<Option<Duration>>,
+    /// Set while a failed start is being stopped to boot the same image once more, without
+    /// publishing the stop.
+    retry_boot: bool,
+    /// Whether the start the user asked for has already had its one retry of a boot whose guest
+    /// never ran.
+    silent_retried: bool,
     /// When the guest was frozen, while it is. Nothing runs in it then, so that time does not
     /// count against it.
     frozen_at: Option<Instant>,
@@ -5937,7 +5955,10 @@ impl Worker {
                         return;
                     }
                     match self.next_command(None) {
-                        Ok(Command::Start(reason)) => self.start(&reason),
+                        Ok(Command::Start(reason)) => {
+                            self.silent_retried = false;
+                            self.start(&reason)
+                        }
                         Ok(Command::Stop) => {}
                         Ok(Command::Shutdown) | Err(_) => return,
                         Ok(command) => self.handle_not_running(command),
@@ -8388,10 +8409,31 @@ impl Worker {
             let now = Instant::now();
             if now >= deadline {
                 let waited = now - started;
-                self.stop_failed_start(|diagnostics| StopReason::AgentDidNotConnect {
-                    waited,
-                    diagnostics,
-                });
+                // A guest that printed nothing in all that time never ran: its kernel was not
+                // started (on ARM64 Windows, a firmware that found no kernel to load), which
+                // says nothing about the image.
+                match self.launcher.failure_side() {
+                    crate::start_failure::FailureSide::Host => {
+                        let why = never_ran(waited);
+                        // The first such boot is tried once more at once, with the same image
+                        // and no download: the VM's end is the event that starts the retry, and
+                        // nobody sees a stop between the two. The second is reported.
+                        self.retry_boot = !std::mem::replace(&mut self.silent_retried, true);
+                        if self.retry_boot {
+                            eprintln!("session: {why}; booting the same image once more");
+                        }
+                        self.stop_failed_start(|diagnostics| StopReason::HostFailed {
+                            why,
+                            diagnostics,
+                        })
+                    }
+                    crate::start_failure::FailureSide::Guest => {
+                        self.stop_failed_start(|diagnostics| StopReason::AgentDidNotConnect {
+                            waited,
+                            diagnostics,
+                        })
+                    }
+                }
                 return;
             }
             let wake = if self.exit_notified {
@@ -9726,11 +9768,17 @@ impl Worker {
         match self.launcher.stop(self.config.stop_timeout) {
             Ok(()) => {
                 let reason = reason(self.launcher.as_mut());
-                self.shared.set(SessionState::Stopped, Some(reason))
+                if std::mem::take(&mut self.retry_boot) {
+                    self.start("a boot whose guest never ran, tried once more");
+                } else {
+                    self.shared.set(SessionState::Stopped, Some(reason))
+                }
             }
-            Err(why) => self
-                .shared
-                .set(SessionState::Stopping, Some(StopReason::StopFailed(why))),
+            Err(why) => {
+                self.retry_boot = false;
+                self.shared
+                    .set(SessionState::Stopping, Some(StopReason::StopFailed(why)))
+            }
         }
     }
 }

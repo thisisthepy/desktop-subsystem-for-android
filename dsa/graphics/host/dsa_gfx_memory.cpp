@@ -46,6 +46,7 @@
 #include "dsa_pipeline_failure.h"
 #include "dsa_stencil_format.h"
 #include "dsa_trim_wake.h"
+#include "dsa_ycbcr_conversion.h"
 
 #include <algorithm>
 #include <atomic>
@@ -56,6 +57,7 @@
 #include <functional>
 #include <map>
 #include <mutex>
+#include <optional>
 #include <set>
 #include <string>
 #include <thread>
@@ -115,6 +117,13 @@ struct DeviceEntries {
      * the app destroys it. */
     PFN_vkDestroyPipeline destroy_pipeline = nullptr;
     PFN_vkDestroyPipelineCache destroy_cache = nullptr;
+    /* A guest app's YCbCr conversions and their samplers, fitted to what the GPU offers for
+     * both tilings (dsa_ycbcr_conversion.h). */
+    PFN_vkCreateSamplerYcbcrConversion create_conversion = nullptr;
+    PFN_vkCreateSamplerYcbcrConversion create_conversion_khr = nullptr;
+    PFN_vkDestroySamplerYcbcrConversion destroy_conversion = nullptr;
+    PFN_vkDestroySamplerYcbcrConversion destroy_conversion_khr = nullptr;
+    PFN_vkCreateSampler create_sampler = nullptr;
 };
 
 /* What a guest process's Vulkan device costs the renderer beside its allocations: the GPU
@@ -164,6 +173,16 @@ dsa::PipelineFailureLog s_pipeline_failures;
 /* The pipelines each device holds (made and not destroyed), for the refusal's log line; under
  * s_mutex. One goes with its device. */
 std::map<VkDevice, int64_t> s_device_pipelines;
+/* What each YCbCr conversion a guest device made was fitted to: its chroma filter and its
+ * format's features for both tilings, for the samplers made with it; under s_mutex. One goes
+ * when the app destroys it or its device goes. */
+struct ConversionFit {
+    uint32_t chroma_filter = dsa::ycbcr::kFilterNearest;
+    uint32_t features = 0;
+};
+std::map<std::pair<VkDevice, VkSamplerYcbcrConversion>, ConversionFit> s_conversions;
+/* The formats whose conversion was changed, so each is written to the log once; under s_mutex. */
+std::set<VkFormat> s_fitted_formats;
 /* Whether the renderer's GPU reports the driver's own memory budget (VK_EXT_memory_budget),
  * found once when the renderer starts. */
 bool s_memory_budget = false;
@@ -497,6 +516,145 @@ VKAPI_ATTR void VKAPI_CALL counted_destroy_pipeline_cache(VkDevice device, VkPip
     }
 }
 
+/* The features of `format` on the renderer's GPU whatever the tiling of its image; 0 when the
+ * GPU cannot say. */
+uint32_t ycbcr_features(VkFormat format) {
+    VkEmulation* emu = emulation();
+    VulkanDispatch* ivk = emu ? emu->getInstanceDispatch() : nullptr;
+    if (!ivk || !ivk->vkGetPhysicalDeviceFormatProperties || format == VK_FORMAT_UNDEFINED) {
+        return 0;
+    }
+    VkFormatProperties properties = {};
+    ivk->vkGetPhysicalDeviceFormatProperties(emu->getPhysicalDevice(), format, &properties);
+    return dsa::ycbcr::sharedFeatures(properties.optimalTilingFeatures,
+                                      properties.linearTilingFeatures);
+}
+
+VkResult create_conversion(PFN_vkCreateSamplerYcbcrConversion create, VkDevice device,
+                           const VkSamplerYcbcrConversionCreateInfo* info,
+                           const VkAllocationCallbacks* callbacks,
+                           VkSamplerYcbcrConversion* conversion) {
+    if (!create) {
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    const uint32_t features = info ? ycbcr_features(info->format) : 0;
+    if (!features) {
+        return create(device, info, callbacks, conversion);
+    }
+    dsa::ycbcr::Conversion asked;
+    asked.xChromaOffset = static_cast<uint32_t>(info->xChromaOffset);
+    asked.yChromaOffset = static_cast<uint32_t>(info->yChromaOffset);
+    asked.chromaFilter = static_cast<uint32_t>(info->chromaFilter);
+    asked.forceExplicitReconstruction = info->forceExplicitReconstruction == VK_TRUE;
+    const dsa::ycbcr::Conversion fitted = dsa::ycbcr::fit(asked, features);
+    VkSamplerYcbcrConversionCreateInfo changed = *info;
+    changed.xChromaOffset = static_cast<VkChromaLocation>(fitted.xChromaOffset);
+    changed.yChromaOffset = static_cast<VkChromaLocation>(fitted.yChromaOffset);
+    changed.chromaFilter = static_cast<VkFilter>(fitted.chromaFilter);
+    changed.forceExplicitReconstruction = fitted.forceExplicitReconstruction ? VK_TRUE : VK_FALSE;
+    const VkResult result = create(device, &changed, callbacks, conversion);
+    if (result != VK_SUCCESS) {
+        return result;
+    }
+    bool first = false;
+    {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        s_conversions[{device, *conversion}] = ConversionFit{fitted.chromaFilter, features};
+        if (!(fitted == asked)) {
+            first = s_fitted_formats.insert(info->format).second;
+        }
+    }
+    if (first) {
+        char line[384];
+        std::snprintf(line, sizeof(line),
+                      "a guest app's YCbCr conversion of format %d asked for chroma at %u,%u, "
+                      "a %s chroma filter and %s explicit reconstruction, which the GPU does not "
+                      "offer for linear images (the host's YUV ColorBuffers); it got %u,%u, %s "
+                      "and %s. Later ones of this format are not logged.",
+                      static_cast<int>(info->format), asked.xChromaOffset, asked.yChromaOffset,
+                      asked.chromaFilter == dsa::ycbcr::kFilterLinear ? "linear" : "nearest",
+                      asked.forceExplicitReconstruction ? "forced" : "no forced",
+                      fitted.xChromaOffset, fitted.yChromaOffset,
+                      fitted.chromaFilter == dsa::ycbcr::kFilterLinear ? "linear" : "nearest",
+                      fitted.forceExplicitReconstruction ? "forced" : "not forced");
+        dsa_gfx_log_line('N', line);
+    }
+    return result;
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL fitted_create_conversion(
+    VkDevice device, const VkSamplerYcbcrConversionCreateInfo* info,
+    const VkAllocationCallbacks* callbacks, VkSamplerYcbcrConversion* conversion) {
+    return create_conversion(entries_of(device).create_conversion, device, info, callbacks,
+                             conversion);
+}
+
+VKAPI_ATTR VkResult VKAPI_CALL fitted_create_conversion_khr(
+    VkDevice device, const VkSamplerYcbcrConversionCreateInfo* info,
+    const VkAllocationCallbacks* callbacks, VkSamplerYcbcrConversion* conversion) {
+    return create_conversion(entries_of(device).create_conversion_khr, device, info, callbacks,
+                             conversion);
+}
+
+void forget_conversion(VkDevice device, VkSamplerYcbcrConversion conversion) {
+    std::lock_guard<std::mutex> lock(s_mutex);
+    s_conversions.erase({device, conversion});
+}
+
+VKAPI_ATTR void VKAPI_CALL fitted_destroy_conversion(VkDevice device,
+                                                     VkSamplerYcbcrConversion conversion,
+                                                     const VkAllocationCallbacks* callbacks) {
+    forget_conversion(device, conversion);
+    if (const PFN_vkDestroySamplerYcbcrConversion destroy = entries_of(device).destroy_conversion) {
+        destroy(device, conversion, callbacks);
+    }
+}
+
+VKAPI_ATTR void VKAPI_CALL fitted_destroy_conversion_khr(VkDevice device,
+                                                         VkSamplerYcbcrConversion conversion,
+                                                         const VkAllocationCallbacks* callbacks) {
+    forget_conversion(device, conversion);
+    if (const PFN_vkDestroySamplerYcbcrConversion destroy =
+            entries_of(device).destroy_conversion_khr) {
+        destroy(device, conversion, callbacks);
+    }
+}
+
+/* A sampler made with a fitted conversion takes filters its format allows with it. */
+VKAPI_ATTR VkResult VKAPI_CALL fitted_create_sampler(VkDevice device,
+                                                     const VkSamplerCreateInfo* info,
+                                                     const VkAllocationCallbacks* callbacks,
+                                                     VkSampler* sampler) {
+    const PFN_vkCreateSampler create = entries_of(device).create_sampler;
+    if (!create) {
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    const VkSamplerYcbcrConversionInfo* uses = nullptr;
+    for (auto* next = info ? static_cast<const VkBaseInStructure*>(info->pNext) : nullptr; next;
+         next = next->pNext) {
+        if (next->sType == VK_STRUCTURE_TYPE_SAMPLER_YCBCR_CONVERSION_INFO) {
+            uses = reinterpret_cast<const VkSamplerYcbcrConversionInfo*>(next);
+        }
+    }
+    std::optional<ConversionFit> fit;
+    if (uses) {
+        std::lock_guard<std::mutex> lock(s_mutex);
+        const auto found = s_conversions.find({device, uses->conversion});
+        if (found != s_conversions.end()) {
+            fit = found->second;
+        }
+    }
+    if (!fit) {
+        return create(device, info, callbacks, sampler);
+    }
+    VkSamplerCreateInfo changed = *info;
+    changed.magFilter = static_cast<VkFilter>(dsa::ycbcr::samplerFilter(
+        static_cast<uint32_t>(info->magFilter), fit->chroma_filter, fit->features));
+    changed.minFilter = static_cast<VkFilter>(dsa::ycbcr::samplerFilter(
+        static_cast<uint32_t>(info->minFilter), fit->chroma_filter, fit->features));
+    return create(device, &changed, callbacks, sampler);
+}
+
 /* A device is destroyed: what it still held goes with it. */
 void forget_device(VkDevice device) {
     std::lock_guard<std::mutex> lock(s_mutex);
@@ -507,6 +665,10 @@ void forget_device(VkDevice device) {
     s_devices.erase(device);
     s_device_process.erase(device);
     s_device_pipelines.erase(device);
+    for (auto it = s_conversions.lower_bound({device, VkSamplerYcbcrConversion{}});
+         it != s_conversions.end() && it->first.first == device;) {
+        it = s_conversions.erase(it);
+    }
     for (auto it = s_refused_caches.lower_bound({device, VkPipelineCache{}});
          it != s_refused_caches.end() && it->first == device;) {
         it = s_refused_caches.erase(it);
@@ -555,6 +717,11 @@ void wrap_device_table(VkDevice device, VulkanDispatch* dispatch) {
         entries.compute = dispatch->vkCreateComputePipelines;
         entries.destroy_pipeline = dispatch->vkDestroyPipeline;
         entries.destroy_cache = dispatch->vkDestroyPipelineCache;
+        entries.create_conversion = dispatch->vkCreateSamplerYcbcrConversion;
+        entries.create_conversion_khr = dispatch->vkCreateSamplerYcbcrConversionKHR;
+        entries.destroy_conversion = dispatch->vkDestroySamplerYcbcrConversion;
+        entries.destroy_conversion_khr = dispatch->vkDestroySamplerYcbcrConversionKHR;
+        entries.create_sampler = dispatch->vkCreateSampler;
         s_devices[device] = entries;
         if (!s_fallback.allocate) {
             s_fallback = entries;
@@ -580,6 +747,21 @@ void wrap_device_table(VkDevice device, VulkanDispatch* dispatch) {
     }
     if (dispatch->vkDestroyPipelineCache) {
         dispatch->vkDestroyPipelineCache = counted_destroy_pipeline_cache;
+    }
+    if (dispatch->vkCreateSamplerYcbcrConversion) {
+        dispatch->vkCreateSamplerYcbcrConversion = fitted_create_conversion;
+    }
+    if (dispatch->vkCreateSamplerYcbcrConversionKHR) {
+        dispatch->vkCreateSamplerYcbcrConversionKHR = fitted_create_conversion_khr;
+    }
+    if (dispatch->vkDestroySamplerYcbcrConversion) {
+        dispatch->vkDestroySamplerYcbcrConversion = fitted_destroy_conversion;
+    }
+    if (dispatch->vkDestroySamplerYcbcrConversionKHR) {
+        dispatch->vkDestroySamplerYcbcrConversionKHR = fitted_destroy_conversion_khr;
+    }
+    if (dispatch->vkCreateSampler) {
+        dispatch->vkCreateSampler = fitted_create_sampler;
     }
 }
 

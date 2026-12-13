@@ -1421,6 +1421,58 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertFalse([line for line in patch.splitlines()
                           if line.startswith("-") and not line.startswith("---")])
 
+    def test_pr3_each_process_signals_its_own_sync_files_on_both_architectures(self):
+        # Without virtio-gpu or a goldfish sync device, the guest's Vulkan driver makes the sync
+        # file of each fence an app exports on /dev/dsa_sync and signals it when the host is
+        # done. android.config is merged into both kernels, and no fragment turns it off.
+        self.assertIn("CONFIG_DSA_SYNC=y", fragment_lines(CONFIG))
+        self.assertIn("CONFIG_SYNC_FILE=y", fragment_lines(CONFIG))
+        script = BUILD.read_text()
+        for arch in ("x86_64", "arm64"):
+            fragments = re.search(arch + r"\)\n\s+base_config=[^\n]+\n\s+fragments=\(([^)]*)\)", script)
+            self.assertIn('"$kernel_dir/android.config"', fragments.group(1), arch)
+        for other in (ARM64_CONFIG, VIRTIO_CONFIG, DXG_CONFIG):
+            self.assertNotIn("# CONFIG_DSA_SYNC is not set", other.read_text())
+            self.assertNotIn("# CONFIG_SYNC_FILE is not set", other.read_text())
+        # Not SW_SYNC: its timelines are in debugfs, which apps cannot reach.
+        self.assertNotIn("CONFIG_SW_SYNC=y", fragment_lines(CONFIG))
+
+        patch = (PATCHES / "dsa-sync-file.patch").read_text()
+        self.assertIn("+++ b/drivers/misc/dsa_sync.c", patch)
+        self.assertIn("+config DSA_SYNC", patch)
+        self.assertIn("+\tselect SYNC_FILE", patch)
+        self.assertIn("+obj-$(CONFIG_DSA_SYNC)\t\t+= dsa_sync.o", patch)
+        self.assertIn('+\t.name = "dsa_sync",', patch)
+        self.assertIn("+#define DSA_SYNC_CREATE _IOWR('D', 0x60, struct dsa_sync_create)", patch)
+        self.assertIn("+#define DSA_SYNC_SIGNAL _IOW('D', 0x61, struct dsa_sync_signal)", patch)
+        # Applied after dsa-shared-memory.patch, whose Kconfig and Makefile lines it follows.
+        names = sorted(path.name for path in PATCHES.glob("*.patch"))
+        self.assertLess(names.index("dsa-shared-memory.patch"), names.index("dsa-sync-file.patch"))
+
+        body = patch[patch.index("+++ b/drivers/misc/dsa_sync.c"):]
+        # Each open file is a timeline of its own, with a fence context of its own.
+        self.assertIn("+\ttimeline->context = dma_fence_context_alloc(1);", body)
+        self.assertIn("+\tfile->private_data = timeline;", body)
+        # A point is numbered and listed under one lock, so the list is in order, and a signal
+        # takes every point up to the one it names.
+        create = body[body.index("+static long dsa_sync_create("):body.index("+static long dsa_sync_signal(")]
+        locked = create[create.index("+\tspin_lock_irq(&timeline->lock);"):
+                        create.index("+\tspin_unlock_irq(&timeline->lock);")]
+        self.assertIn("create.point = ++timeline->next;", locked)
+        self.assertIn("list_add_tail(&point->link, &timeline->pending);", locked)
+        self.assertIn("+\tsync = sync_file_create(&point->base);", create)
+        self.assertIn("+\tfd_install(fd, sync->file);", create)
+        signal = body[body.index("+static long dsa_sync_signal("):body.index("+static long dsa_sync_ioctl(")]
+        self.assertIn("+\t\tif (point->base.seqno > signal.point)\n+\t\t\tbreak;", signal)
+        self.assertIn("+\t\tdma_fence_set_error(&point->base, error);", body)
+        self.assertIn("+\t\tdma_fence_signal(&point->base);", body)
+        # A closed file signals what it left with an error, so no sync file stays pending.
+        released = body[body.index("+static int dsa_sync_release_file("):body.index("+static long dsa_sync_create(")]
+        self.assertIn("+\tdsa_sync_finish(&done, -EPIPE);", released)
+        # Nothing waits on a timer.
+        for absent in ("msleep", "schedule_delayed_work", "mod_timer", "wait_event_timeout"):
+            self.assertNotIn(absent, body)
+
     def test_fr27_no_patch_touches_x86_only_code(self):
         # The same patches apply to both architectures' builds.
         for patch in PATCHES.glob("*.patch"):

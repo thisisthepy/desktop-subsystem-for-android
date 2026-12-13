@@ -95,6 +95,7 @@ add_executable(dsa-codec2
     src/video_messages.cpp
     src/picture_copy.cpp
     src/output_buffer.cpp
+    src/mapped_buffers.cpp
     src/output_gate.cpp
     src/send_queue.cpp
     src/message_reader.cpp

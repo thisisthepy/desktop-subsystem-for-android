@@ -5649,6 +5649,12 @@ GRAPHICS_MEMORY_PROPERTY_CONTEXT = f"{GRAPHICS_MEMORY_PROPERTY} u:object_r:dsa_g
 # The driver's device, labelled as the GPU is: every process that draws with the GPU maps its own
 # host-visible memory from it, and the driver keeps each to the grants the host gave it.
 GRAPHICS_MEMORY_DEVICE_CONTEXT = "/dev/dsa_graphics_memory u:object_r:gpu_device:s0"
+# DSA's sync device (dsa_sync in DSA's kernel), labelled as the GPU is: every process that draws
+# with the GPU (apps, isolated and privileged apps, system_server, SurfaceFlinger, the composer)
+# exports its Vulkan fences as sync files it makes there. A type of its own would need rules for
+# each of those domains, and the platform's neverallows keep untrusted apps to the devices it
+# names, gpu_device among them, on Android 16 and 17 alike.
+SYNC_DEVICE_CONTEXT = "/dev/dsa_sync u:object_r:gpu_device:s0"
 # Text the guest Vulkan driver carries only when it has the two fixes app processes need: it
 # opens its own /proc/self/pagemap while the app is not dumpable (dsa_dirty_pages.h), and it says
 # why /dev/dsa_graphics_memory could not be opened (dsa_graphics_memory_device.h).
@@ -5677,6 +5683,9 @@ def graphics_memory_access_problems(plat_sepolicy, vendor_file_contexts, vendor_
     if GRAPHICS_MEMORY_DEVICE_CONTEXT not in vendor_file_contexts.splitlines():
         problems.append("vendor_file_contexts does not label /dev/dsa_graphics_memory gpu_device, so "
                         "apps may not open it and their host-visible memory is copied through the stream")
+    if SYNC_DEVICE_CONTEXT not in vendor_file_contexts.splitlines():
+        problems.append("vendor_file_contexts does not label /dev/dsa_sync gpu_device, so apps may not "
+                        "open it and every Vulkan fence they export as a sync file fails")
     if GRAPHICS_MEMORY_PROPERTY_CONTEXT not in vendor_property_contexts.splitlines():
         problems.append(f"{GRAPHICS_MEMORY_PROPERTY} has no property context, so dsa-channeld cannot say "
                         "where the host's graphics memory is")
@@ -7140,6 +7149,8 @@ def update_vendor_file_contexts(fc_text, channeld=False, hwcomposer=False, power
     entries.append((r"/dev/dsa_video_pictures", VIDEO_PICTURES_DEVICE_CONTEXT))
     # The kernel's shared graphics memory: every GPU user may open it.
     entries.append((r"/dev/dsa_graphics_memory", GRAPHICS_MEMORY_DEVICE_CONTEXT))
+    # The kernel's sync device: every GPU user makes its exported fences' sync files there.
+    entries.append((r"/dev/dsa_sync", SYNC_DEVICE_CONTEXT))
     # The kernel's shared print documents: the agent alone may open it.
     entries.append((r"/dev/dsa_print_documents", PRINT_DOCUMENTS_DEVICE_CONTEXT))
     if dxg:
