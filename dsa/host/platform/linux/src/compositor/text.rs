@@ -156,6 +156,8 @@ impl Text {
     /// # Safety
     ///
     /// `cr` is a live cairo context; the layout returned is unreferenced by the caller.
+    // Each argument is one fact of the layout, and Pango takes each in a call of its own.
+    #[allow(clippy::too_many_arguments)]
     unsafe fn layout(
         &self,
         cr: *mut Cairo,

@@ -1464,7 +1464,7 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertIn("+\tfd_install(fd, sync->file);", create)
         signal = body[body.index("+static long dsa_sync_signal("):body.index("+static long dsa_sync_ioctl(")]
         self.assertIn("+\t\tif (point->base.seqno > signal.point)\n+\t\t\tbreak;", signal)
-        self.assertIn("+\t\tdma_fence_set_error(&point->base, error);", body)
+        self.assertIn("+\t\tif (error)\n+\t\t\tdma_fence_set_error(&point->base, error);", body)
         self.assertIn("+\t\tdma_fence_signal(&point->base);", body)
         # A closed file signals what it left with an error, so no sync file stays pending.
         released = body[body.index("+static int dsa_sync_release_file("):body.index("+static long dsa_sync_create(")]

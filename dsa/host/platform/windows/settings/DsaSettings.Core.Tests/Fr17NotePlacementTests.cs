@@ -60,10 +60,20 @@ public class Fr17NotePlacementTests
         return "";
     }
 
-    /// <summary>A stack of the page's cards: a panel with a card or a list of rows directly in it.</summary>
+    /// <summary>A stack of the page's cards: a panel with a card or a list of rows directly in it,
+    /// and not itself inside a card. A panel inside a card (the Games page's app picker, a bordered
+    /// card with a search box and its list) is that card's content, so a note in it is already in
+    /// the card of its list.</summary>
     private static bool IsCardStack(XElement panel) =>
         panel.Name == Wpf + "StackPanel"
-        && panel.Elements().Any(e => (e.Name.Namespace == Ui && Cards.Contains(e.Name.LocalName)) || e.Name.LocalName == "RowList");
+        && panel.Elements().Any(e => (e.Name.Namespace == Ui && Cards.Contains(e.Name.LocalName)) || e.Name.LocalName == "RowList")
+        && !panel.Ancestors().Any(IsCard);
+
+    /// <summary>A card: one of the card controls, or a border drawn with the card's own fill.</summary>
+    private static bool IsCard(XElement element) =>
+        (element.Name.Namespace == Ui && Cards.Contains(element.Name.LocalName))
+        || (element.Name == Wpf + "Border"
+            && ((string?)element.Attribute("Background") ?? "").Contains("CardBackgroundFillColorDefaultBrush"));
 
     private static IEnumerable<XElement> Notes(XDocument doc) =>
         doc.Descendants(Wpf + "TextBlock").Where(t => (string?)t.Attribute("Style") == NoteStyle);

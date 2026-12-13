@@ -293,7 +293,7 @@ mod center {
     use objc2::sel;
 
     use super::{
-        button_actions, button_response, content, Response, BUTTONS_CATEGORY, BUTTON_ACTION,
+        button_actions, button_response, content_after, Response, BUTTONS_CATEGORY, BUTTON_ACTION,
         CATEGORY, CHOICE_ACTION, RESTART_CATEGORY,
     };
     use crate::objc::{class, file_url, ns_string, string_of};

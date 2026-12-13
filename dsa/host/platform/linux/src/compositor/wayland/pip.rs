@@ -238,7 +238,7 @@ impl State {
         if self
             .windows
             .get(&task_id)
-            .map_or(true, |window| window.dialog_owner == Some(owner))
+            .is_none_or(|window| window.dialog_owner == Some(owner))
         {
             return;
         }

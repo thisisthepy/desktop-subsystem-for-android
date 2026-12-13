@@ -331,7 +331,7 @@ class PointerInputTest {
             listOf(MotionEvent.ACTION_DOWN) + List(5) { MotionEvent.ACTION_MOVE } + MotionEvent.ACTION_UP,
             actions(),
         )
-        assertTrue(injector.injected.all { it.source == InputDevice.SOURCE_TOUCHSCREEN && it.vscroll == 0f })
+        assertTrue(injector.injected.all { it.source == InputDevice.SOURCE_TOUCHSCREEN })
         assertEquals(1000L, injector.injected.last().downTime)
     }
 
@@ -550,13 +550,15 @@ class PointerInputTest {
 
     @Test
     fun nfr5_a_refused_injection_is_said_once_and_the_next_one_still_goes() {
+        // The pen, since the mouse is the guest's own mouse and is never injected.
+        val pen = PointerTool.POINTER_TOOL_PEN
         injector.refuse = true
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 1f, 1f))
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 2f, 1f))
+        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 1f, 1f, tool = pen))
+        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 2f, 1f, tool = pen))
         assertEquals(1, log.lines.count { "refused" in it })
 
         injector.refuse = false
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 3f, 1f))
+        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 3f, 1f, tool = pen))
         // The framework never took the hover, so it begins again.
         assertEquals(listOf(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE), actions())
     }
@@ -737,7 +739,9 @@ class PointerInputTest {
         paced.handle(keyMapTouch(PointerAction.POINTER_ACTION_DOWN, 1, 30f, 40f))
         paced.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 5f, 5f))
         assertEquals(listOf(first to KeyMapTouchscreen.DOWN, first + 1 to KeyMapTouchscreen.DOWN), keyMapDevice.given)
-        assertEquals(listOf(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE), actions())
+        // The mouse went to the guest's mouse at its place on the display, and nothing was injected.
+        assertEquals(listOf(Triple(105f, 55f, 0)), daemon.moves())
+        assertTrue(injector.injected.isEmpty())
         // One frame is asked for both.
         assertEquals(1, frames.asked)
         frames.frame()

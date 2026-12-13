@@ -1099,16 +1099,23 @@ class AgentTest {
         assertEquals(sentBefore, daemon.sent.size)
     }
 
-    private fun pointerFrame(taskId: Int, action: PointerAction, x: Float, y: Float, buttons: Int = 0): ByteArray =
+    private fun pointerFrame(
+        taskId: Int,
+        action: PointerAction,
+        x: Float,
+        y: Float,
+        buttons: Int = 0,
+        tool: PointerTool = PointerTool.POINTER_TOOL_MOUSE,
+    ): ByteArray =
         Envelope.newBuilder().setPointerEvent(
             PointerEvent.newBuilder()
                 .setTaskId(taskId)
                 .setAction(action)
-                .setTool(PointerTool.POINTER_TOOL_MOUSE)
+                .setTool(tool)
                 .setX(x)
                 .setY(y)
                 .setButtons(buttons)
-                .setPressure(if (buttons != 0) 1f else 0f),
+                .setPressure(if (buttons != 0 || tool == PointerTool.POINTER_TOOL_TOUCH) 1f else 0f),
         ).build().toByteArray()
 
     @Test
@@ -1170,10 +1177,9 @@ class AgentTest {
             ),
             daemon.touches,
         )
-        assertEquals(
-            listOf(MotionEvent.ACTION_HOVER_ENTER, MotionEvent.ACTION_HOVER_MOVE),
-            injector.injected.map { it.action },
-        )
+        // The mouse went to the guest's mouse, at (52, 50) on the display; nothing was injected.
+        assertEquals(listOf(0, 52f, 50f, 0, 0, 0), daemon.mouseCalls.last())
+        assertTrue(injector.injected.isEmpty())
     }
 
     @Test
@@ -1191,7 +1197,9 @@ class AgentTest {
         input.runDue()
 
         // The agent's own thread does not run from here on, as when a binder call holds it.
-        daemon.deliver(pointerFrame(4, PointerAction.POINTER_ACTION_DOWN, 10f, 30f, buttons = 1))
+        // A finger, since the mouse is the guest's own mouse and is never injected.
+        val finger = PointerTool.POINTER_TOOL_TOUCH
+        daemon.deliver(pointerFrame(4, PointerAction.POINTER_ACTION_DOWN, 10f, 30f, tool = finger))
         input.runDue()
 
         assertEquals(MotionEvent.ACTION_DOWN, injector.injected.first().action)

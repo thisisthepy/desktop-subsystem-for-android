@@ -4,7 +4,7 @@
 //! the order of the steps are [`dsa_host_core::stack_tray`]'s; each host supplies its window
 //! manager ([`WindowManagerControl`]), its icon and the question's dialog.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::Duration;
@@ -30,10 +30,10 @@ pub trait WindowManagerControl: Send {
     fn start(&mut self) -> Result<(), String>;
 }
 
-fn connect(socket: &PathBuf, build: &str) -> Result<HostApiClient, String> {
+fn connect(socket: &Path, build: &str) -> Result<HostApiClient, String> {
     HostApiClient::connect(
         &mut UnixLocalConnector {
-            path: socket.clone(),
+            path: socket.to_path_buf(),
         },
         build,
         CALL_TIMEOUT,
