@@ -15,7 +15,7 @@ git -c user.name=Author -c user.email=a@a commit -q -m "Change the core"
 echo b > AGENTS.md; git add -A; git "${cfg[@]}" commit -q -m "Echo" -m "Core-Sync-From: dsx@1234"
 
 branch="$("$script" "$base" HEAD "$work/peer" dsa)"
-[[ "$branch" == core-sync/dsa-* ]] || { echo "fail: no branch"; exit 1; }
+[[ "$branch" == core-sync/from-dsa ]] || { echo "fail: no branch"; exit 1; }
 cd "$work/peer"
 [[ "$(cat dsx/a.rs)" == core ]] || { echo "fail: core not carried"; exit 1; }
 [[ "$(cat other.txt)" == x ]] || { echo "fail: a path outside the core was carried"; exit 1; }

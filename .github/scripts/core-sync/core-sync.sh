@@ -1,22 +1,22 @@
 #!/usr/bin/env bash
-# Carries the shared core (dsx/) and AGENTS.md from this repository to its peer.
+# Replays the shared core (dsx/) and AGENTS.md commits of one repository onto another.
 #
 # DSA (desktop-subsystem-for-android) and DSX (desktop-subsystem-for-everything) both
-# carry dsx/ and AGENTS.md and keep them identical. Each changes them through its own pull
-# requests; this script takes the commits in BEFORE..AFTER that touched those paths and
-# replays them, limited to those paths, on a branch of the peer's develop. Commits that
-# already came from the peer carry a Core-Sync-From trailer and are skipped, so a change
-# never echoes back.
+# carry dsx/ and AGENTS.md and keep them identical. Run inside a clone of the repository the
+# changes come from: it takes the commits in BEFORE..AFTER that touched those paths and
+# replays them, limited to those paths, on a new branch of DEST_DIR. Commits that came from
+# DEST in the first place carry a Core-Sync-From trailer and are skipped, so a change never
+# echoes back, and a commit whose change DEST already has is dropped as empty.
 #
-# Usage: core-sync.sh BEFORE AFTER PEER_DIR SELF_NAME
-#   PEER_DIR   a clone of the peer with develop checked out
-#   SELF_NAME  dsa or dsx, written into the trailer
+# Usage: core-sync.sh BEFORE AFTER DEST_DIR FROM_NAME
+#   DEST_DIR   the repository the commits go to, with its base branch checked out
+#   FROM_NAME  dsa or dsx, the repository the commits come from, written into the trailer
 # It prints the branch it made, or nothing when there is nothing to carry. A commit that
 # does not apply stops the replay; the commits that did apply stay on the branch and the
 # rest are listed on stderr, with exit status 2.
 set -euo pipefail
 
-before="$1" after="$2" peer="$3" self="$4"
+before="$1" after="$2" peer="$3" self="$4"  # peer: DEST_DIR, self: FROM_NAME
 paths=(dsx AGENTS.md)
 
 if [[ -z "$before" || "$before" =~ ^0+$ ]] || ! git cat-file -e "$before^{commit}" 2>/dev/null; then
@@ -32,8 +32,8 @@ done < <(git log --reverse --no-merges --format=%H "$before..$after" -- "${paths
 
 (( ${#commits[@]} )) || exit 0
 
-branch="core-sync/$self-$(git rev-parse --short=12 "$after")"
-git -C "$peer" switch -q -c "$branch"
+branch="core-sync/from-$self"
+git -C "$peer" switch -q -C "$branch"
 start="$(git -C "$peer" rev-parse HEAD)"
 failed=()
 for c in "${commits[@]}"; do
