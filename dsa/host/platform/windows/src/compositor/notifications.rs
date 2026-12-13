@@ -444,7 +444,7 @@ pub fn toast_xml_with(notification: &Notification, images: Images, language: UiL
     // DSA's question whether Android restarts into a downloaded image: [Restart now] launches
     // this program to ask the service, and [Later] only closes the toast.
     let mut actions = String::new();
-    for button in buttons_of(&notification.key, user_language()) {
+    for button in buttons_of(&notification.key, language) {
         let action = if button.action == RESTART_NOW {
             format!(
                 "<action content=\"{}\" arguments=\"{}\" activationType=\"protocol\"/>",
@@ -2111,7 +2111,14 @@ mod tests {
             UpdateAlert::new(Subject::Android, AlertKind::Restart, "16.0.3").notification(),
             UiLanguage::English,
         );
-        let xml = toast_xml(&asked, None);
+        let xml = toast_xml_with(
+            &asked,
+            Images {
+                icon: None,
+                picture: None,
+            },
+            UiLanguage::English,
+        );
         assert!(xml.contains("<actions>"), "{xml}");
         assert!(xml.contains("content=\"Restart now\""), "{xml}");
         assert!(xml.contains(&super::xml(&restart_uri(&asked.key))), "{xml}");
