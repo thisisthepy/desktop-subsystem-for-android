@@ -137,12 +137,22 @@ impl PortableFile {
     /// the folder is refused: the folder must carry everything with it.
     pub fn layout(&self, root: &Path) -> Result<PortableLayout, String> {
         let inside = |name: &str, path: &str| -> Result<PathBuf, String> {
-            let relative = Path::new(path);
-            let plain = !path.is_empty()
-                && relative
-                    .components()
-                    .all(|part| matches!(part, Component::Normal(_)));
-            if !plain {
+            // The file is written on Windows and names folders the Windows way, whichever
+            // host reads it: both separators part a path, and a name with a colon is a drive.
+            // A "." after the first name and a doubled or last separator name nothing, as
+            // Windows reads them.
+            let mut relative = PathBuf::new();
+            let mut plain = !path.is_empty();
+            for (index, part) in path.split(['\\', '/']).enumerate() {
+                match part {
+                    "" if index > 0 => {}
+                    "." if index > 0 => {}
+                    "" | "." | ".." => plain = false,
+                    part if part.contains(':') => plain = false,
+                    part => relative.push(part),
+                }
+            }
+            if !plain || relative.as_os_str().is_empty() {
                 return Err(format!(
                     "{FILE_NAME} names {name} as {path:?}, which is not a folder inside it"
                 ));
@@ -523,7 +533,18 @@ mod tests {
                 .join("S-1-5-21-1-1001")
                 .join("keys-backup.dsakeys")
         );
-        for bad in ["..\\x", "C:\\x", "", "a\\..\\..\\b"] {
+        for bad in [
+            "..\\x",
+            "C:\\x",
+            "",
+            "a\\..\\..\\b",
+            "../x",
+            "\\x",
+            "/x",
+            ".",
+            ".\\x",
+            "C:x",
+        ] {
             f.images = bad.into();
             assert!(f.layout(Path::new(r"E:\DSA")).is_err(), "{bad}");
         }
