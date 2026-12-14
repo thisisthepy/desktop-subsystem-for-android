@@ -89,15 +89,16 @@ pub fn local_app_data(sid: &str) -> Result<PathBuf, String> {
     Ok(resolve(&profile, moved.as_deref()))
 }
 
-/// The roaming application data folder of the user with SID `sid`: the place their own
-/// "AppData" setting names (read from their registry hive, loaded while they are signed in),
-/// or the profile's `AppData\Roaming`.
-pub fn roaming_app_data(sid: &str) -> Result<PathBuf, String> {
+/// One of the folders of the user with SID `sid` that the user may have moved: the place
+/// their own setting `setting` names (read from their registry hive, loaded while they are
+/// signed in), or `under_profile` in their profile folder. The paths module says which
+/// setting and which folder.
+pub fn moved_folder(sid: &str, setting: &str, under_profile: &str) -> Result<PathBuf, String> {
     let profile = profile_folder(sid)?;
     let moved = read_string(
         HKEY_USERS,
         &format!(r"{sid}\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders"),
-        "AppData",
+        setting,
         false,
     )
     .unwrap_or(None);
@@ -115,7 +116,7 @@ pub fn roaming_app_data(sid: &str) -> Result<PathBuf, String> {
         }
     }
     Ok(PathBuf::from(format!(
-        "{}\\AppData\\Roaming",
+        "{}\\{under_profile}",
         profile.trim_end_matches('\\')
     )))
 }

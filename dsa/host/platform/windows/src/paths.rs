@@ -675,7 +675,9 @@ pub fn user_root_of(sid: &str) -> Result<UserRoot, String> {
 pub fn user_folder_of(sid: &str, variable: &str) -> Result<PathBuf, String> {
     match variable {
         "LOCALAPPDATA" => crate::profile::local_app_data(sid),
-        "APPDATA" => crate::profile::roaming_app_data(sid),
+        // The roaming application data folder: the user's "AppData" setting, or
+        // `AppData\Roaming` in their profile.
+        "APPDATA" => crate::profile::moved_folder(sid, "AppData", r"AppData\Roaming"),
         "USERPROFILE" => crate::profile::profile_folder(sid),
         other => Err(format!("%{other}% is not one of the user's own folders")),
     }
