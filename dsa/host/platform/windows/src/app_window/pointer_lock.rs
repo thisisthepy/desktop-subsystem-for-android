@@ -25,9 +25,9 @@ use windows_sys::Win32::UI::Input::{
     RIM_TYPEMOUSE,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    ClipCursor, GetClientRect, GetSystemMetrics, LoadCursorW, SetCursor, IDC_ARROW,
-    RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_4_UP, RI_MOUSE_BUTTON_5_DOWN, RI_MOUSE_BUTTON_5_UP,
-    RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP,
+    ClipCursor, GetClientRect, GetCursorPos, GetSystemMetrics, LoadCursorW, SetCursor,
+    SetCursorPos, IDC_ARROW, RI_MOUSE_BUTTON_4_DOWN, RI_MOUSE_BUTTON_4_UP, RI_MOUSE_BUTTON_5_DOWN,
+    RI_MOUSE_BUTTON_5_UP, RI_MOUSE_HWHEEL, RI_MOUSE_LEFT_BUTTON_DOWN, RI_MOUSE_LEFT_BUTTON_UP,
     RI_MOUSE_MIDDLE_BUTTON_DOWN, RI_MOUSE_MIDDLE_BUTTON_UP, RI_MOUSE_RIGHT_BUTTON_DOWN,
     RI_MOUSE_RIGHT_BUTTON_UP, RI_MOUSE_WHEEL, SM_CXSCREEN, SM_CXVIRTUALSCREEN, SM_CYSCREEN,
     SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, WHEEL_DELTA,
@@ -145,12 +145,15 @@ fn absolute_to_pixels(moved: i32, extent: i32) -> f32 {
 }
 
 /// Locks the pointer for `hwnd`: hides it, keeps it inside the client area and starts reading
-/// the mouse's raw reports.
+/// the mouse's raw reports. Returns where the pointer was on the screen before, which
+/// [`unlock`] can put it back to.
 ///
 /// # Safety
 ///
 /// `hwnd` is a window of this thread.
-pub(super) unsafe fn lock(hwnd: HWND) {
+pub(super) unsafe fn lock(hwnd: HWND) -> Option<(i32, i32)> {
+    let mut was = POINT { x: 0, y: 0 };
+    let was = (GetCursorPos(&mut was) != 0).then_some((was.x, was.y));
     let device = RAWINPUTDEVICE {
         usUsagePage: HID_USAGE_PAGE_GENERIC,
         usUsage: HID_USAGE_GENERIC_MOUSE,
@@ -166,14 +169,16 @@ pub(super) unsafe fn lock(hwnd: HWND) {
     }
     clip(hwnd);
     SetCursor(std::ptr::null_mut());
+    was
 }
 
-/// Lets the pointer go: stops reading raw reports, frees it and shows it again.
+/// Lets the pointer go: stops reading raw reports, frees it and shows it again, at `back` (screen
+/// pixels) when given: where it was when the lock began.
 ///
 /// # Safety
 ///
 /// Called on the thread of the window that locked it.
-pub(super) unsafe fn unlock() {
+pub(super) unsafe fn unlock(back: Option<(i32, i32)>) {
     let device = RAWINPUTDEVICE {
         usUsagePage: HID_USAGE_PAGE_GENERIC,
         usUsage: HID_USAGE_GENERIC_MOUSE,
@@ -182,6 +187,9 @@ pub(super) unsafe fn unlock() {
     };
     RegisterRawInputDevices(&device, 1, std::mem::size_of::<RAWINPUTDEVICE>() as u32);
     ClipCursor(std::ptr::null());
+    if let Some((x, y)) = back {
+        SetCursorPos(x, y);
+    }
     SetCursor(LoadCursorW(std::ptr::null_mut(), IDC_ARROW));
 }
 

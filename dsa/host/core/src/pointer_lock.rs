@@ -80,6 +80,12 @@ pub struct LockStep {
     /// took capture, or the lock ended): the key map lifts the mouse view's touch, which the
     /// next motion it gets presses again.
     pub view_lost: bool,
+    /// With `lock: Some(false)`: the lock ended while the window keeps the mouse (the app let
+    /// go of capture, or the mouse view turned off). The pointer shows again where it was when
+    /// the lock began, not where the hidden pointer drifted inside the window meanwhile, nor
+    /// where confining it to the window moved it. Not when the window lost the focus, was
+    /// minimized or closes: the user has moved on.
+    pub return_pointer: bool,
 }
 
 /// One task window's pointer lock.
@@ -337,7 +343,11 @@ impl PointerLock {
             // The mouse stops being a pointer in Android: what it held there ends first.
             step.send
                 .extend(mapper.end_mouse().into_iter().map(InputEvent::Pointer));
-        } else if self.buttons != 0 {
+        } else {
+            step.return_pointer =
+                self.active && !self.minimized && !self.close_asked && !self.closed;
+        }
+        if !wanted && self.buttons != 0 {
             // Buttons still held when the lock ends are let go, so the app keeps none down.
             self.buttons = 0;
             if self.reasons.contains(&LockReason::AppCapture) {
@@ -421,6 +431,32 @@ mod tests {
         assert_eq!(captured(&up[0]).buttons, 0);
         // A report of nothing sends nothing.
         assert!(lock.raw(RawMouse::default()).is_empty());
+    }
+
+    #[test]
+    fn fr44_a_lock_the_app_lets_go_returns_the_pointer_where_it_was() {
+        let mut mapper = mapper();
+        let mut lock = PointerLock::new(7, true);
+        let step = lock.guest_capture(true, &mut mapper);
+        assert_eq!(step.lock, Some(true));
+        assert!(!step.return_pointer);
+        // A game that lets go of capture as a key map touch lands, and takes it again.
+        let step = lock.guest_capture(false, &mut mapper);
+        assert_eq!(step.lock, Some(false));
+        assert!(step.return_pointer);
+        lock.guest_capture(true, &mut mapper);
+        let step = lock.mouse_view(true, &mut mapper);
+        assert_eq!(step.lock, None);
+        let step = lock.guest_capture(false, &mut mapper);
+        assert_eq!(step.lock, None, "the mouse view still holds it");
+        let step = lock.mouse_view(false, &mut mapper);
+        assert_eq!(step.lock, Some(false));
+        assert!(step.return_pointer);
+        // Leaving the window is the user's move: the pointer stays where they took it.
+        lock.guest_capture(true, &mut mapper);
+        let step = lock.focus(false, &mut mapper);
+        assert_eq!(step.lock, Some(false));
+        assert!(!step.return_pointer);
     }
 
     #[test]

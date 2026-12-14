@@ -34,6 +34,8 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
+use windows::core::PCWSTR;
+
 use dsa_host_core::compositor::caption::CaptionLayout;
 use dsa_host_core::input::{InputEvent, PointerEvent};
 use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
@@ -198,10 +200,21 @@ pub fn start(
         );
         return;
     }
+    let mut host = KeyMapWindows::new(ShortcutStyle::Control, text()).with_words(words());
+    // The HUD sizes its boxes by what DirectWrite lays out, as the overlay draws it.
+    match DirectWriteMeasure::new() {
+        Ok(measure) => host.set_text_measure(std::rc::Rc::new(measure)),
+        Err(why) => note(
+            logger.as_deref(),
+            &format!(
+                "key map: DirectWrite cannot measure the HUD's text ({why}); it is sized by rule"
+            ),
+        ),
+    }
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             package: package.to_string(),
-            host: KeyMapWindows::new(ShortcutStyle::Control, text()).with_words(words()),
+            host,
             arrived,
             saver,
             events,
@@ -996,8 +1009,48 @@ unsafe extern "system" fn overlay_proc(
         // With the editor open the wheel over it is given to the selected control.
         WM_MOUSEWHEEL => {
             let delta = ((wparam >> 16) & 0xffff) as u16 as i16;
-            if let Some(owner) = with_state(|state| state.owner_of(hwnd)).flatten() {
-                wheel_message(owner, delta);
+            // The wheel's place comes in screen pixels.
+            let mut point = POINT {
+                x: (lparam & 0xffff) as u16 as i16 as i32,
+                y: ((lparam >> 16) & 0xffff) as u16 as i16 as i32,
+            };
+            ScreenToClient(hwnd, &mut point);
+            // A panel taller than the window scrolls under the wheel; elsewhere the wheel is the
+            // selected control's.
+            let scrolled = with_state(|state| {
+                let owner = state.owner_of(hwnd)?;
+                let frame_of = state.frame_of;
+                let frame = |window: isize| frame_of(window as HWND);
+                let mut client = RECT {
+                    left: 0,
+                    top: 0,
+                    right: 0,
+                    bottom: 0,
+                };
+                GetClientRect(owner, &mut client);
+                let size = (
+                    (client.right - client.left).max(1) as f32,
+                    (client.bottom - client.top).max(1) as f32,
+                );
+                let scale = GetDpiForWindow(owner).max(96) as f32 / 96.0;
+                let out = state.host.editor_wheel(
+                    owner as isize,
+                    (point.x as f32, point.y as f32),
+                    f32::from(delta) / 120.0,
+                    size,
+                    scale,
+                    &frame,
+                    Instant::now(),
+                )?;
+                state.apply(out);
+                Some(())
+            })
+            .flatten()
+            .is_some();
+            if !scrolled {
+                if let Some(owner) = with_state(|state| state.owner_of(hwnd)).flatten() {
+                    wheel_message(owner, delta);
+                }
             }
             0
         }
@@ -1065,6 +1118,124 @@ unsafe fn editor_menu(hwnd: HWND, point: (f32, f32)) {
             .editor_command(owner as isize, &menu, command, &frame, Instant::now());
         state.apply(out);
     });
+}
+
+/// The HUD's face, as a null-ended name: its labels are monospace, Cascadia Mono where Windows
+/// has it, else Consolas.
+///
+/// # Safety
+///
+/// Calls DirectWrite.
+unsafe fn hud_face(write: &windows::Win32::Graphics::DirectWrite::IDWriteFactory) -> Vec<u16> {
+    use windows::core::BOOL;
+    use windows::Win32::Graphics::DirectWrite::IDWriteFontCollection;
+    let faces = ["Cascadia Mono", "Consolas"];
+    let mut fonts: Option<IDWriteFontCollection> = None;
+    let found = write
+        .GetSystemFontCollection(&mut fonts, false)
+        .ok()
+        .and(fonts)
+        .and_then(|fonts| {
+            faces.iter().find(|face| {
+                let wide: Vec<u16> = face.encode_utf16().chain([0]).collect();
+                let (mut index, mut exists) = (0u32, BOOL(0));
+                fonts
+                    .FindFamilyName(PCWSTR(wide.as_ptr()), &mut index, &mut exists)
+                    .is_ok()
+                    && exists.as_bool()
+            })
+        });
+    found
+        .unwrap_or(&"Consolas")
+        .encode_utf16()
+        .chain([0])
+        .collect()
+}
+
+/// The locale the HUD's text is laid out in, null-ended.
+fn hud_locale() -> Vec<u16> {
+    "en-us".encode_utf16().chain([0]).collect()
+}
+
+/// The HUD's text as the painter lays it out: the same DirectWrite face, size, weight and
+/// wrapping, measured by a text layout, so every box the HUD sizes holds what is drawn in it.
+#[derive(Debug)]
+struct DirectWriteMeasure {
+    write: windows::Win32::Graphics::DirectWrite::IDWriteFactory,
+    face: Vec<u16>,
+    locale: Vec<u16>,
+}
+
+impl DirectWriteMeasure {
+    fn new() -> windows::core::Result<DirectWriteMeasure> {
+        use windows::Win32::Graphics::DirectWrite::{
+            DWriteCreateFactory, DWRITE_FACTORY_TYPE_SHARED,
+        };
+        // SAFETY: makes DirectWrite's shared factory and reads its fonts.
+        unsafe {
+            let write: windows::Win32::Graphics::DirectWrite::IDWriteFactory =
+                DWriteCreateFactory(DWRITE_FACTORY_TYPE_SHARED)?;
+            let face = hud_face(&write);
+            Ok(DirectWriteMeasure {
+                write,
+                face,
+                locale: hud_locale(),
+            })
+        }
+    }
+
+    /// The layout's metrics of `words` at `px`, wrapped in `width`: (width, height).
+    fn metrics(&self, words: &str, px: f32, bold: bool, width: f32) -> Option<(f32, f32)> {
+        use windows::Win32::Graphics::DirectWrite::{
+            DWRITE_FONT_STRETCH_NORMAL, DWRITE_FONT_STYLE_NORMAL, DWRITE_FONT_WEIGHT_BOLD,
+            DWRITE_FONT_WEIGHT_NORMAL, DWRITE_TEXT_METRICS, DWRITE_WORD_WRAPPING_WRAP,
+        };
+        if words.is_empty() || px <= 0.0 {
+            return Some((0.0, 0.0));
+        }
+        // SAFETY: DirectWrite calls on objects this owns, with buffers that outlive them.
+        unsafe {
+            let format = self
+                .write
+                .CreateTextFormat(
+                    PCWSTR(self.face.as_ptr()),
+                    None,
+                    if bold {
+                        DWRITE_FONT_WEIGHT_BOLD
+                    } else {
+                        DWRITE_FONT_WEIGHT_NORMAL
+                    },
+                    DWRITE_FONT_STYLE_NORMAL,
+                    DWRITE_FONT_STRETCH_NORMAL,
+                    px,
+                    PCWSTR(self.locale.as_ptr()),
+                )
+                .ok()?;
+            format.SetWordWrapping(DWRITE_WORD_WRAPPING_WRAP).ok()?;
+            let wide: Vec<u16> = words.encode_utf16().collect();
+            let layout = self
+                .write
+                .CreateTextLayout(&wide, &format, width.max(1.0), f32::MAX)
+                .ok()?;
+            let mut metrics = DWRITE_TEXT_METRICS::default();
+            layout.GetMetrics(&mut metrics).ok()?;
+            Some((metrics.widthIncludingTrailingWhitespace, metrics.height))
+        }
+    }
+}
+
+impl key_map_hud::TextMeasure for DirectWriteMeasure {
+    fn width(&self, words: &str, px: f32, bold: bool) -> f32 {
+        self.metrics(words, px, bold, f32::MAX)
+            .map_or_else(|| key_map_hud::text_width(words, px), |(width, _)| width)
+    }
+
+    fn height(&self, words: &str, px: f32, bold: bool, width: f32) -> f32 {
+        self.metrics(words, px, bold, width).map_or_else(
+            || key_map_hud::text_height(words, px, width),
+            |(_, height)| height,
+        )
+    }
 }
 
 /// Direct2D and DirectWrite, for drawing the overlay into a bitmap.
@@ -1223,7 +1394,6 @@ impl Painter {
         size: (u32, u32),
         prims: &[Prim],
     ) -> windows::core::Result<()> {
-        use windows::core::PCWSTR;
         use windows::Win32::Foundation::RECT as WinRect;
         use windows::Win32::Graphics::Direct2D::Common::{
             D2D1_COLOR_F, D2D1_FIGURE_BEGIN_FILLED, D2D1_FIGURE_END_CLOSED, D2D_RECT_F, D2D_SIZE_F,
@@ -1274,34 +1444,8 @@ impl Painter {
             None,
         )?;
         let stroke_of = |dashed: bool| dashed.then_some(&dash);
-        // The HUD's labels are monospace: Cascadia Mono where Windows has it, else Consolas.
-        let faces = ["Cascadia Mono", "Consolas"];
-        let face: Vec<u16> = {
-            use windows::core::BOOL;
-            use windows::Win32::Graphics::DirectWrite::IDWriteFontCollection;
-            let mut fonts: Option<IDWriteFontCollection> = None;
-            let found = self
-                .write
-                .GetSystemFontCollection(&mut fonts, false)
-                .ok()
-                .and(fonts)
-                .and_then(|fonts| {
-                    faces.iter().find(|face| {
-                        let wide: Vec<u16> = face.encode_utf16().chain([0]).collect();
-                        let (mut index, mut exists) = (0u32, BOOL(0));
-                        fonts
-                            .FindFamilyName(PCWSTR(wide.as_ptr()), &mut index, &mut exists)
-                            .is_ok()
-                            && exists.as_bool()
-                    })
-                });
-            found
-                .unwrap_or(&"Consolas")
-                .encode_utf16()
-                .chain([0])
-                .collect()
-        };
-        let locale: Vec<u16> = "en-us".encode_utf16().chain([0]).collect();
+        let face = hud_face(&self.write);
+        let locale = hud_locale();
         let point = |(x, y): (f32, f32)| Vector2 { X: x, Y: y };
         let rect_of = |r: [f32; 4]| D2D_RECT_F {
             left: r[0],

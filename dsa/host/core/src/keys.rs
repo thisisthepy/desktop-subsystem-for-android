@@ -550,9 +550,26 @@ impl KeyMapper {
     }
 }
 
+/// Whether a key that types a character goes to the guest as that character (text) rather
+/// than as a key event. In an editor, text keeps every keyboard layout and input method right.
+/// Where no editor takes text (a game's own view), the app reads keys: it needs the key's
+/// press and its release, held as long as the key is, so Space held in a game stays held.
+/// Text there reached it only as a press and a release made at once from the character.
+pub fn typed_key_goes_as_text(editor_takes_text: bool) -> bool {
+    editor_takes_text
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fr44_an_unmapped_key_reaches_a_game_without_an_editor_as_a_key_event() {
+        // Space in a game, where no editor takes text, goes as the key itself.
+        assert!(!typed_key_goes_as_text(false));
+        // In an editor it is still typed as text.
+        assert!(typed_key_goes_as_text(true));
+    }
 
     #[test]
     fn fr22_the_back_arrow_sends_back_pressed_then_released() {

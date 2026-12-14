@@ -2624,9 +2624,16 @@ pub fn editor_hit(
     map: &KeyMap,
     size: (f32, f32),
     point: (f32, f32),
+    scale: f32,
 ) -> Option<(usize, EditorPart)> {
     let smaller = size.0.min(size.1);
-    let edge_width = (smaller * 0.012).max(6.0);
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    // The band that resizes straddles the drawn outline, as far out as in.
+    let edge_width = (smaller * 0.012).max(EDGE_BAND * scale);
     let distance = |x: f32, y: f32| ((point.0 - x).powi(2) + (point.1 - y).powi(2)).sqrt();
     for (index, control) in map.controls.iter().enumerate().rev() {
         if control.kind == ControlKind::Swipe {
@@ -2639,10 +2646,22 @@ pub fn editor_hit(
             }
         }
     }
+    // How far the point is from the centre, and the outline's reach, in the shape the mark is
+    // drawn in: a ring for a joystick and a mouse view, a square for the others, no smaller
+    // than the smallest mark.
+    let reach = |control: &KeyControl| -> (f32, f32) {
+        let (cx, cy) = (control.x * size.0, control.y * size.1);
+        let radius = (control.radius * smaller).max(MARK_RADIUS_MIN);
+        if drawn_round(control.kind) {
+            (distance(cx, cy), radius)
+        } else {
+            let from = (point.0 - cx).abs().max((point.1 - cy).abs());
+            (from, radius.max(MARK_HALF_MIN * scale))
+        }
+    };
     for (index, control) in map.controls.iter().enumerate().rev() {
-        let radius = control.radius * smaller;
-        let from_centre = distance(control.x * size.0, control.y * size.1);
-        if (from_centre - radius).abs() <= edge_width {
+        let (from_centre, outline) = reach(control);
+        if (from_centre - outline).abs() <= edge_width {
             return Some((index, EditorPart::Edge));
         }
     }
@@ -2653,13 +2672,28 @@ pub fn editor_hit(
             if (control.kind == ControlKind::MouseView) != views {
                 continue;
             }
-            let radius = control.radius * smaller;
-            if distance(control.x * size.0, control.y * size.1) < radius {
+            let (from_centre, outline) = reach(control);
+            if from_centre < outline {
                 return Some((index, EditorPart::Body));
             }
         }
     }
     None
+}
+
+/// Half the width of the band at a mark's outline that resizes it, in pixels at 96 dpi.
+pub const EDGE_BAND: f32 = 6.0;
+
+/// The smallest radius a mark is drawn with, in pixels.
+pub const MARK_RADIUS_MIN: f32 = 4.0;
+
+/// The smallest half side a square mark is drawn with, in pixels at 96 dpi.
+pub const MARK_HALF_MIN: f32 = 14.0;
+
+/// Whether a control's mark is drawn as a ring (a joystick, a mouse view); the others are
+/// squares.
+pub fn drawn_round(kind: ControlKind) -> bool {
+    matches!(kind, ControlKind::Joystick | ControlKind::MouseView)
 }
 
 /// `control` as `part` of it is dragged to `point` (client pixels) of a window of `size`,
@@ -2686,7 +2720,12 @@ pub fn editor_drag(
         }
         EditorPart::Edge => {
             let centre = (start.x * size.0, start.y * size.1);
-            let reach = ((point.0 - centre.0).powi(2) + (point.1 - centre.1).powi(2)).sqrt();
+            let reach = if drawn_round(start.kind) {
+                ((point.0 - centre.0).powi(2) + (point.1 - centre.1).powi(2)).sqrt()
+            } else {
+                // A square grows from the side or the corner that is dragged.
+                (point.0 - centre.0).abs().max((point.1 - centre.1).abs())
+            };
             control.radius = (reach / smaller).clamp(MIN_RADIUS, MAX_RADIUS);
         }
         EditorPart::SwipeEnd => {
@@ -2940,9 +2979,9 @@ impl KeyMapEditor {
 
     /// The left button went down at `point`: the control there is selected and its drag
     /// begins, or nothing is selected.
-    pub fn press(&mut self, point: (f32, f32), size: (f32, f32)) {
+    pub fn press(&mut self, point: (f32, f32), size: (f32, f32), scale: f32) {
         self.recording_step = false;
-        match editor_hit(&self.map, size, point) {
+        match editor_hit(&self.map, size, point, scale) {
             Some((index, part)) => {
                 self.selected = Some(index);
                 self.drag = Some((index, part, self.map.controls[index].clone(), point));
@@ -3312,7 +3351,7 @@ mod tests {
         assert_eq!(editor.key(SPACE), EditorKey::Changed);
         assert_eq!(editor.map.controls[0].keys, vec![SPACE]);
         // Dragged by its body to the right.
-        editor.press((500.0, 250.0), size);
+        editor.press((500.0, 250.0), size, 1.0);
         assert!(editor.dragging());
         assert!(editor.drag_to((600.0, 250.0), size));
         editor.release();
@@ -3320,14 +3359,14 @@ mod tests {
         // A joystick added takes WASD; a key with nothing selected does nothing.
         assert!(editor.add(ControlKind::Joystick, (200.0, 350.0), size));
         assert_eq!(editor.map.controls[1].keys, WASD.to_vec());
-        editor.press((900.0, 30.0), size);
+        editor.press((900.0, 30.0), size, 1.0);
         assert_eq!(editor.selected, None);
         assert_eq!(
             editor.key(keycode::letter('q').unwrap()),
             EditorKey::Nothing
         );
         // Delete removes the selected control; Esc closes.
-        editor.press((600.0, 250.0), size);
+        editor.press((600.0, 250.0), size, 1.0);
         assert_eq!(editor.key(keycode::FORWARD_DEL), EditorKey::Changed);
         assert_eq!(editor.map.controls.len(), 1);
         assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Close);
@@ -3920,19 +3959,55 @@ mod tests {
     }
 
     #[test]
+    fn fr44_the_editor_resizes_a_control_on_its_drawn_border() {
+        let mut map = game_map();
+        let size = (1000.0, 500.0);
+        // The tap is a square of half side 25 px at (900, 400): its corner is on its border.
+        assert_eq!(
+            editor_hit(&map, size, (925.0, 425.0), 1.0),
+            Some((0, EditorPart::Edge))
+        );
+        // A small tap is drawn no smaller than the smallest mark, 28 px at twice the scale:
+        // the border pixel resizes, a point well inside moves it.
+        map.controls[0].radius = 0.01;
+        assert_eq!(
+            editor_hit(&map, size, (928.0, 400.0), 2.0),
+            Some((0, EditorPart::Edge))
+        );
+        assert_eq!(
+            editor_hit(&map, size, (938.0, 400.0), 2.0),
+            Some((0, EditorPart::Edge))
+        );
+        assert_eq!(
+            editor_hit(&map, size, (910.0, 400.0), 2.0),
+            Some((0, EditorPart::Body))
+        );
+        // Dragging a square's corner out grows it to the corner's side.
+        map.controls[0].radius = 0.05;
+        let grown = editor_drag(
+            &map.controls[0],
+            EditorPart::Edge,
+            size,
+            (925.0, 425.0),
+            (950.0, 450.0),
+        );
+        assert!((grown.radius - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
     fn fr44_the_editor_moves_resizes_and_points_a_swipe() {
         let map = game_map();
         let size = (1000.0, 500.0);
         // The tap's body at (900, 400), radius 25 px.
         assert_eq!(
-            editor_hit(&map, size, (900.0, 400.0)),
+            editor_hit(&map, size, (900.0, 400.0), 1.0),
             Some((0, EditorPart::Body))
         );
         assert_eq!(
-            editor_hit(&map, size, (925.0, 400.0)),
+            editor_hit(&map, size, (925.0, 400.0), 1.0),
             Some((0, EditorPart::Edge))
         );
-        assert_eq!(editor_hit(&map, size, (700.0, 50.0)), None);
+        assert_eq!(editor_hit(&map, size, (700.0, 50.0), 1.0), None);
         let moved = editor_drag(
             &map.controls[0],
             EditorPart::Body,
@@ -3951,7 +4026,7 @@ mod tests {
         assert!((grown.radius - 0.1).abs() < 1e-6);
         // The swipe's end, at (500, 150), dragged to the right.
         assert_eq!(
-            editor_hit(&map, size, (500.0, 150.0)),
+            editor_hit(&map, size, (500.0, 150.0), 1.0),
             Some((4, EditorPart::SwipeEnd))
         );
         let pointed = editor_drag(
@@ -4200,15 +4275,15 @@ mod tests {
         assert_eq!(editor.map.controls[1].sensitivity, MAX_SENSITIVITY);
         // The tap inside its area is still found by its body; the area's edge resizes it.
         assert_eq!(
-            editor_hit(&editor.map, size, (500.0, 250.0)),
+            editor_hit(&editor.map, size, (500.0, 250.0), 1.0),
             Some((0, EditorPart::Body))
         );
         assert_eq!(
-            editor_hit(&editor.map, size, (650.0, 250.0)),
+            editor_hit(&editor.map, size, (650.0, 250.0), 1.0),
             Some((1, EditorPart::Edge))
         );
         assert_eq!(
-            editor_hit(&editor.map, size, (600.0, 250.0)),
+            editor_hit(&editor.map, size, (600.0, 250.0), 1.0),
             Some((1, EditorPart::Body))
         );
         // It is kept with no key; its mark names its shortcut.
@@ -4448,7 +4523,7 @@ mod tests {
         assert!(editor.add(ControlKind::Tap, (500.0, 250.0), size));
         editor.key(SPACE);
         // A drag is one change, however far it went.
-        editor.press((500.0, 250.0), size);
+        editor.press((500.0, 250.0), size, 1.0);
         editor.drag_to((550.0, 250.0), size);
         editor.drag_to((600.0, 250.0), size);
         editor.release();

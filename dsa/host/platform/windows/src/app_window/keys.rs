@@ -7,9 +7,11 @@
 //! hands each event to a channel; the rules (what is held, repeats, modifiers) are the
 //! mapper's.
 //!
-//! A key that types a character goes to the guest as that character, as text (see
-//! [`super::ime`]), so every keyboard layout types what its keys show; its press is not also
-//! sent as a key event. The window tells such a key by the WM_CHAR (or the WM_DEADCHAR of a
+//! While the guest reports an editor that takes text, a key that types a character goes to the
+//! guest as that character, as text (see [`super::ime`]), so every keyboard layout types what
+//! its keys show; its press is not also sent as a key event. Where no editor takes text (a
+//! game's own view), every key goes as a key event, pressed and released when the key is, and
+//! its character is dropped. The window tells such a key by the WM_CHAR (or the WM_DEADCHAR of a
 //! dead key) that TranslateMessage has already queued for it when its WM_KEYDOWN arrives. A
 //! key that types a control character (Enter, Tab, Backspace, Escape, Ctrl with a letter) or
 //! nothing at all (arrows, function keys, the modifiers) goes as a key event, and so does
@@ -18,11 +20,13 @@
 //! arrives as VK_PROCESSKEY; that key belongs to the input method, so it is left to Windows
 //! and never reaches the guest.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::mpsc::Sender;
 
 use dsa_host_core::input::InputEvent;
-use dsa_host_core::keys::{chord_events, keycode, meta, KeyInput, KeyMapper};
+use dsa_host_core::keys::{
+    chord_events, keycode, meta, typed_key_goes_as_text, KeyInput, KeyMapper,
+};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     GetKeyState, VIRTUAL_KEY, VK_0, VK_9, VK_A, VK_ADD, VK_APPS, VK_BACK, VK_BROWSER_BACK,
@@ -219,6 +223,9 @@ pub unsafe fn other_modifiers_held() -> bool {
 pub struct KeyWindow {
     mapper: RefCell<KeyMapper>,
     events: Sender<InputEvent>,
+    /// Whether the guest reports an editor that takes text in the task now. Until it does, a
+    /// key that types a character goes as a key event, as a game reads it.
+    editor_takes_text: Cell<bool>,
 }
 
 impl KeyWindow {
@@ -226,6 +233,7 @@ impl KeyWindow {
         KeyWindow {
             mapper: RefCell::new(KeyMapper::new(task_id)),
             events,
+            editor_takes_text: Cell::new(false),
         }
     }
 
@@ -256,7 +264,10 @@ impl KeyWindow {
                 let (scan, extended) = scan_and_extended(lparam);
                 let key_code = guest_key(vk, scan, extended)?;
                 // Its character goes as text, which the window's WM_CHAR sends.
-                if message == WM_KEYDOWN && key_types_text(hwnd, scan) {
+                if message == WM_KEYDOWN
+                    && typed_key_goes_as_text(self.editor_takes_text.get())
+                    && key_types_text(hwnd, scan)
+                {
                     return Some(0);
                 }
                 let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -281,6 +292,11 @@ impl KeyWindow {
             }
             // Alt with a key the guest took: without a menu to match it, Windows would only
             // beep. Alt+Space still opens the window's menu.
+            // Where no editor takes text the key went as a key event, so its character is not
+            // typed a second time.
+            WM_CHAR | WM_DEADCHAR if !typed_key_goes_as_text(self.editor_takes_text.get()) => {
+                Some(0)
+            }
             WM_SYSCHAR if wparam != usize::from(b' ') => Some(0),
             WM_KILLFOCUS => {
                 self.release_all();
@@ -288,6 +304,12 @@ impl KeyWindow {
             }
             _ => None,
         }
+    }
+
+    /// The guest described the task's focused editor: whether it takes text decides how a key
+    /// that types a character goes from now on.
+    pub fn set_editor_takes_text(&self, takes_text: bool) {
+        self.editor_takes_text.set(takes_text);
     }
 
     /// Keys `dsa key` presses in the window (`down`), or releases, while no key map runs on the

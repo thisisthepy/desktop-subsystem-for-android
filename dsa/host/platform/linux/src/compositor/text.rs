@@ -219,6 +219,41 @@ impl Text {
         self.render(text, px, Some(width), true, bold, c"Monospace")
     }
 
+    /// The size in pixels `text` takes in the monospace face at `px`, laid out as
+    /// [`Text::mono_paragraph`] lays it out: wrapped by words at `width`, or on one line when
+    /// there is none. `None` for empty text, or when cairo cannot lay it out.
+    pub fn mono_size(
+        &self,
+        text: &str,
+        px: f64,
+        width: Option<u32>,
+        bold: bool,
+    ) -> Option<(u32, u32)> {
+        if text.is_empty() || width == Some(0) {
+            return None;
+        }
+        let api = &self.api;
+        // SAFETY: every object made here is destroyed here.
+        unsafe {
+            let (mut w, mut h) = (0, 0);
+            let scratch = (api.image_surface_create)(CAIRO_FORMAT_A8, 1, 1);
+            if (api.surface_status)(scratch) != 0 {
+                (api.surface_destroy)(scratch);
+                return None;
+            }
+            let cr = (api.create)(scratch);
+            let layout = self.layout(cr, text, px, width, width.is_some(), bold, c"Monospace");
+            let laid = !layout.is_null();
+            if laid {
+                (api.layout_get_pixel_size)(layout, &mut w, &mut h);
+                (api.object_unref)(layout);
+            }
+            (api.destroy)(cr);
+            (api.surface_destroy)(scratch);
+            (laid && w >= 0 && h >= 0).then_some((w as u32, h as u32))
+        }
+    }
+
     fn render(
         &self,
         text: &str,

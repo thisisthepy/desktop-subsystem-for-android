@@ -652,7 +652,11 @@ unsafe extern "C-unwind" fn scroll_wheel(this: &AnyObject, _: Sel, event: *mut A
     // The editor over the game has the pointer, and gives the wheel to the selected control;
     // the game hears nothing of it.
     if let Some(task_id) = editing(this) {
-        key_map::wheel(task_id, notches.1);
+        // A panel taller than the window scrolls under the wheel first.
+        let point = (position.0 as f32, position.1 as f32);
+        if !key_map::editor_wheel(task_id, point, notches.1, this) {
+            key_map::wheel(task_id, notches.1);
+        }
         return;
     }
     // A control bound to the wheel takes it from the app.

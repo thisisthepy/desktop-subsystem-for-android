@@ -2943,6 +2943,7 @@ impl Ui {
                         if let Some(hwnd) = self.open.get(&task_id) {
                             let takes_text = editor.kind.takes_text();
                             if let Some(data) = window_data(*hwnd) {
+                                data.keys.set_editor_takes_text(takes_text);
                                 data.ime.editor_changed(editor);
                             }
                             // Typing into a text field of the game turns its key map off until

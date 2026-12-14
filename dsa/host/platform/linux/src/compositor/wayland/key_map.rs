@@ -62,6 +62,39 @@ impl Overlay {
     }
 }
 
+/// The HUD's text as the overlay's painter lays it out: Pango, in the monospace face, at the
+/// same size and weight, wrapped by words at the same width.
+struct PangoMeasure {
+    text: crate::compositor::text::Text,
+}
+
+impl std::fmt::Debug for PangoMeasure {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("PangoMeasure")
+    }
+}
+
+impl dsa_host_core::key_map_hud::TextMeasure for PangoMeasure {
+    fn width(&self, words: &str, px: f32, bold: bool) -> f32 {
+        self.text
+            .mono_size(words, f64::from(px), None, bold)
+            .map_or_else(
+                || dsa_host_core::key_map_hud::text_width(words, px),
+                |(width, _)| width as f32,
+            )
+    }
+
+    fn height(&self, words: &str, px: f32, bold: bool, width: f32) -> f32 {
+        let wrap = width.max(1.0).min(u32::MAX as f32) as u32;
+        self.text
+            .mono_size(words, f64::from(px), Some(wrap), bold)
+            .map_or_else(
+                || dsa_host_core::key_map_hud::text_height(words, px, width),
+                |(_, height)| height as f32,
+            )
+    }
+}
+
 /// The task windows' maps.
 pub struct KeyMaps {
     host: KeyMapWindows<i32>,
@@ -73,9 +106,18 @@ pub struct KeyMaps {
 
 impl KeyMaps {
     pub fn new(language: UiLanguage) -> KeyMaps {
+        let mut host = KeyMapWindows::new(ShortcutStyle::Control, key_map_text(language))
+            .with_words(hud_text(language));
+        // The HUD sizes its boxes by what Pango lays out, as the overlay draws it.
+        match crate::compositor::text::Text::load() {
+            Ok(text) => host.set_text_measure(std::rc::Rc::new(PangoMeasure { text })),
+            Err(why) => eprintln!(
+                "dsa-app-window: key map: Pango cannot measure the HUD's text ({why}); it is 
+                 sized by rule"
+            ),
+        }
         KeyMaps {
-            host: KeyMapWindows::new(ShortcutStyle::Control, key_map_text(language))
-                .with_words(hud_text(language)),
+            host,
             overlays: HashMap::new(),
             saver: None,
             pointer_on: None,
@@ -204,6 +246,11 @@ impl State {
             dsa_host_core::key_map::WHEEL_DOWN
         };
         if self.key_maps.host.editing(task_id) {
+            // A panel taller than the window scrolls under the wheel.
+            if let Some(out) = self.key_map_scroll(task_id, notches) {
+                self.key_map_apply(out);
+                return true;
+            }
             let out = self.key_maps.host.editor_button(task_id, button);
             self.key_map_apply(out);
             return true;
@@ -220,6 +267,33 @@ impl State {
                 .mouse(task_id, button, true, mouse, &frame, Instant::now());
         self.key_map_apply(out);
         taken
+    }
+
+    /// The wheel over the editor of task `task_id`, where the pointer is on it: a panel whose
+    /// body scrolls takes it. `None` when the pointer is on no such panel.
+    fn key_map_scroll(&mut self, task_id: i32, notches: f32) -> Option<Effects<i32>> {
+        let (on, position) = self.key_maps.pointer_on?;
+        if on != task_id {
+            return None;
+        }
+        let window = self.windows.get(&task_id)?;
+        let point = window.model.point_to_pixels(position);
+        let size = (
+            window.model.shown.0.max(1) as f32,
+            window.model.shown.1.max(1) as f32,
+        );
+        let scale = window.model.scale.max(1) as f32;
+        let windows = &self.windows;
+        let frame = |task_id: i32| frame_of(windows, task_id);
+        self.key_maps.host.editor_wheel(
+            task_id,
+            (point.0 as f32, point.1 as f32),
+            notches,
+            size,
+            scale,
+            &frame,
+            Instant::now(),
+        )
     }
 
     /// The service's maps, every one the user has.

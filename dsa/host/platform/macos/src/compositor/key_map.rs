@@ -233,10 +233,13 @@ pub fn start(package: &str, host_api: PathBuf, events: Sender<InputEvent>) {
             pad(pad_input, connected);
         }
     })));
+    let mut host = KeyMapWindows::new(ShortcutStyle::Command, text).with_words(hud_text(language));
+    // The HUD sizes its boxes by what Core Text lays out, as the overlay draws it.
+    host.set_text_measure(std::rc::Rc::new(CoreTextMeasure));
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             package: package.to_string(),
-            host: KeyMapWindows::new(ShortcutStyle::Command, text).with_words(hud_text(language)),
+            host,
             saver,
             events,
             windows: HashMap::new(),
@@ -464,6 +467,27 @@ pub fn mouse(task_id: i32, button: u32, down: bool, view_has_mouse: bool) -> boo
         };
         state.apply(out);
         taken
+    })
+    .unwrap_or(false)
+}
+
+/// The wheel turned by `notches` over the editor of task `task_id` at `point`, over `view`: a
+/// panel taller than the window, under the point, scrolls. False when no such panel is there.
+pub fn editor_wheel(task_id: i32, point: (f32, f32), notches: f32, view: &AnyObject) -> bool {
+    let (size, scale) = editor_space(view);
+    with_state(|state| {
+        let out = {
+            let State { host, windows, .. } = &mut *state;
+            let frame = |task_id: i32| frame_of(windows, task_id);
+            host.editor_wheel(task_id, point, notches, size, scale, &frame, Instant::now())
+        };
+        match out {
+            Some(out) => {
+                state.apply(out);
+                true
+            }
+            None => false,
+        }
     })
     .unwrap_or(false)
 }
@@ -1084,12 +1108,13 @@ unsafe fn show_pixels(
     Ok(())
 }
 
-/// `words` at `px` pixels, bold or not, wrapped onto lines at most `max_width` pixels wide and
-/// each line centred, as coverage: Core Text's drawing for core's painter.
-fn text_image(words: &str, px: f32, bold: bool, max_width: u32) -> Option<TextImage> {
-    if words.is_empty() || max_width == 0 {
-        return None;
-    }
+/// A Core Text framesetter of `words` as the HUD draws them: the system's monospaced face at
+/// `px`, bold or not, centred. The caller releases it (`CFRelease`). `None` when it cannot.
+///
+/// # Safety
+///
+/// Called on the main thread.
+unsafe fn hud_framesetter(words: &str, px: f32, bold: bool) -> Option<*const c_void> {
     // SAFETY: Foundation, AppKit and Core Text calls on objects made and released here.
     unsafe {
         let fonts = class(c"NSFont").ok()?;
@@ -1133,20 +1158,85 @@ fn text_image(words: &str, px: f32, bold: bool, max_width: u32) -> Option<TextIm
         if framesetter.is_null() {
             return None;
         }
+        Some(framesetter)
+    }
+}
+
+/// The size Core Text suggests for `framesetter`'s whole text in a line `max_width` wide.
+///
+/// # Safety
+///
+/// `framesetter` is a live framesetter.
+unsafe fn suggested_size(framesetter: *const c_void, max_width: f64) -> CGSize {
+    // SAFETY: the caller gives a live framesetter.
+    unsafe {
+        CTFramesetterSuggestFrameSizeWithConstraints(
+            framesetter,
+            CFRange {
+                location: 0,
+                length: 0,
+            },
+            std::ptr::null(),
+            CGSize {
+                width: max_width,
+                height: MAX_TEXT_SIDE,
+            },
+            std::ptr::null_mut(),
+        )
+    }
+}
+
+/// The HUD's text as the overlay's painter lays it out: Core Text's suggested frame size for
+/// the same face, size, weight and alignment, wrapped at the same width.
+#[derive(Debug)]
+struct CoreTextMeasure;
+
+impl dsa_host_core::key_map_hud::TextMeasure for CoreTextMeasure {
+    fn width(&self, words: &str, px: f32, bold: bool) -> f32 {
+        self.size(words, px, bold, MAX_TEXT_SIDE).map_or_else(
+            || dsa_host_core::key_map_hud::text_width(words, px),
+            |(width, _)| width,
+        )
+    }
+
+    fn height(&self, words: &str, px: f32, bold: bool, width: f32) -> f32 {
+        self.size(words, px, bold, f64::from(width.max(1.0)))
+            .map_or_else(
+                || dsa_host_core::key_map_hud::text_height(words, px, width),
+                |(_, height)| height,
+            )
+    }
+}
+
+impl CoreTextMeasure {
+    fn size(&self, words: &str, px: f32, bold: bool, max_width: f64) -> Option<(f32, f32)> {
+        if words.is_empty() {
+            return Some((0.0, 0.0));
+        }
+        // SAFETY: the key map runs on the main thread; the framesetter is released here.
+        unsafe {
+            let framesetter = hud_framesetter(words, px, bold)?;
+            let fits = suggested_size(framesetter, max_width);
+            CFRelease(framesetter);
+            Some((fits.width.ceil() as f32, fits.height.ceil() as f32))
+        }
+    }
+}
+
+/// `words` at `px` pixels, bold or not, wrapped onto lines at most `max_width` pixels wide and
+/// each line centred, as coverage: Core Text's drawing for core's painter.
+fn text_image(words: &str, px: f32, bold: bool, max_width: u32) -> Option<TextImage> {
+    if words.is_empty() || max_width == 0 {
+        return None;
+    }
+    // SAFETY: Foundation, AppKit and Core Text calls on objects made and released here.
+    unsafe {
+        let framesetter = hud_framesetter(words, px, bold)?;
         let all = CFRange {
             location: 0,
             length: 0,
         };
-        let fits = CTFramesetterSuggestFrameSizeWithConstraints(
-            framesetter,
-            all,
-            std::ptr::null(),
-            CGSize {
-                width: f64::from(max_width),
-                height: MAX_TEXT_SIDE,
-            },
-            std::ptr::null_mut(),
-        );
+        let fits = suggested_size(framesetter, f64::from(max_width));
         let width = fits.width.ceil().clamp(1.0, f64::from(max_width)) as usize;
         let height = fits.height.ceil().clamp(1.0, MAX_TEXT_SIDE) as usize;
         let mut alpha = vec![0u8; width * height];

@@ -326,6 +326,8 @@ pub struct PointerWindow {
     lock: RefCell<PointerLock>,
     /// Reads the mouse's raw reports while the pointer is locked.
     raw: Cell<RawDecoder>,
+    /// Where the pointer was on the screen when the lock began, to put it back there.
+    locked_at: Cell<Option<(i32, i32)>>,
 }
 
 impl PointerWindow {
@@ -349,6 +351,7 @@ impl PointerWindow {
             // A window learns that it is the active one from its first WM_ACTIVATE.
             lock: RefCell::new(PointerLock::new(task_id, false)),
             raw: Cell::new(RawDecoder::default()),
+            locked_at: Cell::new(None),
         }
     }
 
@@ -441,9 +444,12 @@ impl PointerWindow {
                 // A press the mouse held is called off below; the window no longer holds it.
                 ReleaseCapture();
                 self.raw.set(RawDecoder::default());
-                super::pointer_lock::lock(hwnd);
+                self.locked_at.set(super::pointer_lock::lock(hwnd));
             }
-            Some(false) => super::pointer_lock::unlock(),
+            Some(false) => {
+                let back = self.locked_at.take().filter(|_| step.return_pointer);
+                super::pointer_lock::unlock(back);
+            }
             None => {}
         }
         for event in step.send {
