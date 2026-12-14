@@ -279,9 +279,11 @@ impl GuestLauncher for FakeLauncher {
     }
 
     fn failure_side(&mut self) -> dsa_host_core::start_failure::FailureSide {
+        // One lock for both: a second lock in the same statement would wait for the first.
+        let guest = self.0.lock().unwrap();
         dsa_host_core::start_failure::FailureSide::from_ended_vm(
-            self.0.lock().unwrap().host_ended_it,
-            Some(!self.0.lock().unwrap().never_ran),
+            guest.host_ended_it,
+            Some(!guest.never_ran),
         )
     }
 
