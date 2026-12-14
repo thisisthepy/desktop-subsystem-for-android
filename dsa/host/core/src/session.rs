@@ -9658,6 +9658,8 @@ impl Worker {
             | Some(Body::AudioOutputControl(_))
             | Some(Body::AudioInputOpen(_))
             | Some(Body::AudioInputOpened(_))
+            | Some(Body::AudioLayoutWatch(_))
+            | Some(Body::AudioOutputLayout(_))
             | Some(Body::VideoCapabilities(_))
             | Some(Body::VideoDecoderOpen(_))
             | Some(Body::VideoDecoderOpened(_))

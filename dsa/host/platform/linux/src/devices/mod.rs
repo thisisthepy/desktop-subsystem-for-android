@@ -46,6 +46,7 @@ pub mod location;
 pub mod portal_camera;
 pub mod power;
 pub mod print;
+pub mod pulse_layout;
 pub mod pulse_stream;
 pub mod relay;
 pub mod sensors;

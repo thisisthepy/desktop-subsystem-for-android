@@ -3396,6 +3396,9 @@ message AccessibilityActionResult {
 // A connection that opens with AudioInputOpen instead is an input stream: the host records
 // the default capture device while the connection is open, and sends what it records as
 // AudioPcm.
+//
+// A connection that opens with AudioLayoutWatch is the audio module's watch of the speakers
+// its outputs play on (AudioOutputLayout).
 
 // The sample formats a stream can carry. Little-endian, interleaved.
 enum AudioSampleFormat {
@@ -3408,13 +3411,33 @@ enum AudioSampleFormat {
 message AudioOutputOpen {
   // Frames per second. The guest uses 48000.
   uint32 sample_rate = 1;
-  // The guest uses 2 (left, right).
+  // The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+  // set in `channel_mask`.
   uint32 channel_count = 2;
   AudioSampleFormat format = 3;
   // How many frames the guest sends at a time, so the host can size its buffer.
   uint32 frames_per_burst = 4;
   // Names the stream in the host's log, such as "primary".
   string name = 5;
+  // The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+  // frame go in the order of their bits, lowest first. 0 means front left and right.
+  uint32 channel_mask = 6;
+}
+
+// Guest to host, first after the handshake on a third kind of connection: the audio module
+// wants to know the speakers of the host's default output device. The host answers with
+// AudioOutputLayout at once, and again each time the device or its format changes, until the
+// connection closes. The guest sends nothing more on it.
+message AudioLayoutWatch {}
+
+// Host to guest: the speakers the guest's outputs play on, which are the default output
+// device's speakers up to 7.1. Front left and right are always among them.
+message AudioOutputLayout {
+  // One bit per speaker, in the order of WAVEFORMATEXTENSIBLE's dwChannelMask and of
+  // Android's AudioChannelLayout: 0x1 front left, 0x2 front right, 0x4 front center, 0x8 low
+  // frequency, 0x10 back left, 0x20 back right, 0x200 side left, 0x400 side right. Stereo is
+  // 0x3, 5.1 is 0x3f, 7.1 is 0x63f.
+  uint32 channel_mask = 1;
 }
 
 // Host to guest: the stream is open, and how much sound the host keeps queued before the
@@ -4628,6 +4651,8 @@ message Envelope {
     AudioInputOpened audio_input_opened = 105;
     AppAudio app_audio = 106;
     SetAppVolume set_app_volume = 107;
+    AudioLayoutWatch audio_layout_watch = 108;
+    AudioOutputLayout audio_output_layout = 109;
     VideoCapabilities video_capabilities = 120;
     VideoDecoderOpen video_decoder_open = 121;
     VideoDecoderOpened video_decoder_opened = 122;

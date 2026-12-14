@@ -3442,6 +3442,7 @@ PROTOBUF_CONSTEXPR AudioOutputOpen::AudioOutputOpen(
   , /*decltype(_impl_.channel_count_)*/0u
   , /*decltype(_impl_.format_)*/0
   , /*decltype(_impl_.frames_per_burst_)*/0u
+  , /*decltype(_impl_.channel_mask_)*/0u
   , /*decltype(_impl_._cached_size_)*/{}} {}
 struct AudioOutputOpenDefaultTypeInternal {
   PROTOBUF_CONSTEXPR AudioOutputOpenDefaultTypeInternal()
@@ -3452,6 +3453,31 @@ struct AudioOutputOpenDefaultTypeInternal {
   };
 };
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 AudioOutputOpenDefaultTypeInternal _AudioOutputOpen_default_instance_;
+PROTOBUF_CONSTEXPR AudioLayoutWatch::AudioLayoutWatch(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_._cached_size_)*/{}} {}
+struct AudioLayoutWatchDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR AudioLayoutWatchDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~AudioLayoutWatchDefaultTypeInternal() {}
+  union {
+    AudioLayoutWatch _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 AudioLayoutWatchDefaultTypeInternal _AudioLayoutWatch_default_instance_;
+PROTOBUF_CONSTEXPR AudioOutputLayout::AudioOutputLayout(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.channel_mask_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct AudioOutputLayoutDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR AudioOutputLayoutDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~AudioOutputLayoutDefaultTypeInternal() {}
+  union {
+    AudioOutputLayout _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 AudioOutputLayoutDefaultTypeInternal _AudioOutputLayout_default_instance_;
 PROTOBUF_CONSTEXPR AudioOutputReady::AudioOutputReady(
     ::_pbi::ConstantInitialized): _impl_{
     /*decltype(_impl_.buffered_frames_)*/0u
@@ -68902,6 +68928,7 @@ AudioOutputOpen::AudioOutputOpen(const AudioOutputOpen& from)
     , decltype(_impl_.channel_count_){}
     , decltype(_impl_.format_){}
     , decltype(_impl_.frames_per_burst_){}
+    , decltype(_impl_.channel_mask_){}
     , /*decltype(_impl_._cached_size_)*/{}};
 
   _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
@@ -68914,8 +68941,8 @@ AudioOutputOpen::AudioOutputOpen(const AudioOutputOpen& from)
       _this->GetArenaForAllocation());
   }
   ::memcpy(&_impl_.sample_rate_, &from._impl_.sample_rate_,
-    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.frames_per_burst_) -
-    reinterpret_cast<char*>(&_impl_.sample_rate_)) + sizeof(_impl_.frames_per_burst_));
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.channel_mask_) -
+    reinterpret_cast<char*>(&_impl_.sample_rate_)) + sizeof(_impl_.channel_mask_));
   // @@protoc_insertion_point(copy_constructor:dsa.control.v1.AudioOutputOpen)
 }
 
@@ -68929,6 +68956,7 @@ inline void AudioOutputOpen::SharedCtor(
     , decltype(_impl_.channel_count_){0u}
     , decltype(_impl_.format_){0}
     , decltype(_impl_.frames_per_burst_){0u}
+    , decltype(_impl_.channel_mask_){0u}
     , /*decltype(_impl_._cached_size_)*/{}
   };
   _impl_.name_.InitDefault();
@@ -68963,8 +68991,8 @@ void AudioOutputOpen::Clear() {
 
   _impl_.name_.ClearToEmpty();
   ::memset(&_impl_.sample_rate_, 0, static_cast<size_t>(
-      reinterpret_cast<char*>(&_impl_.frames_per_burst_) -
-      reinterpret_cast<char*>(&_impl_.sample_rate_)) + sizeof(_impl_.frames_per_burst_));
+      reinterpret_cast<char*>(&_impl_.channel_mask_) -
+      reinterpret_cast<char*>(&_impl_.sample_rate_)) + sizeof(_impl_.channel_mask_));
   _internal_metadata_.Clear<std::string>();
 }
 
@@ -69014,6 +69042,14 @@ const char* AudioOutputOpen::_InternalParse(const char* ptr, ::_pbi::ParseContex
           ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
           CHK_(ptr);
           CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // uint32 channel_mask = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 48)) {
+          _impl_.channel_mask_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
         } else
           goto handle_unusual;
         continue;
@@ -69081,6 +69117,12 @@ uint8_t* AudioOutputOpen::_InternalSerialize(
         5, this->_internal_name(), target);
   }
 
+  // uint32 channel_mask = 6;
+  if (this->_internal_channel_mask() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(6, this->_internal_channel_mask(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -69125,6 +69167,11 @@ size_t AudioOutputOpen::ByteSizeLong() const {
     total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_frames_per_burst());
   }
 
+  // uint32 channel_mask = 6;
+  if (this->_internal_channel_mask() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_channel_mask());
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
   }
@@ -69161,6 +69208,9 @@ void AudioOutputOpen::MergeFrom(const AudioOutputOpen& from) {
   if (from._internal_frames_per_burst() != 0) {
     _this->_internal_set_frames_per_burst(from._internal_frames_per_burst());
   }
+  if (from._internal_channel_mask() != 0) {
+    _this->_internal_set_channel_mask(from._internal_channel_mask());
+  }
   _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
 }
 
@@ -69185,8 +69235,8 @@ void AudioOutputOpen::InternalSwap(AudioOutputOpen* other) {
       &other->_impl_.name_, rhs_arena
   );
   ::PROTOBUF_NAMESPACE_ID::internal::memswap<
-      PROTOBUF_FIELD_OFFSET(AudioOutputOpen, _impl_.frames_per_burst_)
-      + sizeof(AudioOutputOpen::_impl_.frames_per_burst_)
+      PROTOBUF_FIELD_OFFSET(AudioOutputOpen, _impl_.channel_mask_)
+      + sizeof(AudioOutputOpen::_impl_.channel_mask_)
       - PROTOBUF_FIELD_OFFSET(AudioOutputOpen, _impl_.sample_rate_)>(
           reinterpret_cast<char*>(&_impl_.sample_rate_),
           reinterpret_cast<char*>(&other->_impl_.sample_rate_));
@@ -69194,6 +69244,334 @@ void AudioOutputOpen::InternalSwap(AudioOutputOpen* other) {
 
 std::string AudioOutputOpen::GetTypeName() const {
   return "dsa.control.v1.AudioOutputOpen";
+}
+
+
+// ===================================================================
+
+class AudioLayoutWatch::_Internal {
+ public:
+};
+
+AudioLayoutWatch::AudioLayoutWatch(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.AudioLayoutWatch)
+}
+AudioLayoutWatch::AudioLayoutWatch(const AudioLayoutWatch& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  AudioLayoutWatch* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.AudioLayoutWatch)
+}
+
+inline void AudioLayoutWatch::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+AudioLayoutWatch::~AudioLayoutWatch() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.AudioLayoutWatch)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void AudioLayoutWatch::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void AudioLayoutWatch::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void AudioLayoutWatch::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.AudioLayoutWatch)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* AudioLayoutWatch::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* AudioLayoutWatch::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.AudioLayoutWatch)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.AudioLayoutWatch)
+  return target;
+}
+
+size_t AudioLayoutWatch::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.AudioLayoutWatch)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void AudioLayoutWatch::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const AudioLayoutWatch*>(
+      &from));
+}
+
+void AudioLayoutWatch::MergeFrom(const AudioLayoutWatch& from) {
+  AudioLayoutWatch* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.AudioLayoutWatch)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void AudioLayoutWatch::CopyFrom(const AudioLayoutWatch& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.AudioLayoutWatch)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool AudioLayoutWatch::IsInitialized() const {
+  return true;
+}
+
+void AudioLayoutWatch::InternalSwap(AudioLayoutWatch* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+}
+
+std::string AudioLayoutWatch::GetTypeName() const {
+  return "dsa.control.v1.AudioLayoutWatch";
+}
+
+
+// ===================================================================
+
+class AudioOutputLayout::_Internal {
+ public:
+};
+
+AudioOutputLayout::AudioOutputLayout(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.AudioOutputLayout)
+}
+AudioOutputLayout::AudioOutputLayout(const AudioOutputLayout& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  AudioOutputLayout* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.channel_mask_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _this->_impl_.channel_mask_ = from._impl_.channel_mask_;
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.AudioOutputLayout)
+}
+
+inline void AudioOutputLayout::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.channel_mask_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+AudioOutputLayout::~AudioOutputLayout() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.AudioOutputLayout)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void AudioOutputLayout::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void AudioOutputLayout::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void AudioOutputLayout::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.AudioOutputLayout)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.channel_mask_ = 0u;
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* AudioOutputLayout::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // uint32 channel_mask = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.channel_mask_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* AudioOutputLayout::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.AudioOutputLayout)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // uint32 channel_mask = 1;
+  if (this->_internal_channel_mask() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(1, this->_internal_channel_mask(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.AudioOutputLayout)
+  return target;
+}
+
+size_t AudioOutputLayout::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.AudioOutputLayout)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // uint32 channel_mask = 1;
+  if (this->_internal_channel_mask() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_channel_mask());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void AudioOutputLayout::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const AudioOutputLayout*>(
+      &from));
+}
+
+void AudioOutputLayout::MergeFrom(const AudioOutputLayout& from) {
+  AudioOutputLayout* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.AudioOutputLayout)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (from._internal_channel_mask() != 0) {
+    _this->_internal_set_channel_mask(from._internal_channel_mask());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void AudioOutputLayout::CopyFrom(const AudioOutputLayout& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.AudioOutputLayout)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool AudioOutputLayout::IsInitialized() const {
+  return true;
+}
+
+void AudioOutputLayout::InternalSwap(AudioOutputLayout* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_.channel_mask_, other->_impl_.channel_mask_);
+}
+
+std::string AudioOutputLayout::GetTypeName() const {
+  return "dsa.control.v1.AudioOutputLayout";
 }
 
 
@@ -91239,6 +91617,8 @@ class Envelope::_Internal {
   static const ::dsa::control::v1::AudioInputOpened& audio_input_opened(const Envelope* msg);
   static const ::dsa::control::v1::AppAudio& app_audio(const Envelope* msg);
   static const ::dsa::control::v1::SetAppVolume& set_app_volume(const Envelope* msg);
+  static const ::dsa::control::v1::AudioLayoutWatch& audio_layout_watch(const Envelope* msg);
+  static const ::dsa::control::v1::AudioOutputLayout& audio_output_layout(const Envelope* msg);
   static const ::dsa::control::v1::VideoCapabilities& video_capabilities(const Envelope* msg);
   static const ::dsa::control::v1::VideoDecoderOpen& video_decoder_open(const Envelope* msg);
   static const ::dsa::control::v1::VideoDecoderOpened& video_decoder_opened(const Envelope* msg);
@@ -91850,6 +92230,14 @@ Envelope::_Internal::app_audio(const Envelope* msg) {
 const ::dsa::control::v1::SetAppVolume&
 Envelope::_Internal::set_app_volume(const Envelope* msg) {
   return *msg->_impl_.body_.set_app_volume_;
+}
+const ::dsa::control::v1::AudioLayoutWatch&
+Envelope::_Internal::audio_layout_watch(const Envelope* msg) {
+  return *msg->_impl_.body_.audio_layout_watch_;
+}
+const ::dsa::control::v1::AudioOutputLayout&
+Envelope::_Internal::audio_output_layout(const Envelope* msg) {
+  return *msg->_impl_.body_.audio_output_layout_;
 }
 const ::dsa::control::v1::VideoCapabilities&
 Envelope::_Internal::video_capabilities(const Envelope* msg) {
@@ -94174,6 +94562,36 @@ void Envelope::set_allocated_set_app_volume(::dsa::control::v1::SetAppVolume* se
     _impl_.body_.set_app_volume_ = set_app_volume;
   }
   // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.set_app_volume)
+}
+void Envelope::set_allocated_audio_layout_watch(::dsa::control::v1::AudioLayoutWatch* audio_layout_watch) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (audio_layout_watch) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(audio_layout_watch);
+    if (message_arena != submessage_arena) {
+      audio_layout_watch = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, audio_layout_watch, submessage_arena);
+    }
+    set_has_audio_layout_watch();
+    _impl_.body_.audio_layout_watch_ = audio_layout_watch;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.audio_layout_watch)
+}
+void Envelope::set_allocated_audio_output_layout(::dsa::control::v1::AudioOutputLayout* audio_output_layout) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (audio_output_layout) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(audio_output_layout);
+    if (message_arena != submessage_arena) {
+      audio_output_layout = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, audio_output_layout, submessage_arena);
+    }
+    set_has_audio_output_layout();
+    _impl_.body_.audio_output_layout_ = audio_output_layout;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.audio_output_layout)
 }
 void Envelope::set_allocated_video_capabilities(::dsa::control::v1::VideoCapabilities* video_capabilities) {
   ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
@@ -96962,6 +97380,16 @@ Envelope::Envelope(const Envelope& from)
           from._internal_set_app_volume());
       break;
     }
+    case kAudioLayoutWatch: {
+      _this->_internal_mutable_audio_layout_watch()->::dsa::control::v1::AudioLayoutWatch::MergeFrom(
+          from._internal_audio_layout_watch());
+      break;
+    }
+    case kAudioOutputLayout: {
+      _this->_internal_mutable_audio_output_layout()->::dsa::control::v1::AudioOutputLayout::MergeFrom(
+          from._internal_audio_output_layout());
+      break;
+    }
     case kVideoCapabilities: {
       _this->_internal_mutable_video_capabilities()->::dsa::control::v1::VideoCapabilities::MergeFrom(
           from._internal_video_capabilities());
@@ -98427,6 +98855,18 @@ void Envelope::clear_body() {
     case kSetAppVolume: {
       if (GetArenaForAllocation() == nullptr) {
         delete _impl_.body_.set_app_volume_;
+      }
+      break;
+    }
+    case kAudioLayoutWatch: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.audio_layout_watch_;
+      }
+      break;
+    }
+    case kAudioOutputLayout: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.audio_output_layout_;
       }
       break;
     }
@@ -100030,6 +100470,22 @@ const char* Envelope::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx)
       case 107:
         if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 90)) {
           ptr = ctx->ParseMessage(_internal_mutable_set_app_volume(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;
+      case 108:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 98)) {
+          ptr = ctx->ParseMessage(_internal_mutable_audio_layout_watch(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.AudioOutputLayout audio_output_layout = 109;
+      case 109:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 106)) {
+          ptr = ctx->ParseMessage(_internal_mutable_audio_output_layout(), ptr);
           CHK_(ptr);
         } else
           goto handle_unusual;
@@ -102069,6 +102525,20 @@ uint8_t* Envelope::_InternalSerialize(
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
       InternalWriteMessage(107, _Internal::set_app_volume(this),
         _Internal::set_app_volume(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;
+  if (_internal_has_audio_layout_watch()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(108, _Internal::audio_layout_watch(this),
+        _Internal::audio_layout_watch(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.AudioOutputLayout audio_output_layout = 109;
+  if (_internal_has_audio_output_layout()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(109, _Internal::audio_output_layout(this),
+        _Internal::audio_output_layout(this).GetCachedSize(), target, stream);
   }
 
   // .dsa.control.v1.PowerHint power_hint = 110;
@@ -104118,6 +104588,20 @@ size_t Envelope::ByteSizeLong() const {
           *_impl_.body_.set_app_volume_);
       break;
     }
+    // .dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;
+    case kAudioLayoutWatch: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.audio_layout_watch_);
+      break;
+    }
+    // .dsa.control.v1.AudioOutputLayout audio_output_layout = 109;
+    case kAudioOutputLayout: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.audio_output_layout_);
+      break;
+    }
     // .dsa.control.v1.VideoCapabilities video_capabilities = 120;
     case kVideoCapabilities: {
       total_size += 2 +
@@ -105744,6 +106228,16 @@ void Envelope::MergeFrom(const Envelope& from) {
     case kSetAppVolume: {
       _this->_internal_mutable_set_app_volume()->::dsa::control::v1::SetAppVolume::MergeFrom(
           from._internal_set_app_volume());
+      break;
+    }
+    case kAudioLayoutWatch: {
+      _this->_internal_mutable_audio_layout_watch()->::dsa::control::v1::AudioLayoutWatch::MergeFrom(
+          from._internal_audio_layout_watch());
+      break;
+    }
+    case kAudioOutputLayout: {
+      _this->_internal_mutable_audio_output_layout()->::dsa::control::v1::AudioOutputLayout::MergeFrom(
+          from._internal_audio_output_layout());
       break;
     }
     case kVideoCapabilities: {
@@ -107374,6 +107868,14 @@ Arena::CreateMaybeMessage< ::dsa::control::v1::AccessibilityActionResult >(Arena
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::AudioOutputOpen*
 Arena::CreateMaybeMessage< ::dsa::control::v1::AudioOutputOpen >(Arena* arena) {
   return Arena::CreateMessageInternal< ::dsa::control::v1::AudioOutputOpen >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::AudioLayoutWatch*
+Arena::CreateMaybeMessage< ::dsa::control::v1::AudioLayoutWatch >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::AudioLayoutWatch >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::AudioOutputLayout*
+Arena::CreateMaybeMessage< ::dsa::control::v1::AudioOutputLayout >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::AudioOutputLayout >(arena);
 }
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::AudioOutputReady*
 Arena::CreateMaybeMessage< ::dsa::control::v1::AudioOutputReady >(Arena* arena) {

@@ -19,13 +19,15 @@
 #include "audio_messages.h"
 #include "log.h"
 #include "socket_io.h"
+#include "speaker_layout.h"
 
 namespace dsa::audio {
 
 namespace {
 
-// 200 ms of sound with its framing: past this the host is not reading, and sound is dropped.
-constexpr size_t kOutboundLimit = 48000 * 4 / 5 + 4096;
+// 200 ms of sound in frames of `bytesPerFrame` bytes, with its framing: past this the host is not
+// reading, and sound is dropped.
+constexpr size_t outboundLimit(uint32_t bytesPerFrame) { return 48000 * bytesPerFrame / 5 + 4096; }
 
 }  // namespace
 
@@ -45,13 +47,15 @@ int connectToHost() {
     return fd;
 }
 
-HostLink::HostLink(std::string name, uint32_t framesPerBurst, std::function<int()> connect,
-                   device_ports::PortNews& news)
+HostLink::HostLink(std::string name, uint32_t framesPerBurst, uint32_t channelMask,
+                   std::function<int()> connect, device_ports::PortNews& news)
     : mName(std::move(name)),
       mFramesPerBurst(framesPerBurst),
+      mChannelMask(channelMask),
+      mFrameBytes(frameBytes(channelMask)),
       mConnect(std::move(connect)),
       mNews(news),
-      mOutbound(kOutboundLimit) {
+      mOutbound(outboundLimit(frameBytes(channelMask))) {
     mThread = std::thread([this] { run(); });
 }
 
@@ -86,7 +90,7 @@ bool HostLink::open(int fd) {
         AUDIO_LOGE("the host answered the %s stream's hello with something else", mName.c_str());
         return false;
     }
-    if (!writeAll(fd, withLength(encodeOpen(mName, mFramesPerBurst))) || !readFrame(fd, &frame)) {
+    if (!writeAll(fd, withLength(encodeOpen(mName, mFramesPerBurst, mChannelMask))) || !readFrame(fd, &frame)) {
         return false;
     }
     const HostMessage ready = decodeHostFrame(frame.data(), frame.size());
@@ -196,7 +200,7 @@ void HostLink::sendLocked(const std::vector<uint8_t>& frame, bool isPcm, size_t 
 
 void HostLink::pcm(uint64_t position, const uint8_t* data, size_t size) {
     std::lock_guard<std::mutex> lock(mLock);
-    sendLocked(withLength(encodePcm(position, data, size)), true, size / 4);
+    sendLocked(withLength(encodePcm(position, data, size)), true, size / mFrameBytes);
 }
 
 void HostLink::command(HostCommand command) {

@@ -30,10 +30,11 @@ constexpr uint32_t kAudioPort = 5568;
 class HostLink final : public PcmSink {
    public:
     // Opens connections with `connect`, which returns a connected socket or -1 and may take a
-    // while; it runs on the link's own thread. `framesPerBurst` goes in the stream's format.
+    // while; it runs on the link's own thread. `framesPerBurst` and `channelMask`, the speakers of
+    // each frame (speaker_layout.h), go in the stream's format.
     // After a failed connection it waits for `news` of the host listening again, never a timer.
-    HostLink(std::string name, uint32_t framesPerBurst, std::function<int()> connect,
-             device_ports::PortNews& news);
+    HostLink(std::string name, uint32_t framesPerBurst, uint32_t channelMask,
+             std::function<int()> connect, device_ports::PortNews& news);
     ~HostLink() override;
 
     void pcm(uint64_t position, const uint8_t* data, size_t size) override;
@@ -51,6 +52,8 @@ class HostLink final : public PcmSink {
 
     const std::string mName;
     const uint32_t mFramesPerBurst;
+    const uint32_t mChannelMask;
+    const uint32_t mFrameBytes;
     std::function<int()> mConnect;
     std::thread mThread;
     std::mutex mLock;

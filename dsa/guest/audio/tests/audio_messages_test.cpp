@@ -11,6 +11,7 @@
 #include "audio_messages.h"
 #include "control.pb.h"
 #include "control_schema.h"
+#include "speaker_layout.h"
 #include "test_main.h"
 
 using namespace dsa::audio;
@@ -48,7 +49,7 @@ TEST(pr4_the_hello_names_the_guest_audio_role_and_this_builds_schema) {
 }
 
 TEST(pr4_the_stream_opens_at_48_khz_stereo_16_bit) {
-    const v1::Envelope envelope = parse(encodeOpen("primary", 960));
+    const v1::Envelope envelope = parse(encodeOpen("primary", 960, kStereoMask));
     EXPECT_TRUE(envelope.has_audio_output_open());
     EXPECT_EQ(envelope.audio_output_open().sample_rate(), 48000u);
     EXPECT_EQ(envelope.audio_output_open().channel_count(), 2u);
@@ -145,3 +146,29 @@ TEST(fr26_the_hosts_answer_to_an_input_and_its_sound_are_understood) {
 }
 
 int main() { return dsa::test::runAll(); }
+
+TEST(fr54_the_output_opens_with_its_layout) {
+    const v1::Envelope surround = parse(encodeOpen("app 0", 960, kSurround71Mask));
+    EXPECT_EQ(surround.audio_output_open().channel_count(), 8u);
+    EXPECT_EQ(surround.audio_output_open().channel_mask(), 0x63fu);
+    EXPECT_EQ(surround.audio_output_open().sample_rate(), 48000u);
+    const v1::Envelope stereo = parse(encodeOpen("primary", 960, kStereoMask));
+    EXPECT_EQ(stereo.audio_output_open().channel_count(), 2u);
+    EXPECT_EQ(stereo.audio_output_open().channel_mask(), 0x3u);
+    EXPECT_EQ(frameBytes(kSurround71Mask), 16u);
+    EXPECT_EQ(frameBytes(0x3f), 12u);
+    EXPECT_TRUE(parse(encodeLayoutWatch()).has_audio_layout_watch());
+}
+
+TEST(fr54_the_hosts_layout_is_understood) {
+    v1::Envelope layout;
+    layout.mutable_audio_output_layout()->set_channel_mask(0x3f);
+    const auto bytes = serialize(layout);
+    const HostMessage m = decodeHostFrame(bytes.data(), bytes.size());
+    EXPECT_TRUE(std::holds_alternative<Layout>(m) && std::get<Layout>(m).channelMask == 0x3fu);
+    // A layout the outputs may not play (past 7.1, or no front pair) plays stereo.
+    EXPECT_EQ(outputLayoutOf(0x63f), 0x63fu);
+    EXPECT_EQ(outputLayoutOf(0x2d63f), kStereoMask);
+    EXPECT_EQ(outputLayoutOf(0x4), kStereoMask);
+    EXPECT_EQ(outputLayoutOf(0), kStereoMask);
+}

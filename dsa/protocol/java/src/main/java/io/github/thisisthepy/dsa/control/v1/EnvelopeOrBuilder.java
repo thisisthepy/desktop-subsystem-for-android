@@ -1284,6 +1284,28 @@ public interface EnvelopeOrBuilder extends
   io.github.thisisthepy.dsa.control.v1.SetAppVolume getSetAppVolume();
 
   /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   * @return Whether the audioLayoutWatch field is set.
+   */
+  boolean hasAudioLayoutWatch();
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   * @return The audioLayoutWatch.
+   */
+  io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch getAudioLayoutWatch();
+
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   * @return Whether the audioOutputLayout field is set.
+   */
+  boolean hasAudioOutputLayout();
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   * @return The audioOutputLayout.
+   */
+  io.github.thisisthepy.dsa.control.v1.AudioOutputLayout getAudioOutputLayout();
+
+  /**
    * <code>.dsa.control.v1.VideoCapabilities video_capabilities = 120;</code>
    * @return Whether the videoCapabilities field is set.
    */

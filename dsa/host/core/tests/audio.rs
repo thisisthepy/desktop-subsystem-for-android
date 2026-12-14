@@ -8,16 +8,17 @@ use std::time::Duration;
 
 use dsa_host_core::app_audio::{self, AppStream, AppVolumes, VolumeChange};
 use dsa_host_core::audio::{
-    serve_port, serve_stream, AudioDevice, CaptureSink, DeviceFormat, JitterBuffer, Playback,
-    Recording, Renderer, SampleType, SharedBuffer, StreamEnd, BYTES_PER_FRAME, MAX_BUFFER_FRAMES,
-    MAX_STREAMS, TARGET_BUFFER_FRAMES,
+    mix_matrix, output_layout, serve_port, serve_stream, AudioDevice, CaptureSink, DeviceFormat,
+    JitterBuffer, OutputWatch, Playback, Recording, Renderer, SampleType, SharedBuffer,
+    SpeakerLayout, SpeakerSink, StreamEnd, BYTES_PER_FRAME, MAX_BUFFER_FRAMES, MAX_STREAMS,
+    TARGET_BUFFER_FRAMES,
 };
 use dsa_host_core::host_api::HostApiClient;
 use dsa_host_core::host_api_conformance::{sample_app_stream, FakeAndroids, RunningService};
 use dsa_protocol::control::envelope::Body;
 use dsa_protocol::control::{
-    AudioInputOpen, AudioInputOpened, AudioOutputCommand, AudioOutputControl, AudioOutputOpen,
-    AudioPcm, AudioSampleFormat, Envelope, Hello, RejectReason, Role,
+    AudioInputOpen, AudioInputOpened, AudioLayoutWatch, AudioOutputCommand, AudioOutputControl,
+    AudioOutputOpen, AudioPcm, AudioSampleFormat, Envelope, Hello, RejectReason, Role,
 };
 use dsa_protocol::handshake::local_hello;
 use dsa_protocol::{decode, encode};
@@ -338,6 +339,7 @@ fn open_message() -> AudioOutputOpen {
         format: AudioSampleFormat::S16le as i32,
         frames_per_burst: 960,
         name: "primary".into(),
+        channel_mask: 0,
     }
 }
 
@@ -895,4 +897,236 @@ fn fr26_the_peak_is_the_largest_sample_the_guest_sent() {
     buffer.push(2, &pcm(2, -32767));
     buffer.push(4, &pcm(2, 5));
     assert_eq!(buffer.stats().peak, 32767);
+}
+
+/// Interleaved frames of `layout`'s speakers, where channel `c` of every frame is
+/// `100 * (c + 1)`.
+fn numbered(layout: SpeakerLayout, frames: usize) -> Vec<u8> {
+    let mut out = Vec::new();
+    for _ in 0..frames {
+        for c in 0..layout.channels() {
+            out.extend_from_slice(&(100 * (c as i16 + 1)).to_le_bytes());
+        }
+    }
+    out
+}
+
+fn i16s(bytes: &[u8]) -> Vec<i16> {
+    bytes
+        .chunks_exact(2)
+        .map(|b| i16::from_le_bytes([b[0], b[1]]))
+        .collect()
+}
+
+#[test]
+fn fr54_the_guest_layout_is_the_endpoints_speakers_up_to_7_1() {
+    let guest = |mask: u32| SpeakerLayout::for_guest(SpeakerLayout::from_mask(mask)).mask();
+    assert_eq!(guest(0x63f), 0x63f, "7.1");
+    assert_eq!(guest(0x3f), 0x3f, "5.1");
+    assert_eq!(guest(0x60f), 0x60f, "5.1 with side speakers");
+    assert_eq!(guest(0x3), 0x3, "stereo");
+    // 7.1.4: the ceiling speakers are past what Android mixes.
+    assert_eq!(guest(0x2d63f), 0x63f, "7.1.4");
+    assert_eq!(guest(0x4), 0x3, "mono");
+    assert_eq!(guest(0), 0x3, "a layout not known");
+    assert_eq!(SpeakerLayout::SURROUND_7_1.channels(), 8);
+    assert_eq!(SpeakerLayout::positional(8), SpeakerLayout::SURROUND_7_1);
+}
+
+#[test]
+fn fr54_a_layout_past_7_1_or_a_wrong_count_is_refused() {
+    let open = |channel_count: u32, channel_mask: u32| AudioOutputOpen {
+        channel_count,
+        channel_mask,
+        ..open_message()
+    };
+    assert_eq!(output_layout(&open(2, 0)), Ok(SpeakerLayout::STEREO));
+    assert_eq!(
+        output_layout(&open(8, 0x63f)),
+        Ok(SpeakerLayout::SURROUND_7_1)
+    );
+    assert_eq!(
+        output_layout(&open(6, 0x3f)),
+        Ok(SpeakerLayout::SURROUND_5_1)
+    );
+    // Eight channels named by six speakers, a ceiling speaker, and no front pair.
+    assert!(output_layout(&open(8, 0x3f)).is_err());
+    assert!(output_layout(&open(9, 0x63f | 0x800)).is_err());
+    assert!(output_layout(&open(1, 0x4)).is_err());
+
+    // On the port, the stream is refused and nothing plays.
+    let device = FakeDevice::default();
+    let (handle, mut guest) = serve(device.clone());
+    send(guest.as_mut(), Body::Hello(guest_hello()));
+    recv(guest.as_mut());
+    send(guest.as_mut(), Body::AudioOutputOpen(open(8, 0x3f)));
+    let error = handle.join().unwrap().unwrap_err();
+    assert!(error.contains("8 channels"), "{error}");
+    assert_eq!(guest.recv(Some(WAIT)), Err(TransportError::Closed));
+    assert!(device.playing.lock().unwrap().is_empty());
+}
+
+#[test]
+fn fr54_a_multichannel_stream_plays_on_the_same_speakers() {
+    let device = FakeDevice::default();
+    let (handle, mut guest) = serve(device.clone());
+    send(guest.as_mut(), Body::Hello(guest_hello()));
+    recv(guest.as_mut());
+    send(
+        guest.as_mut(),
+        Body::AudioOutputOpen(AudioOutputOpen {
+            channel_count: 8,
+            channel_mask: SpeakerLayout::SURROUND_7_1.mask(),
+            ..open_message()
+        }),
+    );
+    assert!(matches!(
+        recv(guest.as_mut()),
+        Some(Body::AudioOutputReady(_))
+    ));
+    send(guest.as_mut(), control(AudioOutputCommand::Start));
+    send(
+        guest.as_mut(),
+        Body::AudioPcm(AudioPcm {
+            position: 0,
+            data: numbered(SpeakerLayout::SURROUND_7_1, 4800),
+        }),
+    );
+    guest.close();
+    let end = handle.join().unwrap().unwrap();
+    assert_eq!(end.stats.received_frames, 4800);
+    let source = device.playing.lock().unwrap()[0].1.clone();
+    assert_eq!(source.lock().layout(), SpeakerLayout::SURROUND_7_1);
+
+    // A 7.1 device hears each channel on its own speaker.
+    let format = DeviceFormat {
+        sample_rate: 48_000,
+        channels: 8,
+        sample: SampleType::I16,
+    };
+    let mut renderer =
+        Renderer::with_speakers(format, SpeakerLayout::SURROUND_7_1, source).unwrap();
+    let mut out = vec![0u8; 50 * format.bytes_per_frame()];
+    renderer.render(&mut out);
+    let samples = i16s(&out);
+    assert_eq!(
+        &samples[8 * 20..8 * 21],
+        &[100, 200, 300, 400, 500, 600, 700, 800]
+    );
+}
+
+#[test]
+fn fr54_a_speaker_the_device_lacks_is_folded_not_dropped() {
+    let mut buffer = JitterBuffer::for_layout(SpeakerLayout::SURROUND_7_1, 1, 100_000);
+    buffer.start();
+    assert!(buffer.push(0, &numbered(SpeakerLayout::SURROUND_7_1, 480)));
+    let format = DeviceFormat {
+        sample_rate: 48_000,
+        channels: 2,
+        sample: SampleType::F32,
+    };
+    let mut renderer =
+        Renderer::with_speakers(format, SpeakerLayout::STEREO, SharedBuffer::new(buffer)).unwrap();
+    let mut out = vec![0u8; 50 * format.bytes_per_frame()];
+    renderer.render(&mut out);
+    let frame = &f32s(&out)[40..42];
+    // Left: front left, half the center's power, half the low frequency, back and side left.
+    let half = std::f32::consts::FRAC_1_SQRT_2;
+    let left = (100.0 + 300.0 * half + 400.0 * 0.5 + 500.0 + 700.0) / 32768.0;
+    let right = (200.0 + 300.0 * half + 400.0 * 0.5 + 600.0 + 800.0) / 32768.0;
+    assert!((frame[0] - left).abs() < 1e-6, "{} != {left}", frame[0]);
+    assert!((frame[1] - right).abs() < 1e-6, "{} != {right}", frame[1]);
+
+    // On 5.1 with side speakers, the back pair goes to the sides.
+    let matrix = mix_matrix(
+        SpeakerLayout::SURROUND_7_1,
+        SpeakerLayout::from_mask(0x60f),
+        6,
+    );
+    // Device channel 4 is side left: back left (source 4) and side left (source 6).
+    assert_eq!(matrix[4][4], 1.0);
+    assert_eq!(matrix[4][6], 1.0);
+    assert_eq!(matrix[5][5], 1.0);
+    assert_eq!(matrix[5][7], 1.0);
+}
+
+/// A device whose speakers the test sets, and which reports each change to its watches.
+#[derive(Clone)]
+struct SpeakerDevice {
+    speakers: Arc<Mutex<SpeakerLayout>>,
+    watches: Arc<Mutex<Vec<SpeakerSink>>>,
+}
+
+struct SpeakerWatch;
+
+impl OutputWatch for SpeakerWatch {}
+
+impl SpeakerDevice {
+    fn new(speakers: SpeakerLayout) -> SpeakerDevice {
+        SpeakerDevice {
+            speakers: Arc::new(Mutex::new(speakers)),
+            watches: Arc::new(Mutex::new(Vec::new())),
+        }
+    }
+
+    /// The user picks a device with `speakers`, or changes the format of this one.
+    fn change(&self, speakers: SpeakerLayout) {
+        *self.speakers.lock().unwrap() = speakers;
+        for watch in self.watches.lock().unwrap().iter() {
+            watch(speakers);
+        }
+    }
+}
+
+impl AudioDevice for SpeakerDevice {
+    fn play(&self, _name: &str, _source: SharedBuffer) -> Result<Box<dyn Playback>, String> {
+        Ok(Box::new(FakePlayback(Arc::new(Mutex::new(0)))))
+    }
+
+    fn output_speakers(&self) -> SpeakerLayout {
+        *self.speakers.lock().unwrap()
+    }
+
+    fn watch_output(&self, changed: SpeakerSink) -> Result<Box<dyn OutputWatch>, String> {
+        self.watches.lock().unwrap().push(changed);
+        Ok(Box::new(SpeakerWatch))
+    }
+}
+
+fn recv_layout(guest: &mut dyn Connection) -> u32 {
+    match recv(guest) {
+        Some(Body::AudioOutputLayout(layout)) => layout.channel_mask,
+        other => panic!("expected AudioOutputLayout, got {other:?}"),
+    }
+}
+
+#[test]
+fn fr54_the_layout_watch_hears_the_current_layout_then_each_change() {
+    let device = SpeakerDevice::new(SpeakerLayout::SURROUND_7_1);
+    let (mut listener, mut connector) = memory::pair();
+    let mut guest = connector.connect(WAIT).unwrap();
+    let mut host = listener.accept(Some(WAIT)).unwrap();
+    let served = device.clone();
+    let handle =
+        thread::spawn(move || serve_stream(host.as_mut(), &served, "dsa-wm test", &|_: &str| {}));
+    send(guest.as_mut(), Body::Hello(guest_hello()));
+    assert!(matches!(recv(guest.as_mut()), Some(Body::HelloAccepted(_))));
+    send(guest.as_mut(), Body::AudioLayoutWatch(AudioLayoutWatch {}));
+    assert_eq!(recv_layout(guest.as_mut()), 0x63f);
+
+    // A change that leaves the guest's layout as it is sends nothing: 7.1.4 plays as 7.1.
+    device.change(SpeakerLayout::from_mask(0x2d63f));
+    // The user picks stereo headphones.
+    device.change(SpeakerLayout::STEREO);
+    assert_eq!(recv_layout(guest.as_mut()), 0x3);
+    // A mono device plays stereo too: nothing new.
+    device.change(SpeakerLayout::MONO);
+    device.change(SpeakerLayout::SURROUND_5_1);
+    assert_eq!(recv_layout(guest.as_mut()), 0x3f);
+
+    guest.close();
+    let end = handle.join().unwrap().unwrap();
+    assert_eq!(end.name, "layout");
+    // Nothing more came than the three layouts.
+    assert!(guest.recv(Some(Duration::from_millis(50))).is_err());
 }

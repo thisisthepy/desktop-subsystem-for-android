@@ -3678,7 +3678,8 @@ pub struct AudioOutputOpen {
     /// Frames per second. The guest uses 48000.
     #[prost(uint32, tag = "1")]
     pub sample_rate: u32,
-    /// The guest uses 2 (left, right).
+    /// The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+    /// set in `channel_mask`.
     #[prost(uint32, tag = "2")]
     pub channel_count: u32,
     #[prost(enumeration = "AudioSampleFormat", tag = "3")]
@@ -3689,6 +3690,27 @@ pub struct AudioOutputOpen {
     /// Names the stream in the host's log, such as "primary".
     #[prost(string, tag = "5")]
     pub name: ::prost::alloc::string::String,
+    /// The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+    /// frame go in the order of their bits, lowest first. 0 means front left and right.
+    #[prost(uint32, tag = "6")]
+    pub channel_mask: u32,
+}
+/// Guest to host, first after the handshake on a third kind of connection: the audio module
+/// wants to know the speakers of the host's default output device. The host answers with
+/// AudioOutputLayout at once, and again each time the device or its format changes, until the
+/// connection closes. The guest sends nothing more on it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AudioLayoutWatch {}
+/// Host to guest: the speakers the guest's outputs play on, which are the default output
+/// device's speakers up to 7.1. Front left and right are always among them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AudioOutputLayout {
+    /// One bit per speaker, in the order of WAVEFORMATEXTENSIBLE's dwChannelMask and of
+    /// Android's AudioChannelLayout: 0x1 front left, 0x2 front right, 0x4 front center, 0x8 low
+    /// frequency, 0x10 back left, 0x20 back right, 0x200 side left, 0x400 side right. Stereo is
+    /// 0x3, 5.1 is 0x3f, 7.1 is 0x63f.
+    #[prost(uint32, tag = "1")]
+    pub channel_mask: u32,
 }
 /// Host to guest: the stream is open, and how much sound the host keeps queued before the
 /// device plays it.
@@ -4849,7 +4871,7 @@ pub struct SpellingResult {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 407, 416, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 291, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 407, 416, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 291, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -5089,6 +5111,10 @@ pub mod envelope {
         AppAudio(super::AppAudio),
         #[prost(message, tag = "107")]
         SetAppVolume(super::SetAppVolume),
+        #[prost(message, tag = "108")]
+        AudioLayoutWatch(super::AudioLayoutWatch),
+        #[prost(message, tag = "109")]
+        AudioOutputLayout(super::AudioOutputLayout),
         #[prost(message, tag = "120")]
         VideoCapabilities(super::VideoCapabilities),
         #[prost(message, tag = "121")]

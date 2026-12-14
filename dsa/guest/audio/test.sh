@@ -2,8 +2,8 @@
 # Builds and runs the audio module's tests on the build machine: the app outputs and their
 # volume gain, the output and input streams' commands and pacing, the shared queues, the
 # bytes waiting for the host's socket, the queue of the host's recorded sound, the input
-# stream's connection to a fake host, and the audio port's messages through the generated
-# codec.
+# stream's connection to a fake host, the watch of the host's speakers, and the audio port's
+# messages through the generated codec.
 #
 #   dsa/guest/audio/test.sh
 #
@@ -63,3 +63,9 @@ mkdir -p "$out"
     "$here/src/input_link.cpp" "$here/tests/input_link_test.cpp" "$out/control.pb.o" \
     -lprotobuf-lite -pthread -o "$out/input_link_test"
 "$out/input_link_test"
+
+"$cxx" "${flags[@]}" -I"$protocol/cpp/generated" "${protobuf[@]}" \
+    "$here/src/audio_messages.cpp" "$here/src/socket_io.cpp" "$here/src/layout_watch.cpp" \
+    "$here/tests/layout_watch_test.cpp" "$out/control.pb.o" \
+    -lprotobuf-lite -pthread -o "$out/layout_watch_test"
+"$out/layout_watch_test"

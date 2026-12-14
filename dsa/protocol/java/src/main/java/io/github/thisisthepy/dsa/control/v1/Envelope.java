@@ -136,6 +136,8 @@ public  final class Envelope extends
     AUDIO_INPUT_OPENED(105),
     APP_AUDIO(106),
     SET_APP_VOLUME(107),
+    AUDIO_LAYOUT_WATCH(108),
+    AUDIO_OUTPUT_LAYOUT(109),
     VIDEO_CAPABILITIES(120),
     VIDEO_DECODER_OPEN(121),
     VIDEO_DECODER_OPENED(122),
@@ -413,6 +415,8 @@ public  final class Envelope extends
         case 105: return AUDIO_INPUT_OPENED;
         case 106: return APP_AUDIO;
         case 107: return SET_APP_VOLUME;
+        case 108: return AUDIO_LAYOUT_WATCH;
+        case 109: return AUDIO_OUTPUT_LAYOUT;
         case 120: return VIDEO_CAPABILITIES;
         case 121: return VIDEO_DECODER_OPEN;
         case 122: return VIDEO_DECODER_OPENED;
@@ -6375,6 +6379,106 @@ public  final class Envelope extends
    */
   private void clearSetAppVolume() {
     if (bodyCase_ == 107) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int AUDIO_LAYOUT_WATCH_FIELD_NUMBER = 108;
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   */
+  @java.lang.Override
+  public boolean hasAudioLayoutWatch() {
+    return bodyCase_ == 108;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch getAudioLayoutWatch() {
+    if (bodyCase_ == 108) {
+       return (io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   */
+  private void setAudioLayoutWatch(io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 108;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   */
+  private void mergeAudioLayoutWatch(io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch value) {
+    value.getClass();
+  if (bodyCase_ == 108 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch.newBuilder((io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 108;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   */
+  private void clearAudioLayoutWatch() {
+    if (bodyCase_ == 108) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int AUDIO_OUTPUT_LAYOUT_FIELD_NUMBER = 109;
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   */
+  @java.lang.Override
+  public boolean hasAudioOutputLayout() {
+    return bodyCase_ == 109;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.AudioOutputLayout getAudioOutputLayout() {
+    if (bodyCase_ == 109) {
+       return (io.github.thisisthepy.dsa.control.v1.AudioOutputLayout) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.AudioOutputLayout.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   */
+  private void setAudioOutputLayout(io.github.thisisthepy.dsa.control.v1.AudioOutputLayout value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 109;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   */
+  private void mergeAudioOutputLayout(io.github.thisisthepy.dsa.control.v1.AudioOutputLayout value) {
+    value.getClass();
+  if (bodyCase_ == 109 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.AudioOutputLayout.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.AudioOutputLayout.newBuilder((io.github.thisisthepy.dsa.control.v1.AudioOutputLayout) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 109;
+  }
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   */
+  private void clearAudioOutputLayout() {
+    if (bodyCase_ == 109) {
       bodyCase_ = 0;
       body_ = null;
     }
@@ -19360,6 +19464,102 @@ public  final class Envelope extends
     }
 
     /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    @java.lang.Override
+    public boolean hasAudioLayoutWatch() {
+      return instance.hasAudioLayoutWatch();
+    }
+    /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch getAudioLayoutWatch() {
+      return instance.getAudioLayoutWatch();
+    }
+    /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    public Builder setAudioLayoutWatch(io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch value) {
+      copyOnWrite();
+      instance.setAudioLayoutWatch(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    public Builder setAudioLayoutWatch(
+        io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch.Builder builderForValue) {
+      copyOnWrite();
+      instance.setAudioLayoutWatch(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    public Builder mergeAudioLayoutWatch(io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch value) {
+      copyOnWrite();
+      instance.mergeAudioLayoutWatch(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+     */
+    public Builder clearAudioLayoutWatch() {
+      copyOnWrite();
+      instance.clearAudioLayoutWatch();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    @java.lang.Override
+    public boolean hasAudioOutputLayout() {
+      return instance.hasAudioOutputLayout();
+    }
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.AudioOutputLayout getAudioOutputLayout() {
+      return instance.getAudioOutputLayout();
+    }
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    public Builder setAudioOutputLayout(io.github.thisisthepy.dsa.control.v1.AudioOutputLayout value) {
+      copyOnWrite();
+      instance.setAudioOutputLayout(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    public Builder setAudioOutputLayout(
+        io.github.thisisthepy.dsa.control.v1.AudioOutputLayout.Builder builderForValue) {
+      copyOnWrite();
+      instance.setAudioOutputLayout(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    public Builder mergeAudioOutputLayout(io.github.thisisthepy.dsa.control.v1.AudioOutputLayout value) {
+      copyOnWrite();
+      instance.mergeAudioOutputLayout(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+     */
+    public Builder clearAudioOutputLayout() {
+      copyOnWrite();
+      instance.clearAudioOutputLayout();
+      return this;
+    }
+
+    /**
      * <code>.dsa.control.v1.VideoCapabilities video_capabilities = 120;</code>
      */
     @java.lang.Override
@@ -26473,6 +26673,8 @@ public  final class Envelope extends
             io.github.thisisthepy.dsa.control.v1.AudioInputOpened.class,
             io.github.thisisthepy.dsa.control.v1.AppAudio.class,
             io.github.thisisthepy.dsa.control.v1.SetAppVolume.class,
+            io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch.class,
+            io.github.thisisthepy.dsa.control.v1.AudioOutputLayout.class,
             io.github.thisisthepy.dsa.control.v1.PowerHint.class,
             io.github.thisisthepy.dsa.control.v1.VideoCapabilities.class,
             io.github.thisisthepy.dsa.control.v1.VideoDecoderOpen.class,
@@ -26649,7 +26851,7 @@ public  final class Envelope extends
             io.github.thisisthepy.dsa.control.v1.FingerprintTouch.class,
           };
           java.lang.String info =
-              "\u0000\u0106\u0001\u0000\u0001\u0388\u0106\u0000\u0000\u0000\u0001<\u0000\u0002<" +
+              "\u0000\u0108\u0001\u0000\u0001\u0388\u0108\u0000\u0000\u0000\u0001<\u0000\u0002<" +
               "\u0000\u0003<\u0000\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000" +
               "\t<\u0000\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000\u000f<\u0000\u0010" +
               "<\u0000\u0011<\u0000\u0012<\u0000\u0013<\u0000\u0014<\u0000\u0015<\u0000\u0016<\u0000" +
@@ -26660,33 +26862,33 @@ public  final class Envelope extends
               "I<\u0000J<\u0000K<\u0000L<\u0000M<\u0000N<\u0000O<\u0000P<\u0000Q<\u0000R<\u0000" +
               "S<\u0000T<\u0000U<\u0000Z<\u0000[<\u0000\\<\u0000]<\u0000^<\u0000_<\u0000`<\u0000" +
               "a<\u0000b<\u0000c<\u0000d<\u0000e<\u0000f<\u0000g<\u0000h<\u0000i<\u0000j<\u0000" +
-              "k<\u0000n<\u0000x<\u0000y<\u0000z<\u0000{<\u0000|<\u0000}<\u0000~<\u0000<\u0000" +
-              "\u0080<\u0000\u0081<\u0000\u0082<\u0000\u0083<\u0000\u0084<\u0000\u0085<\u0000\u0086" +
-              "<\u0000\u0087<\u0000\u0088<\u0000\u008c<\u0000\u008d<\u0000\u0098<\u0000\u0099<\u0000" +
-              "\u009a<\u0000\u009b<\u0000\u009c<\u0000\u00c8<\u0000\u00c9<\u0000\u00ca<\u0000\u00dc" +
-              "<\u0000\u00dd<\u0000\u00de<\u0000\u00df<\u0000\u00e0<\u0000\u00e1<\u0000\u00e2<\u0000" +
-              "\u00f0<\u0000\u00f1<\u0000\u00f2<\u0000\u0104<\u0000\u0105<\u0000\u0106<\u0000\u0107" +
-              "<\u0000\u0108<\u0000\u0109<\u0000\u010a<\u0000\u010b<\u0000\u0122<\u0000\u0123<\u0000" +
-              "\u0154<\u0000\u0155<\u0000\u0156<\u0000\u0157<\u0000\u0158<\u0000\u015e<\u0000\u015f" +
-              "<\u0000\u0160<\u0000\u0161<\u0000\u0162<\u0000\u0179<\u0000\u017c<\u0000\u017d<\u0000" +
-              "\u017e<\u0000\u017f<\u0000\u0192<\u0000\u0193<\u0000\u0194<\u0000\u0195<\u0000\u0196" +
-              "<\u0000\u0197<\u0000\u0198<\u0000\u0199<\u0000\u019a<\u0000\u019b<\u0000\u019c<\u0000" +
-              "\u019d<\u0000\u019e<\u0000\u019f<\u0000\u01a0<\u0000\u01a1<\u0000\u01a2<\u0000\u01c2" +
-              "<\u0000\u01c3<\u0000\u01c4<\u0000\u01d6<\u0000\u01d7<\u0000\u01d8<\u0000\u01d9<\u0000" +
-              "\u026c<\u0000\u026d<\u0000\u026e<\u0000\u026f<\u0000\u0270<\u0000\u0271<\u0000\u0272" +
-              "<\u0000\u0273<\u0000\u0274<\u0000\u0275<\u0000\u0276<\u0000\u0277<\u0000\u0280<\u0000" +
-              "\u0281<\u0000\u0282<\u0000\u0283<\u0000\u0284<\u0000\u0285<\u0000\u0286<\u0000\u0287" +
-              "<\u0000\u0288<\u0000\u0289<\u0000\u028a<\u0000\u028b<\u0000\u028c<\u0000\u028d<\u0000" +
-              "\u028e<\u0000\u028f<\u0000\u0290<\u0000\u0291<\u0000\u0292<\u0000\u02a8<\u0000\u02a9" +
-              "<\u0000\u02aa<\u0000\u02ab<\u0000\u02ac<\u0000\u02b2<\u0000\u02b3<\u0000\u02c6<\u0000" +
-              "\u02cb<\u0000\u02cc<\u0000\u02da<\u0000\u02db<\u0000\u02e4<\u0000\u02e5<\u0000\u0320" +
-              "<\u0000\u0321<\u0000\u0322<\u0000\u0323<\u0000\u0324<\u0000\u0325<\u0000\u0326<\u0000" +
-              "\u0327<\u0000\u0328<\u0000\u0329<\u0000\u032a<\u0000\u032b<\u0000\u032c<\u0000\u032d" +
-              "<\u0000\u032e<\u0000\u032f<\u0000\u0330<\u0000\u0331<\u0000\u0332<\u0000\u0333<\u0000" +
-              "\u0334<\u0000\u0335<\u0000\u0336<\u0000\u0337<\u0000\u0338<\u0000\u0339<\u0000\u033a" +
-              "<\u0000\u033b<\u0000\u033c<\u0000\u033d<\u0000\u033e<\u0000\u033f<\u0000\u0340<\u0000" +
-              "\u0341<\u0000\u0342<\u0000\u0343<\u0000\u0344<\u0000\u0384<\u0000\u0385<\u0000\u0386" +
-              "<\u0000\u0387<\u0000\u0388<\u0000";
+              "k<\u0000l<\u0000m<\u0000n<\u0000x<\u0000y<\u0000z<\u0000{<\u0000|<\u0000}<\u0000" +
+              "~<\u0000<\u0000\u0080<\u0000\u0081<\u0000\u0082<\u0000\u0083<\u0000\u0084<\u0000" +
+              "\u0085<\u0000\u0086<\u0000\u0087<\u0000\u0088<\u0000\u008c<\u0000\u008d<\u0000\u0098" +
+              "<\u0000\u0099<\u0000\u009a<\u0000\u009b<\u0000\u009c<\u0000\u00c8<\u0000\u00c9<\u0000" +
+              "\u00ca<\u0000\u00dc<\u0000\u00dd<\u0000\u00de<\u0000\u00df<\u0000\u00e0<\u0000\u00e1" +
+              "<\u0000\u00e2<\u0000\u00f0<\u0000\u00f1<\u0000\u00f2<\u0000\u0104<\u0000\u0105<\u0000" +
+              "\u0106<\u0000\u0107<\u0000\u0108<\u0000\u0109<\u0000\u010a<\u0000\u010b<\u0000\u0122" +
+              "<\u0000\u0123<\u0000\u0154<\u0000\u0155<\u0000\u0156<\u0000\u0157<\u0000\u0158<\u0000" +
+              "\u015e<\u0000\u015f<\u0000\u0160<\u0000\u0161<\u0000\u0162<\u0000\u0179<\u0000\u017c" +
+              "<\u0000\u017d<\u0000\u017e<\u0000\u017f<\u0000\u0192<\u0000\u0193<\u0000\u0194<\u0000" +
+              "\u0195<\u0000\u0196<\u0000\u0197<\u0000\u0198<\u0000\u0199<\u0000\u019a<\u0000\u019b" +
+              "<\u0000\u019c<\u0000\u019d<\u0000\u019e<\u0000\u019f<\u0000\u01a0<\u0000\u01a1<\u0000" +
+              "\u01a2<\u0000\u01c2<\u0000\u01c3<\u0000\u01c4<\u0000\u01d6<\u0000\u01d7<\u0000\u01d8" +
+              "<\u0000\u01d9<\u0000\u026c<\u0000\u026d<\u0000\u026e<\u0000\u026f<\u0000\u0270<\u0000" +
+              "\u0271<\u0000\u0272<\u0000\u0273<\u0000\u0274<\u0000\u0275<\u0000\u0276<\u0000\u0277" +
+              "<\u0000\u0280<\u0000\u0281<\u0000\u0282<\u0000\u0283<\u0000\u0284<\u0000\u0285<\u0000" +
+              "\u0286<\u0000\u0287<\u0000\u0288<\u0000\u0289<\u0000\u028a<\u0000\u028b<\u0000\u028c" +
+              "<\u0000\u028d<\u0000\u028e<\u0000\u028f<\u0000\u0290<\u0000\u0291<\u0000\u0292<\u0000" +
+              "\u02a8<\u0000\u02a9<\u0000\u02aa<\u0000\u02ab<\u0000\u02ac<\u0000\u02b2<\u0000\u02b3" +
+              "<\u0000\u02c6<\u0000\u02cb<\u0000\u02cc<\u0000\u02da<\u0000\u02db<\u0000\u02e4<\u0000" +
+              "\u02e5<\u0000\u0320<\u0000\u0321<\u0000\u0322<\u0000\u0323<\u0000\u0324<\u0000\u0325" +
+              "<\u0000\u0326<\u0000\u0327<\u0000\u0328<\u0000\u0329<\u0000\u032a<\u0000\u032b<\u0000" +
+              "\u032c<\u0000\u032d<\u0000\u032e<\u0000\u032f<\u0000\u0330<\u0000\u0331<\u0000\u0332" +
+              "<\u0000\u0333<\u0000\u0334<\u0000\u0335<\u0000\u0336<\u0000\u0337<\u0000\u0338<\u0000" +
+              "\u0339<\u0000\u033a<\u0000\u033b<\u0000\u033c<\u0000\u033d<\u0000\u033e<\u0000\u033f" +
+              "<\u0000\u0340<\u0000\u0341<\u0000\u0342<\u0000\u0343<\u0000\u0344<\u0000\u0384<\u0000" +
+              "\u0385<\u0000\u0386<\u0000\u0387<\u0000\u0388<\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through
