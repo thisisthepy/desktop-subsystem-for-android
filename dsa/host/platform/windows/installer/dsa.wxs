@@ -103,19 +103,25 @@
                      Condition="NOT USERDATAFOLDER AND INSTALLEDUSERDATAFOLDER" />
         <!-- Portable mode (dsa-portable.exe): the portable folder, where the apps' shortcuts go
              instead of the Start menu (APPSHORTCUTSFOLDER), and the image store beside the data
-             folder (IMAGESFOLDER). The installation puts nothing in the Start menu or Explorer
-             then. dsa-portable.exe passes them on its first installation and updates the
-             recorded values when the folder moves; an upgrade keeps them. -->
+             folder (PORTABLEIMAGESFOLDER). The installation puts nothing in the Start menu or
+             Explorer then. dsa-portable.exe passes them on its first installation and updates
+             the recorded values when the folder moves; an upgrade keeps them. -->
         <Property Id="PORTABLEFOLDER" Secure="yes">
             <RegistrySearch Id="InstalledPortableFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="PortableFolder" Type="raw" Bitness="always64" />
         </Property>
         <Property Id="APPSHORTCUTSFOLDER" Secure="yes">
             <RegistrySearch Id="InstalledAppShortcutsFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="AppShortcutsFolder" Type="raw" Bitness="always64" />
         </Property>
-        <Property Id="IMAGESFOLDER" Secure="yes">
+        <!-- The image store is the folder the service reads as its images folder: it holds
+             state.json, and each image in images\<version>. The chosen store therefore moves the
+             IMAGESFOLDER directory, and IMAGESTORE (images\ below it, where the first image
+             goes) follows. The property's name is not a directory's: a property named as a
+             directory takes that directory's path once costing resolves it, so it would never
+             be empty and every installation would record the default folder as a chosen one. -->
+        <Property Id="PORTABLEIMAGESFOLDER" Secure="yes">
             <RegistrySearch Id="InstalledImagesFolder" Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="ImagesFolder" Type="raw" Bitness="always64" />
         </Property>
-        <SetDirectory Id="IMAGESTORE" Value="[IMAGESFOLDER]" Sequence="both" Condition="IMAGESFOLDER" />
+        <SetDirectory Id="IMAGESFOLDER" Value="[PORTABLEIMAGESFOLDER]" Sequence="both" Condition="PORTABLEIMAGESFOLDER" />
 
         <?if $(Arch) = arm64 ?>
         <!-- The machine's own processor, read from the registry rather than from the
@@ -536,7 +542,7 @@
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="Version" Type="string" Value="[ProductVersion]" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="PortableFolder" Type="string" Value="[PORTABLEFOLDER]" />
                 <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="AppShortcutsFolder" Type="string" Value="[APPSHORTCUTSFOLDER]" />
-                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="ImagesFolder" Type="string" Value="[IMAGESFOLDER]" />
+                <RegistryValue Root="HKLM" Key="SOFTWARE\thisisthepy\DSA" Name="ImagesFolder" Type="string" Value="[PORTABLEIMAGESFOLDER]" />
             </Component>
             <!-- Folders alone cannot have a generated GUID, so these two have fixed ones. -->
             <Component Id="LogFolder" Directory="LOGFOLDER" Guid="3881831f-c7d6-4709-9747-1f68e230d7e4">

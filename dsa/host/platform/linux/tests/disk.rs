@@ -313,16 +313,6 @@ fn boot(
             .arg(&config),
         dir.join("hostd.log"),
     );
-    let compositor = Service::spawn(
-        Command::new(env!("CARGO_BIN_EXE_dsa-compositor")).env("DSA_SOCKET", &socket),
-        dir.join("compositor.log"),
-    );
-    let devices = Service::spawn(
-        Command::new(env!("CARGO_BIN_EXE_dsa-devices"))
-            .arg("--socket")
-            .arg(&socket),
-        dir.join("devices.log"),
-    );
     let mut api = client(&socket, Duration::from_secs(30));
     let log: Arc<Mutex<Vec<String>>> = Arc::default();
     {
@@ -346,12 +336,24 @@ fn boot(
             }
         });
     }
-    // Before Android first starts, so its first boot has su.
+    // Before Android first starts, so its first boot has su: turning root elevation on applies
+    // from the next start. The window manager may start Android once it connects (its widget
+    // windows' watch asked for it before this on CI), so it starts after this.
     if root {
         if let Err(why) = set_root_elevation(&socket) {
             fail(why, &service, &log);
         }
     }
+    let compositor = Service::spawn(
+        Command::new(env!("CARGO_BIN_EXE_dsa-compositor")).env("DSA_SOCKET", &socket),
+        dir.join("compositor.log"),
+    );
+    let devices = Service::spawn(
+        Command::new(env!("CARGO_BIN_EXE_dsa-devices"))
+            .arg("--socket")
+            .arg(&socket),
+        dir.join("devices.log"),
+    );
     let boot = deadline
         .saturating_duration_since(Instant::now())
         .saturating_sub(Duration::from_secs(120));

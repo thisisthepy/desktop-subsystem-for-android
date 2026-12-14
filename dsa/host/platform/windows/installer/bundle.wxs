@@ -79,7 +79,7 @@
                 <MsiProperty Name="USERDATAFOLDER" Value="[UserDataFolder]" />
                 <MsiProperty Name="PORTABLEFOLDER" Value="[PortableFolder]" />
                 <MsiProperty Name="APPSHORTCUTSFOLDER" Value="[AppShortcutsFolder]" />
-                <MsiProperty Name="IMAGESFOLDER" Value="[ImagesFolder]" />
+                <MsiProperty Name="PORTABLEIMAGESFOLDER" Value="[ImagesFolder]" />
                 <MsiProperty Name="DSA_ENABLE_VIRTUALIZATION" Value="[DSA_ENABLE_VIRTUALIZATION]" />
             </MsiPackage>
         </Chain>

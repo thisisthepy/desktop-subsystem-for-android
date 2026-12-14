@@ -286,8 +286,192 @@ fn fr35_a_late_helper_receives_the_latest_root_config() {
         dsa_protocol::decode(&bytes[8..]).unwrap().body,
         Some(Body::RootElevationConfig(latest))
     );
+    // Off: the helper answers it, as the real one does once the guard has it, and only then
+    // is it stopped.
+    // SAFETY: the accepted descriptor is a connected seqpacket socket this test owns.
+    let peer = unsafe {
+        dsa_guest_channeld::su_packet::Packet::from_raw_fd(std::os::fd::IntoRawFd::into_raw_fd(
+            peer,
+        ))
+    };
+    let helper = std::thread::spawn(move || {
+        stand_in_helper(&peer, &Arc::default(), Duration::ZERO, false);
+    });
+    // The wait for that answer, as long as on the guest.
+    guard.start_wait = Duration::from_secs(5);
     guard.write_config(&resolved(false), &[]).unwrap();
-    drop(peer);
+    helper.join().unwrap();
+    let _ = std::fs::remove_file(&path);
+}
+
+/// A listening seqpacket socket at `path`, in the elevation helper's place.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn helper_socket(path: &std::path::Path) -> std::os::fd::OwnedFd {
+    use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
+    use std::os::unix::ffi::OsStrExt;
+    let _ = std::fs::remove_file(path);
+    // SAFETY: plain socket calls on a descriptor owned below, and an address that outlives them.
+    unsafe {
+        let fd = libc::socket(libc::AF_UNIX, libc::SOCK_SEQPACKET | libc::SOCK_CLOEXEC, 0);
+        assert!(fd >= 0);
+        let listener = OwnedFd::from_raw_fd(fd);
+        let mut address: libc::sockaddr_un = std::mem::zeroed();
+        address.sun_family = libc::AF_UNIX as libc::sa_family_t;
+        for (to, from) in address.sun_path.iter_mut().zip(path.as_os_str().as_bytes()) {
+            *to = *from as libc::c_char;
+        }
+        assert_eq!(
+            libc::bind(
+                listener.as_raw_fd(),
+                (&address as *const libc::sockaddr_un).cast(),
+                std::mem::size_of::<libc::sockaddr_un>() as libc::socklen_t,
+            ),
+            0
+        );
+        assert_eq!(libc::listen(listener.as_raw_fd(), 4), 0);
+        listener
+    }
+}
+
+/// The daemon's next connection to the helper's socket.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn accept_daemon(listener: &std::os::fd::OwnedFd) -> dsa_guest_channeld::su_packet::Packet {
+    use std::os::fd::AsRawFd;
+    // SAFETY: the listener is open; accept returns a new descriptor this test owns.
+    unsafe {
+        let peer = libc::accept(
+            listener.as_raw_fd(),
+            std::ptr::null_mut(),
+            std::ptr::null_mut(),
+        );
+        assert!(peer >= 0);
+        dsa_guest_channeld::su_packet::Packet::from_raw_fd(peer)
+    }
+}
+
+/// What the elevation helper does with one connection from the daemon, until the daemon lets
+/// go of it: it answers each config once the guard has it, as the helper does. A config with
+/// root elevation off reaches the guard only after `slow`, as on a busy guest, and is noted as
+/// "su hidden" in `events`. With `ask`, the helper first sends a su request, which the daemon
+/// passes on to the host only once it reads this connection.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn stand_in_helper(
+    conn: &dsa_guest_channeld::su_packet::Packet,
+    events: &Arc<Mutex<Vec<&'static str>>>,
+    slow: std::time::Duration,
+    ask: bool,
+) {
+    if ask {
+        let request = dsa_protocol::control::SuRequest {
+            request_id: 1,
+            package: "com.ask".into(),
+            uid: 10100,
+            command: vec!["id".into()],
+            interactive: false,
+        };
+        conn.send(&dsa_protocol::encode(&Envelope {
+            body: Some(Body::SuRequest(request)),
+        }))
+        .unwrap();
+    }
+    while let Ok(bytes) = conn.recv() {
+        let Some(Body::RootElevationConfig(config)) = dsa_protocol::decode(&bytes)
+            .ok()
+            .and_then(|envelope| envelope.body)
+        else {
+            continue;
+        };
+        if !config.enabled {
+            std::thread::sleep(slow);
+            events.lock().unwrap().push("su hidden");
+        }
+        // The daemon may have let go already; the helper's answer is then lost, as here.
+        let _ = conn.send(&bytes);
+    }
+}
+
+/// A switch that notes each start and stop of the helper in `events`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn noted_switch(
+    events: &Arc<Mutex<Vec<&'static str>>>,
+) -> dsa_guest_channeld::su_relay::HelperSwitch {
+    let events = Arc::clone(events);
+    Box::new(move |on| {
+        events.lock().unwrap().push(if on {
+            "helper started"
+        } else {
+            "helper stopped"
+        });
+        Ok(())
+    })
+}
+
+// Turning root elevation off while Android runs hides su from every app at once, so the
+// helper, the only writer of the guard, must take the off config before it is stopped: init
+// kills it at once, and a helper killed before it read the config leaves the guard showing su
+// to the apps it last allowed. The daemon reads the helper on one kept connection, as on the
+// guest.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn fr35_turning_root_elevation_off_stops_the_helper_only_after_it_hid_su() {
+    use dsa_guest_channeld::su_relay::HelperGuard;
+
+    let path = std::env::temp_dir().join(format!("fr35-off-{}", std::process::id()));
+    let listener = helper_socket(&path);
+    let events: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let seen = Arc::clone(&events);
+    let helper = std::thread::spawn(move || {
+        let conn = accept_daemon(&listener);
+        stand_in_helper(&conn, &seen, std::time::Duration::from_millis(300), true);
+    });
+    let (to_host, from_guest) = dsa_guest_channeld::to_host::channel();
+    let mut guard =
+        HelperGuard::with_host(noted_switch(&events), Arc::new(SuRelay::new()), to_host);
+    guard.socket = path.clone();
+    guard.start_wait = std::time::Duration::from_secs(5);
+    guard.write_config(&resolved(true), &[]).unwrap();
+    // The helper's su request reaches the host: the daemon reads the helper's connection.
+    from_guest
+        .recv_timeout(std::time::Duration::from_secs(5))
+        .expect("the daemon did not pass the helper's su request on");
+    guard.write_config(&resolved(false), &[]).unwrap();
+    helper.join().unwrap();
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["helper started", "su hidden", "helper stopped"]
+    );
+    let _ = std::fs::remove_file(&path);
+}
+
+// The same without a kept connection: the daemon hands the off config to the helper on a
+// connection of its own, and still stops the helper only once it took it.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+#[test]
+fn fr35_turning_root_elevation_off_without_a_kept_connection_waits_for_the_helper() {
+    use dsa_guest_channeld::su_relay::HelperGuard;
+
+    let path = std::env::temp_dir().join(format!("fr35-off-alone-{}", std::process::id()));
+    let listener = helper_socket(&path);
+    let events: Arc<Mutex<Vec<&'static str>>> = Arc::default();
+    let seen = Arc::clone(&events);
+    let helper = std::thread::spawn(move || {
+        // One connection at a time, as the helper takes them: the on config's, then the off
+        // config's.
+        for _ in 0..2 {
+            let conn = accept_daemon(&listener);
+            stand_in_helper(&conn, &seen, std::time::Duration::from_millis(300), false);
+        }
+    });
+    let mut guard = HelperGuard::new(noted_switch(&events));
+    guard.socket = path.clone();
+    guard.start_wait = std::time::Duration::from_secs(5);
+    guard.write_config(&resolved(true), &[]).unwrap();
+    guard.write_config(&resolved(false), &[]).unwrap();
+    helper.join().unwrap();
+    assert_eq!(
+        *events.lock().unwrap(),
+        vec!["helper started", "su hidden", "helper stopped"]
+    );
     let _ = std::fs::remove_file(&path);
 }
 

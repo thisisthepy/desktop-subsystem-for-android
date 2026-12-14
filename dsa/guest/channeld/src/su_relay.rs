@@ -416,7 +416,8 @@ pub trait GuardControl: Send + Sync {
 /// The elevation helper's socket, on which the daemon hands it each config.
 pub const HELPER_SOCKET: &str = "/dev/socket/dsa_su_relay";
 
-/// How long the daemon waits for a helper it has just started to take the config.
+/// How long the daemon waits for a helper it has just started to take the config, and for a
+/// running helper to confirm that it hid su before it is stopped.
 pub const HELPER_START_WAIT: Duration = Duration::from_secs(5);
 
 /// Starts (`true`) or stops (`false`) the elevation helper.
@@ -433,9 +434,12 @@ pub type HelperSwitch = Box<dyn Fn(bool) -> Result<(), String> + Send + Sync>;
 /// are forwarded to the host and `SuDecision` answers return to the helper.
 ///
 /// A config with root elevation on starts the helper first. One with it off is handed to the
-/// running helper, which hides su from every app at once, and then the helper is stopped. With
-/// no helper running, su is hidden already: init hides it at boot, and only the helper shows
-/// it to anyone.
+/// running helper, which hides su from every app at once, and the helper is stopped once it
+/// answered that config (it answers each config after writing it to the guard) or let go of
+/// the connection (it clears the guard as it does). Stopping it sooner could kill it before it
+/// read the config, and the guard would keep showing su to the apps it last allowed. With no
+/// helper running, su is hidden already: init hides it at boot, and only the helper shows it
+/// to anyone.
 pub struct HelperGuard {
     pub socket: PathBuf,
     pub switch: HelperSwitch,
@@ -449,8 +453,81 @@ struct HelperBridge {
     to_host: ToHost,
     latest: Mutex<Option<RootElevationConfig>>,
     #[cfg(any(target_os = "linux", target_os = "android"))]
-    active: Mutex<Option<Arc<crate::su_packet::Packet>>>,
+    active: Mutex<Option<Arc<HelperLink>>>,
     running: AtomicBool,
+}
+
+/// The daemon's connection to the helper, and whether the helper has answered a config with
+/// root elevation off on it or let go of it. Either way the guard hides su from every app, so
+/// the helper may be stopped.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+struct HelperLink {
+    packet: crate::su_packet::Packet,
+    hidden: Mutex<bool>,
+    hidden_bell: std::sync::Condvar,
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+impl HelperLink {
+    fn new(packet: crate::su_packet::Packet) -> HelperLink {
+        HelperLink {
+            packet,
+            hidden: Mutex::new(false),
+            hidden_bell: std::sync::Condvar::new(),
+        }
+    }
+
+    /// Notes that the guard hides su: the helper answered an off config, or let go.
+    fn mark_hidden(&self) {
+        *self.hidden.lock().unwrap_or_else(|e| e.into_inner()) = true;
+        self.hidden_bell.notify_all();
+    }
+
+    /// Waits until [`HelperLink::mark_hidden`], for at most `wait`; whether it came.
+    fn wait_hidden(&self, wait: Duration) -> bool {
+        let hidden = self.hidden.lock().unwrap_or_else(|e| e.into_inner());
+        let (hidden, _) = self
+            .hidden_bell
+            .wait_timeout_while(hidden, wait, |hidden| !*hidden)
+            .unwrap_or_else(|e| e.into_inner());
+        *hidden
+    }
+}
+
+#[cfg(any(target_os = "linux", target_os = "android"))]
+impl std::ops::Deref for HelperLink {
+    type Target = crate::su_packet::Packet;
+
+    fn deref(&self) -> &crate::su_packet::Packet {
+        &self.packet
+    }
+}
+
+/// Whether `bytes` is the helper's answer to a config with root elevation off.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn answers_off(bytes: &[u8]) -> bool {
+    matches!(
+        dsa_protocol::decode(bytes),
+        Ok(Envelope {
+            body: Some(Body::RootElevationConfig(RootElevationConfig {
+                enabled: false,
+                ..
+            })),
+        })
+    )
+}
+
+/// The error for a helper that neither answered the off config nor let go within `wait`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn not_confirmed(wait: Duration) -> std::io::Error {
+    std::io::Error::new(
+        std::io::ErrorKind::TimedOut,
+        format!(
+            "the elevation helper did not confirm within {} s that it hid su; it is stopped \
+             anyway",
+            wait.as_secs_f32()
+        ),
+    )
 }
 
 impl HelperGuard {
@@ -509,22 +586,9 @@ impl HelperGuard {
         packet: &[u8],
         _wait: Duration,
     ) -> std::io::Result<()> {
+        // Only a config with root elevation on comes here; one with it off goes through
+        // `send_off`, which waits for the helper to take it.
         let mut latest = bridge.latest.lock().unwrap_or_else(|e| e.into_inner());
-        if !config.enabled {
-            *latest = None;
-            let active = bridge
-                .active
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .take();
-            if let Some(conn) = active {
-                let res = conn.send(packet);
-                conn.shutdown();
-                return res;
-            }
-            return send_packet(&self.socket, packet);
-        }
-
         *latest = Some(config.clone());
         let existing = bridge
             .active
@@ -563,6 +627,40 @@ impl HelperGuard {
     ) -> std::io::Result<()> {
         send_packet(&self.socket, packet)
     }
+
+    /// Hands `config`, with root elevation off, to the running helper, and waits until the
+    /// helper answered it (it answers a config once the guard has it) or let go of the
+    /// connection (it clears the guard as it does), for at most `start_wait`. Only then is it
+    /// safe to stop the helper. A helper that is not running is reported as not listening.
+    fn send_off(&self, config: &RootElevationConfig) -> std::io::Result<()> {
+        let packet = encode(Body::RootElevationConfig(config.clone()));
+        #[cfg(any(target_os = "linux", target_os = "android"))]
+        if let Some(bridge) = &self.bridge {
+            let active = {
+                let mut latest = bridge.latest.lock().unwrap_or_else(|e| e.into_inner());
+                *latest = None;
+                bridge
+                    .active
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .take()
+            };
+            if let Some(link) = active {
+                let sent = link.send(&packet);
+                // The writing side only: the helper reads the config, writes the guard and
+                // answers, and the bridge thread, which reads this connection, hears it.
+                link.shutdown_write();
+                let hidden = sent.is_ok() && link.wait_hidden(self.start_wait);
+                link.shutdown();
+                return match sent {
+                    Err(error) => Err(error),
+                    Ok(()) if hidden => Ok(()),
+                    Ok(()) => Err(not_confirmed(self.start_wait)),
+                };
+            }
+        }
+        send_off_packet(&self.socket, &packet, self.start_wait)
+    }
 }
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
@@ -593,7 +691,7 @@ fn run_bridge(bridge: Arc<HelperBridge>, socket_path: PathBuf, start_wait: Durat
                             std::thread::sleep(Duration::from_millis(200));
                             continue;
                         }
-                        let new_conn = Arc::new(new_conn);
+                        let new_conn = Arc::new(HelperLink::new(new_conn));
                         *bridge.active.lock().unwrap_or_else(|e| e.into_inner()) =
                             Some(Arc::clone(&new_conn));
                         new_conn
@@ -616,6 +714,11 @@ fn run_bridge(bridge: Arc<HelperBridge>, socket_path: PathBuf, start_wait: Durat
         };
 
         while let Ok(bytes) = conn.recv() {
+            if answers_off(&bytes) {
+                // The guard hides su now; the daemon waits for this before it stops the helper.
+                conn.mark_hidden();
+                continue;
+            }
             if let Ok(Envelope {
                 body: Some(Body::SuRequest(req)),
             }) = dsa_protocol::decode(&bytes)
@@ -660,6 +763,8 @@ fn run_bridge(bridge: Arc<HelperBridge>, socket_path: PathBuf, start_wait: Durat
                     });
             }
         }
+        // The helper let go of the connection, which it does after clearing the guard.
+        conn.mark_hidden();
 
         let mut active = bridge.active.lock().unwrap_or_else(|e| e.into_inner());
         if active
@@ -692,7 +797,9 @@ impl GuardControl for HelperGuard {
             (self.switch)(true).map_err(std::io::Error::other)?;
             return self.send(config, self.start_wait);
         }
-        let sent = match self.send(config, Duration::ZERO) {
+        // Stopped only after the helper took the config: a helper killed before it read it would
+        // leave the guard showing su to the apps it last allowed.
+        let sent = match self.send_off(config) {
             Err(error) if not_listening(&error) => Ok(()),
             other => other,
         };
@@ -712,6 +819,46 @@ fn send_packet(path: &std::path::Path, packet: &[u8]) -> std::io::Result<()> {
         )
     })?;
     crate::su_packet::Packet::connect(path)?.send(packet)
+}
+
+/// Sends `packet`, a config with root elevation off, on a connection of its own to the
+/// helper at `path`, and waits until the helper answered it or let go of the connection, for
+/// at most `wait`.
+#[cfg(any(target_os = "linux", target_os = "android"))]
+fn send_off_packet(path: &std::path::Path, packet: &[u8], wait: Duration) -> std::io::Result<()> {
+    let path = path.to_str().ok_or_else(|| {
+        std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "the helper's socket path is not valid UTF-8",
+        )
+    })?;
+    let link = crate::su_packet::Packet::connect(path)?;
+    link.send(packet)?;
+    link.shutdown_write();
+    link.set_read_timeout(wait)?;
+    loop {
+        match link.recv() {
+            Ok(bytes) if answers_off(&bytes) => return Ok(()),
+            Ok(_) => {}
+            Err(error)
+                if matches!(
+                    error.kind(),
+                    std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut
+                ) =>
+            {
+                return Err(not_confirmed(wait));
+            }
+            // The helper let go of the connection, which it does after clearing the guard.
+            Err(error) if error.kind() == std::io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(error) => return Err(error),
+        }
+    }
+}
+
+/// Hosts without seqpacket sockets have no helper to reach.
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+fn send_off_packet(path: &std::path::Path, packet: &[u8], _wait: Duration) -> std::io::Result<()> {
+    send_packet(path, packet)
 }
 
 /// Hosts without seqpacket sockets have no helper to reach.
