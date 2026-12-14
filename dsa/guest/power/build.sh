@@ -85,7 +85,8 @@ channel="$root/dsa/guest/aidl"
 generate() {
     local dir="$1" version="$2"
     shift 2
-    local args=(--lang=ndk --structured --stability=vintf --version="$version")
+    # The HALs run on Android 14 and later (android-34 below), where every type they use is available.
+    local args=(--lang=ndk --structured --stability=vintf --min_sdk_version=34 --version="$version")
     if [[ -f "$dir/.hash" ]]; then
         args+=(--hash="$(tail -n 1 "$dir/.hash")")
     fi
