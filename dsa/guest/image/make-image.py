@@ -7906,6 +7906,21 @@ def conflicting_genfscon(policy_text):
     return twice
 
 
+def secilc_failing_lines(stderr, root, around=2):
+    """The lines of the CIL files under `root` that secilc's `stderr` names (".../file.cil:LINE"),
+    each with `around` lines on either side, so a failure says which statement it is."""
+    out = []
+    for path, number in re.findall(r"(\S+\.cil):(\d+)", stderr):
+        path, number = Path(path), int(number)
+        if not path.is_file() or root not in path.parents:
+            continue
+        lines = path.read_text(errors="replace").splitlines()
+        first, last = max(number - around, 1), min(number + around, len(lines))
+        out.append(f"\n{path.relative_to(root).as_posix()}:")
+        out.extend(f"{'>' if n == number else ' '} {n}: {lines[n - 1]}" for n in range(first, last + 1))
+    return "\n".join(out)
+
+
 def recompile_precompiled_sepolicy(otatools, cil_map, vendor_version, genfs_version, work_dir=None):
     """Recompiles precompiled_sepolicy with secilc from otatools if available."""
     if not otatools:
@@ -7950,7 +7965,8 @@ def recompile_precompiled_sepolicy(otatools, cil_map, vendor_version, genfs_vers
             # init compiles the same CIL at boot when the precompiled policy does not match, and
             # would fail the same way, so an image that fails here would not boot.
             raise SystemExit(f"the SELinux policy does not compile (secilc code {res.returncode}), "
-                             f"so Android would not boot: {res.stderr.strip()}")
+                             f"so Android would not boot: {res.stderr.strip()}"
+                             + secilc_failing_lines(res.stderr, tmp_path))
         except Exception as e:
             print(f"Could not execute secilc: {e}")
         return None

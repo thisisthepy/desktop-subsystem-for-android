@@ -60,10 +60,15 @@
 
 ; It is also a party of KeyMint's shared secret (ISharedSecret/fingerprint, which
 ; vendor_service_contexts labels hal_sharedsecret_service), so keystore2 negotiates the shared
-; HMAC key with it at boot and the tokens it signs are ones KeyMint trusts. Being a shared
-; secret server gives it that service and keystore2's calls.
-(typeattributeset hal_sharedsecret (dsa_fingerprint))
-(typeattributeset hal_sharedsecret_server (dsa_fingerprint))
+; HMAC key with it at boot and the tokens it signs are ones KeyMint trusts. The platform policy
+; of Android 16 and 17 declares hal_sharedsecret_service but no hal_sharedsecret attribute: the
+; service belongs to the KeyMint HAL, whose vendor policy grants it with
+; hal_attribute_service(hal_keymint, hal_sharedsecret_service). So the rules are written out for
+; this domain: it adds the service, and keystore2 finds it and calls it (binder_call).
+(allow keystore hal_sharedsecret_service (service_manager (find)))
+(allow keystore dsa_fingerprint (binder (call transfer)))
+(allow dsa_fingerprint keystore (binder (transfer)))
+(allow keystore dsa_fingerprint (fd (use)))
 (allow dsa_fingerprint hal_sharedsecret_service (service_manager (add find)))
 
 ; Each user's finger, in /data/vendor/dsa_fingerprint (made by dsa-fingerprint.rc as the system

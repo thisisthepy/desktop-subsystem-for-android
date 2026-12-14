@@ -2180,13 +2180,24 @@ class ImageLayoutTests(unittest.TestCase):
         self.assertEqual(sorted(builders), sorted(entries),
                          "give every program that builds dsa/guest/channel_link an entry in CHANNEL_CALLBACK_HALS")
 
-        # The domain each program runs in, from the label make-image.py gives its binary.
+        # The domain each program runs in, from the label make-image.py gives its binary. A
+        # vendor policy's <hal>_default domain is one of <hal>_server; a domain DSA declares
+        # itself (dsa_fingerprint) is one of the HAL server attributes its policy files give it.
+        dsa_policy = re.sub(r";[^\n]*", "", "\n".join(
+            path.read_text() for path in sorted((here / "sepolicy").glob("*.cil"))))
+        def server_attribute(domain):
+            if domain.endswith("_default"):
+                return domain[:-len("_default")] + "_server"
+            servers = [attribute for attribute, members in re.findall(
+                           r"\(typeattributeset\s+(hal_\w+_server)\s+\(([^()]*)\)\s*\)", dsa_policy)
+                       if domain in members.split()]
+            return servers[0] if len(servers) == 1 else None
         labels = {}
         def collect(value):
             if isinstance(value, str):
-                match = re.fullmatch(r"/vendor/bin/hw/(\S+) u:object_r:(\S+)_default_exec:s0", value)
+                match = re.fullmatch(r"/vendor/bin/hw/(\S+) u:object_r:(\S+)_exec:s0", value)
                 if match:
-                    labels[match.group(1)] = match.group(2) + "_server"
+                    labels[match.group(1)] = server_attribute(match.group(2))
             elif isinstance(value, (list, tuple)):
                 for item in value:
                     collect(item)
@@ -2898,7 +2909,10 @@ class ImageLayoutTests(unittest.TestCase):
                 self.assertIn("/data/vendor/dsa_fingerprint(/.*)? u:object_r:dsa_fingerprint_data_file:s0", contexts)
                 self.assertIn(make_image.FINGERPRINT_SECRET_CONTEXT,
                               archive.read("VENDOR/etc/selinux/vendor_service_contexts").decode())
-                self.assertIn("(typeattributeset hal_sharedsecret_server (dsa_fingerprint))", policy)
+                self.assertIn("(allow dsa_fingerprint hal_sharedsecret_service (service_manager (add find)))", policy)
+                self.assertIn("(allow keystore dsa_fingerprint (binder (call transfer)))", policy)
+                # The platform policy declares no hal_sharedsecret attribute on Android 16 or 17.
+                self.assertNotIn("hal_sharedsecret_server", policy)
                 self.assertNotIn('<unavailable-feature name="android.hardware.fingerprint" />',
                                  archive.read("VENDOR/etc/permissions/dsa-unavailable-features.xml").decode())
 
