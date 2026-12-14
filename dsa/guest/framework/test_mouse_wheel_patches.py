@@ -124,6 +124,11 @@ class MouseWheelPatchTests(unittest.TestCase):
                 # Every viewport the window manager gives: the pointer hidden, the motion unscaled.
                 self.assertIn("for (DisplayViewport viewport : viewports) {\n"
                               "            dsaHostDrawsPointer(viewport.displayId);", joined)
+                # The guest's mouse is tied to no display, so its reader looks its scaling up
+                # under INVALID_DISPLAY: with scaling on there, a 262 dpi display scales every
+                # move by 0.82 and the pointer falls short of where the daemon puts it.
+                self.assertIn("setMouseScalingEnabledInternal(false, Display.INVALID_DISPLAY);",
+                              joined)
                 # The file as the patch leaves it around its hunk: the added and the kept lines
                 # (a release's diff may keep the method's closing brace as context).
                 after = "\n".join(line[1:] for line in text.splitlines()

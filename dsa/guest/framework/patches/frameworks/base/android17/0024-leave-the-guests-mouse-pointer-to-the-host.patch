@@ -24,6 +24,10 @@ set again with every viewport, which changes nothing natively while they hold
 Nothing else changes: touches, the pen and the key map's touchscreen do not move the pointer,
 and while a window holds pointer capture the reader turns all scaling off anyway.
 
+The guest's mouse is tied to no display, and its input reader looks its scaling up under
+Display.INVALID_DISPLAY, so scaling is turned off for that id as well: without it the
+reader scales the mouse's motion by the display's density over 320 dpi.
+
 Both versions make the same change. Applies to frameworks/base at
 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (Android 17).
 ---
@@ -31,7 +35,7 @@ diff --git a/services/core/java/com/android/server/input/InputManagerService.jav
 index fae546b..eebbe34 100644
 --- a/services/core/java/com/android/server/input/InputManagerService.java
 +++ b/services/core/java/com/android/server/input/InputManagerService.java
-@@ -741,6 +741,28 @@ public class InputManagerService extends IInputManager.Stub
+@@ -741,6 +741,32 @@ public class InputManagerService extends IInputManager.Stub
              vArray[i] = viewports.get(i);
          }
          mNative.setDisplayViewports(vArray);
@@ -39,6 +43,10 @@ index fae546b..eebbe34 100644
 +        for (DisplayViewport viewport : viewports) {
 +            dsaHostDrawsPointer(viewport.displayId);
 +        }
++        // The guest's mouse is tied to no display: its input reader looks its scaling up under
++        // Display.INVALID_DISPLAY, not under the display its pointer is on, and scales its
++        // motion by the display's density (262 dpi: 0.82) unless that id has scaling off too.
++        setMouseScalingEnabledInternal(false, Display.INVALID_DISPLAY);
 +    }
 +
 +    /**
