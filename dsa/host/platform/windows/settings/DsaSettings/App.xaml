@@ -87,15 +87,27 @@
                 <Setter Property="LineHeight" Value="20" />
                 <Setter Property="TextWrapping" Value="Wrap" />
             </Style>
+            <!-- Text that wraps, as Fluent and the other design systems set it: by the width of
+                 its container, never by line breaks in the string, so it reflows with the
+                 window; flush left, since a ragged left edge is hard to read; and no wider than
+                 DescriptionMaxWidth, about 90 Latin letters or 45 Hangul syllables at 12 px, so
+                 a line stays short enough to follow on a wide window. Korean breaks only between
+                 words (KoreanWords). -->
+            <sys:Double x:Key="DescriptionMaxWidth">560</sys:Double>
             <Style x:Key="CardDescription" TargetType="TextBlock">
                 <Setter Property="FontFamily" Value="{StaticResource TextFont}" />
                 <Setter Property="FontWeight" Value="Normal" />
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="LineHeight" Value="16" />
                 <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="TextAlignment" Value="Left" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="MaxWidth" Value="{StaticResource DescriptionMaxWidth}" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             </Style>
-            <!-- A value a card shows on its right, as the Windows Settings app shows one: against
+            <!-- A short value a card shows on its right (a version, a size, a state), as the
+                 Windows Settings app shows one; a sentence goes under the card's title in
+                 CardDescription instead, flush left. Against
                  the card's right edge, wrapped lines right-aligned too, and never wider than
                  320 px, on every page. The card keeps at least 120 px for its control, so a value
                  that only took the box's right side would still start 120 px from the edge and
@@ -132,6 +144,9 @@
                 <Setter Property="FontSize" Value="12" />
                 <Setter Property="LineHeight" Value="16" />
                 <Setter Property="TextWrapping" Value="Wrap" />
+                <Setter Property="TextAlignment" Value="Left" />
+                <Setter Property="HorizontalAlignment" Value="Left" />
+                <Setter Property="MaxWidth" Value="{StaticResource DescriptionMaxWidth}" />
                 <Setter Property="Margin" Value="1,6,0,0" />
                 <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
             </Style>

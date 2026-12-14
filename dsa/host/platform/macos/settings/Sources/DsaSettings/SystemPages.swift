@@ -302,7 +302,9 @@ struct UpdatesPage: View {
                     LabeledContent(T("AndroidBuildCard.Header"), value: android.buildId)
                     LabeledContent(T("AndroidPatchCard.Header"), value: android.securityPatch)
                 }
-                LabeledContent(T("AndroidFollowsCard.Header"), value: android.channelText)
+                // Which versions it follows is a sentence, so it wraps under the title, flush
+                // left, rather than as a value against the row's right edge.
+                RowLabel(title: T("AndroidFollowsCard.Header"), detail: android.channelText)
                 HStack(alignment: .firstTextBaseline) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack(alignment: .firstTextBaseline) {

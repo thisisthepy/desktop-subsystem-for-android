@@ -385,7 +385,7 @@ fn fr45_management_strings_exist_in_every_language() {
     let texts = [
         "Managed by your organization",
         "Management",
-        "Which apps Android may install. This applies to every user of this computer.\nLoosening it asks for an administrator's permission; tightening it does not.",
+        "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not.",
         "Open (default)",
         "Every install goes through, as on any Android.",
         "Block external APKs",
@@ -393,7 +393,7 @@ fn fr45_management_strings_exist_in_every_language() {
         "Allowlist only",
         "Only APKs signed by a certificate on the allowlist install, even from a store app.",
         "Install allowlist",
-        "Apps signed by a certificate on the list may install in every mode.\nEnter the certificate's SHA-256, then a package name after a space to allow only that app.",
+        "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app.",
         "Add a certificate",
         "Any app this certificate signs",
         "SHA-256 {0}",

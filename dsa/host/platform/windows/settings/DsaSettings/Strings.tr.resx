@@ -76,9 +76,7 @@ Uygulama pencereleri kapanır. Başladıktan sonra uygulamaları yeniden açın.
     <value>DSA güncelleniyor. Güncelleme bitince Android'i yeniden başlatın.</value>
   </data>
   <data name="LastReason_Virtualization" xml:space="preserve">
-    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor.
-Kullanılan Android sürümü korunur.
-Şu üç noktayı denetleyin, ardından bilgisayarı yeniden başlatın:
+    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor. Kullanılan Android sürümü korunur. Şu üç noktayı denetleyin, ardından bilgisayarı yeniden başlatın:
 1. Bilgisayarın UEFI/BIOS ayarlarında sanallaştırmayı (Intel VT-x veya AMD-V) açın.
 Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" gösterir.
 2. "Sanal Makine Platformu" Windows özelliğini açın (Windows özelliklerini aç veya kapat).
@@ -86,28 +84,21 @@ Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" g
 bcdedit "hypervisorlaunchtype Off" gösteriyorsa "bcdedit /set hypervisorlaunchtype auto" komutunu yönetici olarak çalıştırın.</value>
   </data>
   <data name="LastReason_VirtualizationOne" xml:space="preserve">
-    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor.
-Kullanılan Android sürümü korunur.
-{0} Ardından bilgisayarı yeniden başlatın.</value>
+    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor. Kullanılan Android sürümü korunur. {0} Ardından bilgisayarı yeniden başlatın.</value>
   </data>
   <data name="LastReason_VirtualizationTwo" xml:space="preserve">
-    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor.
-Kullanılan Android sürümü korunur.
-Şu noktaları düzeltin, ardından bilgisayarı yeniden başlatın:
+    <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor. Kullanılan Android sürümü korunur. Şu noktaları düzeltin, ardından bilgisayarı yeniden başlatın:
 1. {0}
 2. {1}</value>
   </data>
   <data name="LastReason_VirtualizationFirmware" xml:space="preserve">
-    <value>Sanallaştırma (Intel VT-x veya AMD-V) bilgisayarın UEFI/BIOS ayarlarında kapalı: orada açın.
-Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" gösterir.</value>
+    <value>Sanallaştırma (Intel VT-x veya AMD-V) bilgisayarın UEFI/BIOS ayarlarında kapalı: orada açın. Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" gösterir.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>"Sanal Makine Platformu" Windows özelliği kapalı.
-Açın (Windows özelliklerini aç veya kapat).</value>
+    <value>"Sanal Makine Platformu" Windows özelliği kapalı. Açın (Windows özelliklerini aç veya kapat).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
-    <value>Önyükleme yapılandırması hipervizörün başlamasını engelliyor ("hypervisorlaunchtype Off").
-"bcdedit /set hypervisorlaunchtype auto" komutunu yönetici olarak çalıştırın.</value>
+    <value>Önyükleme yapılandırması hipervizörün başlamasını engelliyor ("hypervisorlaunchtype Off"). "bcdedit /set hypervisorlaunchtype auto" komutunu yönetici olarak çalıştırın.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
     <value>Windows, Android'in sanal makinesi için ayarları reddetti. DSA'yı güncelleyin veya yeniden yükleyin.</value>
@@ -128,8 +119,7 @@ Açın (Windows özelliklerini aç veya kapat).</value>
     <value>Android başlatılamadı. Yeniden deneyin, sorun sürerse ayrıntılara bakın.</value>
   </data>
   <data name="LastReason_Host" xml:space="preserve">
-    <value>Sorun Android'de değil bu bilgisayarda; Android çalıştırılamadı.
-Kullanılan sürüm korunur; nedeni ayrıntılarda.</value>
+    <value>Sorun Android'de değil bu bilgisayarda; Android çalıştırılamadı. Kullanılan sürüm korunur; nedeni ayrıntılarda.</value>
   </data>
   <data name="LastReason_NotVerified" xml:space="preserve">
     <value>Android görüntüsü doğrulanmış önyüklemeyi geçemedi, bu yüzden DSA onu başlatmadı. Nedeni ayrıntılarda.</value>
@@ -153,61 +143,40 @@ Kullanılan sürüm korunur; nedeni ayrıntılarda.</value>
     <value>Android {0} seçildi. DSA şimdi indiriyor ve Android bir sonraki başlatılışında kullanılacak.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBack" xml:space="preserve">
-    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor.
-Android {0} bu bilgisayarda tutulur.
-Yeni bir DSA sürümü başladığında ya da sürümünü yeniden seçtiğinizde veya Şimdi denetle'yi seçtiğinizde yeniden denenir.
-Yeni bir derlemesi çıkarsa onun yerine o denenir.</value>
+    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor. Android {0} bu bilgisayarda tutulur. Yeni bir DSA sürümü başladığında ya da sürümünü yeniden seçtiğinizde veya Şimdi denetle'yi seçtiğinizde yeniden denenir. Yeni bir derlemesi çıkarsa onun yerine o denenir.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackNotReady" xml:space="preserve">
-    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor.
-Android {2} henüz başlamayı bitirmedi ({3}). Önyüklemek için Android'i yeniden başlatın.</value>
+    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor. Android {2} henüz başlamayı bitirmedi ({3}). Önyüklemek için Android'i yeniden başlatın.</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUp" xml:space="preserve">
-    <value>Android {0} başlamadı ({1}) ve yüklü başka bir görüntü yok.
-Varsa DSA başka bir görüntü indirir.
-Bunu yeniden denemek için sürümünü seçin veya Şimdi denetle'yi seçin.
-Sonraki DSA sürümü de bunu yeniden dener.</value>
+    <value>Android {0} başlamadı ({1}) ve yüklü başka bir görüntü yok. Varsa DSA başka bir görüntü indirir. Bunu yeniden denemek için sürümünü seçin veya Şimdi denetle'yi seçin. Sonraki DSA sürümü de bunu yeniden dener.</value>
   </data>
   <data name="UpdateNotice_AndroidOnTrial" xml:space="preserve">
     <value>Android {0} denemede tutuluyor ve sorunun nedeni değil: {1}</value>
   </data>
   <data name="UpdateNotice_AndroidFailedHere" xml:space="preserve">
-    <value>Bu bilgisayar için kullanılabilen görüntüler burada başlamadığından yüklü Android görüntüsü yok: {0}
-Yeniden denemek için bir sürüm seçin veya Şimdi denetle'yi seçin (ya da dsa android use {1} komutunu çalıştırın).
-Yeniden başarısız olursa günlükleri dsa logs collect -o dsa-logs.zip ile toplayın ve dosyayı raporunuza ekleyin.</value>
+    <value>Bu bilgisayar için kullanılabilen görüntüler burada başlamadığından yüklü Android görüntüsü yok: {0}. Yeniden denemek için bir sürüm seçin veya Şimdi denetle'yi seçin (ya da dsa android use {1} komutunu çalıştırın). Yeniden başarısız olursa günlükleri dsa logs collect -o dsa-logs.zip ile toplayın ve dosyayı raporunuza ekleyin.</value>
   </data>
   <data name="UpdateNotice_AndroidNoImageAvailable" xml:space="preserve">
-    <value>Yüklü Android görüntüsü yok ve henüz yüklenecek bir görüntü de yok (desteklenen: Android {0}).
-DSA denetlemeyi sürdürüyor.</value>
+    <value>Yüklü Android görüntüsü yok ve henüz yüklenecek bir görüntü de yok (desteklenen: Android {0}). DSA denetlemeyi sürdürüyor.</value>
   </data>
   <data name="UpdateNotice_AndroidRetried" xml:space="preserve">
-    <value>Android {0} bu bilgisayarda daha önce başlamadı ve yeniden deneniyor.
-DSA şimdi indiriyor ve Android bir sonraki başlatılışında kullanılacak.
-Yeniden başarısız olursa DSA geri döner.</value>
+    <value>Android {0} bu bilgisayarda daha önce başlamadı ve yeniden deneniyor. DSA şimdi indiriyor ve Android bir sonraki başlatılışında kullanılacak. Yeniden başarısız olursa DSA geri döner.</value>
   </data>
   <data name="UpdateNotice_AndroidRetriedKept" xml:space="preserve">
-    <value>Android {0} bu bilgisayarda daha önce başlamadı ve yeniden deneniyor.
-Hâlâ bu bilgisayarda olduğundan Android bir sonraki başlatılışında kullanılacak.
-Yeniden başarısız olursa DSA geri döner.</value>
+    <value>Android {0} bu bilgisayarda daha önce başlamadı ve yeniden deneniyor. Hâlâ bu bilgisayarda olduğundan Android bir sonraki başlatılışında kullanılacak. Yeniden başarısız olursa DSA geri döner.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackRemoved" xml:space="preserve">
-    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor.
-Android {0} bu bilgisayardan kaldırıldı.
-Yalnızca kendisi veya daha yeni bir derlemesi yeniden yüklendiğinde yeniden denenir.
-Görüntü listesi onu sunduğu sürece DSA, yeni bir DSA sürümü başladığında veya sürümünü yeniden seçtiğinizde onu yeniden indirir.</value>
+    <value>Android {0} başlamadı ({1}), bu nedenle yeniden Android {2} kullanılıyor. Android {0} bu bilgisayardan kaldırıldı. Yalnızca kendisi veya daha yeni bir derlemesi yeniden yüklendiğinde yeniden denenir. Görüntü listesi onu sunduğu sürece DSA, yeni bir DSA sürümü başladığında veya sürümünü yeniden seçtiğinizde onu yeniden indirir.</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUpRemoved" xml:space="preserve">
-    <value>Android {0} başlamadı ({1}) ve yüklü başka bir görüntü yok.
-Varsa DSA başka bir görüntü indirir.
-Android {0} bu bilgisayardan kaldırıldı ve yalnızca kendisi veya daha yeni bir derlemesi yeniden yüklendiğinde yeniden denenir.</value>
+    <value>Android {0} başlamadı ({1}) ve yüklü başka bir görüntü yok. Varsa DSA başka bir görüntü indirir. Android {0} bu bilgisayardan kaldırıldı ve yalnızca kendisi veya daha yeni bir derlemesi yeniden yüklendiğinde yeniden denenir.</value>
   </data>
   <data name="UpdateNotice_AndroidTrial" xml:space="preserve">
-    <value>Android {0} denemede.
-Android onunla başlatmayı tamamladığında tutulur, başlamazsa geri alınır.</value>
+    <value>Android {0} denemede. Android onunla başlatmayı tamamladığında tutulur, başlamazsa geri alınır.</value>
   </data>
   <data name="UpdateNotice_AndroidTrialFailed" xml:space="preserve">
-    <value>Android {0} denemede ve başlamadı ({1}).
-Android bir sonraki başlatılışında yeniden denenir ve daha yeni bir görüntü çıktığında onun yerini alır.</value>
+    <value>Android {0} denemede ve başlamadı ({1}). Android bir sonraki başlatılışında yeniden denenir ve daha yeni bir görüntü çıktığında onun yerini alır.</value>
   </data>
   <data name="UpdateNotice_DsaUpdated" xml:space="preserve">
     <value>DSA şu sürüme güncellendi: {0}.</value>
@@ -360,8 +329,7 @@ Android bir sonraki başlatılışında yeniden denenir ve daha yeni bir görün
     <value>Paylaşılan bellek</value>
   </data>
   <data name="Memory_SharedDetail" xml:space="preserve">
-    <value>Pencere görüntüleri ve grafik arabellekleri gibi birkaç işlemin birlikte kullandığı bellek.
-Onu kullanan uygulamalar kapanınca serbest kalır.</value>
+    <value>Pencere görüntüleri ve grafik arabellekleri gibi birkaç işlemin birlikte kullandığı bellek. Onu kullanan uygulamalar kapanınca serbest kalır.</value>
   </data>
   <data name="Memory_Zram" xml:space="preserve">
     <value>Sıkıştırılmış bellek</value>
@@ -427,9 +395,7 @@ Onu kullanan uygulamalar kapanınca serbest kalır.</value>
     <value>Vulkan sürücüsü</value>
   </data>
   <data name="VulkanDriverCard.Description" xml:space="preserve">
-    <value>Android uygulamaları Vulkan ile çizer.
-Vulkan sürücüsü olmayan GPU, Microsoft'un OpenCL, OpenGL, and Vulkan Compatibility Pack'indeki Dozen'i (Vulkan on Direct3D 12) kullanabilir.
-Pencere yöneticisi yeniden başladığında uygulanır.</value>
+    <value>Android uygulamaları Vulkan ile çizer. Vulkan sürücüsü olmayan GPU, Microsoft'un OpenCL, OpenGL, and Vulkan Compatibility Pack'indeki Dozen'i (Vulkan on Direct3D 12) kullanabilir. Pencere yöneticisi yeniden başladığında uygulanır.</value>
   </data>
   <data name="Vulkan_Auto" xml:space="preserve">
     <value>Otomatik: GPU'nun sürücüsü, yalnızca sürücü yoksa Dozen (önerilen)</value>
@@ -453,9 +419,7 @@ Pencere yöneticisi yeniden başladığında uygulanır.</value>
     <value>Şu anda CPU üzerinde Dozen ile işleniyor: bu GPU'nun Direct3D 12 sürücüsü yok.</value>
   </data>
   <data name="Graphics_Unavailable" xml:space="preserve">
-    <value>İşlenecek Vulkan yok, bu nedenle Android başlamaz.
-Compatibility Pack'i Microsoft Store'dan veya winget install Microsoft.OpenCLGLVulkanCompatibilityPack ile yükleyin,
-ardından oturumu kapatıp yeniden açın.</value>
+    <value>İşlenecek Vulkan yok, bu nedenle Android başlamaz. Compatibility Pack'i Microsoft Store'dan veya winget install Microsoft.OpenCLGLVulkanCompatibilityPack ile yükleyin, ardından oturumu kapatıp yeniden açın.</value>
   </data>
   <data name="Graphics_WithDetail" xml:space="preserve">
     <value>{0} ({1})</value>
@@ -473,8 +437,7 @@ ardından oturumu kapatıp yeniden açın.</value>
     <value>DSA uygulama pencerelerinde Windows dokunma hareketlerini kapat</value>
   </data>
   <data name="TouchGesturesCard.Description" xml:space="preserve">
-    <value>Bir DSA penceresi öndeyken Windows'un üç ve dört parmaklı hareketleri kapalıdır, böylece uygulamalar on parmağa kadar alır.
-Varsayılan olarak açık. Diğer uygulamalar Windows Ayarları'nda belirlediğiniz hareketleri korur.</value>
+    <value>Bir DSA penceresi öndeyken Windows'un üç ve dört parmaklı hareketleri kapalıdır, böylece uygulamalar on parmağa kadar alır. Varsayılan olarak açık. Diğer uygulamalar Windows Ayarları'nda belirlediğiniz hareketleri korur.</value>
   </data>
   <data name="TouchGestures_Failed" xml:space="preserve">
     <value>Bu ayar kullanılamıyor: Windows dokunma hareketlerini değiştirmedi ({0}). Windows Ayarları'nda tüm uygulamalar için kapatabilirsiniz.</value>
@@ -521,8 +484,7 @@ Android ve uygulamaları çalışmaya devam eder.</value>
     <value>Ön sürümleri al</value>
   </data>
   <data name="PrereleaseUpdatesCard.Description" xml:space="preserve">
-    <value>Henüz tamamlanmakta olan sürümleri de yükle. 1.0'dan önceki her sürüm bir ön sürümdür.
-Bunu kapatmak DSA'yı asla geri almaz: daha yeni bir kararlı sürümü bekler.</value>
+    <value>Henüz tamamlanmakta olan sürümleri de yükle. 1.0'dan önceki her sürüm bir ön sürümdür. Bunu kapatmak DSA'yı asla geri almaz: daha yeni bir kararlı sürümü bekler.</value>
   </data>
   <data name="ImageUpdatesCard.Header" xml:space="preserve">
     <value>Android görüntüsünü otomatik olarak güncelle</value>
@@ -531,15 +493,13 @@ Bunu kapatmak DSA'yı asla geri almaz: daha yeni bir kararlı sürümü bekler.<
     <value>İmzalı güvenlik güncellemelerini ve Android'in yeni sürümlerini indir. Aşağıdaki ayara göre Android yeniden başladığında uygulanır.</value>
   </data>
   <data name="UpdatesMachineNote.Text" xml:space="preserve">
-    <value>Bu ayarlar bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir.
-Kapalı kalan bir anahtar bu yüklemede sunulmuyor demektir.</value>
+    <value>Bu ayarlar bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir. Kapalı kalan bir anahtar bu yüklemede sunulmuyor demektir.</value>
   </data>
   <data name="AdminBar.Title" xml:space="preserve">
     <value>Yönetici hakları gerekiyor</value>
   </data>
   <data name="AdminBar.Message" xml:space="preserve">
-    <value>Güncelleme ayarları bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir.
-Yönetici olarak değiştir'i kullanın, Windows izin ister.</value>
+    <value>Güncelleme ayarları bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir. Yönetici olarak değiştir'i kullanın, Windows izin ister.</value>
   </data>
   <data name="AdminShield.ToolTip" xml:space="preserve">
     <value>Bu ayarı yalnızca bir yönetici değiştirebilir.</value>
@@ -625,8 +585,7 @@ Kurulum bitince DSA hizmeti yeniden başlar.</value>
     <value>Windows klasörlerini Android ile paylaş</value>
   </data>
   <data name="FileSharingCard.Description" xml:space="preserve">
-    <value>Aşağıda seçilen klasörleri Android'in paylaşılan depolamasında, Host klasöründe gösterir. Varsayılan olarak açık.
-Android uygulamaları Android'in depolama iznine ihtiyaç duyar ve yalnızca Windows hesabınızın yapabildiklerini yapabilir.</value>
+    <value>Aşağıda seçilen klasörleri Android'in paylaşılan depolamasında, Host klasöründe gösterir. Varsayılan olarak açık. Android uygulamaları Android'in depolama iznine ihtiyaç duyar ve yalnızca Windows hesabınızın yapabildiklerini yapabilir.</value>
   </data>
   <data name="SharedFoldersCard.Header" xml:space="preserve">
     <value>Paylaşılan klasörler</value>
@@ -656,8 +615,7 @@ Android uygulamaları Android'in depolama iznine ihtiyaç duyar ve yalnızca Win
     <value>Android dosyaları</value>
   </data>
   <data name="AndroidFilesCard.Description" xml:space="preserve">
-    <value>Android uygulamalarının kaydettiği fotoğraf ve indirme gibi dosyaları Dosya Gezgini'nde açar. Android çalışmıyorsa başlar.
-Dosya Gezgini'nin gezinti bölmesindeki Android de bunları açar.</value>
+    <value>Android uygulamalarının kaydettiği fotoğraf ve indirme gibi dosyaları Dosya Gezgini'nde açar. Android çalışmıyorsa başlar. Dosya Gezgini'nin gezinti bölmesindeki Android de bunları açar.</value>
   </data>
   <data name="FilesDropCard.Header" xml:space="preserve">
     <value>Android uygulamalarına dosya gönder</value>
@@ -669,8 +627,7 @@ Dosya Gezgini'nin gezinti bölmesindeki Android de bunları açar.</value>
     <value>Web bağlantılarını Android uygulamalarında aç</value>
   </data>
   <data name="LinksCard.Description" xml:space="preserve">
-    <value>Kapalıyken (varsayılan) Android uygulamalarındaki bağlantılar Windows tarayıcınızda açılır. Açıkken telefondaki gibi uygulamada açılır.
-Yüklü bir uygulamanın kendisine ait olarak doğruladığı bağlantı her zaman o uygulamada açılır.</value>
+    <value>Kapalıyken (varsayılan) Android uygulamalarındaki bağlantılar Windows tarayıcınızda açılır. Açıkken telefondaki gibi uygulamada açılır. Yüklü bir uygulamanın kendisine ait olarak doğruladığı bağlantı her zaman o uygulamada açılır.</value>
   </data>
   <data name="ArmHeader.Text" xml:space="preserve">
     <value>ARM uygulamaları</value>
@@ -679,9 +636,7 @@ Yüklü bir uygulamanın kendisine ait olarak doğruladığı bağlantı her zam
     <value>Yalnızca ARM için derlenmiş uygulamaları çalıştır</value>
   </data>
   <data name="ArmCard.Description" xml:space="preserve">
-    <value>Yalnızca ARM için derlenmiş uygulamalar bir ARM çeviricisiyle burada yüklenir ve çalışır. Android'in sonraki başlatılışından geçerlidir.
-Yalnızca 64 bit ARM uygulamaları (arm64-v8a) çalışır.
-Yerleşik açık kaynaklı çevirici kullanılır; aşağıdan Google'ınkini veya dsa arm-translation install ile başkasını yüklerseniz o kullanılır.</value>
+    <value>Yalnızca ARM için derlenmiş uygulamalar bir ARM çeviricisiyle burada yüklenir ve çalışır. Android'in sonraki başlatılışından geçerlidir. Yalnızca 64 bit ARM uygulamaları (arm64-v8a) çalışır. Yerleşik açık kaynaklı çevirici kullanılır; aşağıdan Google'ınkini veya dsa arm-translation install ile başkasını yüklerseniz o kullanılır.</value>
   </data>
   <data name="ArmRestartBar.Title" xml:space="preserve">
     <value>Uygulamak için Android'i yeniden başlatın</value>
@@ -696,8 +651,7 @@ Yerleşik açık kaynaklı çevirici kullanılır; aşağıdan Google'ınkini ve
     <value>Kullan</value>
   </data>
   <data name="Arm_DefaultDescription" xml:space="preserve">
-    <value>{0} {1} ({2}) bu Android ile birlikte gelir ve başka bir çevirici yüklemediğiniz sürece kullanılır.
-Ona geri dönmek, Android'in sonraki başlatılışından itibaren yüklü paketi kaldırır.</value>
+    <value>{0} {1} ({2}) bu Android ile birlikte gelir ve başka bir çevirici yüklemediğiniz sürece kullanılır. Ona geri dönmek, Android'in sonraki başlatılışından itibaren yüklü paketi kaldırır.</value>
   </data>
   <data name="Arm_SupportedDefault" xml:space="preserve">
     <value>Bu Android ile birlikte gelen çevirici {0} {1} ({2}) tarafından destekleniyor.</value>
@@ -736,9 +690,7 @@ Ona geri dönmek, Android'in sonraki başlatılışından itibaren yüklü paket
     <value>Google'ın ARM çeviricisi</value>
   </data>
   <data name="ArmGoogleCard.Description" xml:space="preserve">
-    <value>Bu Android sürümü için Google'ın Android öykünücü görüntüsündeki ARM çeviricisini yükler.
-Google'dan yaklaşık 2 GB indirir, yalnızca çeviriciyi tutar ve gerisini siler. Siz onaylamadan hiçbir şey indirilmez.
-Digitalis gibi başka bir çeviriciden oluşturulan bir paket de aynı işi görür.</value>
+    <value>Bu Android sürümü için Google'ın Android öykünücü görüntüsündeki ARM çeviricisini yükler. Google'dan yaklaşık 2 GB indirir, yalnızca çeviriciyi tutar ve gerisini siler. Siz onaylamadan hiçbir şey indirilmez. Digitalis gibi başka bir çeviriciden oluşturulan bir paket de aynı işi görür.</value>
   </data>
   <data name="ArmGoogleButton.Content" xml:space="preserve">
     <value>Al</value>
@@ -775,8 +727,7 @@ DSA çeviriciyi dağıtmaz veya başkasına aktarmaz.</value>
     <value>Google Play hizmetleri ve Play Store</value>
   </data>
   <data name="GappsCard.Description" xml:space="preserve">
-    <value>Bu Android sürümü için Google Play hizmetleri, Play Store ve hesap eşitlemesi içeren herkese açık LiteGapps Core paketini yükler.
-DSA, Google'ın uygulamalarını içermez. Android'in sonraki başlatılışından itibaren uygulanır.</value>
+    <value>Bu Android sürümü için Google Play hizmetleri, Play Store ve hesap eşitlemesi içeren herkese açık LiteGapps Core paketini yükler. DSA, Google'ın uygulamalarını içermez. Android'in sonraki başlatılışından itibaren uygulanır.</value>
   </data>
   <data name="GappsInstallButton.Content" xml:space="preserve">
     <value>Yükle</value>
@@ -797,8 +748,7 @@ DSA, Google'ın uygulamalarını içermez. Android'in sonraki başlatılışınd
     <value>Google Play'i kaldır</value>
   </data>
   <data name="GappsRemoveCard.Description" xml:space="preserve">
-    <value>Android'in sonraki başlatılışından itibaren Google'ın uygulamalarını eklenti diskinizden siler.
-Play Store'dan alınan uygulamalar kalır, ancak Google Play hizmetlerine ihtiyaç duyanlar çalışmayı durdurabilir.</value>
+    <value>Android'in sonraki başlatılışından itibaren Google'ın uygulamalarını eklenti diskinizden siler. Play Store'dan alınan uygulamalar kalır, ancak Google Play hizmetlerine ihtiyaç duyanlar çalışmayı durdurabilir.</value>
   </data>
   <data name="GappsRemoveButton.Content" xml:space="preserve">
     <value>Kaldır</value>
@@ -807,8 +757,7 @@ Play Store'dan alınan uygulamalar kalır, ancak Google Play hizmetlerine ihtiya
     <value>Google'ın koşulları</value>
   </data>
   <data name="GappsTermsCard.Description" xml:space="preserve">
-    <value>Google Play hizmetleri ve Play Store, Google'ın yazılımıdır ve Google'ın koşullarına tabidir.
-DSA bunları dağıtmaz. Herkese açık LiteGapps paketini yalnızca siz istediğinizde indirir.</value>
+    <value>Google Play hizmetleri ve Play Store, Google'ın yazılımıdır ve Google'ın koşullarına tabidir. DSA bunları dağıtmaz. Herkese açık LiteGapps paketini yalnızca siz istediğinizde indirir.</value>
   </data>
   <data name="GappsTermsLink.Content" xml:space="preserve">
     <value>Google Hizmet Şartları</value>
@@ -841,9 +790,7 @@ DSA bunları dağıtmaz. Herkese açık LiteGapps paketini yalnızca siz istedi�
     <value>Kaldırıldı: Google'ın uygulamaları Android'in sonraki başlatılışında kaldırılır.</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>Android {1} ({2}) için LiteGapps Core {0} görüntüsü yeniden oluşturulmalı, bu nedenle Android Google uygulamaları olmadan başlıyor.
-DSA bunun için paketleri yeniden indiremedi ve daha sonra tekrar deneyecek.
-Bunu şimdi yapmak için Google Play'i yeniden yükleyin.</value>
+    <value>Android {1} ({2}) için LiteGapps Core {0} görüntüsü yeniden oluşturulmalı, bu nedenle Android Google uygulamaları olmadan başlıyor. DSA bunun için paketleri yeniden indiremedi ve daha sonra tekrar deneyecek. Bunu şimdi yapmak için Google Play'i yeniden yükleyin.</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>LiteGapps'ten indirildi: {0}</value>
@@ -852,20 +799,13 @@ Bunu şimdi yapmak için Google Play'i yeniden yükleyin.</value>
     <value>Android {1} için LiteGapps paketinden Google Play hizmetleri {0}: {2}</value>
   </data>
   <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
-    <value>Bu paketteki Google Play hizmetleri bu Android'de çalışmadığı için Google ile oturum açma başarısız oluyor.
-Android bir sonraki başlatılışında DSA, bu Android ve sonraki Android sürümü için paketleri yeniden indirir.
-Hizmetleri ikincisinden alır. Bunu şimdi yapmak için Google Play'i yeniden yükleyin.
-O zamana kadar görüntü kullanılmaya devam eder; DSA indiremezse daha sonra tekrar dener.
-DSA indirilen hiçbir paketi saklamaz: görüntü oluşturulur oluşturulmaz onları siler.</value>
+    <value>Bu paketteki Google Play hizmetleri bu Android'de çalışmadığı için Google ile oturum açma başarısız oluyor. Android bir sonraki başlatılışında DSA, bu Android ve sonraki Android sürümü için paketleri yeniden indirir. Hizmetleri ikincisinden alır. Bunu şimdi yapmak için Google Play'i yeniden yükleyin. O zamana kadar görüntü kullanılmaya devam eder; DSA indiremezse daha sonra tekrar dener. DSA indirilen hiçbir paketi saklamaz: görüntü oluşturulur oluşturulmaz onları siler.</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android kimliği: {0}</value>
   </data>
   <data name="Gapps_NoDeviceId" xml:space="preserve">
-    <value>Android kimliği henüz kullanılamıyor. Google Play Hizmetleri, bu cihaz Google'a ilk kez giriş yaptığında (check-in) kimliği oluşturur.
-Bunun için Google Play'in yüklü, Android'in onunla başlatılmış ve bir ağ bağlantısının olması gerekir.
-Birkaç dakika sonra hâlâ boşsa Android'i yeniden başlatın.
-Kimlik, Google'ın kayıt sayfasının kabul ettiği biçimde, ondalık bir sayıdır.</value>
+    <value>Android kimliği henüz kullanılamıyor. Google Play Hizmetleri, bu cihaz Google'a ilk kez giriş yaptığında (check-in) kimliği oluşturur. Bunun için Google Play'in yüklü, Android'in onunla başlatılmış ve bir ağ bağlantısının olması gerekir. Birkaç dakika sonra hâlâ boşsa Android'i yeniden başlatın. Kimlik, Google'ın kayıt sayfasının kabul ettiği biçimde, ondalık bir sayıdır.</value>
   </data>
   <data name="DeveloperHeader.Text" xml:space="preserve">
     <value>Geliştirici</value>
@@ -874,15 +814,13 @@ Kimlik, Google'ın kayıt sayfasının kabul ettiği biçimde, ondalık bir say�
     <value>Geliştirici modu</value>
   </data>
   <data name="DeveloperModeCard.Description" xml:space="preserve">
-    <value>Bu bilgisayardaki adb, yalnızca bu bilgisayarın erişebildiği bir bağlantı noktasından Android'de onay sormadan bağlanabilir.
-Varsayılan olarak kapalı. İşiniz bitince kapatın.</value>
+    <value>Bu bilgisayardaki adb, yalnızca bu bilgisayarın erişebildiği bir bağlantı noktasından Android'de onay sormadan bağlanabilir. Varsayılan olarak kapalı. İşiniz bitince kapatın.</value>
   </data>
   <data name="AdbAutoConnectCard.Header" xml:space="preserve">
     <value>adb'yi otomatik bağla</value>
   </data>
   <data name="AdbAutoConnectCard.Description" xml:space="preserve">
-    <value>Geliştirici modu açıkken Android, adb connect olmadan adb devices'ta ve Android Studio'da görünür. Varsayılan olarak açık.
-adb disconnect sonrasında adb sunucusu yeniden başlayana kadar kapalı kalır.</value>
+    <value>Geliştirici modu açıkken Android, adb connect olmadan adb devices'ta ve Android Studio'da görünür. Varsayılan olarak açık. adb disconnect sonrasında adb sunucusu yeniden başlayana kadar kapalı kalır.</value>
   </data>
   <data name="AdbAutoConnect_Off" xml:space="preserve">
     <value>Bağlanmıyor: geliştirici modu veya otomatik bağlantı kapalı.</value>
@@ -915,15 +853,13 @@ adb disconnect sonrasında adb sunucusu yeniden başlayana kadar kapalı kalır.
     <value>Panoyu Android ile paylaş</value>
   </data>
   <data name="ClipboardCard.Description" xml:space="preserve">
-    <value>Windows'ta kopyaladığınız metin Android uygulamalarına yapıştırılabilir, tersi de geçerlidir. Varsayılan olarak açık.
-Görüntüler kopyalandıkları yerde kalır.</value>
+    <value>Windows'ta kopyaladığınız metin Android uygulamalarına yapıştırılabilir, tersi de geçerlidir. Varsayılan olarak açık. Görüntüler kopyalandıkları yerde kalır.</value>
   </data>
   <data name="FreezeCard.Header" xml:space="preserve">
     <value>Boştayken Android'i dondur</value>
   </data>
   <data name="FreezeCard.Description" xml:space="preserve">
-    <value>Varsayılan olarak kapalı: boştaki Android Doze'a girer ve bildirim almaya devam eder.
-Dondurulduğunda CPU kullanmaz, ancak bir uygulama açana kadar hiçbir şey almaz.</value>
+    <value>Varsayılan olarak kapalı: boştaki Android Doze'a girer ve bildirim almaya devam eder. Dondurulduğunda CPU kullanmaz, ancak bir uygulama açana kadar hiçbir şey almaz.</value>
   </data>
   <data name="FreezeNowCard.Header" xml:space="preserve">
     <value>Android'i şimdi dondur</value>
@@ -938,8 +874,7 @@ Dondurulduğunda CPU kullanmaz, ancak bir uygulama açana kadar hiçbir şey alm
     <value>Bellek sınırı</value>
   </data>
   <data name="MemoryLimitCard.Description" xml:space="preserve">
-    <value>Android'in büyüyebileceği en fazla bellek. Android belleği yalnızca gerektikçe alır ve işi bitince geri verir.
-Otomatik: bu bilgisayarın belleğinden Windows'un payı düşülen miktara kadar. Android'in sonraki başlatılışından itibaren uygulanır.</value>
+    <value>Android'in büyüyebileceği en fazla bellek. Android belleği yalnızca gerektikçe alır ve işi bitince geri verir. Otomatik: bu bilgisayarın belleğinden Windows'un payı düşülen miktara kadar. Android'in sonraki başlatılışından itibaren uygulanır.</value>
   </data>
   <data name="MemoryLimit_Auto" xml:space="preserve">
     <value>Otomatik</value>
@@ -1017,8 +952,7 @@ Otomatik: bu bilgisayarın belleğinden Windows'un payı düşülen miktara kada
     <value>Her DSA işlemi, pencere yeniden boyutlandırmasının yavaşladığı veya titrediği yeri bulmak için her aşamayı yazar. Varsayılan olarak kapalı.</value>
   </data>
   <data name="DiagnosticsNote.Text" xml:space="preserve">
-    <value>İzlemeler aşağıdaki DSA günlüklerine yazılır ve onları büyütür; bu nedenle yalnızca bir sorunu bildirmek için açın.
-Bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir.</value>
+    <value>İzlemeler aşağıdaki DSA günlüklerine yazılır ve onları büyütür; bu nedenle yalnızca bir sorunu bildirmek için açın. Bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir yönetici değiştirebilir.</value>
   </data>
   <data name="LogsHeader.Text" xml:space="preserve">
     <value>Günlükler</value>
@@ -1081,15 +1015,13 @@ Bu bilgisayarın tüm kullanıcılarına uygulanır, bu nedenle yalnızca bir y�
     <value>Kaynak kodu</value>
   </data>
   <data name="AboutIndependent.Text" xml:space="preserve">
-    <value>Desktop Subsystem for Android bağımsız bir açık kaynak projesidir.
-Microsoft veya Google ile bağlantılı değildir; onlar tarafından onaylanmaz veya desteklenmez.</value>
+    <value>Desktop Subsystem for Android bağımsız bir açık kaynak projesidir. Microsoft veya Google ile bağlantılı değildir; onlar tarafından onaylanmaz veya desteklenmez.</value>
   </data>
   <data name="AboutTrademark.Text" xml:space="preserve">
     <value>Android, Google LLC'nin ticari markasıdır.</value>
   </data>
   <data name="AboutRobotAttribution.Text" xml:space="preserve">
-    <value>The Android robot is reproduced or modified from work created and shared by Google
-and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
+    <value>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
   </data>
   <data name="FolderMissingTitle" xml:space="preserve">
     <value>Klasör açılamadı</value>
@@ -1263,12 +1195,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>{0} {1} sürümü zaten yüklü. Bu, aynı sürümü yeniden yükler. Verileri korunur.</value>
   </data>
   <data name="ApkWindow_SummaryDowngrade" xml:space="preserve">
-    <value>{0} {1} sürümü yüklü ve bu dosya daha eski {2} sürümü. Android, yeni bir sürümün üzerine eski sürüm yüklemez.
-Bu dosyayı kullanmak için önce uygulamayı Android'de kaldırın.</value>
+    <value>{0} {1} sürümü yüklü ve bu dosya daha eski {2} sürümü. Android, yeni bir sürümün üzerine eski sürüm yüklemez. Bu dosyayı kullanmak için önce uygulamayı Android'de kaldırın.</value>
   </data>
   <data name="ApkWindow_SummarySignature" xml:space="preserve">
-    <value>{0} zaten yüklü ve bu dosyadan farklı bir anahtarla imzalanmış. Uygulamanın verilerini korumak için Android onu değiştirmez.
-Bu dosyayı kullanmak için önce uygulamayı Android'de kaldırın.</value>
+    <value>{0} zaten yüklü ve bu dosyadan farklı bir anahtarla imzalanmış. Uygulamanın verilerini korumak için Android onu değiştirmez. Bu dosyayı kullanmak için önce uygulamayı Android'de kaldırın.</value>
   </data>
   <data name="ApkWindow_FactPackage" xml:space="preserve">
     <value>Paket</value>
@@ -1391,12 +1321,10 @@ Bu dosyayı kullanmak için önce uygulamayı Android'de kaldırın.</value>
     <value>Android uygulamayı yüklemedi.</value>
   </data>
   <data name="ApkWindow_AbiWarning" xml:space="preserve">
-    <value>Bu uygulamada yalnızca {0} işlemciler için kod var, bu bilgisayarınki için yok.
-Android onu yalnızca bir ARM çeviri paketiyle çalıştırır ve yüklemeyi reddedebilir.</value>
+    <value>Bu uygulamada yalnızca {0} işlemciler için kod var, bu bilgisayarınki için yok. Android onu yalnızca bir ARM çeviri paketiyle çalıştırır ve yüklemeyi reddedebilir.</value>
   </data>
   <data name="ApkWindow_Abi32Warning" xml:space="preserve">
-    <value>Bu uygulamada yalnızca {0} işlemciler için kod var.
-ARM çevirici yalnızca 64 bit ARM (arm64-v8a) kodunu çalıştırır; bu nedenle Android yüklemeyi reddedebilir veya uygulama başlamayabilir.</value>
+    <value>Bu uygulamada yalnızca {0} işlemciler için kod var. ARM çevirici yalnızca 64 bit ARM (arm64-v8a) kodunu çalıştırır; bu nedenle Android yüklemeyi reddedebilir veya uygulama başlamayabilir.</value>
   </data>
   <data name="ApkWindow_LaunchFailedAfterInstall" xml:space="preserve">
     <value>{0} yüklendi ancak açılmadı. {1}</value>
@@ -1411,8 +1339,7 @@ ARM çevirici yalnızca 64 bit ARM (arm64-v8a) kodunu çalıştırır; bu nedenl
     <value>Günlükler</value>
   </data>
   <data name="LogsNote.Text" xml:space="preserve">
-    <value>Android günlüğünü yalnızca bu sayfa açıkken gönderir ve diske hiçbir şey yazılmaz.
-Tanılamayı kaydet, bir sorun raporunun gerektirdiklerini tek bir zip dosyasında toplar.</value>
+    <value>Android günlüğünü yalnızca bu sayfa açıkken gönderir ve diske hiçbir şey yazılmaz. Tanılamayı kaydet, bir sorun raporunun gerektirdiklerini tek bir zip dosyasında toplar.</value>
   </data>
   <data name="LogsSaveButton.Content" xml:space="preserve">
     <value>Tanılamayı kaydet</value>
@@ -1469,15 +1396,13 @@ Tanılamayı kaydet, bir sorun raporunun gerektirdiklerini tek bir zip dosyasın
     <value>Cihaz kimliği</value>
   </data>
   <data name="IdentityIntro.Text" xml:space="preserve">
-    <value>Android'in uygulamalara bildirdiği adlar ve derleme parmak izi. Kutuda gösterilen değeri korumak için kutuyu boş bırakın.
-Değişiklikler Android'in sonraki başlatılışından itibaren uygulanır.</value>
+    <value>Android'in uygulamalara bildirdiği adlar ve derleme parmak izi. Kutuda gösterilen değeri korumak için kutuyu boş bırakın. Değişiklikler Android'in sonraki başlatılışından itibaren uygulanır.</value>
   </data>
   <data name="IdentityWarning.Title" xml:space="preserve">
     <value>Uygulamalar fark edebilir</value>
   </data>
   <data name="IdentityWarning.Message" xml:space="preserve">
-    <value>Modeli veya parmak izini değiştirmek, uygulamaların davranışını değiştirebilir.
-Bazı uygulamalar çalışmadan önce cihazı denetler; ödeme ve bütünlük denetimleri başarısız olabilir.</value>
+    <value>Modeli veya parmak izini değiştirmek, uygulamaların davranışını değiştirebilir. Bazı uygulamalar çalışmadan önce cihazı denetler; ödeme ve bütünlük denetimleri başarısız olabilir.</value>
   </data>
   <data name="IdentityDoneBar.Title" xml:space="preserve">
     <value>Cihaz kimliği</value>
@@ -1536,8 +1461,7 @@ Android'in sonraki başlatılışından itibaren uygulanır.</value>
     <value>Bu bilgisayardan</value>
   </data>
   <data name="IdentityComputerNote.Text" xml:space="preserve">
-    <value>Bunlar bu bilgisayarı izler ve Android her başladığında yeniden okunur; bilgisayarın adı değişirse sonraki başlatmada izlenir.
-Android Ayarları cihaz adını ve yongayı gösterir. Model adı yalnızca burada görünür.</value>
+    <value>Bunlar bu bilgisayarı izler ve Android her başladığında yeniden okunur; bilgisayarın adı değişirse sonraki başlatmada izlenir. Android Ayarları cihaz adını ve yongayı gösterir. Model adı yalnızca burada görünür.</value>
   </data>
   <data name="Identity_model_name" xml:space="preserve">
     <value>Model adı</value>
@@ -1667,6 +1591,7 @@ Android Ayarları cihaz adını ve yongayı gösterir. Model adı yalnızca bura
   </data>
   <data name="Identity_fingerprint_Description" xml:space="preserve">
     <value>brand/name/device:release/id/incremental:type/tags
+
 Ayarlandığında, yukarıdaki parçalar ne derse desin Build.FINGERPRINT budur.</value>
   </data>
   <data name="Identity_fingerprint_Invalid" xml:space="preserve">
@@ -1682,9 +1607,7 @@ Ayarlandığında, yukarıdaki parçalar ne derse desin Build.FINGERPRINT budur.
     <value>Yenile</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Bu bilgisayarda yüklü Android uygulamaları.
-Bir uygulamayı açın, Uygulama bilgileri'nde izinlerini, depolamasını ve bildirimlerini değiştirin veya yüklediğiniz uygulamayı kaldırın.
-Bunlar Windows Ayarları'nda Uygulamalar &gt; Yüklü uygulamalar altında da listelenir.</value>
+    <value>Bu bilgisayarda yüklü Android uygulamaları. Bir uygulamayı açın, Uygulama bilgileri'nde izinlerini, depolamasını ve bildirimlerini değiştirin veya yüklediğiniz uygulamayı kaldırın. Bunlar Windows Ayarları'nda Uygulamalar &gt; Yüklü uygulamalar altında da listelenir.</value>
   </data>
   <data name="AppsErrorBar.Title" xml:space="preserve">
     <value>Uygulamalar okunamadı veya değiştirilemedi</value>
@@ -1815,8 +1738,7 @@ Bu işlem geri alınamaz.</value>
     <value>Yenile</value>
   </data>
   <data name="BackgroundIntro.Text" xml:space="preserve">
-    <value>Bu Android uygulamaları, müzik çalmak, dosya indirmek, VPN'i açık tutmak gibi işler için pencereleri kapandıktan sonra da çalışır.
-Her birinin görev çubuğunun bildirim alanında bir simgesi var. Bir uygulamayı durdurmak işini bitirir ve belleğini boşaltır.</value>
+    <value>Bu Android uygulamaları, müzik çalmak, dosya indirmek, VPN'i açık tutmak gibi işler için pencereleri kapandıktan sonra da çalışır. Her birinin görev çubuğunun bildirim alanında bir simgesi var. Bir uygulamayı durdurmak işini bitirir ve belleğini boşaltır.</value>
   </data>
   <data name="BackgroundErrorBar.Title" xml:space="preserve">
     <value>Arka planda çalışan uygulamalar okunamadı veya değiştirilemedi</value>
@@ -1865,16 +1787,14 @@ Her birinin görev çubuğunun bildirim alanında bir simgesi var. Bir uygulamay
   </data>
   <data name="AppsBelowTitleBar.ToolTip" xml:space="preserve">
     <value>Üst çubuğu başlık çubuğunun altında sıkışan veya gizlenen uygulamalar içindir.
-Uygulama, başlık çubuğunun arkasına çizmek yerine onun altından başlar.
-Uygulamanın penceresi bir sonraki açılışında geçerli olur.</value>
+Uygulama, başlık çubuğunun arkasına çizmek yerine onun altından başlar. Uygulamanın penceresi bir sonraki açılışında geçerli olur.</value>
   </data>
   <data name="AppsTitleBarContract.Content" xml:space="preserve">
     <value>Başlık çubuğuna çiz</value>
   </data>
   <data name="AppsTitleBarContract.ToolTip" xml:space="preserve">
     <value>Tarayıcı gibi üstte sekmeleri veya araç çubuğu olan uygulamalar içindir.
-Uygulamanın üst çubuğu başlık çubuğuna çıkar ve boş alanını sürüklemek pencereyi taşır.
-Uygulamanın penceresi bir sonraki açılışında geçerli olur.</value>
+Uygulamanın üst çubuğu başlık çubuğuna çıkar ve boş alanını sürüklemek pencereyi taşır. Uygulamanın penceresi bir sonraki açılışında geçerli olur.</value>
   </data>
   <data name="AppsStartSize.ToolTip" xml:space="preserve">
     <value>Bu uygulamanın pencerelerinin açıldığı boyut</value>
@@ -1905,9 +1825,7 @@ Uygulamanın penceresi bir sonraki açılışında geçerli olur.</value>
 • Uygulama: pencere yeni monitöre ulaşır ulaşmaz uygulama o monitörün ölçeğini alır ve o ölçekte yeniden çizer, metin keskin kalır.
 Bunu işlediğini belirtmeyen bir uygulamada Android ekranı durumu koruyarak yeniden oluşturur, bu yüzden kısa bir yeniden çizim olabilir.
 • Sistem: uygulama ölçeğini korur, DSA penceresini aynı fiziksel boyuta ölçekler. Metin biraz bulanık olabilir.
-• Otomatik: YouTube gibi çalışırken ölçeği değişince bozulan uygulamalar için Sistem;
-diğer uygulamalarda bunu işlediğini belirtiyorsa Uygulama, belirtmiyorsa Sistem.
-Otomatik ve Sistem uygulamayı hiçbir zaman yeniden başlatmaz.</value>
+• Otomatik: YouTube gibi çalışırken ölçeği değişince bozulan uygulamalar için Sistem; diğer uygulamalarda bunu işlediğini belirtiyorsa Uygulama, belirtmiyorsa Sistem. Otomatik ve Sistem uygulamayı hiçbir zaman yeniden başlatmaz.</value>
   </data>
   <data name="Apps_DpiScaling_Auto" xml:space="preserve">
     <value>Otomatik (uygulama)</value>
@@ -1928,8 +1846,7 @@ Otomatik ve Sistem uygulamayı hiçbir zaman yeniden başlatmaz.</value>
     <value>Sistem (zorunlu), henüz kullanılamıyor</value>
   </data>
   <data name="Apps_DpiScaling_SystemForcedTip" xml:space="preserve">
-    <value>Sistem (zorlanmış), ölçek değişikliğini işlediğini belirtmese bile uygulamaya yeniden başlatmadan yeni ölçeği verir.
-Henüz kullanılamıyor: bu derlemede olmayan bir Android çerçeve değişikliği gerekiyor, bu yüzden şimdilik Sistem gibi çalışır.</value>
+    <value>Sistem (zorlanmış), ölçek değişikliğini işlediğini belirtmese bile uygulamaya yeniden başlatmadan yeni ölçeği verir. Henüz kullanılamıyor: bu derlemede olmayan bir Android çerçeve değişikliği gerekiyor, bu yüzden şimdilik Sistem gibi çalışır.</value>
   </data>
   <data name="AppsFullScreen.Name" xml:space="preserve">
     <value>Tam ekran isteği</value>
@@ -1962,9 +1879,7 @@ Henüz kullanılamıyor: bu derlemede olmayan bir Android çerçeve değişikli�
     <value>Uygulama tam ekranı</value>
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
-    <value>Uygulamanın tam ekran isteğinin (ör. videonun tam ekran düğmesi) nerede görüneceği.
-Tüm ekranda başlık çubuğunu Alt gösterir.
-Uygulamalar sayfasındaki uygulama seçimi önceliklidir.</value>
+    <value>Uygulamanın tam ekran isteğinin (ör. videonun tam ekran düğmesi) nerede görüneceği. Tüm ekranda başlık çubuğunu Alt gösterir. Uygulamalar sayfasındaki uygulama seçimi önceliklidir.</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
     <value>Çubuklarını gizleyen uygulamalar</value>
@@ -1976,16 +1891,13 @@ Uygulamalar sayfasındaki uygulama seçimi önceliklidir.</value>
     <value>Üst kenarda başlık çubuğu</value>
   </data>
   <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
-    <value>Tam ekranda işaretçi ekranın üst kenarına geldiğinde başlık çubuğunu göster.
-Oyunları örtmemesi için varsayılan olarak kapalıdır. Alt başlık çubuğunu her zaman gösterir, Esc gizler.
-Uygulamalar sayfasındaki uygulama seçimi önceliklidir.</value>
+    <value>Tam ekranda işaretçi ekranın üst kenarına geldiğinde başlık çubuğunu göster. Oyunları örtmemesi için varsayılan olarak kapalıdır. Alt başlık çubuğunu her zaman gösterir, Esc gizler. Uygulamalar sayfasındaki uygulama seçimi önceliklidir.</value>
   </data>
   <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
     <value>Üst kenarda başlık çubuğu</value>
   </data>
   <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
-    <value>Bu uygulamanın tam ekranında işaretçi ekranın üst kenarına geldiğinde başlık çubuğunun gösterilip gösterilmeyeceği.
-Alt onu her zaman gösterir, Esc gizler.</value>
+    <value>Bu uygulamanın tam ekranında işaretçi ekranın üst kenarına geldiğinde başlık çubuğunun gösterilip gösterilmeyeceği. Alt onu her zaman gösterir, Esc gizler.</value>
   </data>
   <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
     <value>Varsayılanı izle (Açık)</value>
@@ -2057,8 +1969,7 @@ Alt onu her zaman gösterir, Esc gizler.</value>
     <value>Gelişmiş ağ</value>
   </data>
   <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android bu bilgisayarın ağına ayrı bir cihaz olarak katılır: diğer cihazlar ve Android uygulamaları birbirine ulaşır. Varsayılan: kapalı.
-Bu bilgisayardaki programlar, yukarıdaki adresten Android'deki bir sunucuya her zaman ulaşabilir.</value>
+    <value>Android bu bilgisayarın ağına ayrı bir cihaz olarak katılır: diğer cihazlar ve Android uygulamaları birbirine ulaşır. Varsayılan: kapalı. Bu bilgisayardaki programlar, yukarıdaki adresten Android'deki bir sunucuya her zaman ulaşabilir.</value>
   </data>
   <data name="NetworkRestartBar.Title" xml:space="preserve">
     <value>Uygulamak için Android'i yeniden başlatın</value>
@@ -2073,8 +1984,7 @@ Bu bilgisayardaki programlar, yukarıdaki adresten Android'deki bir sunucuya her
     <value>Bu bilgisayara eklenen kök sertifikaları kullan</value>
   </data>
   <data name="HostCertificatesCard.Description" xml:space="preserve">
-    <value>Android uygulamaları bu bilgisayara eklenen kök sertifikalara (ör. şirketinizin veya bir güvenlik programının) güvenir. Varsayılan: açık.
-Windows ile gelen kök sertifikalar listelenmez. Değişiklik hemen uygulanır.</value>
+    <value>Android uygulamaları bu bilgisayara eklenen kök sertifikalara (ör. şirketinizin veya bir güvenlik programının) güvenir. Varsayılan: açık. Windows ile gelen kök sertifikalar listelenmez. Değişiklik hemen uygulanır.</value>
   </data>
   <data name="CertificatesNone.Text" xml:space="preserve">
     <value>Bu bilgisayarda eklenmiş kök sertifika bulunamadı.</value>
@@ -2119,8 +2029,7 @@ Windows ile gelen kök sertifikalar listelenmez. Değişiklik hemen uygulanır.<
     <value>Uygulama verilerini yedekle</value>
   </data>
   <data name="BackupCard.Description" xml:space="preserve">
-    <value>Android, uygulamalarının verilerini kullanıcı klasörünüze, Windows'un sizin için tuttuğu bir anahtarla şifreleyerek yedekler.
-Veri sıfırlamasından sonra veya kurtarma anahtarıyla başka bir bilgisayarda geri yükleyin.</value>
+    <value>Android, uygulamalarının verilerini kullanıcı klasörünüze, Windows'un sizin için tuttuğu bir anahtarla şifreleyerek yedekler. Veri sıfırlamasından sonra veya kurtarma anahtarıyla başka bir bilgisayarda geri yükleyin.</value>
   </data>
   <data name="BackupNowButton.Content" xml:space="preserve">
     <value>Şimdi yedekle</value>
@@ -2138,8 +2047,7 @@ Veri sıfırlamasından sonra veya kurtarma anahtarıyla başka bir bilgisayarda
     <value>Kurtarma anahtarı</value>
   </data>
   <data name="RecoveryKeyCard.Description" xml:space="preserve">
-    <value>Kurtarma anahtarı, yedeğinizi başka bir bilgisayarda veya Windows yeniden yüklendikten sonra açar.
-Anahtar olmadan yedeği yalnızca bu bilgisayardaki bu Windows hesabı okuyabilir.</value>
+    <value>Kurtarma anahtarı, yedeğinizi başka bir bilgisayarda veya Windows yeniden yüklendikten sonra açar. Anahtar olmadan yedeği yalnızca bu bilgisayardaki bu Windows hesabı okuyabilir.</value>
   </data>
   <data name="RecoveryKeyShowButton.Content" xml:space="preserve">
     <value>Kurtarma anahtarını göster</value>
@@ -2211,8 +2119,7 @@ Anahtar olmadan yedeği yalnızca bu bilgisayardaki bu Windows hesabı okuyabili
     <value>Uygulama verilerini bu bilgisayara yedekle</value>
   </data>
   <data name="BackupSwitchCard.Description" xml:space="preserve">
-    <value>Android uygulama verilerinin şifreli ikinci bir kopyasını bu bilgisayarda tutar; sıfırlama sonrası veya başka bilgisayarda geri yüklenir.
-Siz açana kadar kapalıdır.</value>
+    <value>Android uygulama verilerinin şifreli ikinci bir kopyasını bu bilgisayarda tutar; sıfırlama sonrası veya başka bilgisayarda geri yüklenir. Siz açana kadar kapalıdır.</value>
   </data>
   <data name="Backup_Off" xml:space="preserve">
     <value>Yedekleme kapalı. Yedek oluşturulmaz ve uygulama verilerinden hiçbir şey bu bilgisayarda tutulmaz.</value>
@@ -2253,8 +2160,7 @@ Bunlar ve anahtarları da silinsin mi, yoksa daha sonra geri yüklemek için tut
     <value>Bu bilgisayarın TPM'siyle mühürlü. Android diskinin kopyası, uygulama anahtarlarını veya Android'in şifreli deposunu başka yerde açamaz.</value>
   </data>
   <data name="KeyProtection_Dpapi" xml:space="preserve">
-    <value>Kullanılabilir TPM olmadığından Windows yalnızca hesabınız için tutuyor. Android diskinin kopyası hesabınız olmadan anahtarları açamaz.
-Bir TPM çalıştığında DSA anahtarları onunla mühürler.</value>
+    <value>Kullanılabilir TPM olmadığından Windows yalnızca hesabınız için tutuyor. Android diskinin kopyası hesabınız olmadan anahtarları açamaz. Bir TPM çalıştığında DSA anahtarları onunla mühürler.</value>
   </data>
   <data name="KeyProtection_Hardware" xml:space="preserve">
     <value>Mühürleyen: {0}.</value>
@@ -2275,8 +2181,7 @@ Bir TPM çalıştığında DSA anahtarları onunla mühürler.</value>
     <value>Android'in verilerini sıfırla</value>
   </data>
   <data name="ResetDataCard.Description" xml:space="preserve">
-    <value>Yüklediğiniz her uygulamayı, hesaplarınızı ve tüm uygulama verilerini siler; Android ilk yüklendiği gibi başlar.
-Android görüntüsü ve bu ayarlar kalır.</value>
+    <value>Yüklediğiniz her uygulamayı, hesaplarınızı ve tüm uygulama verilerini siler; Android ilk yüklendiği gibi başlar. Android görüntüsü ve bu ayarlar kalır.</value>
   </data>
   <data name="ResetDataButton.Content" xml:space="preserve">
     <value>Sıfırla</value>
@@ -2355,8 +2260,7 @@ Bu işlem geri alınamaz.</value>
     <value>Değiştir</value>
   </data>
   <data name="AndroidChooseNote.Text" xml:space="preserve">
-    <value>Bu bilgisayarın tüm kullanıcıları aynı Android sürümünü çalıştırır, bu nedenle değiştirmek için yönetici gerekir.
-Seçilen sürüm güvenlik güncellemelerini almaya devam eder. Desteği bitince DSA sonraki sürüme geçer ve uygulamalarınızı korur.</value>
+    <value>Bu bilgisayarın tüm kullanıcıları aynı Android sürümünü çalıştırır, bu nedenle değiştirmek için yönetici gerekir. Seçilen sürüm güvenlik güncellemelerini almaya devam eder. Desteği bitince DSA sonraki sürüme geçer ve uygulamalarınızı korur.</value>
   </data>
   <data name="AndroidUpConfirm.Title" xml:space="preserve">
     <value>Daha yeni bir Android'e geçilsin mi?</value>
@@ -2498,8 +2402,7 @@ Yeniden yüklemek verilerini siler: oturum açma bilgileri, ayarlar ve kendisi i
     <value>Paket, Android'in yükleyebileceği tek bir uygulama değil.</value>
   </data>
   <data name="ApkWindow_Reason_translation-off" xml:space="preserve">
-    <value>Uygulama yalnızca ARM kodu (arm64-v8a) olarak çalışır ve ARM çevirisi açık değil.
-ARM uygulamaları altında açın, Android'i yeniden başlatın ve uygulamayı yeniden yükleyin.</value>
+    <value>Uygulama yalnızca ARM kodu (arm64-v8a) olarak çalışır ve ARM çevirisi açık değil. ARM uygulamaları altında açın, Android'i yeniden başlatın ve uygulamayı yeniden yükleyin.</value>
   </data>
   <data name="UpdatesAndroidHeader.Text" xml:space="preserve">
     <value>Android</value>
@@ -2543,16 +2446,13 @@ Uygulama pencereleri kapanır. Başladıktan sonra uygulamaları yeniden açın.
     <value>Güncellemeler için Android'i kendiliğinden yeniden başlat</value>
   </data>
   <data name="ImageAutoRestartCard.Description" xml:space="preserve">
-    <value>Açık uygulama penceresi yokken Android'i indirilen güncellemeyle hemen yeniden başlatır. Aksi halde DSA önce sorar veya kapatmanızı bekler.
-Varsayılan olarak açık. Kapalıyken güncelleme, Android'i bir sonraki başlatışınızda kullanılır.</value>
+    <value>Açık uygulama penceresi yokken Android'i indirilen güncellemeyle hemen yeniden başlatır. Aksi halde DSA önce sorar veya kapatmanızı bekler. Varsayılan olarak açık. Kapalıyken güncelleme, Android'i bir sonraki başlatışınızda kullanılır.</value>
   </data>
   <data name="StartAtSignInCard.Header" xml:space="preserve">
     <value>Oturum açılınca Android'i başlat</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır.
-Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar.
-Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır.</value>
+    <value>Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Cihaz özellikleri</value>
@@ -2579,8 +2479,7 @@ Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır.</va
     <value>Kök: hatırla (sorma)</value>
   </data>
   <data name="Apps_RootGroup" xml:space="preserve">
-    <value>Kullanıcı kimliğini {0} ile paylaşır. Android bu uygulamaları ayırt edemez, bu yüzden tek bir kök erişimi ayarını paylaşırlar.
-Burada değiştirmek hepsi için değiştirir. Herhangi biri İzin verilmiyor ise hiçbiri su kullanamaz.</value>
+    <value>Kullanıcı kimliğini {0} ile paylaşır. Android bu uygulamaları ayırt edemez, bu yüzden tek bir kök erişimi ayarını paylaşırlar. Burada değiştirmek hepsi için değiştirir. Herhangi biri İzin verilmiyor ise hiçbiri su kullanamaz.</value>
   </data>
   <data name="Apps_RootTip_unavailable" xml:space="preserve">
     <value>Bu bilgisayar için kök erişimi kapalı. Bir yönetici bunu Gelişmiş'te açar.</value>
@@ -2619,12 +2518,10 @@ Burada değiştirmek hepsi için değiştirir. Herhangi biri İzin verilmiyor is
     <value>Android uygulamalarının kök erişimi istemesine izin ver</value>
   </data>
   <data name="RootElevationCard.Description" xml:space="preserve">
-    <value>Uygulamalar sayfasında izin verilen uygulama, bilgisayar yöneticisi onaylayınca sudo gibi kök olarak komut çalıştırır. Varsayılan: kapalı.
-Android görüntüsü, derleme özellikleri ve SELinux olduğu gibi kalır.</value>
+    <value>Uygulamalar sayfasında izin verilen uygulama, bilgisayar yöneticisi onaylayınca sudo gibi kök olarak komut çalıştırır. Varsayılan: kapalı. Android görüntüsü, derleme özellikleri ve SELinux olduğu gibi kalır.</value>
   </data>
   <data name="RootElevationAdminReason.Text" xml:space="preserve">
-    <value>Bu bilgisayarın tüm kullanıcılarına uygulandığı için bunu yalnızca bir yönetici değiştirebilir.
-Yönetici olarak değiştir'i kullanın, Windows izin ister.</value>
+    <value>Bu bilgisayarın tüm kullanıcılarına uygulandığı için bunu yalnızca bir yönetici değiştirebilir. Yönetici olarak değiştir'i kullanın, Windows izin ister.</value>
   </data>
   <data name="RootElevationRestartBar.Title" xml:space="preserve">
     <value>Uygulamak için Android'i yeniden başlatın</value>
@@ -2645,8 +2542,7 @@ Yönetici olarak değiştir'i kullanın, Windows izin ister.</value>
     <value>Root isteklerini kim onaylar</value>
   </data>
   <data name="RootApprovalCard.Description" xml:space="preserve">
-    <value>Hesabınıza ait bir ayar.
-Yalnızca siz seçeneğine geçmek için bir kez yönetici onayı gerekir; geri dönmek için gerekmez.</value>
+    <value>Hesabınıza ait bir ayar. Yalnızca siz seçeneğine geçmek için bir kez yönetici onayı gerekir; geri dönmek için gerekmez.</value>
   </data>
   <data name="RootApproval_Admin" xml:space="preserve">
     <value>Bir yönetici (varsayılan)</value>
@@ -2661,12 +2557,10 @@ Yalnızca siz seçeneğine geçmek için bir kez yönetici onayı gerekir; geri 
     <value>Android uygulamalarınızın root isteklerini kimin onaylayacağını seçin. Daha sonra bu sayfada değiştirebilirsiniz.</value>
   </data>
   <data name="RootApprovalDialog.AdminLine" xml:space="preserve">
-    <value>Kullanıcı Hesabı Denetimi her seferinde bir yöneticiye sorar.
-Başka bir hesap onaylarsa ardından Windows Hello siz olduğunuzu doğrular.</value>
+    <value>Kullanıcı Hesabı Denetimi her seferinde bir yöneticiye sorar. Başka bir hesap onaylarsa ardından Windows Hello siz olduğunuzu doğrular.</value>
   </data>
   <data name="RootApprovalDialog.OwnerLine" xml:space="preserve">
-    <value>Her seferinde Windows Hello (veya Windows parolanız) yalnızca siz olduğunuzu doğrular.
-Bu seçimi bir yönetici bir kez onaylar.</value>
+    <value>Her seferinde Windows Hello (veya Windows parolanız) yalnızca siz olduğunuzu doğrular. Bu seçimi bir yönetici bir kez onaylar.</value>
   </data>
   <data name="RootApprovalDialog.TurnOn" xml:space="preserve">
     <value>Aç</value>
@@ -2684,8 +2578,7 @@ Bu seçimi bir yönetici bir kez onaylar.</value>
     <value>Widevine</value>
   </data>
   <data name="WidevineCard.Description" xml:space="preserve">
-    <value>Akış uygulamalarının korumalı video oynatmasını sağlar. Android'in sonraki başlatılışından itibaren uygulanır.
-Android SDK Lisansı kapsamında Google'dan yaklaşık 2 GB indirir, yalnızca Widevine'ı tutar ve gerisini siler.</value>
+    <value>Akış uygulamalarının korumalı video oynatmasını sağlar. Android'in sonraki başlatılışından itibaren uygulanır. Android SDK Lisansı kapsamında Google'dan yaklaşık 2 GB indirir, yalnızca Widevine'ı tutar ve gerisini siler.</value>
   </data>
   <data name="WidevineInstallButton.Content" xml:space="preserve">
     <value>Al</value>
@@ -2723,8 +2616,7 @@ DSA, Widevine'ı dağıtmaz veya başkasına aktarmaz.</value>
     <value>Yalnızca standart çözünürlük</value>
   </data>
   <data name="Widevine_Quality" xml:space="preserve">
-    <value>Buradaki Widevine güvenlik düzeyi L3'tür, bu nedenle akış hizmetleri en fazla standart çözünürlük (SD) gönderir.
-Yüksek çözünürlük için bu bilgisayarın kendi tarayıcısını veya uygulamasını kullanın.</value>
+    <value>Buradaki Widevine güvenlik düzeyi L3'tür, bu nedenle akış hizmetleri en fazla standart çözünürlük (SD) gönderir. Yüksek çözünürlük için bu bilgisayarın kendi tarayıcısını veya uygulamasını kullanın.</value>
   </data>
   <data name="WidevineRemoveCard.Header" xml:space="preserve">
     <value>Widevine'ı kaldır</value>
@@ -2820,24 +2712,19 @@ Yüksek çözünürlük için bu bilgisayarın kendi tarayıcısını veya uygul
     <value>{0}, okunamayan bir bölünmüş APK paketi olduğu için yüklenemiyor.</value>
   </data>
   <data name="ApkWindow_File_AppBundle" xml:space="preserve">
-    <value>{0}, bir Android App Bundle. App Bundle'lar uygulama mağazaları için bir yayımlama biçimidir ve olduğu gibi yüklenemez.
-Bundan APK oluşturmak, onları başka bir anahtarla imzalamak demektir ve uygulama artık geldiği yerden güncelleme alamaz.
-Uygulamayı APK ya da .xapk, .apks veya .apkm paketi olarak alın.</value>
+    <value>{0}, bir Android App Bundle. App Bundle'lar uygulama mağazaları için bir yayımlama biçimidir ve olduğu gibi yüklenemez. Bundan APK oluşturmak, onları başka bir anahtarla imzalamak demektir ve uygulama artık geldiği yerden güncelleme alamaz. Uygulamayı APK ya da .xapk, .apks veya .apkm paketi olarak alın.</value>
   </data>
   <data name="ApkWindow_File_EncryptedBundle" xml:space="preserve">
-    <value>{0}, şifreli bir paket olduğu için APK'leri okunamıyor. Bazı eski .apkm dosyaları böyledir, onları yalnızca oluşturan uygulama açar.
-Uygulamayı APK veya daha yeni bir paket olarak edinin.</value>
+    <value>{0}, şifreli bir paket olduğu için APK'leri okunamıyor. Bazı eski .apkm dosyaları böyledir, onları yalnızca oluşturan uygulama açar. Uygulamayı APK veya daha yeni bir paket olarak edinin.</value>
   </data>
   <data name="ApkWindow_File_SplitSignature" xml:space="preserve">
-    <value>{0}, temel APK'den farklı bir sertifikayla imzalanmış bölünmüş bir APK içeriyor, yani paket oluşturulduktan sonra değiştirilmiş.
-Android bunu reddederdi.</value>
+    <value>{0}, temel APK'den farklı bir sertifikayla imzalanmış bölünmüş bir APK içeriyor, yani paket oluşturulduktan sonra değiştirilmiş. Android bunu reddederdi.</value>
   </data>
   <data name="ApkWindow_File_AbiDetail" xml:space="preserve">
     <value>{0}, DSA'da çalışamaz: {1}.</value>
   </data>
   <data name="ApkWindow_File_Abi" xml:space="preserve">
-    <value>{0}, DSA'da çalışamaz: yerel kodu, yalnızca 64 bit kod çalıştıran DSA'nın Android'iyle uyumlu değil.
-Uygulamanın x86_64 veya arm64-v8a derlemesini alın.</value>
+    <value>{0}, DSA'da çalışamaz: yerel kodu, yalnızca 64 bit kod çalıştıran DSA'nın Android'iyle uyumlu değil. Uygulamanın x86_64 veya arm64-v8a derlemesini alın.</value>
   </data>
   <data name="ApkWindow_File_NotApk" xml:space="preserve">
     <value>{0}, geçerli bir APK dosyası değil.</value>
@@ -2858,9 +2745,7 @@ Uygulamanın x86_64 veya arm64-v8a derlemesini alın.</value>
     <value>Alternatif mağazalar</value>
   </data>
   <data name="AltStoresCard.Description" xml:space="preserve">
-    <value>DSA bir mağazayı resmi sitesinden indirir, kimin imzaladığını denetler ve diğer uygulamalar gibi yükler.
-DSA bu mağazaları içermez ve her ad kendi sahibinin ticari markasıdır.
-Yüklenen mağazalar diğer uygulamalar gibi uygulama listesinde görünür ve oradan kaldırılır.</value>
+    <value>DSA bir mağazayı resmi sitesinden indirir, kimin imzaladığını denetler ve diğer uygulamalar gibi yükler. DSA bu mağazaları içermez ve her ad kendi sahibinin ticari markasıdır. Yüklenen mağazalar diğer uygulamalar gibi uygulama listesinde görünür ve oradan kaldırılır.</value>
   </data>
   <data name="AltStore_NotInstalled" xml:space="preserve">
     <value>Yüklü değil</value>
@@ -2911,9 +2796,7 @@ Yüklenen mağazalar diğer uygulamalar gibi uygulama listesinde görünür ve o
     <value>Oyun odağını koru</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>Liste oyunlarınızı ve Uygulama ekle ile eklediğiniz uygulamaları gösterir.
-Aşağıda açılan uygulamalar başka bir pencereye tıkladığınızda da çalışmaya devam eder, odak kaybında duran oyunlar bile.
-Tuşlar ve yazılanlar yine yalnızca kullandığınız pencereye gider.</value>
+    <value>Liste oyunlarınızı ve Uygulama ekle ile eklediğiniz uygulamaları gösterir. Aşağıda açılan uygulamalar başka bir pencereye tıkladığınızda da çalışmaya devam eder, odak kaybında duran oyunlar bile. Tuşlar ve yazılanlar yine yalnızca kullandığınız pencereye gider.</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>Tümünü seç</value>
@@ -3005,10 +2888,7 @@ Tetikler {5}, {6}</value>
     <value>Tuş eşlemeleri</value>
   </data>
   <data name="GamesKeyMapCard.Description" xml:space="preserve">
-    <value>Yalnızca dokunma alan oyunları klavye ve fareyle oynayın.
-Bir oyun açıp Ctrl+Shift+E'ye basın ya da pencere menüsünden Tuş eşleme'yi seçin.
-Oyunda Ctrl+Shift+K eşlemeyi açıp kapatır, Ctrl+Shift+H tuş ipuçlarını gösterir veya gizler.
-Ctrl+Shift+M fareyle bakışı açar veya kapatır.</value>
+    <value>Yalnızca dokunma alan oyunları klavye ve fareyle oynayın. Bir oyun açıp Ctrl+Shift+E'ye basın ya da pencere menüsünden Tuş eşleme'yi seçin. Oyunda Ctrl+Shift+K eşlemeyi açıp kapatır, Ctrl+Shift+H tuş ipuçlarını gösterir veya gizler. Ctrl+Shift+M fareyle bakışı açar veya kapatır.</value>
   </data>
   <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
     <value>İçe aktar</value>

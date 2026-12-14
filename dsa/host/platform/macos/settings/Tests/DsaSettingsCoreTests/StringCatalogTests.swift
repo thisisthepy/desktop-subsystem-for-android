@@ -108,32 +108,89 @@ final class StringCatalogTests: XCTestCase {
         }
     }
 
-    /// The width a paragraph takes, in columns: a Hangul syllable or another East Asian wide
-    /// character counts 2, every other character 1. Placeholders count as written.
-    private static func columns(_ paragraph: String) -> Int {
-        paragraph.unicodeScalars.reduce(0) { total, scalar in
-            let v = scalar.value
-            let wide = (0x1100...0x115F).contains(v) || (0x2E80...0xA4CF).contains(v) || (0xAC00...0xD7A3).contains(v)
-                || (0xF900...0xFAFF).contains(v) || (0xFF00...0xFF60).contains(v)
-            return total + (wide ? 2 : 1)
-        }
+    /// Texts whose lines are a table of values, one value to a line.
+    private static let valueLines: Set<String> = ["GamesControllerTest_Values"]
+
+    /// Tool tips whose first line a setting shows alone under its name.
+    private static let firstLineShown: Set<String> = [
+        "AppsBelowTitleBar.ToolTip", "AppsTitleBarContract.ToolTip", "AppsDpiScaling.ToolTip",
+    ]
+
+    private static func isListItem(_ line: Substring) -> Bool {
+        let l = line.drop(while: { $0 == " " })
+        if l.hasPrefix("• ") { return true }
+        let digits = l.prefix(while: { $0.isASCII && $0.isNumber })
+        return !digits.isEmpty && l.dropFirst(digits.count).hasPrefix(". ")
     }
 
-    /// The longest text a reader takes in without a break. Longer text goes into short paragraphs
-    /// (a line break, or a blank line in a dialog) or a list.
-    private static let paragraphColumns = 140
+    private static func endsSentence(_ line: Substring) -> Bool {
+        var l = line
+        while let last = l.last, " \"')\u{FF09}\u{300D}\u{300F}\u{201D}".contains(last) { l = l.dropLast() }
+        guard let last = l.last else { return false }
+        return ".!?:\u{3002}\u{FF01}\u{FF1F}\u{FF1A}".contains(last)
+    }
 
-    func test_fr17_no_paragraph_is_longer_than_140_columns() throws {
+    /// The line breaks of `text` that only shorten a line: between two lines of one paragraph,
+    /// or inside a list item's sentence.
+    static func softBreaks(_ key: String, _ text: String) -> [String] {
+        if valueLines.contains(key) { return [] }
+        let lines = text.split(separator: "\n", omittingEmptySubsequences: false)
+        var found: [String] = []
+        for i in 0..<max(0, lines.count - 1) {
+            let (line, next) = (lines[i], lines[i + 1])
+            if line.trimmingCharacters(in: .whitespaces).isEmpty || next.trimmingCharacters(in: .whitespaces).isEmpty
+                || isListItem(next) || (i == 0 && firstLineShown.contains(key))
+                || (isListItem(line) && endsSentence(line)) {
+                continue
+            }
+            found.append(String(line))
+        }
+        return found
+    }
+
+    func test_fr17_a_soft_break_is_found_and_paragraph_and_list_breaks_are_not() {
+        XCTAssertEqual(StringCatalogTests.softBreaks("Any", "Kept.\nIt gets updates.").count, 1)
+        XCTAssertEqual(StringCatalogTests.softBreaks("Any", "• Automatic: some;\nfor the rest, App.").count, 1)
+        XCTAssertTrue(StringCatalogTests.softBreaks("Any", "Lead.\n\nNext.").isEmpty)
+        XCTAssertTrue(StringCatalogTests.softBreaks("Any", "Check:\n1. One.\nMore on one.\n2. Two.").isEmpty)
+        XCTAssertTrue(StringCatalogTests.softBreaks("AppsDpiScaling.ToolTip", "Shown alone.\nThe rest.").isEmpty)
+    }
+
+    /// A line break in a string stays where it was typed at every window width, so text broken to
+    /// fit a column count ends lines early once the window is wider or narrower. Text wraps by its
+    /// container instead; a string breaks only between paragraphs and list items.
+    func test_fr17_no_text_breaks_a_line_inside_a_paragraph() throws {
         for (key, values) in try catalog() {
             for language in StringCatalogTests.languages {
-                for paragraph in (values[language] ?? "").components(separatedBy: "\n") {
-                    let width = StringCatalogTests.columns(paragraph)
-                    XCTAssertLessThanOrEqual(
-                        width, StringCatalogTests.paragraphColumns,
-                        "\(key) (\(language)) has a paragraph of \(width) columns; break it up: \(paragraph)")
+                for line in StringCatalogTests.softBreaks(key, values[language] ?? "") {
+                    XCTFail("\(key) (\(language)) breaks a line inside a paragraph after: \(line)")
                 }
             }
         }
+    }
+
+    /// What the app looks up, copies, logs or names a control with is plain: only the views that
+    /// draw a description add word joiners.
+    func test_fr17_the_texts_are_plain_without_word_joiners() throws {
+        for (key, values) in try catalog() {
+            for (language, value) in values where value.contains("\u{2060}") {
+                XCTFail("\(key) (\(language)) has a word joiner")
+            }
+        }
+        // The lookup itself adds none.
+        let source = try String(contentsOf: URL(fileURLWithPath: #filePath)
+            .deletingLastPathComponent().deletingLastPathComponent().deletingLastPathComponent()
+            .appendingPathComponent("Sources/DsaSettingsCore/Text.swift"), encoding: .utf8)
+        let lookup = source.components(separatedBy: "public func get(_ key: String) -> String {")[1]
+            .components(separatedBy: "\n    }")[0]
+        XCTAssertFalse(lookup.contains("KoreanWords"))
+    }
+
+    func test_fr17_korean_words_stay_whole_when_a_text_wraps() {
+        let kept = KoreanWords.keep("이미지 업데이트")
+        XCTAssertEqual(kept, "이\u{2060}미\u{2060}지 업\u{2060}데\u{2060}이\u{2060}트")
+        XCTAssertEqual(KoreanWords.strip(kept), "이미지 업데이트")
+        XCTAssertEqual(KoreanWords.keep("Android 17"), "Android 17")
     }
 
     func test_fr17_korean_breaks_its_lines_where_english_does() throws {

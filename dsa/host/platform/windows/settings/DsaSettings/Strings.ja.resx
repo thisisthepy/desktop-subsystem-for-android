@@ -76,9 +76,7 @@
     <value>DSA を更新しています。更新が終わったら Android を再び開始してください。</value>
   </data>
   <data name="LastReason_Virtualization" xml:space="preserve">
-    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。
-使用中の Android のバージョンはそのまま保たれます。
-次の 3 つを確認してから、コンピューターを再起動してください。
+    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。使用中の Android のバージョンはそのまま保たれます。次の 3 つを確認してから、コンピューターを再起動してください。
 1. コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) をオンにします。
 オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。
 2. Windows の機能「仮想マシン プラットフォーム」をオンにします ([Windows の機能の有効化または無効化])。
@@ -86,28 +84,21 @@
 bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者として「bcdedit /set hypervisorlaunchtype auto」を実行します。</value>
   </data>
   <data name="LastReason_VirtualizationOne" xml:space="preserve">
-    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。
-使用中の Android のバージョンはそのまま保たれます。
-{0}その後、コンピューターを再起動してください。</value>
+    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。使用中の Android のバージョンはそのまま保たれます。{0}その後、コンピューターを再起動してください。</value>
   </data>
   <data name="LastReason_VirtualizationTwo" xml:space="preserve">
-    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。
-使用中の Android のバージョンはそのまま保たれます。
-次の点を直してから、コンピューターを再起動してください。
+    <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。使用中の Android のバージョンはそのまま保たれます。次の点を直してから、コンピューターを再起動してください。
 1. {0}
 2. {1}</value>
   </data>
   <data name="LastReason_VirtualizationFirmware" xml:space="preserve">
-    <value>コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) がオフになっています。そこでオンにしてください。
-オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。</value>
+    <value>コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) がオフになっています。そこでオンにしてください。オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Windows の機能「仮想マシン プラットフォーム」がオフになっています。
-[Windows の機能の有効化または無効化] でオンにしてください。</value>
+    <value>Windows の機能「仮想マシン プラットフォーム」がオフになっています。[Windows の機能の有効化または無効化] でオンにしてください。</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
-    <value>ブート構成でハイパーバイザーが起動しないようになっています (「hypervisorlaunchtype Off」)。
-管理者として「bcdedit /set hypervisorlaunchtype auto」を実行してください。</value>
+    <value>ブート構成でハイパーバイザーが起動しないようになっています (「hypervisorlaunchtype Off」)。管理者として「bcdedit /set hypervisorlaunchtype auto」を実行してください。</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
     <value>Windows が Android の仮想マシンの設定を拒否しました。DSA を更新するか、再インストールしてください。</value>
@@ -128,8 +119,7 @@ bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者
     <value>Android を開始できませんでした。もう一度お試しください。失敗が続く場合は詳細を確認してください。</value>
   </data>
   <data name="LastReason_Host" xml:space="preserve">
-    <value>Android ではなくこのコンピューター側の問題で、Android を実行できませんでした。
-使用中のバージョンはそのまま保たれます。理由は詳細を確認してください。</value>
+    <value>Android ではなくこのコンピューター側の問題で、Android を実行できませんでした。使用中のバージョンはそのまま保たれます。理由は詳細を確認してください。</value>
   </data>
   <data name="LastReason_NotVerified" xml:space="preserve">
     <value>Android のイメージが確認付きブートに合格しなかったため、DSA は起動しませんでした。理由は詳細を確認してください。</value>
@@ -153,61 +143,40 @@ bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者
     <value>Android {0} が選択されました。DSA が今すぐダウンロードし、次に Android を開始するときに使います。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBack" xml:space="preserve">
-    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。
-Android {0} はこのコンピューターに残してあります。
-DSA の新しいバージョンが起動したとき、またはそのバージョンをもう一度選ぶか [今すぐ確認] を選んだときにもう一度試します。
-その新しいビルドが出たときは、代わりにそれを試します。</value>
+    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。Android {0} はこのコンピューターに残してあります。DSA の新しいバージョンが起動したとき、またはそのバージョンをもう一度選ぶか [今すぐ確認] を選んだときにもう一度試します。その新しいビルドが出たときは、代わりにそれを試します。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackNotReady" xml:space="preserve">
-    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。
-Android {2} はまだ起動を完了していません ({3})。Android を再び開始して起動してください。</value>
+    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。Android {2} はまだ起動を完了していません ({3})。Android を再び開始して起動してください。</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUp" xml:space="preserve">
-    <value>Android {0} が起動せず ({1})、ほかのイメージはインストールされていません。
-ほかのイメージがあれば DSA がダウンロードします。
-このイメージをもう一度試すには、そのバージョンを選ぶか [今すぐ確認] を選んでください。
-次の DSA のバージョンでももう一度試します。</value>
+    <value>Android {0} が起動せず ({1})、ほかのイメージはインストールされていません。ほかのイメージがあれば DSA がダウンロードします。このイメージをもう一度試すには、そのバージョンを選ぶか [今すぐ確認] を選んでください。次の DSA のバージョンでももう一度試します。</value>
   </data>
   <data name="UpdateNotice_AndroidOnTrial" xml:space="preserve">
     <value>Android {0} は試用中のままで、問題の原因ではありません: {1}</value>
   </data>
   <data name="UpdateNotice_AndroidFailedHere" xml:space="preserve">
-    <value>このコンピューターで使えるイメージが起動しなかったため、Android のイメージがインストールされていません: {0}
-もう一度試すには、バージョンを選ぶか [今すぐ確認] を選んでください (または dsa android use {1} を実行します)。
-再び失敗したら、dsa logs collect -o dsa-logs.zip でログを集め、そのファイルを報告に添付してください。</value>
+    <value>このコンピューターで使えるイメージが起動しなかったため、Android のイメージがインストールされていません: {0}。もう一度試すには、バージョンを選ぶか [今すぐ確認] を選んでください (または dsa android use {1} を実行します)。再び失敗したら、dsa logs collect -o dsa-logs.zip でログを集め、そのファイルを報告に添付してください。</value>
   </data>
   <data name="UpdateNotice_AndroidNoImageAvailable" xml:space="preserve">
-    <value>Android のイメージがインストールされておらず、インストールできるイメージもまだありません (対応: Android {0})。
-DSA は確認を続けます。</value>
+    <value>Android のイメージがインストールされておらず、インストールできるイメージもまだありません (対応: Android {0})。DSA は確認を続けます。</value>
   </data>
   <data name="UpdateNotice_AndroidRetried" xml:space="preserve">
-    <value>Android {0} は以前このコンピューターで起動しなかったため、もう一度試します。
-DSA が今すぐダウンロードし、次に Android を開始するときに使います。
-再び失敗した場合は元に戻します。</value>
+    <value>Android {0} は以前このコンピューターで起動しなかったため、もう一度試します。DSA が今すぐダウンロードし、次に Android を開始するときに使います。再び失敗した場合は元に戻します。</value>
   </data>
   <data name="UpdateNotice_AndroidRetriedKept" xml:space="preserve">
-    <value>Android {0} は以前このコンピューターで起動しなかったため、もう一度試します。
-このコンピューターに残っているので、次に Android を開始するときに使います。
-再び失敗した場合は元に戻します。</value>
+    <value>Android {0} は以前このコンピューターで起動しなかったため、もう一度試します。このコンピューターに残っているので、次に Android を開始するときに使います。再び失敗した場合は元に戻します。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackRemoved" xml:space="preserve">
-    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。
-Android {0} はこのコンピューターから削除しました。
-もう一度試すのは、それかその新しいビルドが再びインストールされたときだけです。
-イメージ一覧にある間は、DSA の新しいバージョンが起動したときやそのバージョンをもう一度選んだときに DSA が再びダウンロードします。</value>
+    <value>Android {0} が起動しなかったため ({1})、Android {2} を再び使っています。Android {0} はこのコンピューターから削除しました。もう一度試すのは、それかその新しいビルドが再びインストールされたときだけです。イメージ一覧にある間は、DSA の新しいバージョンが起動したときやそのバージョンをもう一度選んだときに DSA が再びダウンロードします。</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUpRemoved" xml:space="preserve">
-    <value>Android {0} が起動せず ({1})、ほかのイメージはインストールされていません。
-ほかのイメージがあれば DSA がダウンロードします。
-Android {0} はこのコンピューターから削除したため、それかその新しいビルドが再びインストールされたときだけもう一度試します。</value>
+    <value>Android {0} が起動せず ({1})、ほかのイメージはインストールされていません。ほかのイメージがあれば DSA がダウンロードします。Android {0} はこのコンピューターから削除したため、それかその新しいビルドが再びインストールされたときだけもう一度試します。</value>
   </data>
   <data name="UpdateNotice_AndroidTrial" xml:space="preserve">
-    <value>Android {0} を試用中です。
-Android がこのイメージで起動を終えると使い続け、起動しなければ元に戻します。</value>
+    <value>Android {0} を試用中です。Android がこのイメージで起動を終えると使い続け、起動しなければ元に戻します。</value>
   </data>
   <data name="UpdateNotice_AndroidTrialFailed" xml:space="preserve">
-    <value>試用中の Android {0} が起動しませんでした ({1})。
-次に Android を開始するときにもう一度試し、新しいイメージが出ればそれに置き換えます。</value>
+    <value>試用中の Android {0} が起動しませんでした ({1})。次に Android を開始するときにもう一度試し、新しいイメージが出ればそれに置き換えます。</value>
   </data>
   <data name="UpdateNotice_DsaUpdated" xml:space="preserve">
     <value>DSA を {0} に更新しました。</value>
@@ -360,8 +329,7 @@ Android がこのイメージで起動を終えると使い続け、起動しな
     <value>共有メモリ</value>
   </data>
   <data name="Memory_SharedDetail" xml:space="preserve">
-    <value>複数のプロセスが共有するメモリです。ウィンドウの画像やグラフィックスのバッファが含まれます。
-使っているアプリを閉じると解放されます。</value>
+    <value>複数のプロセスが共有するメモリです。ウィンドウの画像やグラフィックスのバッファが含まれます。使っているアプリを閉じると解放されます。</value>
   </data>
   <data name="Memory_Zram" xml:space="preserve">
     <value>圧縮メモリ</value>
@@ -427,9 +395,7 @@ Android がこのイメージで起動を終えると使い続け、起動しな
     <value>Vulkan ドライバー</value>
   </data>
   <data name="VulkanDriverCard.Description" xml:space="preserve">
-    <value>Android アプリは Vulkan で描画します。
-Vulkan ドライバーのない GPU は、Microsoft の OpenCL, OpenGL, and Vulkan Compatibility Pack の Dozen (Vulkan on Direct3D 12) を使えます。
-ウィンドウ マネージャーの再起動時に適用されます。</value>
+    <value>Android アプリは Vulkan で描画します。Vulkan ドライバーのない GPU は、Microsoft の OpenCL, OpenGL, and Vulkan Compatibility Pack の Dozen (Vulkan on Direct3D 12) を使えます。ウィンドウ マネージャーの再起動時に適用されます。</value>
   </data>
   <data name="Vulkan_Auto" xml:space="preserve">
     <value>自動: GPU のドライバー、ない場合のみ Dozen (推奨)</value>
@@ -453,9 +419,7 @@ Vulkan ドライバーのない GPU は、Microsoft の OpenCL, OpenGL, and Vulk
     <value>現在 CPU 上の Dozen で描画しています。この GPU には Direct3D 12 ドライバーがありません。</value>
   </data>
   <data name="Graphics_Unavailable" xml:space="preserve">
-    <value>描画に使える Vulkan がないため、Android は開始しません。
-Microsoft Store か winget install Microsoft.OpenCLGLVulkanCompatibilityPack で Compatibility Pack をインストールし、
-サインアウトして再びサインインしてください。</value>
+    <value>描画に使える Vulkan がないため、Android は開始しません。Microsoft Store か winget install Microsoft.OpenCLGLVulkanCompatibilityPack で Compatibility Pack をインストールし、サインアウトして再びサインインしてください。</value>
   </data>
   <data name="Graphics_WithDetail" xml:space="preserve">
     <value>{0} ({1})</value>
@@ -473,8 +437,7 @@ Microsoft Store か winget install Microsoft.OpenCLGLVulkanCompatibilityPack で
     <value>DSA のアプリ ウィンドウで Windows のタッチ ジェスチャをオフにする</value>
   </data>
   <data name="TouchGesturesCard.Description" xml:space="preserve">
-    <value>DSA のウィンドウが前面にある間は Windows の 3 本指と 4 本指のジェスチャがオフになり、アプリは最大 10 本の指を使えます。
-既定でオンです。ほかのアプリでは、Windows の設定で指定したジェスチャがそのまま使われます。</value>
+    <value>DSA のウィンドウが前面にある間は Windows の 3 本指と 4 本指のジェスチャがオフになり、アプリは最大 10 本の指を使えます。既定でオンです。ほかのアプリでは、Windows の設定で指定したジェスチャがそのまま使われます。</value>
   </data>
   <data name="TouchGestures_Failed" xml:space="preserve">
     <value>この設定は使えません: Windows がタッチ ジェスチャの変更を拒否しました ({0})。Windows の設定で、すべてのアプリに対してオフにできます。</value>
@@ -521,8 +484,7 @@ Android とアプリは実行を続けます。</value>
     <value>プレリリース版を受け取る</value>
   </data>
   <data name="PrereleaseUpdatesCard.Description" xml:space="preserve">
-    <value>仕上げ中のバージョンもインストールします。1.0 より前のリリースはすべてプレリリースです。
-これをオフにしても DSA が前のバージョンに戻ることはなく、より新しい安定版のリリースを待ちます。</value>
+    <value>仕上げ中のバージョンもインストールします。1.0 より前のリリースはすべてプレリリースです。これをオフにしても DSA が前のバージョンに戻ることはなく、より新しい安定版のリリースを待ちます。</value>
   </data>
   <data name="ImageUpdatesCard.Header" xml:space="preserve">
     <value>Android イメージを自動的に更新する</value>
@@ -531,15 +493,13 @@ Android とアプリは実行を続けます。</value>
     <value>署名されたセキュリティ更新と Android の新しいバージョンをダウンロードします。下の設定に従い、Android の再起動時に適用されます。</value>
   </data>
   <data name="UpdatesMachineNote.Text" xml:space="preserve">
-    <value>これらの設定はこの PC のすべてのユーザーに適用されるため、管理者だけが変更できます。
-オフのまま変わらないスイッチは、このインストールでは提供されていない機能です。</value>
+    <value>これらの設定はこの PC のすべてのユーザーに適用されるため、管理者だけが変更できます。オフのまま変わらないスイッチは、このインストールでは提供されていない機能です。</value>
   </data>
   <data name="AdminBar.Title" xml:space="preserve">
     <value>管理者の権限が必要です</value>
   </data>
   <data name="AdminBar.Message" xml:space="preserve">
-    <value>更新の設定はこの PC のすべてのユーザーに適用されるため、管理者だけが変更できます。
-[管理者として変更] を使うと、Windows が許可を求めます。</value>
+    <value>更新の設定はこの PC のすべてのユーザーに適用されるため、管理者だけが変更できます。[管理者として変更] を使うと、Windows が許可を求めます。</value>
   </data>
   <data name="AdminShield.ToolTip" xml:space="preserve">
     <value>この設定は管理者だけが変更できます。</value>
@@ -625,8 +585,7 @@ Android とアプリは実行を続けます。</value>
     <value>Windows のフォルダーを Android と共有する</value>
   </data>
   <data name="FileSharingCard.Description" xml:space="preserve">
-    <value>下で選んだフォルダーを、Android の共有ストレージの Host フォルダーに表示します。既定でオンです。
-Android アプリには Android のストレージの権限が必要で、Windows アカウントに許可されていることしかできません。</value>
+    <value>下で選んだフォルダーを、Android の共有ストレージの Host フォルダーに表示します。既定でオンです。Android アプリには Android のストレージの権限が必要で、Windows アカウントに許可されていることしかできません。</value>
   </data>
   <data name="SharedFoldersCard.Header" xml:space="preserve">
     <value>共有するフォルダー</value>
@@ -656,8 +615,7 @@ Android アプリには Android のストレージの権限が必要で、Window
     <value>Android のファイル</value>
   </data>
   <data name="AndroidFilesCard.Description" xml:space="preserve">
-    <value>Android アプリが保存した写真やダウンロードなどのファイルを、エクスプローラーで開きます。Android が実行されていない場合は開始します。
-エクスプローラーのナビゲーション ウィンドウの Android からも開けます。</value>
+    <value>Android アプリが保存した写真やダウンロードなどのファイルを、エクスプローラーで開きます。Android が実行されていない場合は開始します。エクスプローラーのナビゲーション ウィンドウの Android からも開けます。</value>
   </data>
   <data name="FilesDropCard.Header" xml:space="preserve">
     <value>Android アプリにファイルを送る</value>
@@ -669,8 +627,7 @@ Android アプリには Android のストレージの権限が必要で、Window
     <value>Web リンクを Android アプリで開く</value>
   </data>
   <data name="LinksCard.Description" xml:space="preserve">
-    <value>既定はオフで、Android アプリでタップしたリンクは Windows のブラウザーで開きます。オンでは、スマートフォンのように Android アプリで開きます。
-インストールされたアプリが自分のものと確認したリンクは、常にそのアプリで開きます。</value>
+    <value>既定はオフで、Android アプリでタップしたリンクは Windows のブラウザーで開きます。オンでは、スマートフォンのように Android アプリで開きます。インストールされたアプリが自分のものと確認したリンクは、常にそのアプリで開きます。</value>
   </data>
   <data name="ArmHeader.Text" xml:space="preserve">
     <value>ARM アプリ</value>
@@ -679,9 +636,7 @@ Android アプリには Android のストレージの権限が必要で、Window
     <value>ARM 専用のアプリを実行する</value>
   </data>
   <data name="ArmCard.Description" xml:space="preserve">
-    <value>ARM プロセッサ専用のアプリを、ARM 変換ツールでここにインストールして実行できます。Android の次回起動時から適用されます。
-動作するのは 64 ビットの ARM アプリ (arm64-v8a) だけです。
-既定は内蔵のオープンソース変換ツールです。下の Google 版か dsa arm-translation install で入れたものがあれば、それを使います。</value>
+    <value>ARM プロセッサ専用のアプリを、ARM 変換ツールでここにインストールして実行できます。Android の次回起動時から適用されます。動作するのは 64 ビットの ARM アプリ (arm64-v8a) だけです。既定は内蔵のオープンソース変換ツールです。下の Google 版か dsa arm-translation install で入れたものがあれば、それを使います。</value>
   </data>
   <data name="ArmRestartBar.Title" xml:space="preserve">
     <value>適用するには Android を再起動してください</value>
@@ -696,8 +651,7 @@ Android アプリには Android のストレージの権限が必要で、Window
     <value>使用</value>
   </data>
   <data name="Arm_DefaultDescription" xml:space="preserve">
-    <value>{0} {1} ({2}) はこの Android に含まれており、ほかの変換ツールをインストールしない限り、これが使われます。
-これに戻すと、インストールしたパッケージは Android の次回起動時から削除されます。</value>
+    <value>{0} {1} ({2}) はこの Android に含まれており、ほかの変換ツールをインストールしない限り、これが使われます。これに戻すと、インストールしたパッケージは Android の次回起動時から削除されます。</value>
   </data>
   <data name="Arm_SupportedDefault" xml:space="preserve">
     <value>この Android に含まれる変換ツール {0} {1} ({2}) で対応しています。</value>
@@ -736,9 +690,7 @@ Android アプリには Android のストレージの権限が必要で、Window
     <value>Google の ARM 変換ツール</value>
   </data>
   <data name="ArmGoogleCard.Description" xml:space="preserve">
-    <value>この Android バージョン向けの Google の Android エミュレーター イメージから、ARM 変換ツールをインストールします。
-Google から約 2 GB をダウンロードし、変換ツールだけを残して残りは削除します。同意するまで何もダウンロードしません。
-Digitalis などほかの変換ツールから作ったパッケージでも、同じことができます。</value>
+    <value>この Android バージョン向けの Google の Android エミュレーター イメージから、ARM 変換ツールをインストールします。Google から約 2 GB をダウンロードし、変換ツールだけを残して残りは削除します。同意するまで何もダウンロードしません。Digitalis などほかの変換ツールから作ったパッケージでも、同じことができます。</value>
   </data>
   <data name="ArmGoogleButton.Content" xml:space="preserve">
     <value>入手</value>
@@ -775,8 +727,7 @@ DSA は変換ツールを同梱も再配布もしません。</value>
     <value>Google Play 開発者サービスと Play ストア</value>
   </data>
   <data name="GappsCard.Description" xml:space="preserve">
-    <value>この Android バージョン向けの公開パッケージ LiteGapps Core (Google Play 開発者サービス、Play ストア、アカウント同期) をインストールします。
-DSA には Google のアプリは含まれていません。Android の次回起動時から適用されます。</value>
+    <value>この Android バージョン向けの公開パッケージ LiteGapps Core (Google Play 開発者サービス、Play ストア、アカウント同期) をインストールします。DSA には Google のアプリは含まれていません。Android の次回起動時から適用されます。</value>
   </data>
   <data name="GappsInstallButton.Content" xml:space="preserve">
     <value>インストール</value>
@@ -797,8 +748,7 @@ DSA には Google のアプリは含まれていません。Android の次回起
     <value>Google Play を削除する</value>
   </data>
   <data name="GappsRemoveCard.Description" xml:space="preserve">
-    <value>Android の次回起動時から、アドオン用ディスクから Google のアプリを削除します。
-Play ストアから入手したアプリは残りますが、Google Play 開発者サービスが必要なアプリは動作しなくなることがあります。</value>
+    <value>Android の次回起動時から、アドオン用ディスクから Google のアプリを削除します。Play ストアから入手したアプリは残りますが、Google Play 開発者サービスが必要なアプリは動作しなくなることがあります。</value>
   </data>
   <data name="GappsRemoveButton.Content" xml:space="preserve">
     <value>削除</value>
@@ -807,8 +757,7 @@ Play ストアから入手したアプリは残りますが、Google Play 開発
     <value>Google の利用規約</value>
   </data>
   <data name="GappsTermsCard.Description" xml:space="preserve">
-    <value>Google Play 開発者サービスと Play ストアは Google のソフトウェアで、Google の利用規約に従います。
-DSA はこれらを配布しません。要求されたときにだけ、公開されている LiteGapps パッケージをダウンロードします。</value>
+    <value>Google Play 開発者サービスと Play ストアは Google のソフトウェアで、Google の利用規約に従います。DSA はこれらを配布しません。要求されたときにだけ、公開されている LiteGapps パッケージをダウンロードします。</value>
   </data>
   <data name="GappsTermsLink.Content" xml:space="preserve">
     <value>Google 利用規約</value>
@@ -841,9 +790,7 @@ DSA はこれらを配布しません。要求されたときにだけ、公開�
     <value>削除済み: Android の次回起動時に Google のアプリが削除されます。</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>LiteGapps Core {0}（Android {1}、{2}）のイメージを作り直す必要があるため、Android は Google アプリなしで起動します。
-DSA はイメージを作るパッケージを再ダウンロードできませんでした。後でもう一度試します。
-今すぐ行うには Google Play を再インストールしてください。</value>
+    <value>LiteGapps Core {0}（Android {1}、{2}）のイメージを作り直す必要があるため、Android は Google アプリなしで起動します。DSA はイメージを作るパッケージを再ダウンロードできませんでした。後でもう一度試します。今すぐ行うには Google Play を再インストールしてください。</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>LiteGapps からダウンロード: {0}</value>
@@ -852,20 +799,13 @@ DSA はイメージを作るパッケージを再ダウンロードできませ�
     <value>Android {1} 用 LiteGapps パッケージの Google Play 開発者サービス {0}: {2}</value>
   </data>
   <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
-    <value>このパッケージの Google Play 開発者サービスはこの Android では動作しないため、Google へのログインに失敗します。
-次に Android が起動するとき、DSA はこの Android 用と次の Android バージョン用のパッケージを再ダウンロードします。
-サービスは後者から取り込みます。今すぐ行うには Google Play を再インストールしてください。
-それまでは今のイメージを使い続け、ダウンロードできない場合は DSA が後でもう一度試します。
-DSA はダウンロードしたパッケージを保持しません。イメージを作るとすぐに削除します。</value>
+    <value>このパッケージの Google Play 開発者サービスはこの Android では動作しないため、Google へのログインに失敗します。次に Android が起動するとき、DSA はこの Android 用と次の Android バージョン用のパッケージを再ダウンロードします。サービスは後者から取り込みます。今すぐ行うには Google Play を再インストールしてください。それまでは今のイメージを使い続け、ダウンロードできない場合は DSA が後でもう一度試します。DSA はダウンロードしたパッケージを保持しません。イメージを作るとすぐに削除します。</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android ID: {0}</value>
   </data>
   <data name="Gapps_NoDeviceId" xml:space="preserve">
-    <value>Android ID はまだ利用できません。Google Play 開発者サービスは、この端末が初めて Google にチェックインするときに ID を作成します。
-そのためには、Google Play がインストールされ、Android がそれとともに起動し、ネットワークに接続している必要があります。
-数分たっても空のままの場合は Android を再起動してください。
-ID は 10 進数で、Google の登録ページが受け付ける形式です。</value>
+    <value>Android ID はまだ利用できません。Google Play 開発者サービスは、この端末が初めて Google にチェックインするときに ID を作成します。そのためには、Google Play がインストールされ、Android がそれとともに起動し、ネットワークに接続している必要があります。数分たっても空のままの場合は Android を再起動してください。ID は 10 進数で、Google の登録ページが受け付ける形式です。</value>
   </data>
   <data name="DeveloperHeader.Text" xml:space="preserve">
     <value>開発者</value>
@@ -874,15 +814,13 @@ ID は 10 進数で、Google の登録ページが受け付ける形式です。
     <value>開発者モード</value>
   </data>
   <data name="DeveloperModeCard.Description" xml:space="preserve">
-    <value>この PC の adb が、Android 側で確認せずに Android に接続できるようにします。この PC からしか届かないポートを使います。
-既定でオフです。使い終わったらオフにしてください。</value>
+    <value>この PC の adb が、Android 側で確認せずに Android に接続できるようにします。この PC からしか届かないポートを使います。既定でオフです。使い終わったらオフにしてください。</value>
   </data>
   <data name="AdbAutoConnectCard.Header" xml:space="preserve">
     <value>adb を自動的に接続する</value>
   </data>
   <data name="AdbAutoConnectCard.Description" xml:space="preserve">
-    <value>開発者モードがオンの間は、adb connect なしで adb devices と Android Studio に Android が表示されます。既定でオンです。
-adb disconnect の後は、adb サーバーが再起動するまで接続しません。</value>
+    <value>開発者モードがオンの間は、adb connect なしで adb devices と Android Studio に Android が表示されます。既定でオンです。adb disconnect の後は、adb サーバーが再起動するまで接続しません。</value>
   </data>
   <data name="AdbAutoConnect_Off" xml:space="preserve">
     <value>未接続: 開発者モードまたは自動接続がオフです。</value>
@@ -915,15 +853,13 @@ adb disconnect の後は、adb サーバーが再起動するまで接続しま�
     <value>Android とクリップボードを共有する</value>
   </data>
   <data name="ClipboardCard.Description" xml:space="preserve">
-    <value>Windows でコピーしたテキストを Android アプリに貼り付けられます。その逆もできます。既定でオンです。
-画像はコピーした側にだけ残ります。</value>
+    <value>Windows でコピーしたテキストを Android アプリに貼り付けられます。その逆もできます。既定でオンです。画像はコピーした側にだけ残ります。</value>
   </data>
   <data name="FreezeCard.Header" xml:space="preserve">
     <value>アイドル時に Android をフリーズする</value>
   </data>
   <data name="FreezeCard.Description" xml:space="preserve">
-    <value>既定でオフです。アイドル状態の Android は Doze に入り、通知を受け取り続けます。
-フリーズすると CPU を使いませんが、アプリを開くまで何も受け取りません。</value>
+    <value>既定でオフです。アイドル状態の Android は Doze に入り、通知を受け取り続けます。フリーズすると CPU を使いませんが、アプリを開くまで何も受け取りません。</value>
   </data>
   <data name="FreezeNowCard.Header" xml:space="preserve">
     <value>今すぐ Android をフリーズする</value>
@@ -938,8 +874,7 @@ adb disconnect の後は、adb サーバーが再起動するまで接続しま�
     <value>メモリの上限</value>
   </data>
   <data name="MemoryLimitCard.Description" xml:space="preserve">
-    <value>Android が使えるメモリの最大量です。Android は必要な分だけメモリを使い、使い終わると返します。
-自動: この PC のメモリから Windows の分を除いた量までです。Android の次回起動時から適用されます。</value>
+    <value>Android が使えるメモリの最大量です。Android は必要な分だけメモリを使い、使い終わると返します。自動: この PC のメモリから Windows の分を除いた量までです。Android の次回起動時から適用されます。</value>
   </data>
   <data name="MemoryLimit_Auto" xml:space="preserve">
     <value>自動</value>
@@ -1017,8 +952,7 @@ adb disconnect の後は、adb サーバーが再起動するまで接続しま�
     <value>すべての DSA プロセスがウィンドウのサイズ変更の各段階を記録し、遅い箇所やちらつく箇所を見つけられるようにします。既定でオフです。</value>
   </data>
   <data name="DiagnosticsNote.Text" xml:space="preserve">
-    <value>トレースは下の DSA のログに書き込まれてログが大きくなるため、問題を報告するときだけオンにしてください。
-この PC のすべてのユーザーに適用されるため、管理者だけが変更できます。</value>
+    <value>トレースは下の DSA のログに書き込まれてログが大きくなるため、問題を報告するときだけオンにしてください。この PC のすべてのユーザーに適用されるため、管理者だけが変更できます。</value>
   </data>
   <data name="LogsHeader.Text" xml:space="preserve">
     <value>ログ</value>
@@ -1081,15 +1015,13 @@ adb disconnect の後は、adb サーバーが再起動するまで接続しま�
     <value>ソース コード</value>
   </data>
   <data name="AboutIndependent.Text" xml:space="preserve">
-    <value>Desktop Subsystem for Android は独立したオープンソース プロジェクトです。
-Microsoft および Google とは提携しておらず、両社による承認や後援も受けていません。</value>
+    <value>Desktop Subsystem for Android は独立したオープンソース プロジェクトです。Microsoft および Google とは提携しておらず、両社による承認や後援も受けていません。</value>
   </data>
   <data name="AboutTrademark.Text" xml:space="preserve">
     <value>Android は Google LLC の商標です。</value>
   </data>
   <data name="AboutRobotAttribution.Text" xml:space="preserve">
-    <value>The Android robot is reproduced or modified from work created and shared by Google
-and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
+    <value>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
   </data>
   <data name="FolderMissingTitle" xml:space="preserve">
     <value>フォルダーを開けませんでした</value>
@@ -1263,12 +1195,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>{0} バージョン {1} はすでにインストールされています。同じバージョンをもう一度インストールします。データはそのまま残ります。</value>
   </data>
   <data name="ApkWindow_SummaryDowngrade" xml:space="preserve">
-    <value>{0} バージョン {1} がインストールされており、このファイルは古いバージョン {2} です。Android は古いバージョンで上書きしません。
-このファイルを使うには、先に Android でアプリをアンインストールしてください。</value>
+    <value>{0} バージョン {1} がインストールされており、このファイルは古いバージョン {2} です。Android は古いバージョンで上書きしません。このファイルを使うには、先に Android でアプリをアンインストールしてください。</value>
   </data>
   <data name="ApkWindow_SummarySignature" xml:space="preserve">
-    <value>{0} はすでにインストールされていますが、このファイルとは署名のキーが異なります。データを守るため、Android は置き換えを許可しません。
-このファイルを使うには、先に Android でアプリをアンインストールしてください。</value>
+    <value>{0} はすでにインストールされていますが、このファイルとは署名のキーが異なります。データを守るため、Android は置き換えを許可しません。このファイルを使うには、先に Android でアプリをアンインストールしてください。</value>
   </data>
   <data name="ApkWindow_FactPackage" xml:space="preserve">
     <value>パッケージ</value>
@@ -1391,12 +1321,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Android はアプリをインストールしませんでした。</value>
   </data>
   <data name="ApkWindow_AbiWarning" xml:space="preserve">
-    <value>このアプリには {0} プロセッサ用のコードしかなく、この PC のプロセッサ用のコードはありません。
-Android は ARM 変換パッケージがある場合にだけこのアプリを実行でき、インストールを拒否することもあります。</value>
+    <value>このアプリには {0} プロセッサ用のコードしかなく、この PC のプロセッサ用のコードはありません。Android は ARM 変換パッケージがある場合にだけこのアプリを実行でき、インストールを拒否することもあります。</value>
   </data>
   <data name="ApkWindow_Abi32Warning" xml:space="preserve">
-    <value>このアプリには {0} プロセッサ用のコードしかありません。
-ARM 変換ツールが実行するのは 64 ビットの ARM (arm64-v8a) のコードだけなので、インストールが拒否されるか、起動しないことがあります。</value>
+    <value>このアプリには {0} プロセッサ用のコードしかありません。ARM 変換ツールが実行するのは 64 ビットの ARM (arm64-v8a) のコードだけなので、インストールが拒否されるか、起動しないことがあります。</value>
   </data>
   <data name="ApkWindow_LaunchFailedAfterInstall" xml:space="preserve">
     <value>{0} はインストールされましたが、開きませんでした。{1}</value>
@@ -1411,8 +1339,7 @@ ARM 変換ツールが実行するのは 64 ビットの ARM (arm64-v8a) のコ�
     <value>ログ</value>
   </data>
   <data name="LogsNote.Text" xml:space="preserve">
-    <value>Android はこのページが開いている間だけログを送り、ディスクには何も書き込まれません。
-[診断情報を保存] で、問題の報告に必要なものを 1 つの zip ファイルにまとめます。</value>
+    <value>Android はこのページが開いている間だけログを送り、ディスクには何も書き込まれません。[診断情報を保存] で、問題の報告に必要なものを 1 つの zip ファイルにまとめます。</value>
   </data>
   <data name="LogsSaveButton.Content" xml:space="preserve">
     <value>診断情報を保存</value>
@@ -1469,15 +1396,13 @@ ARM 変換ツールが実行するのは 64 ビットの ARM (arm64-v8a) のコ�
     <value>デバイス ID</value>
   </data>
   <data name="IdentityIntro.Text" xml:space="preserve">
-    <value>Android がアプリに報告する名前とビルドのフィンガープリントです。ボックスを空のままにすると、表示されている値がそのまま使われます。
-変更は Android の次回起動時から適用されます。</value>
+    <value>Android がアプリに報告する名前とビルドのフィンガープリントです。ボックスを空のままにすると、表示されている値がそのまま使われます。変更は Android の次回起動時から適用されます。</value>
   </data>
   <data name="IdentityWarning.Title" xml:space="preserve">
     <value>アプリが気付くことがあります</value>
   </data>
   <data name="IdentityWarning.Message" xml:space="preserve">
-    <value>モデルやフィンガープリントを変えると、アプリの動作が変わることがあります。
-実行前にデバイスを確認するアプリがあり、支払いや整合性のチェックが失敗することがあります。</value>
+    <value>モデルやフィンガープリントを変えると、アプリの動作が変わることがあります。実行前にデバイスを確認するアプリがあり、支払いや整合性のチェックが失敗することがあります。</value>
   </data>
   <data name="IdentityDoneBar.Title" xml:space="preserve">
     <value>デバイス ID</value>
@@ -1536,8 +1461,7 @@ Android の次回起動時から適用されます。</value>
     <value>このコンピューターから</value>
   </data>
   <data name="IdentityComputerNote.Text" xml:space="preserve">
-    <value>これらはこのコンピューターに従い、Android の開始ごとに読み直されるので、コンピューター名を変えると次回の開始から反映されます。
-Android の設定には、デバイス名とチップが表示されます。モデル名はここにだけ表示されます。</value>
+    <value>これらはこのコンピューターに従い、Android の開始ごとに読み直されるので、コンピューター名を変えると次回の開始から反映されます。Android の設定には、デバイス名とチップが表示されます。モデル名はここにだけ表示されます。</value>
   </data>
   <data name="Identity_model_name" xml:space="preserve">
     <value>モデル名</value>
@@ -1667,6 +1591,7 @@ Android の設定には、デバイス名とチップが表示されます。モ
   </data>
   <data name="Identity_fingerprint_Description" xml:space="preserve">
     <value>brand/name/device:release/id/incremental:type/tags
+
 設定すると、上の各部分に関係なく、これが Build.FINGERPRINT になります。</value>
   </data>
   <data name="Identity_fingerprint_Invalid" xml:space="preserve">
@@ -1682,9 +1607,7 @@ Android の設定には、デバイス名とチップが表示されます。モ
     <value>最新の情報に更新</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>この PC にインストールされている Android アプリです。
-アプリを開いたり、[アプリ情報] で権限、ストレージ、通知を変更したり、自分でインストールしたアプリをアンインストールしたりできます。
-Windows の [設定] &gt; [アプリ] &gt; [インストールされているアプリ] にも表示されます。</value>
+    <value>この PC にインストールされている Android アプリです。アプリを開いたり、[アプリ情報] で権限、ストレージ、通知を変更したり、自分でインストールしたアプリをアンインストールしたりできます。Windows の [設定] &gt; [アプリ] &gt; [インストールされているアプリ] にも表示されます。</value>
   </data>
   <data name="AppsErrorBar.Title" xml:space="preserve">
     <value>アプリを読み取れないか、変更できませんでした</value>
@@ -1815,8 +1738,7 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
     <value>最新の情報に更新</value>
   </data>
   <data name="BackgroundIntro.Text" xml:space="preserve">
-    <value>これらの Android アプリは、ウィンドウを閉じた後も音楽の再生、ファイルのダウンロード、VPN の維持などの処理のために実行を続けます。
-各アプリには、タスクバーの通知領域にアイコンがあります。アプリを停止すると処理が終わり、メモリが解放されます。</value>
+    <value>これらの Android アプリは、ウィンドウを閉じた後も音楽の再生、ファイルのダウンロード、VPN の維持などの処理のために実行を続けます。各アプリには、タスクバーの通知領域にアイコンがあります。アプリを停止すると処理が終わり、メモリが解放されます。</value>
   </data>
   <data name="BackgroundErrorBar.Title" xml:space="preserve">
     <value>バックグラウンドで実行中のアプリを読み取れないか、変更できませんでした</value>
@@ -1865,16 +1787,14 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
   </data>
   <data name="AppsBelowTitleBar.ToolTip" xml:space="preserve">
     <value>上部のバーがタイトルバーに押しつぶされたり隠れたりするアプリのための設定です。
-アプリはタイトルバーの後ろに描画せず、その下から始まります。
-次にアプリのウィンドウを開いたときから適用されます。</value>
+アプリはタイトルバーの後ろに描画せず、その下から始まります。次にアプリのウィンドウを開いたときから適用されます。</value>
   </data>
   <data name="AppsTitleBarContract.Content" xml:space="preserve">
     <value>タイトルバーに描画</value>
   </data>
   <data name="AppsTitleBarContract.ToolTip" xml:space="preserve">
     <value>ブラウザーのように上部にタブやツールバーがあるアプリのための設定です。
-アプリの上部のバーがタイトルバーに上がり、その空いた部分をドラッグするとウィンドウが移動します。
-次にアプリのウィンドウを開いたときから適用されます。</value>
+アプリの上部のバーがタイトルバーに上がり、その空いた部分をドラッグするとウィンドウが移動します。次にアプリのウィンドウを開いたときから適用されます。</value>
   </data>
   <data name="AppsStartSize.ToolTip" xml:space="preserve">
     <value>このアプリのウィンドウが開くときのサイズ</value>
@@ -1905,9 +1825,7 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
 • アプリ: ウィンドウが新しいモニターに着いた時点で、そのモニターの拡大率をすぐ適用し、アプリがその拡大率で描き直すので文字が鮮明です。
 これに対応すると示していないアプリは、Android が状態を保って画面を作り直すため、一瞬描き直されることがあります。
 • システム: アプリは拡大率を変えず、DSA が同じ物理サイズに拡大縮小します。文字が少しぼやけることがあります。
-• 自動: YouTube のように実行中に拡大率が変わると表示が崩れるアプリにはシステム、
-それ以外のアプリには、自分で対応すると示していればアプリ、示していなければシステムを使います。
-自動とシステムはアプリを再起動しません。</value>
+• 自動: YouTube のように実行中に拡大率が変わると表示が崩れるアプリにはシステム、それ以外のアプリには、自分で対応すると示していればアプリ、示していなければシステムを使います。自動とシステムはアプリを再起動しません。</value>
   </data>
   <data name="Apps_DpiScaling_Auto" xml:space="preserve">
     <value>自動 (アプリ)</value>
@@ -1928,8 +1846,7 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
     <value>システム (強制)、まだ利用できません</value>
   </data>
   <data name="Apps_DpiScaling_SystemForcedTip" xml:space="preserve">
-    <value>システム (強制) は、拡大率の変更に対応すると宣言していないアプリにも、再起動せずに新しい拡大率を渡します。
-まだ使用できません: このビルドにない Android フレームワークの変更が必要なため、現時点ではシステムと同じように動作します。</value>
+    <value>システム (強制) は、拡大率の変更に対応すると宣言していないアプリにも、再起動せずに新しい拡大率を渡します。まだ使用できません: このビルドにない Android フレームワークの変更が必要なため、現時点ではシステムと同じように動作します。</value>
   </data>
   <data name="AppsFullScreen.Name" xml:space="preserve">
     <value>全画面表示の要求</value>
@@ -1962,9 +1879,7 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
     <value>アプリの全画面表示</value>
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
-    <value>動画の全画面ボタンのような、アプリからの全画面表示の要求の表示先です。
-画面全体の場合、Alt キーでタイトル バーが現れます。
-[アプリ] ページでアプリごとに選んだ値が優先されます。</value>
+    <value>動画の全画面ボタンのような、アプリからの全画面表示の要求の表示先です。画面全体の場合、Alt キーでタイトル バーが現れます。[アプリ] ページでアプリごとに選んだ値が優先されます。</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
     <value>バーを隠すアプリ</value>
@@ -1976,16 +1891,13 @@ Windows の [設定] &gt; [アプリ] &gt; [インストールされているア
     <value>上端のタイトル バー</value>
   </data>
   <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
-    <value>全画面表示で、ポインターが画面の上端に触れたらタイトル バーを表示します。
-ゲームを覆わないよう、既定ではオフです。Alt キーでいつでもタイトル バーが現れ、Esc キーで消えます。
-[アプリ] ページでアプリごとに選んだ値が優先されます。</value>
+    <value>全画面表示で、ポインターが画面の上端に触れたらタイトル バーを表示します。ゲームを覆わないよう、既定ではオフです。Alt キーでいつでもタイトル バーが現れ、Esc キーで消えます。[アプリ] ページでアプリごとに選んだ値が優先されます。</value>
   </data>
   <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
     <value>上端のタイトル バー</value>
   </data>
   <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
-    <value>このアプリの全画面表示で、ポインターが画面の上端に触れたときにタイトル バーを表示するかどうかを決めます。
-Alt キーでいつでも現れ、Esc キーで消えます。</value>
+    <value>このアプリの全画面表示で、ポインターが画面の上端に触れたときにタイトル バーを表示するかどうかを決めます。Alt キーでいつでも現れ、Esc キーで消えます。</value>
   </data>
   <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
     <value>既定に従う (オン)</value>
@@ -2057,8 +1969,7 @@ Alt キーでいつでも現れ、Esc キーで消えます。</value>
     <value>高度なネットワーク</value>
   </data>
   <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android は独立したデバイスとしてこの PC のネットワークに参加し、ほかのデバイスと Android アプリが通信し合えます。既定でオフです。
-この PC のプログラムは、常に上のアドレスで Android 内のサーバーに接続できます。</value>
+    <value>Android は独立したデバイスとしてこの PC のネットワークに参加し、ほかのデバイスと Android アプリが通信し合えます。既定でオフです。この PC のプログラムは、常に上のアドレスで Android 内のサーバーに接続できます。</value>
   </data>
   <data name="NetworkRestartBar.Title" xml:space="preserve">
     <value>適用するには Android を再起動してください</value>
@@ -2073,8 +1984,7 @@ Alt キーでいつでも現れ、Esc キーで消えます。</value>
     <value>この PC に追加されたルート証明書を使う</value>
   </data>
   <data name="HostCertificatesCard.Description" xml:space="preserve">
-    <value>会社やセキュリティ プログラムの証明書など、この PC に追加されたルート証明書を Android アプリも信頼します。既定でオンです。
-Windows に付属するルート証明書は一覧に表示されません。変更はすぐに適用されます。</value>
+    <value>会社やセキュリティ プログラムの証明書など、この PC に追加されたルート証明書を Android アプリも信頼します。既定でオンです。Windows に付属するルート証明書は一覧に表示されません。変更はすぐに適用されます。</value>
   </data>
   <data name="CertificatesNone.Text" xml:space="preserve">
     <value>この PC に追加されたルート証明書は見つかりませんでした。</value>
@@ -2119,8 +2029,7 @@ Windows に付属するルート証明書は一覧に表示されません。変
     <value>アプリのデータをバックアップする</value>
   </data>
   <data name="BackupCard.Description" xml:space="preserve">
-    <value>Android はアプリのデータをユーザー フォルダーにバックアップし、Windows が保管するキーで暗号化します。
-データのリセット後や、回復キーを使ってほかの PC で復元できます。</value>
+    <value>Android はアプリのデータをユーザー フォルダーにバックアップし、Windows が保管するキーで暗号化します。データのリセット後や、回復キーを使ってほかの PC で復元できます。</value>
   </data>
   <data name="BackupNowButton.Content" xml:space="preserve">
     <value>今すぐバックアップ</value>
@@ -2138,8 +2047,7 @@ Windows に付属するルート証明書は一覧に表示されません。変
     <value>回復キー</value>
   </data>
   <data name="RecoveryKeyCard.Description" xml:space="preserve">
-    <value>回復キーがあれば、ほかの PC や Windows の再インストール後にバックアップを開けます。
-回復キーがなければ、この PC のこの Windows アカウントだけがバックアップを読み取れます。</value>
+    <value>回復キーがあれば、ほかの PC や Windows の再インストール後にバックアップを開けます。回復キーがなければ、この PC のこの Windows アカウントだけがバックアップを読み取れます。</value>
   </data>
   <data name="RecoveryKeyShowButton.Content" xml:space="preserve">
     <value>回復キーを表示</value>
@@ -2211,8 +2119,7 @@ Windows に付属するルート証明書は一覧に表示されません。変
     <value>この PC にアプリのデータをバックアップする</value>
   </data>
   <data name="BackupSwitchCard.Description" xml:space="preserve">
-    <value>Android アプリのユーザー データを暗号化してこの PC にもう 1 部保管し、データのリセット後やほかの PC で復元できます。
-オンにするまではオフです。</value>
+    <value>Android アプリのユーザー データを暗号化してこの PC にもう 1 部保管し、データのリセット後やほかの PC で復元できます。オンにするまではオフです。</value>
   </data>
   <data name="Backup_Off" xml:space="preserve">
     <value>バックアップはオフです。バックアップは作成されず、アプリのデータはこの PC に一切保管されません。</value>
@@ -2253,8 +2160,7 @@ Windows に付属するルート証明書は一覧に表示されません。変
     <value>この PC の TPM で封印されています。Android のディスクをコピーしても、ほかではアプリのキーや Android の暗号化されたストレージを開けません。</value>
   </data>
   <data name="KeyProtection_Dpapi" xml:space="preserve">
-    <value>使える TPM がないため、Windows がアカウント専用に保管しています。ディスクをコピーしても、アカウントなしではキーを開けません。
-TPM が使えるようになると、DSA はキーを TPM で封印します。</value>
+    <value>使える TPM がないため、Windows がアカウント専用に保管しています。ディスクをコピーしても、アカウントなしではキーを開けません。TPM が使えるようになると、DSA はキーを TPM で封印します。</value>
   </data>
   <data name="KeyProtection_Hardware" xml:space="preserve">
     <value>{0} で封印されています。</value>
@@ -2275,8 +2181,7 @@ TPM が使えるようになると、DSA はキーを TPM で封印します。<
     <value>Android のデータをリセットする</value>
   </data>
   <data name="ResetDataCard.Description" xml:space="preserve">
-    <value>インストールしたすべてのアプリ、アカウント、すべてのアプリのデータを消去し、Android を最初にインストールしたときの状態に戻します。
-Android イメージとこれらの設定は残ります。</value>
+    <value>インストールしたすべてのアプリ、アカウント、すべてのアプリのデータを消去し、Android を最初にインストールしたときの状態に戻します。Android イメージとこれらの設定は残ります。</value>
   </data>
   <data name="ResetDataButton.Content" xml:space="preserve">
     <value>リセット</value>
@@ -2355,8 +2260,7 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>変更</value>
   </data>
   <data name="AndroidChooseNote.Text" xml:space="preserve">
-    <value>このコンピューターのすべてのユーザーが同じ Android のバージョンを使うため、変更には管理者が必要です。
-選んだバージョンには、引き続きセキュリティ更新が届きます。サポートが終わると、DSA は次のバージョンに移り、アプリはそのまま残ります。</value>
+    <value>このコンピューターのすべてのユーザーが同じ Android のバージョンを使うため、変更には管理者が必要です。選んだバージョンには、引き続きセキュリティ更新が届きます。サポートが終わると、DSA は次のバージョンに移り、アプリはそのまま残ります。</value>
   </data>
   <data name="AndroidUpConfirm.Title" xml:space="preserve">
     <value>新しい Android に移行しますか?</value>
@@ -2498,8 +2402,7 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>バンドルが、Android がインストールできる 1 つのアプリになっていません。</value>
   </data>
   <data name="ApkWindow_Reason_translation-off" xml:space="preserve">
-    <value>このアプリは ARM のコード (arm64-v8a) でしか動作せず、ARM 変換がオンになっていません。
-[ARM アプリ] でオンにし、Android を再起動してから、アプリをもう一度インストールしてください。</value>
+    <value>このアプリは ARM のコード (arm64-v8a) でしか動作せず、ARM 変換がオンになっていません。[ARM アプリ] でオンにし、Android を再起動してから、アプリをもう一度インストールしてください。</value>
   </data>
   <data name="UpdatesAndroidHeader.Text" xml:space="preserve">
     <value>Android</value>
@@ -2543,16 +2446,13 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>自動で再起動して更新を適用する</value>
   </data>
   <data name="ImageAutoRestartCard.Description" xml:space="preserve">
-    <value>アプリ ウィンドウが開いていなければ、ダウンロードした更新ですぐに Android を再起動します。開いていれば先に確認するか、閉じるまで待ちます。
-既定でオンです。オフの場合、更新は次に Android を開始したときに使われます。</value>
+    <value>アプリ ウィンドウが開いていなければ、ダウンロードした更新ですぐに Android を再起動します。開いていれば先に確認するか、閉じるまで待ちます。既定でオンです。オフの場合、更新は次に Android を開始したときに使われます。</value>
   </data>
   <data name="StartAtSignInCard.Header" xml:space="preserve">
     <value>サインイン時に Android を開始</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。
-オフにすると、アプリを開くか [開始] を押したときに Android が開始します。
-通知とウィジェットは Android の開始後にのみ動作します。</value>
+    <value>サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。オフにすると、アプリを開くか [開始] を押したときに Android が開始します。通知とウィジェットは Android の開始後にのみ動作します。</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>デバイスの仕様</value>
@@ -2579,8 +2479,7 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>root: 記憶する (確認しない)</value>
   </data>
   <data name="Apps_RootGroup" xml:space="preserve">
-    <value>{0} とユーザー ID を共有しています。Android はこれらのアプリを区別できないため、root 権限の設定は 1 つです。
-ここで変更すると、すべてのアプリが変更されます。どれか 1 つでも [許可しない] の場合、どのアプリも su を使えません。</value>
+    <value>{0} とユーザー ID を共有しています。Android はこれらのアプリを区別できないため、root 権限の設定は 1 つです。ここで変更すると、すべてのアプリが変更されます。どれか 1 つでも [許可しない] の場合、どのアプリも su を使えません。</value>
   </data>
   <data name="Apps_RootTip_unavailable" xml:space="preserve">
     <value>この PC では root 権限がオフになっています。管理者が [詳細設定] でオンにできます。</value>
@@ -2619,12 +2518,10 @@ Android は今すぐ停止し、次回は最初にインストールしたとき
     <value>Android アプリに root の要求を許可する</value>
   </data>
   <data name="RootElevationCard.Description" xml:space="preserve">
-    <value>[アプリ] ページで許可したアプリは、この PC の管理者が承認すると、sudo のように root としてコマンドを実行できます。既定でオフです。
-Android イメージ、そのビルド プロパティ、SELinux はそのまま変わりません。</value>
+    <value>[アプリ] ページで許可したアプリは、この PC の管理者が承認すると、sudo のように root としてコマンドを実行できます。既定でオフです。Android イメージ、そのビルド プロパティ、SELinux はそのまま変わりません。</value>
   </data>
   <data name="RootElevationAdminReason.Text" xml:space="preserve">
-    <value>この PC のすべてのユーザーに適用されるため、管理者だけが変更できます。
-[管理者として変更] を使うと、Windows が許可を求めます。</value>
+    <value>この PC のすべてのユーザーに適用されるため、管理者だけが変更できます。[管理者として変更] を使うと、Windows が許可を求めます。</value>
   </data>
   <data name="RootElevationRestartBar.Title" xml:space="preserve">
     <value>適用するには Android を再起動してください</value>
@@ -2645,8 +2542,7 @@ Android イメージ、そのビルド プロパティ、SELinux はそのまま
     <value>root 要求を承認する人</value>
   </data>
   <data name="RootApprovalCard.Description" xml:space="preserve">
-    <value>このアカウントだけの設定です。
-本人のみに切り替えるには管理者の承認が 1 回必要で、元に戻すときは不要です。</value>
+    <value>このアカウントだけの設定です。本人のみに切り替えるには管理者の承認が 1 回必要で、元に戻すときは不要です。</value>
   </data>
   <data name="RootApproval_Admin" xml:space="preserve">
     <value>管理者 (既定)</value>
@@ -2661,12 +2557,10 @@ Android イメージ、そのビルド プロパティ、SELinux はそのまま
     <value>Android アプリの root 要求を誰が承認するかを選んでください。後でこのページで変更できます。</value>
   </data>
   <data name="RootApprovalDialog.AdminLine" xml:space="preserve">
-    <value>要求のたびにユーザー アカウント制御が管理者に確認します。
-別のアカウントが承認した場合は、続けて Windows Hello で本人であることを確認します。</value>
+    <value>要求のたびにユーザー アカウント制御が管理者に確認します。別のアカウントが承認した場合は、続けて Windows Hello で本人であることを確認します。</value>
   </data>
   <data name="RootApprovalDialog.OwnerLine" xml:space="preserve">
-    <value>要求のたびに Windows Hello (または Windows のパスワード) で本人であることだけを確認します。
-この選択は管理者が 1 回承認します。</value>
+    <value>要求のたびに Windows Hello (または Windows のパスワード) で本人であることだけを確認します。この選択は管理者が 1 回承認します。</value>
   </data>
   <data name="RootApprovalDialog.TurnOn" xml:space="preserve">
     <value>オンにする</value>
@@ -2684,8 +2578,7 @@ Android イメージ、そのビルド プロパティ、SELinux はそのまま
     <value>Widevine</value>
   </data>
   <data name="WidevineCard.Description" xml:space="preserve">
-    <value>ストリーミング アプリで保護された動画を再生できるようにします。Android の次回起動時から適用されます。
-Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、Widevine だけを残して残りは削除します。</value>
+    <value>ストリーミング アプリで保護された動画を再生できるようにします。Android の次回起動時から適用されます。Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、Widevine だけを残して残りは削除します。</value>
   </data>
   <data name="WidevineInstallButton.Content" xml:space="preserve">
     <value>入手</value>
@@ -2723,8 +2616,7 @@ DSA は Widevine を同梱も再配布もしません。</value>
     <value>標準画質のみ</value>
   </data>
   <data name="Widevine_Quality" xml:space="preserve">
-    <value>ここでの Widevine はセキュリティ レベル L3 のため、ストリーミング サービスから届くのは最大でも標準画質 (SD) です。
-高画質で見るには、このコンピューターのブラウザーやアプリを使ってください。</value>
+    <value>ここでの Widevine はセキュリティ レベル L3 のため、ストリーミング サービスから届くのは最大でも標準画質 (SD) です。高画質で見るには、このコンピューターのブラウザーやアプリを使ってください。</value>
   </data>
   <data name="WidevineRemoveCard.Header" xml:space="preserve">
     <value>Widevine を削除する</value>
@@ -2820,24 +2712,19 @@ DSA は Widevine を同梱も再配布もしません。</value>
     <value>{0} は分割 APK のバンドルですが、読み取れないためインストールできません。</value>
   </data>
   <data name="ApkWindow_File_AppBundle" xml:space="preserve">
-    <value>{0} は Android App Bundle です。App Bundle はアプリ ストア向けの公開形式のため、そのままではインストールできません。
-APK を作成するには別のキーで署名する必要があり、そうするとアプリは入手元から更新を受け取れなくなります。
-アプリを APK、または .xapk、.apks、.apkm のバンドルとして入手してください。</value>
+    <value>{0} は Android App Bundle です。App Bundle はアプリ ストア向けの公開形式のため、そのままではインストールできません。APK を作成するには別のキーで署名する必要があり、そうするとアプリは入手元から更新を受け取れなくなります。アプリを APK、または .xapk、.apks、.apkm のバンドルとして入手してください。</value>
   </data>
   <data name="ApkWindow_File_EncryptedBundle" xml:space="preserve">
-    <value>{0} は暗号化されたバンドルのため、APK を読み取れません。古い .apkm ファイルの一部がこれに当たり、作成したアプリでしか開けません。
-アプリを APK か、新しいバンドルとして入手してください。</value>
+    <value>{0} は暗号化されたバンドルのため、APK を読み取れません。古い .apkm ファイルの一部がこれに当たり、作成したアプリでしか開けません。アプリを APK か、新しいバンドルとして入手してください。</value>
   </data>
   <data name="ApkWindow_File_SplitSignature" xml:space="preserve">
-    <value>{0} には、ベース APK とは別の証明書で署名された分割 APK が含まれています。つまり、バンドルは作成後に変更されています。
-Android はこれを拒否します。</value>
+    <value>{0} には、ベース APK とは別の証明書で署名された分割 APK が含まれています。つまり、バンドルは作成後に変更されています。Android はこれを拒否します。</value>
   </data>
   <data name="ApkWindow_File_AbiDetail" xml:space="preserve">
     <value>{0} は DSA で実行できません: {1}。</value>
   </data>
   <data name="ApkWindow_File_Abi" xml:space="preserve">
-    <value>{0} は DSA で実行できません。ネイティブ コードが、64 ビットのコードしか実行しない DSA の Android で動作するものではありません。
-アプリの x86_64 または arm64-v8a ビルドを入手してください。</value>
+    <value>{0} は DSA で実行できません。ネイティブ コードが、64 ビットのコードしか実行しない DSA の Android で動作するものではありません。アプリの x86_64 または arm64-v8a ビルドを入手してください。</value>
   </data>
   <data name="ApkWindow_File_NotApk" xml:space="preserve">
     <value>{0} は有効な APK ファイルではありません。</value>
@@ -2858,9 +2745,7 @@ Android はこれを拒否します。</value>
     <value>代替ストア</value>
   </data>
   <data name="AltStoresCard.Description" xml:space="preserve">
-    <value>DSA はストアを公式サイトからダウンロードし、署名者を確認してから、ほかのアプリと同じようにインストールします。
-DSA にはこれらのストアは含まれておらず、各名称はその所有者の商標です。
-インストールしたストアは他のアプリと同じようにアプリの一覧に表示され、削除もアプリの一覧から行います。</value>
+    <value>DSA はストアを公式サイトからダウンロードし、署名者を確認してから、ほかのアプリと同じようにインストールします。DSA にはこれらのストアは含まれておらず、各名称はその所有者の商標です。インストールしたストアは他のアプリと同じようにアプリの一覧に表示され、削除もアプリの一覧から行います。</value>
   </data>
   <data name="AltStore_NotInstalled" xml:space="preserve">
     <value>未インストール</value>
@@ -2911,9 +2796,7 @@ DSA にはこれらのストアは含まれておらず、各名称はその所�
     <value>ゲームのフォーカスを維持</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>リストにはゲームと「アプリを追加」で入れたアプリが表示されます。
-下でオンにしたアプリは、別のウィンドウをクリックしても動き続けます。フォーカスを失うと止まるゲームも止まりません。
-キー入力と文字入力は、今までどおり使っているウィンドウにだけ送られます。</value>
+    <value>リストにはゲームと「アプリを追加」で入れたアプリが表示されます。下でオンにしたアプリは、別のウィンドウをクリックしても動き続けます。フォーカスを失うと止まるゲームも止まりません。キー入力と文字入力は、今までどおり使っているウィンドウにだけ送られます。</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>すべて選択</value>
@@ -3005,10 +2888,7 @@ DSA にはこれらのストアは含まれておらず、各名称はその所�
     <value>キー割り当て</value>
   </data>
   <data name="GamesKeyMapCard.Description" xml:space="preserve">
-    <value>タッチだけのゲームをキーボードとマウスで遊べます。
-ゲームを開いて Ctrl+Shift+E を押すか、ウィンドウ メニューのキー割り当てを選びます。
-プレイ中は Ctrl+Shift+K でオン/オフ、Ctrl+Shift+H でキー表示の表示/非表示を切り替えます。
-マウス視点は Ctrl+Shift+M でオン・オフします。</value>
+    <value>タッチだけのゲームをキーボードとマウスで遊べます。ゲームを開いて Ctrl+Shift+E を押すか、ウィンドウ メニューのキー割り当てを選びます。プレイ中は Ctrl+Shift+K でオン/オフ、Ctrl+Shift+H でキー表示の表示/非表示を切り替えます。マウス視点は Ctrl+Shift+M でオン・オフします。</value>
   </data>
   <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
     <value>インポート</value>

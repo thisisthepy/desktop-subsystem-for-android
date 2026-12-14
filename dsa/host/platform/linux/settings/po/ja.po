@@ -258,8 +258,8 @@ msgstr "非対応: {0} {1} がオフになっています。"
 msgid "Supported by {0} {1} ({2}), the translator that comes with this Android."
 msgstr "この Android に付属する変換ツール、{0} {1} ({2}) で対応しています。"
 
-msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android."
-msgstr "{0} {1} ({2}) はこの Android に付属しています。ほかの変換ツールをインストールしない限り、これが使われます。\nこれに戻すと、置き換えたパッケージが次回の Android 起動時から削除されます。"
+msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android."
+msgstr "{0} {1} ({2}) はこの Android に付属しています。ほかの変換ツールをインストールしない限り、これが使われます。これに戻すと、置き換えたパッケージが次回の Android 起動時から削除されます。"
 
 msgid "Use the default translator"
 msgstr "既定の変換ツールを使用"
@@ -459,14 +459,14 @@ msgstr "このアプリのウィンドウのサイズ変更や最大化を許可
 msgid "Start below the title bar"
 msgstr "タイトルバーの下から開始"
 
-msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens."
-msgstr "上部のバーがタイトルバーに押しつぶされたり隠れたりするアプリのための設定です。\nアプリはタイトルバーの後ろに描画せず、その下から始まります。\n次にアプリのウィンドウを開いたときから適用されます。"
+msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens."
+msgstr "上部のバーがタイトルバーに押しつぶされたり隠れたりするアプリのための設定です。\nアプリはタイトルバーの後ろに描画せず、その下から始まります。次にアプリのウィンドウを開いたときから適用されます。"
 
 msgid "Draw in the title bar"
 msgstr "タイトルバーに描画"
 
-msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window.\nApplies the next time the app's window opens."
-msgstr "ブラウザーのように上部にタブやツールバーがあるアプリのための設定です。\nアプリの上部のバーがタイトルバーに上がり、その空いた部分をドラッグするとウィンドウが移動します。\n次にアプリのウィンドウを開いたときから適用されます。"
+msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens."
+msgstr "ブラウザーのように上部にタブやツールバーがあるアプリのための設定です。\nアプリの上部のバーがタイトルバーに上がり、その空いた部分をドラッグするとウィンドウが移動します。次にアプリのウィンドウを開いたときから適用されます。"
 
 msgid "Window size when it opens"
 msgstr "開くときのウィンドウサイズ"
@@ -495,8 +495,8 @@ msgstr "アンインストールされませんでした"
 msgid "{0} was not uninstalled: {1} ({2})"
 msgstr "{0} はアンインストールされませんでした: {1} ({2})"
 
-msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used."
-msgstr "これらの Android アプリは、音楽の再生、ファイルのダウンロード、VPN の維持などのために、ウィンドウを閉じた後も実行を続けます。\nそれぞれトップバーにもインジケーターがあります。\nアプリを停止すると、実行中の処理が終わり、使っていたメモリが解放されます。"
+msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used."
+msgstr "これらの Android アプリは、音楽の再生、ファイルのダウンロード、VPN の維持などのために、ウィンドウを閉じた後も実行を続けます。それぞれトップバーにもインジケーターがあります。アプリを停止すると、実行中の処理が終わり、使っていたメモリが解放されます。"
 
 msgid "Stopping apps"
 msgstr "アプリの停止"
@@ -531,8 +531,8 @@ msgstr "{0} を停止しました。"
 msgid "On your desktop"
 msgstr "デスクトップ上"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
-msgstr "Android アプリが提供するウィジェットをデスクトップに置けます。ウィジェットごとに、ほかのウィンドウの下に専用のウィンドウが作られます。\nウィジェットを長押しすると編集できます。ドラッグで移動し、ハンドルをドラッグしてサイズを変えます。\nウィジェットを右クリックすると、設定、サイズ、「削除」が表示されます。"
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove."
+msgstr "Android アプリが提供するウィジェットをデスクトップに置けます。ウィジェットごとに、ほかのウィンドウの下に専用のウィンドウが作られます。ウィジェットを長押しすると編集できます。ドラッグで移動し、ハンドルをドラッグしてサイズを変えます。ウィジェットを右クリックすると、設定、サイズ、「削除」が表示されます。"
 
 msgid "Widgets your apps offer"
 msgstr "アプリが提供するウィジェット"
@@ -582,8 +582,8 @@ msgstr "フォルダーを開けませんでした"
 msgid "{0} does not exist yet, or you may not open it."
 msgstr "{0} はまだ存在しないか、開く権限がありません。"
 
-msgid "Android sends its log only while this page is open, and nothing is written to disk.\nSave diagnostics gathers what a problem report needs into one zip file."
-msgstr "Android はこのページが開いている間だけログを送信し、ディスクには何も書き込みません。\n「診断情報を保存」で、問題の報告に必要な情報を 1 つの zip ファイルにまとめます。"
+msgid "Android sends its log only while this page is open, and nothing is written to disk. Save diagnostics gathers what a problem report needs into one zip file."
+msgstr "Android はこのページが開いている間だけログを送信し、ディスクには何も書き込みません。「診断情報を保存」で、問題の報告に必要な情報を 1 つの zip ファイルにまとめます。"
 
 msgid "Filter by tag or text"
 msgstr "タグまたはテキストで絞り込み"
@@ -705,8 +705,8 @@ msgstr "メモリ使用量の多いプロセス"
 msgid "Memory limit"
 msgstr "メモリの上限"
 
-msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."
-msgstr "Android が使えるメモリの最大量です。Android は必要な分だけ使い、残りはすぐに返します。\n「自動」では固定の上限はなく、このコンピューターのメモリから Linux が確保する分を除いた量まで使えます。\n次回の Android 起動時に反映されます。"
+msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."
+msgstr "Android が使えるメモリの最大量です。Android は必要な分だけ使い、残りはすぐに返します。「自動」では固定の上限はなく、このコンピューターのメモリから Linux が確保する分を除いた量まで使えます。次回の Android 起動時に反映されます。"
 
 msgid "The memory could not be measured"
 msgstr "メモリを計測できませんでした"
@@ -729,8 +729,8 @@ msgstr "{1} 中 {0} 使用可能"
 msgid "Render GPU"
 msgstr "レンダリング GPU"
 
-msgid "The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
-msgstr "Android アプリを描画する GPU です。\n既定のプライマリモニターの GPU では、フレームが 1 つの GPU にとどまり、ノート PC のディスクリート GPU を休ませられます。"
+msgid "The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
+msgstr "Android アプリを描画する GPU です。既定のプライマリモニターの GPU では、フレームが 1 つの GPU にとどまり、ノート PC のディスクリート GPU を休ませられます。"
 
 msgid "A new render GPU takes effect when the window manager starts again: at the next sign-in, or when you restart it below."
 msgstr "新しいレンダリング GPU は、ウィンドウマネージャーの再起動時に反映されます。次回のログイン時か、下で再起動したときです。"
@@ -774,8 +774,8 @@ msgstr "セキュリティパッチレベル"
 msgid "Changing the Android version"
 msgstr "Android のバージョンの変更"
 
-msgid "Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps."
-msgstr "このコンピューターのすべてのユーザーが同じ Android バージョンを使うため、変更には管理者が必要です。\n選んだバージョンには、引き続きセキュリティアップデートが届きます。\nサポートが終了すると、DSA はアプリをそのままに次のバージョンへ移行します。"
+msgid "Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps."
+msgstr "このコンピューターのすべてのユーザーが同じ Android バージョンを使うため、変更には管理者が必要です。選んだバージョンには、引き続きセキュリティアップデートが届きます。サポートが終了すると、DSA はアプリをそのままに次のバージョンへ移行します。"
 
 msgid "Version to use"
 msgstr "使用するバージョン"
@@ -807,8 +807,8 @@ msgstr "Android {0} は、現在実行中の Android {1} より古いバージ�
 msgid "Erase data and change"
 msgstr "データを消去して変更"
 
-msgid "New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository."
-msgstr "DSA の新しいバージョンは、ほかのアップデートと一緒に、システムのパッケージマネージャーとソフトウェアセンターから届きます。\nDSA のインストール時に、署名付きのパッケージリポジトリが追加されました。"
+msgid "New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository."
+msgstr "DSA の新しいバージョンは、ほかのアップデートと一緒に、システムのパッケージマネージャーとソフトウェアセンターから届きます。DSA のインストール時に、署名付きのパッケージリポジトリが追加されました。"
 
 msgid "Open software updates"
 msgstr "ソフトウェアのアップデートを開く"
@@ -852,8 +852,8 @@ msgstr "Android は Android {0} で再起動します。\n\nアプリのウィ�
 msgid "Restart Android into updates by itself"
 msgstr "アップデートのため Android を自動で再起動"
 
-msgid "On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."
-msgstr "既定ではオンです。アプリのウィンドウが開いていなければ、Android はダウンロードしたアップデートですぐに再起動します。\nウィンドウが開いている場合は、DSA が先に確認するか、ウィンドウを閉じるまで待ちます。\nオフにすると、次に Android を起動したときにアップデートが使われます。"
+msgid "On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."
+msgstr "既定ではオンです。アプリのウィンドウが開いていなければ、Android はダウンロードしたアップデートですぐに再起動します。ウィンドウが開いている場合は、DSA が先に確認するか、ウィンドウを閉じるまで待ちます。オフにすると、次に Android を起動したときにアップデートが使われます。"
 
 msgid "Version it follows"
 msgstr "追従するバージョン"
@@ -876,8 +876,8 @@ msgstr "報告なし"
 msgid "Get pre-release versions"
 msgstr "プレリリース版を受け取る"
 
-msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."
-msgstr "まだ仕上げ中のバージョンもインストールします。1.0 より前のリリースはすべてプレリリースです。\nその場合、パッケージマネージャーは DSA のプレリリースリポジトリを読み込みます。\nオフにしても DSA が前のバージョンに戻ることはなく、インストール済みより新しい安定版のリリースを待ちます。"
+msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."
+msgstr "まだ仕上げ中のバージョンもインストールします。1.0 より前のリリースはすべてプレリリースです。その場合、パッケージマネージャーは DSA のプレリリースリポジトリを読み込みます。オフにしても DSA が前のバージョンに戻ることはなく、インストール済みより新しい安定版のリリースを待ちます。"
 
 msgid "This installation does not follow a release channel."
 msgstr "このインストールはリリースチャンネルに従っていません。"
@@ -885,8 +885,8 @@ msgstr "このインストールはリリースチャンネルに従っていま
 msgid "Update the Android image automatically"
 msgstr "Android イメージを自動的にアップデート"
 
-msgid "Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."
-msgstr "署名付きのセキュリティアップデートと Android の新しいバージョンをダウンロードします。\n上の Android アップデートの設定に従い、Android の再起動時に適用されます。"
+msgid "Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."
+msgstr "署名付きのセキュリティアップデートと Android の新しいバージョンをダウンロードします。上の Android アップデートの設定に従い、Android の再起動時に適用されます。"
 
 msgid "This installation does not offer image updates."
 msgstr "このインストールではイメージのアップデートは提供されません。"
@@ -924,20 +924,20 @@ msgstr "起動アニメーションを表示"
 msgid "Plays the animation shown while Android starts, until you close it. Android does not start."
 msgstr "Android の起動中に表示されるアニメーションを、閉じるまで再生します。Android は起動しません。"
 
-msgid "Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."
-msgstr "Desktop Subsystem for Android は独立したオープンソースプロジェクトです。\nMicrosoft や Google とは提携しておらず、承認や後援も受けていません。"
+msgid "Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."
+msgstr "Desktop Subsystem for Android は独立したオープンソースプロジェクトです。Microsoft や Google とは提携しておらず、承認や後援も受けていません。"
 
 msgid "Android is a trademark of Google LLC."
 msgstr "Android は Google LLC の商標です。"
 
-msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android."
-msgstr "Android がアプリに報告する名前とビルドのフィンガープリントです。表示中の値のままにするには、欄を空にしておきます。\n変更は次回の Android 起動時から適用されます。"
+msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android."
+msgstr "Android がアプリに報告する名前とビルドのフィンガープリントです。表示中の値のままにするには、欄を空にしておきます。変更は次回の Android 起動時から適用されます。"
 
 msgid "Apps may notice"
 msgstr "アプリに検出される可能性があります"
 
-msgid "Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."
-msgstr "モデルやフィンガープリントを変更すると、アプリの動作が変わることがあります。\n実行前にデバイスを確認するアプリもあり、支払いや整合性のチェックが失敗することがあります。"
+msgid "Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."
+msgstr "モデルやフィンガープリントを変更すると、アプリの動作が変わることがあります。実行前にデバイスを確認するアプリもあり、支払いや整合性のチェックが失敗することがあります。"
 
 msgid "Build fingerprint"
 msgstr "ビルドのフィンガープリント"
@@ -1008,20 +1008,20 @@ msgstr "変更は次回の Android 起動時に適用されます。「全般」
 msgid "Advanced networking"
 msgstr "高度なネットワーク"
 
-msgid "Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."
-msgstr "既定ではオフです。オンにすると、Android はこのコンピューターのネットワークに独立したデバイスとして参加します。\nネットワーク上のほかのデバイスと Android アプリが、互いに直接通信できるようになります。\nこのコンピューター上のプログラムからは、いつでも上のアドレスで Android 内のサーバーに接続できます。"
+msgid "Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."
+msgstr "既定ではオフです。オンにすると、Android はこのコンピューターのネットワークに独立したデバイスとして参加します。ネットワーク上のほかのデバイスと Android アプリが、互いに直接通信できるようになります。このコンピューター上のプログラムからは、いつでも上のアドレスで Android 内のサーバーに接続できます。"
 
 msgid "Trusted certificates"
 msgstr "信頼する証明書"
 
-msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own."
-msgstr "あなたまたは管理者がこのコンピューターに追加したルート証明書です。会社やセキュリティソフトの証明書などがあります。\nシステム自体の証明書は表示されません。Android には独自の証明書があります。"
+msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own."
+msgstr "あなたまたは管理者がこのコンピューターに追加したルート証明書です。会社やセキュリティソフトの証明書などがあります。システム自体の証明書は表示されません。Android には独自の証明書があります。"
 
 msgid "Trust certificates added to this computer"
 msgstr "このコンピューターに追加された証明書を信頼"
 
-msgid "On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."
-msgstr "既定ではオンです。Android アプリは、下の証明書を Android 自体の証明書と同じように信頼します。\nこのコンピューターが信頼するサイトやサーバーが、Android でも開けるようになります。変更はすぐに適用されます。"
+msgid "On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."
+msgstr "既定ではオンです。Android アプリは、下の証明書を Android 自体の証明書と同じように信頼します。このコンピューターが信頼するサイトやサーバーが、Android でも開けるようになります。変更はすぐに適用されます。"
 
 msgid "This computer's trusted root certificates"
 msgstr "このコンピューターの信頼されたルート証明書"
@@ -1068,8 +1068,8 @@ msgstr "Android アプリにファイルを送るには、ファイルマネー�
 msgid "Share folders with Android"
 msgstr "Android とフォルダーを共有"
 
-msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."
-msgstr "既定ではオンです。下で選んだフォルダーが Android の共有ストレージに表示され、Android アプリでファイルを開いたり保存したりできます。\nアプリには Android のストレージ権限が必要で、あなたのアカウントに許されている操作しかできません。"
+msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."
+msgstr "既定ではオンです。下で選んだフォルダーが Android の共有ストレージに表示され、Android アプリでファイルを開いたり保存したりできます。アプリには Android のストレージ権限が必要で、あなたのアカウントに許されている操作しかできません。"
 
 msgid "Shared folders"
 msgstr "共有フォルダー"
@@ -1080,14 +1080,14 @@ msgstr "選択を外したフォルダーは、すぐに Android から外され
 msgid "Android files"
 msgstr "Android のファイル"
 
-msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."
-msgstr "Android の共有ストレージをファイルマネージャーで開きます。写真など、Android アプリが保存したファイルがあります。\nAndroid が実行されていない場合は起動します。アプリ一覧の DSA Files でも同じことができます。"
+msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."
+msgstr "Android の共有ストレージをファイルマネージャーで開きます。写真など、Android アプリが保存したファイルがあります。Android が実行されていない場合は起動します。アプリ一覧の DSA Files でも同じことができます。"
 
 msgid "Open web links in Android apps"
 msgstr "Web リンクを Android アプリで開く"
 
-msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."
-msgstr "既定ではオフです。Android アプリでタップした Web リンクは、このコンピューターの既定のブラウザーで開きます。\nオンにすると、スマートフォンと同じように Android アプリで開きます。\nインストール済みのアプリが自分のものとして確認したリンクは、どちらの場合もそのアプリで開きます。"
+msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."
+msgstr "既定ではオフです。Android アプリでタップした Web リンクは、このコンピューターの既定のブラウザーで開きます。オンにすると、スマートフォンと同じように Android アプリで開きます。インストール済みのアプリが自分のものとして確認したリンクは、どちらの場合もそのアプリで開きます。"
 
 msgid "ARM apps"
 msgstr "ARM アプリ"
@@ -1095,8 +1095,8 @@ msgstr "ARM アプリ"
 msgid "Run apps built only for ARM"
 msgstr "ARM 専用のアプリを実行"
 
-msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."
-msgstr "多くの Android アプリには ARM プロセッサー用のコードしかありません。ここでは ARM 変換ツールを通してのみ動きます。\n別の変換ツール (dsa arm-translation install) か Google のものを入れない限り、Android 独自のオープンソース変換ツールを使います。\nオフにすると変換ツールは一切使われません。変更は次回の Android 起動時から適用されます。\n実行できるのは 64 ビット ARM アプリ (arm64-v8a) だけです。"
+msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."
+msgstr "多くの Android アプリには ARM プロセッサー用のコードしかありません。ここでは ARM 変換ツールを通してのみ動きます。別の変換ツール (dsa arm-translation install) か Google のものを入れない限り、Android 独自のオープンソース変換ツールを使います。オフにすると変換ツールは一切使われません。変更は次回の Android 起動時から適用されます。実行できるのは 64 ビット ARM アプリ (arm64-v8a) だけです。"
 
 msgid "Status"
 msgstr "状態"
@@ -1116,14 +1116,14 @@ msgstr "開発者"
 msgid "Developer mode"
 msgstr "開発者モード"
 
-msgid "Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."
-msgstr "既定ではオフです。オンにすると、このコンピューターの adb は Android 側の確認なしで Android に接続します。\nポートにはこのコンピューターからしか接続できません。使い終わったらオフにしてください。"
+msgid "Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."
+msgstr "既定ではオフです。オンにすると、このコンピューターの adb は Android 側の確認なしで Android に接続します。ポートにはこのコンピューターからしか接続できません。使い終わったらオフにしてください。"
 
 msgid "Connect adb automatically"
 msgstr "adb を自動的に接続"
 
-msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."
-msgstr "既定ではオンです。開発者モードがオンの間、adb connect なしで Android が adb devices と Android Studio に表示されます。\nadb disconnect の後は、adb サーバーが再起動するまでオフのままです。"
+msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."
+msgstr "既定ではオンです。開発者モードがオンの間、adb connect なしで Android が adb devices と Android Studio に表示されます。adb disconnect の後は、adb サーバーが再起動するまでオフのままです。"
 
 msgid "Automatic connection"
 msgstr "自動接続"
@@ -1155,32 +1155,32 @@ msgstr "ポート"
 msgid "Share the clipboard with Android"
 msgstr "Android とクリップボードを共有"
 
-msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."
-msgstr "既定ではオンです。このコンピューターでコピーしたテキストを Android アプリに貼り付けられ、その逆もできます。\n画像はコピーした側にとどまります。"
+msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."
+msgstr "既定ではオンです。このコンピューターでコピーしたテキストを Android アプリに貼り付けられ、その逆もできます。画像はコピーした側にとどまります。"
 
 msgid "Freeze Android when idle"
 msgstr "アイドル時に Android をフリーズ"
 
-msgid "Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."
-msgstr "既定ではオフです。アイドル状態の Android は Doze に入り、通知を受け取り続けます。\nフリーズすると CPU を使いませんが、アプリを開くまで何も受け取りません。"
+msgid "Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."
+msgstr "既定ではオフです。アイドル状態の Android は Doze に入り、通知を受け取り続けます。フリーズすると CPU を使いませんが、アプリを開くまで何も受け取りません。"
 
 msgid "Diagnostics"
 msgstr "診断"
 
-msgid "The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission."
-msgstr "トレースを有効にすると下の DSA ログが大きくなるため、問題を報告するときだけオンにしてください。\nこのコンピューターのすべてのユーザーに適用されるため、変更するには管理者の権限が求められます。"
+msgid "The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission."
+msgstr "トレースを有効にすると下の DSA ログが大きくなるため、問題を報告するときだけオンにしてください。このコンピューターのすべてのユーザーに適用されるため、変更するには管理者の権限が求められます。"
 
 msgid "Input trace"
 msgstr "入力のトレース"
 
-msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."
-msgstr "すべての DSA プロセスが、タッチ、クリック、キー入力が届いた時刻を記録し、画面に反映されるまでの遅延を測ります。\n既定ではオフです。"
+msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."
+msgstr "すべての DSA プロセスが、タッチ、クリック、キー入力が届いた時刻を記録し、画面に反映されるまでの遅延を測ります。既定ではオフです。"
 
 msgid "Resize trace"
 msgstr "サイズ変更のトレース"
 
-msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."
-msgstr "すべての DSA プロセスが、ウィンドウのサイズ変更の各段階を記録し、遅い箇所やちらつく箇所を見つけます。\n既定ではオフです。"
+msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."
+msgstr "すべての DSA プロセスが、ウィンドウのサイズ変更の各段階を記録し、遅い箇所やちらつく箇所を見つけます。既定ではオフです。"
 
 msgid "Logs"
 msgstr "ログ"
@@ -1212,8 +1212,8 @@ msgstr "リセット"
 msgid "Reset Android's data"
 msgstr "Android のデータをリセット"
 
-msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."
-msgstr "インストールしたすべてのアプリ、アカウント、すべてのアプリのデータを消去します。Android は最初にインストールしたときの状態で起動します。\nAndroid イメージとこれらの設定は残ります。"
+msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."
+msgstr "インストールしたすべてのアプリ、アカウント、すべてのアプリのデータを消去します。Android は最初にインストールしたときの状態で起動します。Android イメージとこれらの設定は残ります。"
 
 msgid "Reset Android's data?"
 msgstr "Android のデータをリセットしますか？"
@@ -1254,8 +1254,8 @@ msgstr "コピー"
 msgid "Google Play"
 msgstr "Google Play"
 
-msgid "Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before."
-msgstr "Google Play 開発者サービスと Play ストアは DSA に含まれていません。\nリクエストすると、DSA は Google アプリの公開パッケージである LiteGapps Core をダウンロードし、Android にインストールします。\nなくても、DSA のほかの機能はこれまでどおり動きます。"
+msgid "Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before."
+msgstr "Google Play 開発者サービスと Play ストアは DSA に含まれていません。リクエストすると、DSA は Google アプリの公開パッケージである LiteGapps Core をダウンロードし、Android にインストールします。なくても、DSA のほかの機能はこれまでどおり動きます。"
 
 msgid "LiteGapps {0} {1} for Android {2} ({3})"
 msgstr "Android {2} 向け LiteGapps {0} {1} ({3})"
@@ -1269,8 +1269,8 @@ msgstr "削除しました。Google アプリは Android の再起動まで残�
 msgid "Installed: {0}."
 msgstr "インストール済み: {0}。"
 
-msgid "{0} needs its image made again, so Android starts without Google's apps.\nDSA could not download the packages again to make it, and tries again later.\nInstall Google Play again to do it now."
-msgstr "{0} のイメージを作り直す必要があるため、Android は Google アプリなしで起動します。\nDSA はイメージを作るパッケージを再ダウンロードできませんでした。後でもう一度試します。\n今すぐ行うには Google Play を再インストールしてください。"
+msgid "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now."
+msgstr "{0} のイメージを作り直す必要があるため、Android は Google アプリなしで起動します。DSA はイメージを作るパッケージを再ダウンロードできませんでした。後でもう一度試します。今すぐ行うには Google Play を再インストールしてください。"
 
 msgid "Not installed."
 msgstr "インストールされていません。"
@@ -1281,8 +1281,8 @@ msgstr "LiteGapps プロジェクトからダウンロード: {0}"
 msgid "Google Play services {0} from the LiteGapps package for Android {1}: {2}"
 msgstr "Android {1} 用 LiteGapps パッケージの Google Play 開発者サービス {0}: {2}"
 
-msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails.\nThe next time Android starts,\nDSA downloads the packages for this Android and the next Android version again and takes the services from the latter.\nInstall Google Play again to do it now.\nUntil then the image stays in use, and if DSA cannot download, it tries again later.\nDSA keeps no downloaded package: it deletes them once the image is made."
-msgstr "このパッケージの Google Play 開発者サービスはこの Android では動作しないため、Google へのログインに失敗します。\n次に Android が起動するとき、\nDSA はこの Android 用と次の Android バージョン用のパッケージを再ダウンロードし、後者からサービスを取り込みます。\n今すぐ行うには Google Play を再インストールしてください。\nそれまでは今のイメージを使い続け、ダウンロードできない場合は DSA が後でもう一度試します。\nDSA はダウンロードしたパッケージを保持しません。イメージを作るとすぐに削除します。"
+msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made."
+msgstr "このパッケージの Google Play 開発者サービスはこの Android では動作しないため、Google へのログインに失敗します。次に Android が起動するとき、 DSA はこの Android 用と次の Android バージョン用のパッケージを再ダウンロードし、後者からサービスを取り込みます。今すぐ行うには Google Play を再インストールしてください。それまでは今のイメージを使い続け、ダウンロードできない場合は DSA が後でもう一度試します。DSA はダウンロードしたパッケージを保持しません。イメージを作るとすぐに削除します。"
 
 msgid "Downloading and installing Google Play. This can take several minutes."
 msgstr "Google Play をダウンロードしてインストールしています。数分かかることがあります。"
@@ -1290,8 +1290,8 @@ msgstr "Google Play をダウンロードしてインストールしています
 msgid "Enter this number on Google's registration page."
 msgstr "この番号を Google の登録ページに入力してください。"
 
-msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."
-msgstr "Android ID はまだ利用できません。Google Play 開発者サービスは、この端末が初めて Google にチェックインするときに ID を作成します。\nそのためには、Google Play がインストールされ、Android がそれとともに起動し、ネットワークに接続している必要があります。\n数分たっても空のままの場合は Android を再起動してください。\nID は 10 進数で、Google の登録ページが受け付ける形式です。"
+msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."
+msgstr "Android ID はまだ利用できません。Google Play 開発者サービスは、この端末が初めて Google にチェックインするときに ID を作成します。そのためには、Google Play がインストールされ、Android がそれとともに起動し、ネットワークに接続している必要があります。数分たっても空のままの場合は Android を再起動してください。ID は 10 進数で、Google の登録ページが受け付ける形式です。"
 
 msgid "Android started before this change. Stop and start Android for Google Play to follow it."
 msgstr "Android はこの変更の前に起動しました。Google Play に反映するには、Android を停止してから起動してください。"
@@ -1299,8 +1299,8 @@ msgstr "Android はこの変更の前に起動しました。Google Play に反�
 msgid "Install Google Play"
 msgstr "Google Play をインストール"
 
-msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."
-msgstr "Android バージョンに合う LiteGapps Core (約 120 ～ 260 MB) を LiteGapps プロジェクトから入手し、検証してインストールします。\nAndroid が実行されていない場合は起動します。Google Play は次回の Android 起動時から使えます。"
+msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."
+msgstr "Android バージョンに合う LiteGapps Core (約 120 ～ 260 MB) を LiteGapps プロジェクトから入手し、検証してインストールします。Android が実行されていない場合は起動します。Google Play は次回の Android 起動時から使えます。"
 
 msgid "Install"
 msgstr "インストール"
@@ -1317,8 +1317,8 @@ msgstr "Google の利用規約"
 msgid "Google's ARM translator"
 msgstr "Google の ARM 変換ツール"
 
-msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."
-msgstr "Google がこの Android バージョン向けに提供する Android エミュレーターのイメージから、ARM 変換ツールをインストールします。\nGoogle の Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、変換ツールだけを残します。\n同意するまで何もダウンロードされません。DSA は Google の変換ツールを同梱も再配布もしません。\nDigitalis など別の変換ツールから作ったパッケージでも、同じことができます。"
+msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."
+msgstr "Google がこの Android バージョン向けに提供する Android エミュレーターのイメージから、ARM 変換ツールをインストールします。Google の Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、変換ツールだけを残します。同意するまで何もダウンロードされません。DSA は Google の変換ツールを同梱も再配布もしません。Digitalis など別の変換ツールから作ったパッケージでも、同じことができます。"
 
 msgid "Get"
 msgstr "入手"
@@ -1341,14 +1341,14 @@ msgstr "DSA は、この Android バージョン向けの Google の Android エ
 msgid "Downloading about 2 GB from Google and taking out the translator. It takes minutes."
 msgstr "Google から約 2 GB をダウンロードし、変換ツールを取り出しています。数分かかります。"
 
-msgid "Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."
-msgstr "Google アプリは Google に帰属し、Google の利用規約に従います。\nDSA はこれらを配布しません。リクエストに応じて、公開されている LiteGapps パッケージをダウンロードします。"
+msgid "Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."
+msgstr "Google アプリは Google に帰属し、Google の利用規約に従います。DSA はこれらを配布しません。リクエストに応じて、公開されている LiteGapps パッケージをダウンロードします。"
 
 msgid "Register this device with Google"
 msgstr "このデバイスを Google に登録"
 
-msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."
-msgstr "Google がこの Android を認定していないため、登録するまで Google がログインを拒否することがあります。\nGoogle の登録ページを開き、Google アカウントでログインして、下の Android ID を入力してください。"
+msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."
+msgstr "Google がこの Android を認定していないため、登録するまで Google がログインを拒否することがあります。Google の登録ページを開き、Google アカウントでログインして、下の Android ID を入力してください。"
 
 msgid "Android ID"
 msgstr "Android ID"
@@ -1428,8 +1428,8 @@ msgstr "このコンピューターが示さないため、Android 独自の値�
 msgid "From this computer"
 msgstr "このコンピューターから"
 
-msgid "These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it."
-msgstr "これらはこのコンピューターに従い、Android が起動するたびに読み直されます。\nデバイス名とチップは Android の設定に表示されます。\nモデル名は Android の設定に表示する場所がないため、ここにだけ表示されます。"
+msgid "These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it."
+msgstr "これらはこのコンピューターに従い、Android が起動するたびに読み直されます。デバイス名とチップは Android の設定に表示されます。モデル名は Android の設定に表示する場所がないため、ここにだけ表示されます。"
 
 msgid "Model name"
 msgstr "モデル名"
@@ -1461,11 +1461,11 @@ msgstr "利用不可"
 msgid "Not changed"
 msgstr "変更なし"
 
-msgid "Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."
-msgstr "「許可しない」では、アプリから su が見えなくなります。\n「毎回確認」では、要求ごとに管理者に確認し、その後 15 分間は確認しません。\n「記憶する」では確認せずに承認します。これを選ぶには管理者の承認が必要です。"
+msgid "Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."
+msgstr "「許可しない」では、アプリから su が見えなくなります。「毎回確認」では、要求ごとに管理者に確認し、その後 15 分間は確認しません。「記憶する」では確認せずに承認します。これを選ぶには管理者の承認が必要です。"
 
-msgid "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su."
-msgstr "{0} とユーザー ID を共有しているため、Android はこれらを区別できません。\nroot 権限は 1 つの設定なので、ここで変更するとすべてに適用されます。\nいずれかが「許可しない」になっていると、どれも su を使えません。"
+msgid "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su."
+msgstr "{0} とユーザー ID を共有しているため、Android はこれらを区別できません。root 権限は 1 つの設定なので、ここで変更するとすべてに適用されます。いずれかが「許可しない」になっていると、どれも su を使えません。"
 
 msgid "Root access is off for this computer. An administrator turns it on under Advanced."
 msgstr "このコンピューターでは root 権限がオフです。管理者が「詳細設定」でオンにします。"
@@ -1491,17 +1491,17 @@ msgstr "各要求は、アプリ、時刻、承認されたかどうか、コマ
 msgid "Each request is kept in the service log with the app, the time, whether it was approved and the command."
 msgstr "各要求は、アプリ、時刻、承認されたかどうか、コマンドとともにサービスログに記録されます。"
 
-msgid "Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."
-msgstr "このコンピューターでは root 権限がオフのため、どのアプリも su を使えません。\n管理者が「詳細設定」でオンにすると、ここでアプリごとのレベルを選べます。"
+msgid "Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."
+msgstr "このコンピューターでは root 権限がオフのため、どのアプリも su を使えません。管理者が「詳細設定」でオンにすると、ここでアプリごとのレベルを選べます。"
 
-msgid "This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps."
-msgstr "このコンピューターのすべてのユーザーに適用されるため、変更するには管理者の権限が求められます。\nアプリごとのレベルは「アプリ」で選びます。"
+msgid "This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps."
+msgstr "このコンピューターのすべてのユーザーに適用されるため、変更するには管理者の権限が求められます。アプリごとのレベルは「アプリ」で選びます。"
 
 msgid "Let Android apps ask for root"
 msgstr "Android アプリに root 権限の要求を許可"
 
-msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."
-msgstr "既定ではオフです。「アプリ」で許可したアプリは、sudo と同じように、管理者が承認すると root としてコマンドを実行できます。\nAndroid イメージ、ビルドプロパティ、SELinux はそのままです。"
+msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."
+msgstr "既定ではオフです。「アプリ」で許可したアプリは、sudo と同じように、管理者が承認すると root としてコマンドを実行できます。Android イメージ、ビルドプロパティ、SELinux はそのままです。"
 
 msgid "Root access changes from the next start of Android. Stop Android on the General page, then open an app."
 msgstr "root 権限の変更は次回の Android 起動時から適用されます。「全般」ページで Android を停止してから、アプリを開いてください。"
@@ -1563,14 +1563,14 @@ msgstr "システム (強制)"
 msgid "System (forced), not available yet"
 msgstr "システム (強制)、まだ利用できません"
 
-msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System."
-msgstr "「システム (強制)」は、拡大率の変更に対応すると宣言していないアプリにも、再起動なしで新しい拡大率を渡します。\nこのビルドには必要な Android の変更がないため、まだ利用できません。それまでは「システム」と同じように動作します。"
+msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System."
+msgstr "「システム (強制)」は、拡大率の変更に対応すると宣言していないアプリにも、再起動なしで新しい拡大率を渡します。このビルドには必要な Android の変更がないため、まだ利用できません。それまでは「システム」と同じように動作します。"
 
 msgid "System (recommended for this app)"
 msgstr "システム (このアプリに推奨)"
 
-msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app."
-msgstr "アプリ: ウィンドウが新しいモニターに着くとすぐ、アプリがそのモニターの拡大率で描き直すので、文字はくっきりしたままです。\nこれに対応すると示していないアプリは、状態を保ったまま作り直されるため、一瞬描き直されることがあります。\nシステム: DSA がウィンドウを同じ物理サイズに拡大縮小します。文字が少しぼやけることがあります。\n「自動」では、YouTube のように実行中に拡大率が変わると崩れるアプリには「システム」を、\nそれ以外のアプリには、自分で対応すると示していれば「アプリ」を、示していなければ「システム」を使います。\n「自動」と「システム」はアプリを再起動しません。"
+msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app."
+msgstr "アプリ: ウィンドウが新しいモニターに着くとすぐ、アプリがそのモニターの拡大率で描き直すので、文字はくっきりしたままです。\nこれに対応すると示していないアプリは、状態を保ったまま作り直されるため、一瞬描き直されることがあります。システム: DSA がウィンドウを同じ物理サイズに拡大縮小します。文字が少しぼやけることがあります。「自動」では、YouTube のように実行中に拡大率が変わると崩れるアプリには「システム」を、それ以外のアプリには、自分で対応すると示していれば「アプリ」を、示していなければ「システム」を使います。「自動」と「システム」はアプリを再起動しません。"
 
 msgid "Getting the update ready"
 msgstr "アップデートを準備しています"
@@ -1608,8 +1608,8 @@ msgstr "DSA のアップデート"
 msgid "Backup"
 msgstr "バックアップ"
 
-msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring."
-msgstr "DSA は、Android アプリのデータを暗号化して、ホームフォルダー内のフォルダーにバックアップします。\nAndroid のデータをリセットした後や別のコンピューターで、アプリとそのデータを復元できます。\nバックアップを開くキーはキーリングに保管されます。"
+msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring."
+msgstr "DSA は、Android アプリのデータを暗号化して、ホームフォルダー内のフォルダーにバックアップします。Android のデータをリセットした後や別のコンピューターで、アプリとそのデータを復元できます。バックアップを開くキーはキーリングに保管されます。"
 
 msgid "Folder"
 msgstr "フォルダー"
@@ -1728,8 +1728,8 @@ msgstr "回復キーを入力してください。"
 msgid "The key was not used: {0}"
 msgstr "キーは使用されませんでした: {0}"
 
-msgid "Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on."
-msgstr "Android アプリのユーザーデータの暗号化された 2 つ目のコピーを、このコンピューターに保管します。\nデータのリセット後や別のコンピューターで復元できます。オンにするまではオフです。"
+msgid "Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on."
+msgstr "Android アプリのユーザーデータの暗号化された 2 つ目のコピーを、このコンピューターに保管します。データのリセット後や別のコンピューターで復元できます。オンにするまではオフです。"
 
 msgid "Earlier backups of {0} apps ({1}) are still kept in your DSA Backup folder."
 msgstr "{0} 個のアプリの以前のバックアップ ({1}) が、DSA Backup フォルダーにまだ残っています。"
@@ -1749,11 +1749,11 @@ msgstr "バックアップがオフになりました。これまでのバック
 msgid "Android's keys get their protection the first time Android starts."
 msgstr "Android のキーは、Android の初回起動時に保護されます。"
 
-msgid "Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
-msgstr "このコンピューターの TPM で封印されています。\nAndroid のディスクをコピーしても、ほかの場所ではアプリのキーや Android の暗号化ストレージを開けません。"
+msgid "Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
+msgstr "このコンピューターの TPM で封印されています。Android のディスクをコピーしても、ほかの場所ではアプリのキーや Android の暗号化ストレージを開けません。"
 
-msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."
-msgstr "このコンピューターに使用できる TPM 2.0 がないため、キーリングだけで保管しています。\n使用できるようになると、DSA はキーを TPM で封印します。"
+msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."
+msgstr "このコンピューターに使用できる TPM 2.0 がないため、キーリングだけで保管しています。使用できるようになると、DSA はキーを TPM で封印します。"
 
 msgid "Protected by {0}."
 msgstr "{0} で保護されています。"
@@ -1794,8 +1794,8 @@ msgstr "バックアップを削除"
 msgid "Protected content"
 msgstr "保護されたコンテンツ"
 
-msgid "Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
-msgstr "Widevine により、ストリーミングアプリで保護された動画を再生できます。\nDSA は Widevine を同梱も再配布もしません。要求すると、コンピューターが Google のエミュレーターイメージからそのまま取り出します。"
+msgid "Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
+msgstr "Widevine により、ストリーミングアプリで保護された動画を再生できます。DSA は Widevine を同梱も再配布もしません。要求すると、コンピューターが Google のエミュレーターイメージからそのまま取り出します。"
 
 msgid "Android started before this change. Stop and start Android for Widevine to follow it."
 msgstr "Android はこの変更の前に起動しました。Widevine に反映するには、Android を停止してから起動してください。"
@@ -1803,14 +1803,14 @@ msgstr "Android はこの変更の前に起動しました。Widevine に反映�
 msgid "Standard definition only"
 msgstr "標準画質のみ"
 
-msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app."
-msgstr "ここでの Widevine はセキュリティレベル L3 のため、ストリーミングサービスから届くのは最大でも標準画質 (SD) です。\n高画質で見るには、このコンピューター自体のブラウザーやアプリを使ってください。"
+msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app."
+msgstr "ここでの Widevine はセキュリティレベル L3 のため、ストリーミングサービスから届くのは最大でも標準画質 (SD) です。高画質で見るには、このコンピューター自体のブラウザーやアプリを使ってください。"
 
 msgid "Get Widevine"
 msgstr "Widevine を入手"
 
-msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."
-msgstr "Google の Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、Widevine だけを残します。\n同意するまで何もダウンロードされません。Widevine は次回の Android 起動時から使えます。"
+msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."
+msgstr "Google の Android SDK ライセンスに基づいて Google から約 2 GB をダウンロードし、Widevine だけを残します。同意するまで何もダウンロードされません。Widevine は次回の Android 起動時から使えます。"
 
 msgid "Remove Widevine"
 msgstr "Widevine を削除"
@@ -1884,8 +1884,8 @@ msgstr "Android を停止してから、もう一度起動します。\n\nアプ
 msgid "Alternative stores"
 msgstr "代替ストア"
 
-msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app.\nDSA does not ship these stores, and each name is a trademark of its owner.\nInstalled stores appear in the app list like any other app, and you uninstall them there."
-msgstr "DSA はストアを公式サイトからダウンロードし、署名者を確認してから、ほかのアプリと同じようにインストールします。\nDSA にはこれらのストアは含まれておらず、各名称はその所有者の商標です。\nインストールしたストアは他のアプリと同じようにアプリの一覧に表示され、削除もアプリの一覧から行います。"
+msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there."
+msgstr "DSA はストアを公式サイトからダウンロードし、署名者を確認してから、ほかのアプリと同じようにインストールします。DSA にはこれらのストアは含まれておらず、各名称はその所有者の商標です。インストールしたストアは他のアプリと同じようにアプリの一覧に表示され、削除もアプリの一覧から行います。"
 
 msgid "Not available while Google Play is installed: microG takes the same package names. Remove Google Play first."
 msgstr "Google Play がインストールされている間は使用できません。microG は同じパッケージ名を使います。先に Google Play を削除してください。"
@@ -1902,8 +1902,8 @@ msgstr "ダウンロードしてインストールしています…"
 msgid "Not installed: {0}"
 msgstr "インストールできませんでした: {0}"
 
-msgid "Memory that several processes use together, such as window images and graphics buffers.\nIt is freed when the apps using it close."
-msgstr "複数のプロセスが共有するメモリです。ウィンドウの画像やグラフィックスのバッファが含まれます。\n使っているアプリを閉じると解放されます。"
+msgid "Memory that several processes use together, such as window images and graphics buffers. It is freed when the apps using it close."
+msgstr "複数のプロセスが共有するメモリです。ウィンドウの画像やグラフィックスのバッファが含まれます。使っているアプリを閉じると解放されます。"
 
 msgid "Memory nothing uses right now. Android hands it back to the PC, so it does not take up the PC's RAM."
 msgstr "今は何も使っていないメモリです。Android が PC に返すので、PC の RAM を占めません。"
@@ -1929,8 +1929,8 @@ msgstr "ゲームの快適さ"
 msgid "Keep game focus"
 msgstr "ゲームのフォーカスを維持"
 
-msgid "The list shows your games and the apps you add with Add app.\nApps turned on below keep running when you click another window, so a game that pauses without focus plays on.\nKeys and typing still go only to the window you are using."
-msgstr "リストにはゲームと「アプリを追加」で入れたアプリが表示されます。\n下でオンにしたアプリは、別のウィンドウをクリックしても動き続けます。フォーカスを失うと止まるゲームも止まりません。\nキー入力と文字入力は、今までどおり使っているウィンドウにだけ送られます。"
+msgid "The list shows your games and the apps you add with Add app. Apps turned on below keep running when you click another window, so a game that pauses without focus plays on. Keys and typing still go only to the window you are using."
+msgstr "リストにはゲームと「アプリを追加」で入れたアプリが表示されます。下でオンにしたアプリは、別のウィンドウをクリックしても動き続けます。フォーカスを失うと止まるゲームも止まりません。キー入力と文字入力は、今までどおり使っているウィンドウにだけ送られます。"
 
 msgid "Add app"
 msgstr "アプリを追加"
@@ -2013,8 +2013,8 @@ msgstr "キーボードのタッチ割り当て"
 msgid "Key maps"
 msgstr "キー割り当て"
 
-msgid "Play games that only take touch with the keyboard and mouse.\nOpen a game and press Ctrl+Shift+E, or choose Key mapping in its window menu.\nWhile you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints.\nCtrl+Shift+M turns the mouse view on or off."
-msgstr "タッチだけのゲームをキーボードとマウスで遊べます。\nゲームを開いて Ctrl+Shift+E を押すか、ウィンドウ メニューのキー割り当てを選びます。\nプレイ中は Ctrl+Shift+K でオン/オフ、Ctrl+Shift+H でキー表示の表示/非表示を切り替えます。\nマウス視点は Ctrl+Shift+M でオン・オフします。"
+msgid "Play games that only take touch with the keyboard and mouse. Open a game and press Ctrl+Shift+E, or choose Key mapping in its window menu. While you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints. Ctrl+Shift+M turns the mouse view on or off."
+msgstr "タッチだけのゲームをキーボードとマウスで遊べます。ゲームを開いて Ctrl+Shift+E を押すか、ウィンドウ メニューのキー割り当てを選びます。プレイ中は Ctrl+Shift+K でオン/オフ、Ctrl+Shift+H でキー表示の表示/非表示を切り替えます。マウス視点は Ctrl+Shift+M でオン・オフします。"
 
 msgid "Import"
 msgstr "インポート"
@@ -2052,8 +2052,8 @@ msgstr "DSA キー割り当て (*.json)"
 msgid "Who approves root requests"
 msgstr "root 要求を承認する人"
 
-msgid "Your own setting.\nAn administrator approves each request, and your own password follows when another account approved.\nWith Only you, your own password alone checks that it is you.\nSwitching to Only you needs an administrator's approval once; switching back needs none."
-msgstr "このアカウントだけの設定です。\n要求のたびに管理者が承認し、別のアカウントが承認した場合は続けて自分のパスワードで確認します。\n本人のみでは、自分のパスワードで本人であることだけを確認します。\n本人のみに切り替えるには管理者の承認が 1 回必要で、元に戻すときは不要です。"
+msgid "Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."
+msgstr "このアカウントだけの設定です。要求のたびに管理者が承認し、別のアカウントが承認した場合は続けて自分のパスワードで確認します。本人のみでは、自分のパスワードで本人であることだけを確認します。本人のみに切り替えるには管理者の承認が 1 回必要で、元に戻すときは不要です。"
 
 msgid "An administrator (default)"
 msgstr "管理者 (既定)"
@@ -2064,8 +2064,8 @@ msgstr "本人のみ"
 msgid "polkit does not record the approving administrator"
 msgstr "polkit は承認した管理者を記録しません"
 
-msgid "This PC's polkit does not record which administrator approved a root request.\nTo record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
-msgstr "この PC の polkit は、root の要求を承認した管理者を記録しません。\n記録するには、polkit のログ レベルを INFO に下げてください。polkit が再起動するまで有効です: {0}"
+msgid "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
+msgstr "この PC の polkit は、root の要求を承認した管理者を記録しません。記録するには、polkit のログ レベルを INFO に下げてください。polkit が再起動するまで有効です: {0}"
 
 msgid "Managed by your organization"
 msgstr "組織によって管理されています"
@@ -2094,8 +2094,8 @@ msgstr "この証明書で署名されたすべてのアプリ"
 msgid "Management"
 msgstr "管理"
 
-msgid "Which apps Android may install. This applies to every user of this computer.\nLoosening it asks for an administrator's permission; tightening it does not."
-msgstr "Android にインストールできるアプリを決めます。このコンピューターのすべてのユーザーに適用されます。\n制限を緩めるときは管理者の許可を求めます。強めるときは求めません。"
+msgid "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not."
+msgstr "Android にインストールできるアプリを決めます。このコンピューターのすべてのユーザーに適用されます。制限を緩めるときは管理者の許可を求めます。強めるときは求めません。"
 
 msgid "The install policy was not changed"
 msgstr "インストール ポリシーは変更されませんでした"
@@ -2103,8 +2103,8 @@ msgstr "インストール ポリシーは変更されませんでした"
 msgid "Install allowlist"
 msgstr "インストール許可リスト"
 
-msgid "Apps signed by a certificate on the list may install in every mode.\nEnter the certificate's SHA-256, then a package name after a space to allow only that app."
-msgstr "一覧の証明書で署名されたアプリは、どのモードでもインストールできます。\n証明書の SHA-256 を入力してください。そのアプリだけを許可するには、スペースの後にパッケージ名を続けます。"
+msgid "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app."
+msgstr "一覧の証明書で署名されたアプリは、どのモードでもインストールできます。証明書の SHA-256 を入力してください。そのアプリだけを許可するには、スペースの後にパッケージ名を続けます。"
 
 msgid "Add a certificate"
 msgstr "証明書を追加"
@@ -2115,11 +2115,11 @@ msgstr "許可リストは変更されませんでした"
 msgid "The allowlist is empty."
 msgstr "許可リストは空です。"
 
-msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
-msgstr "Android は実行されていません。\nインストールされているアプリを表示・管理するには、「全般」ページで Android を開始してください。"
+msgid "Android is not running. Start Android on the General page to view and manage installed apps."
+msgstr "Android は実行されていません。インストールされているアプリを表示・管理するには、「全般」ページで Android を開始してください。"
 
-msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
-msgstr "Android は実行されていません。\nウィジェットを表示・管理するには、「全般」ページで Android を開始してください。"
+msgid "Android is not running. Start Android on the General page to view and manage widgets."
+msgstr "Android は実行されていません。ウィジェットを表示・管理するには、「全般」ページで Android を開始してください。"
 
 msgid "Sign-in"
 msgstr "サインイン"
@@ -2127,5 +2127,5 @@ msgstr "サインイン"
 msgid "Start Android at sign-in"
 msgstr "サインイン時に Android を開始"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
-msgstr "サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。\nオフにすると、アプリを開くか [開始] を押したときに Android が開始します。\n通知とウィジェットは Android の開始後にのみ動作します。"
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "サインインすると Android をバックグラウンドで開始し、アプリを待たずに開けます。オフにすると、アプリを開くか [開始] を押したときに Android が開始します。通知とウィジェットは Android の開始後にのみ動作します。"

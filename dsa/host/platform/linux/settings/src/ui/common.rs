@@ -152,16 +152,14 @@ fn heading_label(text: &str, level: i32) -> gtk::Label {
 /// group's title as a plain label. The role of a GTK widget is fixed when it is made, so the
 /// title is drawn by a heading label in the same place, with the same style, and libadwaita's
 /// own label is hidden. A libadwaita whose title is a heading already only gets the level.
-fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) {
-    let Some(title) = find_label(group.upcast_ref(), text) else {
-        return;
-    };
+fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) -> Option<gtk::Label> {
+    let title = find_label(group.upcast_ref(), text)?;
     if title.accessible_role() == gtk::AccessibleRole::Heading {
         title.update_property(&[gtk::accessible::Property::Level(2)]);
-        return;
+        return Some(title);
     }
     let Some(parent) = title.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) else {
-        return;
+        return Some(title);
     };
     let heading = heading_label(text, 2);
     heading.set_wrap(title.wraps());
@@ -173,6 +171,7 @@ fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) {
     heading.set_css_classes(&classes);
     parent.insert_child_after(&heading, title.prev_sibling().as_ref());
     title.set_visible(false);
+    Some(heading)
 }
 
 /// The title of a page in its header bar, which a screen reader lists as the page's first
@@ -255,25 +254,147 @@ impl Page {
     }
 }
 
+// Korean words stay whole when a text wraps. Pango, like UAX #14, allows a line break between
+// any two Hangul syllables; Korean puts spaces between words, and a reader expects a line to
+// end only at one, as CSS `word-break: keep-all` does. Every row title, row subtitle, group
+// title and group description goes through the helpers below, which draw Korean text as Pango
+// markup ([`crate::i18n::korean_words_markup`]) with each word in a span that allows no
+// break, and escape it otherwise. The text itself stays plain: a screen reader, a selection
+// and a copy get it as written.
+
+/// `text` as markup: Korean words kept whole, every other text escaped.
+fn words_markup(text: &str) -> String {
+    crate::i18n::korean_words_markup(text)
+        .unwrap_or_else(|| glib::markup_escape_text(text).to_string())
+}
+
+/// Shows `text` in `label`, as markup when it has Korean words to keep whole.
+pub fn set_label_words(label: &gtk::Label, text: &str) {
+    match crate::i18n::korean_words_markup(text) {
+        Some(markup) => {
+            label.set_use_markup(true);
+            label.set_label(&markup);
+        }
+        None => {
+            label.set_use_markup(false);
+            label.set_label(text);
+        }
+    }
+}
+
+/// Sets a row's title and subtitle so that Korean words stay whole when they wrap. Once a row
+/// has Korean text it takes markup ([`PreferencesRowExt::set_use_markup`] covers the title and
+/// the subtitle), its other text is escaped, and every later text is escaped too.
+pub trait RowWords {
+    fn set_title_words(&self, text: &str);
+    fn set_subtitle_words(&self, text: &str);
+    /// The title as written, without the markup a row with Korean text draws it with.
+    fn title_text(&self) -> String;
+    /// The subtitle as written, or an empty text for a row without one.
+    fn subtitle_text(&self) -> String;
+}
+
+/// `text` without its markup when `markup` is on.
+fn plain(text: &str, markup: bool) -> String {
+    if !markup {
+        return text.to_string();
+    }
+    gtk::pango::parse_markup(text, '\0')
+        .map(|(_, plain, _)| plain.to_string())
+        .unwrap_or_else(|_| text.to_string())
+}
+
+/// Turns `row` to markup, escaping the title and subtitle it already has.
+fn row_to_markup(row: &adw::PreferencesRow) {
+    if row.uses_markup() {
+        return;
+    }
+    let title = row.title();
+    let subtitle: Option<String> = row
+        .find_property("subtitle")
+        .and_then(|_| row.property::<Option<String>>("subtitle"));
+    row.set_use_markup(true);
+    row.set_title(&glib::markup_escape_text(&title));
+    if let Some(subtitle) = subtitle {
+        row.set_property("subtitle", glib::markup_escape_text(&subtitle).to_string());
+    }
+}
+
+impl<T: IsA<adw::PreferencesRow>> RowWords for T {
+    fn set_title_words(&self, text: &str) {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        if crate::i18n::korean_words_markup(text).is_some() {
+            row_to_markup(row);
+        }
+        if row.uses_markup() {
+            row.set_title(&words_markup(text));
+        } else {
+            row.set_title(text);
+        }
+    }
+
+    fn set_subtitle_words(&self, text: &str) {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        if row.find_property("subtitle").is_none() {
+            return;
+        }
+        if crate::i18n::korean_words_markup(text).is_some() {
+            row_to_markup(row);
+        }
+        let shown = if row.uses_markup() {
+            words_markup(text)
+        } else {
+            text.to_string()
+        };
+        row.set_property("subtitle", shown);
+    }
+
+    fn title_text(&self) -> String {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        plain(&row.title(), row.uses_markup())
+    }
+
+    fn subtitle_text(&self) -> String {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        let subtitle: Option<String> = row
+            .find_property("subtitle")
+            .and_then(|_| row.property::<Option<String>>("subtitle"));
+        plain(&subtitle.unwrap_or_default(), row.uses_markup())
+    }
+}
+
+/// Sets `group`'s description so that Korean words stay whole when it wraps. libadwaita's
+/// description label is found by its text and shown through [`set_label_words`].
+pub fn set_group_description(group: &adw::PreferencesGroup, description: Option<&str>) {
+    group.set_description(description);
+    if let Some(text) = description {
+        if crate::i18n::korean_words_markup(text).is_some() {
+            if let Some(label) = find_label(group.upcast_ref(), text) {
+                set_label_words(&label, text);
+            }
+        }
+    }
+}
+
 pub fn group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     if !title.is_empty() {
         group.set_title(title);
-        mark_group_heading(&group, title);
+        if let Some(heading) = mark_group_heading(&group, title) {
+            set_label_words(&heading, title);
+        }
     }
     if let Some(description) = description {
-        group.set_description(Some(description));
+        set_group_description(&group, Some(description));
     }
     group
 }
 
 pub fn action_row(title: &str, subtitle: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
+    row.set_title_words(title);
     if !subtitle.is_empty() {
-        row.set_subtitle(subtitle);
+        row.set_subtitle_words(subtitle);
     }
     row
 }
@@ -289,20 +410,17 @@ pub fn property_row(title: &str) -> adw::ActionRow {
 
 /// A row with a box to type a value in.
 pub fn entry_row(title: &str) -> adw::EntryRow {
-    adw::EntryRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build()
+    let row = adw::EntryRow::builder().use_markup(false).build();
+    row.set_title_words(title);
+    row
 }
 
 /// A row that opens to show more rows under it.
 pub fn expander_row(title: &str, subtitle: &str) -> adw::ExpanderRow {
-    let row = adw::ExpanderRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build();
+    let row = adw::ExpanderRow::builder().use_markup(false).build();
+    row.set_title_words(title);
     if !subtitle.is_empty() {
-        row.set_subtitle(subtitle);
+        row.set_subtitle_words(subtitle);
     }
     row
 }
@@ -421,12 +539,10 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(title: &str, subtitle: &str, changed: impl Fn(bool) + 'static) -> Switch {
-        let row = adw::SwitchRow::builder()
-            .title(title)
-            .use_markup(false)
-            .build();
+        let row = adw::SwitchRow::builder().use_markup(false).build();
+        row.set_title_words(title);
         if !subtitle.is_empty() {
-            row.set_subtitle(subtitle);
+            row.set_subtitle_words(subtitle);
         }
         let quiet = Rc::new(Cell::new(false));
         let q = quiet.clone();
@@ -455,12 +571,10 @@ pub struct Combo {
 
 impl Combo {
     pub fn new(title: &str, subtitle: &str, changed: impl Fn(u32) + 'static) -> Combo {
-        let row = adw::ComboRow::builder()
-            .title(title)
-            .use_markup(false)
-            .build();
+        let row = adw::ComboRow::builder().use_markup(false).build();
+        row.set_title_words(title);
         if !subtitle.is_empty() {
-            row.set_subtitle(subtitle);
+            row.set_subtitle_words(subtitle);
         }
         let quiet = Rc::new(Cell::new(false));
         let q = quiet.clone();
@@ -518,7 +632,7 @@ impl Lock {
         let icon = lock_icon();
         icon.set_visible(false);
         row.add_prefix(&icon);
-        let subtitle = row.subtitle().map(|s| s.to_string()).unwrap_or_default();
+        let subtitle = row.subtitle_text();
         Lock {
             row,
             icon,
@@ -535,14 +649,14 @@ impl Lock {
     }
 
     /// Changes what the row says under its title, keeping the lock's words above it.
-    pub fn set_subtitle(&self, subtitle: &str) {
+    pub fn set_subtitle_words(&self, subtitle: &str) {
         *self.subtitle.borrow_mut() = subtitle.to_string();
         self.show();
     }
 
     fn show(&self) {
         let text = view::managed_subtitle(&self.subtitle.borrow(), self.managed.get());
-        self.row.set_subtitle(&text);
+        self.row.set_subtitle_words(&text);
     }
 }
 

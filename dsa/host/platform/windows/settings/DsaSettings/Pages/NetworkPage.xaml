@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.NetworkPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -22,7 +23,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text NetworkStatusCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding NetworkModeText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding NetworkModeText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
                     <ui:Button Content="{l:Text NetworkRefreshButton.Content}" Icon="{ui:SymbolIcon ArrowClockwise24}"
@@ -104,8 +105,8 @@
                                 <ui:CardControl.Header>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Subject}" Style="{StaticResource CardTitle}" />
-                                        <TextBlock Text="{Binding IssuedByText}" Style="{StaticResource CardDescription}" />
-                                        <TextBlock Text="{Binding SourceText}" Style="{StaticResource CardDescription}" />
+                                        <TextBlock l:Words.Text="{Binding IssuedByText}" Style="{StaticResource CardDescription}" />
+                                        <TextBlock l:Words.Text="{Binding SourceText}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
                                 </ui:CardControl.Header>
                             </ui:CardControl>
@@ -135,7 +136,7 @@
                         <StackPanel>
                             <TextBlock Text="{l:Text AdbAutoConnectCard.Header}" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="{l:Text AdbAutoConnectCard.Description}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding AdbAutoConnectStateText, Mode=OneWay}"
+                            <TextBlock l:Words.Text="{Binding AdbAutoConnectStateText, Mode=OneWay}"
                                        Style="{StaticResource CardDescription}" Margin="0,4,0,0" />
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
                                         Visibility="{Binding DeveloperModeManaged, Converter={StaticResource Visible}}">

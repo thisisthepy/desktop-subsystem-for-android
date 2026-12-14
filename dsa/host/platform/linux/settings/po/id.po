@@ -258,8 +258,8 @@ msgstr "Tidak didukung: {0} {1} nonaktif."
 msgid "Supported by {0} {1} ({2}), the translator that comes with this Android."
 msgstr "Didukung oleh {0} {1} ({2}), penerjemah yang disertakan dengan Android ini."
 
-msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android."
-msgstr "{0} {1} ({2}) disertakan dengan Android ini. Penerjemah ini digunakan kecuali Anda menginstal penerjemah lain.\nKembali ke penerjemah ini menghapus paket penggantinya, mulai saat Android dimulai berikutnya."
+msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android."
+msgstr "{0} {1} ({2}) disertakan dengan Android ini. Penerjemah ini digunakan kecuali Anda menginstal penerjemah lain. Kembali ke penerjemah ini menghapus paket penggantinya, mulai saat Android dimulai berikutnya."
 
 msgid "Use the default translator"
 msgstr "Gunakan penerjemah bawaan"
@@ -459,14 +459,14 @@ msgstr "Apakah jendela aplikasi ini dapat diubah ukurannya dan dimaksimalkan. Ji
 msgid "Start below the title bar"
 msgstr "Mulai di bawah bilah judul"
 
-msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens."
-msgstr "Untuk aplikasi yang bilah atasnya terimpit atau tertutup oleh bilah judul.\nAplikasi dimulai di bawah bilah judul, bukan menggambar di belakangnya.\nBerlaku saat jendela aplikasi dibuka berikutnya."
+msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens."
+msgstr "Untuk aplikasi yang bilah atasnya terimpit atau tertutup oleh bilah judul.\nAplikasi dimulai di bawah bilah judul, bukan menggambar di belakangnya. Berlaku saat jendela aplikasi dibuka berikutnya."
 
 msgid "Draw in the title bar"
 msgstr "Gambar di bilah judul"
 
-msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window.\nApplies the next time the app's window opens."
-msgstr "Untuk aplikasi dengan tab atau bilah alat di bagian atas, seperti browser.\nBilah atas aplikasi naik ke bilah judul, dan menyeret ruang kosongnya memindahkan jendela.\nBerlaku saat jendela aplikasi dibuka berikutnya."
+msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens."
+msgstr "Untuk aplikasi dengan tab atau bilah alat di bagian atas, seperti browser.\nBilah atas aplikasi naik ke bilah judul, dan menyeret ruang kosongnya memindahkan jendela. Berlaku saat jendela aplikasi dibuka berikutnya."
 
 msgid "Window size when it opens"
 msgstr "Ukuran jendela saat dibuka"
@@ -495,8 +495,8 @@ msgstr "Tidak dicopot"
 msgid "{0} was not uninstalled: {1} ({2})"
 msgstr "{0} tidak dicopot: {1} ({2})"
 
-msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used."
-msgstr "Aplikasi Android ini tetap berjalan setelah jendelanya ditutup, untuk memutar musik, mengunduh berkas, menjaga VPN aktif, atau hal lain.\nMasing-masing juga memiliki indikator di bilah atas.\nMenghentikan aplikasi mengakhiri pekerjaannya dan membebaskan memori yang dipakainya."
+msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used."
+msgstr "Aplikasi Android ini tetap berjalan setelah jendelanya ditutup, untuk memutar musik, mengunduh berkas, menjaga VPN aktif, atau hal lain. Masing-masing juga memiliki indikator di bilah atas. Menghentikan aplikasi mengakhiri pekerjaannya dan membebaskan memori yang dipakainya."
 
 msgid "Stopping apps"
 msgstr "Menghentikan aplikasi"
@@ -531,8 +531,8 @@ msgstr "{0} telah dihentikan."
 msgid "On your desktop"
 msgstr "Di desktop Anda"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove."
-msgstr "Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop. Setiap widget mendapat jendelanya sendiri, di bawah jendela lain.\nTekan lama widget untuk mengeditnya: seret untuk memindahkannya, dan seret pegangannya untuk mengubah ukurannya.\nKlik kanan widget untuk pengaturan, ukuran, dan Hapus."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove."
+msgstr "Tempatkan widget yang ditawarkan aplikasi Android Anda di desktop. Setiap widget mendapat jendelanya sendiri, di bawah jendela lain. Tekan lama widget untuk mengeditnya: seret untuk memindahkannya, dan seret pegangannya untuk mengubah ukurannya. Klik kanan widget untuk pengaturan, ukuran, dan Hapus."
 
 msgid "Widgets your apps offer"
 msgstr "Widget yang ditawarkan aplikasi Anda"
@@ -582,8 +582,8 @@ msgstr "Folder tidak dapat dibuka"
 msgid "{0} does not exist yet, or you may not open it."
 msgstr "{0} belum ada, atau Anda tidak diizinkan membukanya."
 
-msgid "Android sends its log only while this page is open, and nothing is written to disk.\nSave diagnostics gathers what a problem report needs into one zip file."
-msgstr "Android mengirim lognya hanya selama halaman ini terbuka, dan tidak ada yang ditulis ke disk.\nSimpan diagnostik mengumpulkan semua yang diperlukan laporan masalah ke dalam satu berkas zip."
+msgid "Android sends its log only while this page is open, and nothing is written to disk. Save diagnostics gathers what a problem report needs into one zip file."
+msgstr "Android mengirim lognya hanya selama halaman ini terbuka, dan tidak ada yang ditulis ke disk. Simpan diagnostik mengumpulkan semua yang diperlukan laporan masalah ke dalam satu berkas zip."
 
 msgid "Filter by tag or text"
 msgstr "Saring menurut tag atau teks"
@@ -705,8 +705,8 @@ msgstr "Proses terbesar"
 msgid "Memory limit"
 msgstr "Batas memori"
 
-msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."
-msgstr "Memori terbanyak yang dapat dipakai Android. Android hanya mengambil yang diperlukan dan langsung mengembalikan sisanya.\nOtomatis tidak menetapkan batas tetap: hingga memori komputer ini dikurangi bagian yang disimpan Linux.\nBerlaku saat Android dimulai berikutnya."
+msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."
+msgstr "Memori terbanyak yang dapat dipakai Android. Android hanya mengambil yang diperlukan dan langsung mengembalikan sisanya. Otomatis tidak menetapkan batas tetap: hingga memori komputer ini dikurangi bagian yang disimpan Linux. Berlaku saat Android dimulai berikutnya."
 
 msgid "The memory could not be measured"
 msgstr "Memori tidak dapat diukur"
@@ -729,8 +729,8 @@ msgstr "{0} tersedia dari {1}"
 msgid "Render GPU"
 msgstr "GPU render"
 
-msgid "The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
-msgstr "GPU yang menggambar aplikasi Android.\nBawaannya, GPU monitor utama, menjaga frame di satu GPU dan membiarkan GPU diskret laptop beristirahat."
+msgid "The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
+msgstr "GPU yang menggambar aplikasi Android. Bawaannya, GPU monitor utama, menjaga frame di satu GPU dan membiarkan GPU diskret laptop beristirahat."
 
 msgid "A new render GPU takes effect when the window manager starts again: at the next sign-in, or when you restart it below."
 msgstr "GPU render baru berlaku saat pengelola jendela dimulai lagi: saat masuk berikutnya, atau saat Anda memulainya ulang di bawah."
@@ -774,8 +774,8 @@ msgstr "Tingkat patch keamanan"
 msgid "Changing the Android version"
 msgstr "Mengubah versi Android"
 
-msgid "Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps."
-msgstr "Setiap pengguna komputer ini menjalankan versi Android yang sama, sehingga mengubahnya memerlukan administrator.\nVersi yang dipilih terus mendapat pembaruan keamanan.\nSaat dukungannya berakhir, DSA pindah ke versi berikutnya dan mempertahankan aplikasi Anda."
+msgid "Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps."
+msgstr "Setiap pengguna komputer ini menjalankan versi Android yang sama, sehingga mengubahnya memerlukan administrator. Versi yang dipilih terus mendapat pembaruan keamanan. Saat dukungannya berakhir, DSA pindah ke versi berikutnya dan mempertahankan aplikasi Anda."
 
 msgid "Version to use"
 msgstr "Versi yang digunakan"
@@ -807,8 +807,8 @@ msgstr "Android {0} lebih lama daripada Android {1} yang berjalan sekarang. Andr
 msgid "Erase data and change"
 msgstr "Hapus data dan ubah"
 
-msgid "New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository."
-msgstr "Versi baru DSA datang melalui pengelola paket dan pusat perangkat lunak sistem, bersama pembaruan lainnya.\nMenginstal DSA telah menambahkan repositori paketnya yang bertanda tangan."
+msgid "New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository."
+msgstr "Versi baru DSA datang melalui pengelola paket dan pusat perangkat lunak sistem, bersama pembaruan lainnya. Menginstal DSA telah menambahkan repositori paketnya yang bertanda tangan."
 
 msgid "Open software updates"
 msgstr "Buka pembaruan perangkat lunak"
@@ -852,8 +852,8 @@ msgstr "Android dimulai ulang ke Android {0}.\n\nJendela aplikasinya akan ditutu
 msgid "Restart Android into updates by itself"
 msgstr "Mulai ulang Android ke pembaruan secara otomatis"
 
-msgid "On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."
-msgstr "Aktif secara bawaan. Jika tidak ada jendela aplikasi yang terbuka, Android langsung dimulai ulang ke pembaruan yang diunduh.\nJika ada jendela yang terbuka, DSA bertanya dulu atau menunggu sampai Anda menutupnya.\nJika nonaktif, pembaruan digunakan saat Anda memulai Android berikutnya."
+msgid "On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."
+msgstr "Aktif secara bawaan. Jika tidak ada jendela aplikasi yang terbuka, Android langsung dimulai ulang ke pembaruan yang diunduh. Jika ada jendela yang terbuka, DSA bertanya dulu atau menunggu sampai Anda menutupnya. Jika nonaktif, pembaruan digunakan saat Anda memulai Android berikutnya."
 
 msgid "Version it follows"
 msgstr "Versi yang diikuti"
@@ -876,8 +876,8 @@ msgstr "Tidak dilaporkan"
 msgid "Get pre-release versions"
 msgstr "Dapatkan versi pra-rilis"
 
-msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."
-msgstr "Instal juga versi yang masih disempurnakan. Setiap rilis sebelum 1.0 adalah pra-rilis.\nPengelola paket lalu membaca repositori pra-rilis DSA.\nMematikan ini tidak pernah memundurkan DSA: DSA menunggu rilis stabil yang lebih baru dari yang terinstal."
+msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."
+msgstr "Instal juga versi yang masih disempurnakan. Setiap rilis sebelum 1.0 adalah pra-rilis. Pengelola paket lalu membaca repositori pra-rilis DSA. Mematikan ini tidak pernah memundurkan DSA: DSA menunggu rilis stabil yang lebih baru dari yang terinstal."
 
 msgid "This installation does not follow a release channel."
 msgstr "Instalasi ini tidak mengikuti kanal rilis."
@@ -885,8 +885,8 @@ msgstr "Instalasi ini tidak mengikuti kanal rilis."
 msgid "Update the Android image automatically"
 msgstr "Perbarui image Android secara otomatis"
 
-msgid "Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."
-msgstr "Unduh pembaruan keamanan dan versi baru Android yang bertanda tangan.\nPembaruan berlaku saat Android dimulai ulang, sesuai pengaturan pembaruan Android di atas."
+msgid "Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."
+msgstr "Unduh pembaruan keamanan dan versi baru Android yang bertanda tangan. Pembaruan berlaku saat Android dimulai ulang, sesuai pengaturan pembaruan Android di atas."
 
 msgid "This installation does not offer image updates."
 msgstr "Instalasi ini tidak menawarkan pembaruan image."
@@ -924,20 +924,20 @@ msgstr "Lihat animasi booting"
 msgid "Plays the animation shown while Android starts, until you close it. Android does not start."
 msgstr "Memutar animasi yang tampil saat Android dimulai, sampai Anda menutupnya. Android tidak dimulai."
 
-msgid "Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."
-msgstr "Desktop Subsystem for Android adalah proyek sumber terbuka yang independen.\nDSA tidak berafiliasi dengan, tidak didukung oleh, dan tidak disponsori oleh Microsoft maupun Google."
+msgid "Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."
+msgstr "Desktop Subsystem for Android adalah proyek sumber terbuka yang independen. DSA tidak berafiliasi dengan, tidak didukung oleh, dan tidak disponsori oleh Microsoft maupun Google."
 
 msgid "Android is a trademark of Google LLC."
 msgstr "Android adalah merek dagang Google LLC."
 
-msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android."
-msgstr "Nama dan sidik jari build yang dilaporkan Android ke aplikasi. Kosongkan kotak untuk mempertahankan nilai yang ditampilkan.\nPerubahan berlaku mulai Android dimulai berikutnya."
+msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android."
+msgstr "Nama dan sidik jari build yang dilaporkan Android ke aplikasi. Kosongkan kotak untuk mempertahankan nilai yang ditampilkan. Perubahan berlaku mulai Android dimulai berikutnya."
 
 msgid "Apps may notice"
 msgstr "Aplikasi mungkin menyadarinya"
 
-msgid "Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."
-msgstr "Mengubah model atau sidik jari dapat mengubah perilaku aplikasi.\nBeberapa aplikasi memeriksa perangkat sebelum berjalan, dan pemeriksaan pembayaran serta integritas mungkin gagal."
+msgid "Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."
+msgstr "Mengubah model atau sidik jari dapat mengubah perilaku aplikasi. Beberapa aplikasi memeriksa perangkat sebelum berjalan, dan pemeriksaan pembayaran serta integritas mungkin gagal."
 
 msgid "Build fingerprint"
 msgstr "Sidik jari build"
@@ -1008,20 +1008,20 @@ msgstr "Perubahan berlaku saat Android dimulai berikutnya. Hentikan Android di h
 msgid "Advanced networking"
 msgstr "Jaringan lanjutan"
 
-msgid "Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."
-msgstr "Nonaktif secara bawaan. Jika aktif, Android bergabung ke jaringan komputer ini sebagai perangkat tersendiri.\nPerangkat lain di jaringan dan aplikasi Android lalu dapat saling terhubung secara langsung.\nProgram di komputer ini selalu dapat menjangkau server di Android melalui alamat di atas."
+msgid "Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."
+msgstr "Nonaktif secara bawaan. Jika aktif, Android bergabung ke jaringan komputer ini sebagai perangkat tersendiri. Perangkat lain di jaringan dan aplikasi Android lalu dapat saling terhubung secara langsung. Program di komputer ini selalu dapat menjangkau server di Android melalui alamat di atas."
 
 msgid "Trusted certificates"
 msgstr "Sertifikat tepercaya"
 
-msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own."
-msgstr "Sertifikat root yang Anda atau administrator tambahkan ke komputer ini, seperti milik perusahaan atau program keamanan.\nSertifikat milik sistem sendiri tidak dicantumkan: Android memiliki sertifikatnya sendiri."
+msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own."
+msgstr "Sertifikat root yang Anda atau administrator tambahkan ke komputer ini, seperti milik perusahaan atau program keamanan. Sertifikat milik sistem sendiri tidak dicantumkan: Android memiliki sertifikatnya sendiri."
 
 msgid "Trust certificates added to this computer"
 msgstr "Percayai sertifikat yang ditambahkan ke komputer ini"
 
-msgid "On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."
-msgstr "Aktif secara bawaan. Aplikasi Android memercayai sertifikat di bawah seperti memercayai sertifikat Android sendiri.\nSitus dan server yang dipercayai komputer ini lalu juga terbuka di Android. Perubahan langsung berlaku."
+msgid "On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."
+msgstr "Aktif secara bawaan. Aplikasi Android memercayai sertifikat di bawah seperti memercayai sertifikat Android sendiri. Situs dan server yang dipercayai komputer ini lalu juga terbuka di Android. Perubahan langsung berlaku."
 
 msgid "This computer's trusted root certificates"
 msgstr "Sertifikat root tepercaya komputer ini"
@@ -1068,8 +1068,8 @@ msgstr "Untuk mengirim berkas ke aplikasi Android, seret berkas dari pengelola b
 msgid "Share folders with Android"
 msgstr "Bagikan folder dengan Android"
 
-msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."
-msgstr "Aktif secara bawaan. Folder yang dipilih di bawah tampil di penyimpanan bersama Android, tempat aplikasi membuka dan menyimpan berkas.\nAplikasi memerlukan izin penyimpanan Android, dan hanya dapat melakukan apa yang boleh dilakukan akun Anda."
+msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."
+msgstr "Aktif secara bawaan. Folder yang dipilih di bawah tampil di penyimpanan bersama Android, tempat aplikasi membuka dan menyimpan berkas. Aplikasi memerlukan izin penyimpanan Android, dan hanya dapat melakukan apa yang boleh dilakukan akun Anda."
 
 msgid "Shared folders"
 msgstr "Folder yang dibagikan"
@@ -1080,14 +1080,14 @@ msgstr "Folder yang Anda hapus centangnya langsung dilepas dari Android."
 msgid "Android files"
 msgstr "Berkas Android"
 
-msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."
-msgstr "Membuka penyimpanan bersama Android di pengelola berkas: berkas yang disimpan aplikasi Android, seperti foto.\nAndroid dimulai jika belum berjalan. DSA Files di kisi aplikasi melakukan hal yang sama."
+msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."
+msgstr "Membuka penyimpanan bersama Android di pengelola berkas: berkas yang disimpan aplikasi Android, seperti foto. Android dimulai jika belum berjalan. DSA Files di kisi aplikasi melakukan hal yang sama."
 
 msgid "Open web links in Android apps"
 msgstr "Buka tautan web di aplikasi Android"
 
-msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."
-msgstr "Nonaktif secara bawaan: tautan web yang Anda ketuk di aplikasi Android terbuka di browser bawaan komputer ini.\nJika aktif, tautan terbuka di aplikasi Android, seperti di ponsel.\nTautan yang telah diverifikasi aplikasi terinstal sebagai miliknya tetap terbuka di aplikasi itu."
+msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."
+msgstr "Nonaktif secara bawaan: tautan web yang Anda ketuk di aplikasi Android terbuka di browser bawaan komputer ini. Jika aktif, tautan terbuka di aplikasi Android, seperti di ponsel. Tautan yang telah diverifikasi aplikasi terinstal sebagai miliknya tetap terbuka di aplikasi itu."
 
 msgid "ARM apps"
 msgstr "Aplikasi ARM"
@@ -1095,8 +1095,8 @@ msgstr "Aplikasi ARM"
 msgid "Run apps built only for ARM"
 msgstr "Jalankan aplikasi yang hanya dibuat untuk ARM"
 
-msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."
-msgstr "Banyak aplikasi Android hanya memiliki kode untuk prosesor ARM. Aplikasi ini hanya berjalan di sini melalui penerjemah ARM.\nAndroid memakai penerjemah sumber terbukanya, kecuali Anda menginstal yang lain (dsa arm-translation install) atau milik Google.\nJika nonaktif, Android sama sekali tidak memakai penerjemah. Perubahan berlaku mulai Android dimulai berikutnya.\nHanya aplikasi ARM 64-bit (arm64-v8a) yang dapat berjalan."
+msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."
+msgstr "Banyak aplikasi Android hanya memiliki kode untuk prosesor ARM. Aplikasi ini hanya berjalan di sini melalui penerjemah ARM. Android memakai penerjemah sumber terbukanya, kecuali Anda menginstal yang lain (dsa arm-translation install) atau milik Google. Jika nonaktif, Android sama sekali tidak memakai penerjemah. Perubahan berlaku mulai Android dimulai berikutnya. Hanya aplikasi ARM 64-bit (arm64-v8a) yang dapat berjalan."
 
 msgid "Status"
 msgstr "Status"
@@ -1116,14 +1116,14 @@ msgstr "Pengembang"
 msgid "Developer mode"
 msgstr "Mode pengembang"
 
-msgid "Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."
-msgstr "Nonaktif secara bawaan. Jika aktif, adb di komputer ini terhubung ke Android tanpa meminta izin di Android.\nPort hanya dapat dijangkau dari komputer ini. Matikan setelah Anda selesai."
+msgid "Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."
+msgstr "Nonaktif secara bawaan. Jika aktif, adb di komputer ini terhubung ke Android tanpa meminta izin di Android. Port hanya dapat dijangkau dari komputer ini. Matikan setelah Anda selesai."
 
 msgid "Connect adb automatically"
 msgstr "Hubungkan adb secara otomatis"
 
-msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."
-msgstr "Aktif secara bawaan. Selama mode pengembang aktif, Android muncul di adb devices dan Android Studio tanpa adb connect.\nSetelah adb disconnect, koneksi tetap terputus sampai server adb dimulai ulang."
+msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."
+msgstr "Aktif secara bawaan. Selama mode pengembang aktif, Android muncul di adb devices dan Android Studio tanpa adb connect. Setelah adb disconnect, koneksi tetap terputus sampai server adb dimulai ulang."
 
 msgid "Automatic connection"
 msgstr "Koneksi otomatis"
@@ -1155,32 +1155,32 @@ msgstr "Port"
 msgid "Share the clipboard with Android"
 msgstr "Bagikan papan klip dengan Android"
 
-msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."
-msgstr "Aktif secara bawaan: teks yang disalin di komputer ini dapat ditempel di aplikasi Android, dan sebaliknya.\nGambar tetap berada di tempat gambar itu disalin."
+msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."
+msgstr "Aktif secara bawaan: teks yang disalin di komputer ini dapat ditempel di aplikasi Android, dan sebaliknya. Gambar tetap berada di tempat gambar itu disalin."
 
 msgid "Freeze Android when idle"
 msgstr "Bekukan Android saat diam"
 
-msgid "Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."
-msgstr "Nonaktif secara bawaan: Android yang diam masuk Doze dan tetap menerima notifikasi.\nSaat dibekukan, Android tidak memakai CPU, tetapi tidak menerima apa pun sampai Anda membuka aplikasi."
+msgid "Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."
+msgstr "Nonaktif secara bawaan: Android yang diam masuk Doze dan tetap menerima notifikasi. Saat dibekukan, Android tidak memakai CPU, tetapi tidak menerima apa pun sampai Anda membuka aplikasi."
 
 msgid "Diagnostics"
 msgstr "Diagnostik"
 
-msgid "The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission."
-msgstr "Jejak membuat log DSA di bawah membesar, jadi aktifkan hanya untuk melaporkan masalah.\nJejak berlaku untuk setiap pengguna komputer ini, sehingga mengubahnya meminta izin administrator."
+msgid "The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission."
+msgstr "Jejak membuat log DSA di bawah membesar, jadi aktifkan hanya untuk melaporkan masalah. Jejak berlaku untuk setiap pengguna komputer ini, sehingga mengubahnya meminta izin administrator."
 
 msgid "Input trace"
 msgstr "Jejak input"
 
-msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."
-msgstr "Setiap proses DSA mencatat kapan setiap sentuhan, klik, dan tombol sampai kepadanya, untuk mengukur jeda hingga gambar.\nNonaktif secara bawaan."
+msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."
+msgstr "Setiap proses DSA mencatat kapan setiap sentuhan, klik, dan tombol sampai kepadanya, untuk mengukur jeda hingga gambar. Nonaktif secara bawaan."
 
 msgid "Resize trace"
 msgstr "Jejak ubah ukuran"
 
-msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."
-msgstr "Setiap proses DSA mencatat setiap tahap dari setiap pengubahan ukuran jendela, untuk menemukan bagian yang lambat atau berkedip.\nNonaktif secara bawaan."
+msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."
+msgstr "Setiap proses DSA mencatat setiap tahap dari setiap pengubahan ukuran jendela, untuk menemukan bagian yang lambat atau berkedip. Nonaktif secara bawaan."
 
 msgid "Logs"
 msgstr "Log"
@@ -1212,8 +1212,8 @@ msgstr "Setel ulang"
 msgid "Reset Android's data"
 msgstr "Setel ulang data Android"
 
-msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."
-msgstr "Menghapus setiap aplikasi yang Anda instal, akun Anda, dan data setiap aplikasi. Android dimulai seperti saat pertama diinstal.\nImage Android dan pengaturan ini tetap ada."
+msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."
+msgstr "Menghapus setiap aplikasi yang Anda instal, akun Anda, dan data setiap aplikasi. Android dimulai seperti saat pertama diinstal. Image Android dan pengaturan ini tetap ada."
 
 msgid "Reset Android's data?"
 msgstr "Setel ulang data Android?"
@@ -1254,8 +1254,8 @@ msgstr "Salin"
 msgid "Google Play"
 msgstr "Google Play"
 
-msgid "Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before."
-msgstr "Layanan Google Play dan Play Store bukan bagian dari DSA.\nJika Anda meminta, DSA mengunduh LiteGapps Core, paket publik aplikasi Google, dan menginstalnya di Android Anda.\nTanpanya, bagian DSA lainnya tetap bekerja seperti sebelumnya."
+msgid "Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before."
+msgstr "Layanan Google Play dan Play Store bukan bagian dari DSA. Jika Anda meminta, DSA mengunduh LiteGapps Core, paket publik aplikasi Google, dan menginstalnya di Android Anda. Tanpanya, bagian DSA lainnya tetap bekerja seperti sebelumnya."
 
 msgid "LiteGapps {0} {1} for Android {2} ({3})"
 msgstr "LiteGapps {0} {1} untuk Android {2} ({3})"
@@ -1269,8 +1269,8 @@ msgstr "Dihapus. Aplikasi Google tetap ada di Android sampai Android dimulai ula
 msgid "Installed: {0}."
 msgstr "Terinstal: {0}."
 
-msgid "{0} needs its image made again, so Android starts without Google's apps.\nDSA could not download the packages again to make it, and tries again later.\nInstall Google Play again to do it now."
-msgstr "Image {0} perlu dibuat ulang, jadi Android dimulai tanpa aplikasi Google.\nDSA tidak dapat mengunduh ulang paket untuk membuatnya dan akan mencoba lagi nanti.\nInstal ulang Google Play untuk melakukannya sekarang."
+msgid "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now."
+msgstr "Image {0} perlu dibuat ulang, jadi Android dimulai tanpa aplikasi Google. DSA tidak dapat mengunduh ulang paket untuk membuatnya dan akan mencoba lagi nanti. Instal ulang Google Play untuk melakukannya sekarang."
 
 msgid "Not installed."
 msgstr "Tidak terinstal."
@@ -1281,8 +1281,8 @@ msgstr "Diunduh dari proyek LiteGapps: {0}"
 msgid "Google Play services {0} from the LiteGapps package for Android {1}: {2}"
 msgstr "Layanan Google Play {0} dari paket LiteGapps untuk Android {1}: {2}"
 
-msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails.\nThe next time Android starts,\nDSA downloads the packages for this Android and the next Android version again and takes the services from the latter.\nInstall Google Play again to do it now.\nUntil then the image stays in use, and if DSA cannot download, it tries again later.\nDSA keeps no downloaded package: it deletes them once the image is made."
-msgstr "Layanan Google Play dalam paket ini tidak berfungsi di Android ini, sehingga masuk ke Google gagal.\nSaat Android dimulai berikutnya,\nDSA mengunduh ulang paket untuk Android ini dan versi Android berikutnya, lalu mengambil layanan dari yang kedua.\nInstal ulang Google Play untuk melakukannya sekarang.\nSampai saat itu image tetap digunakan, dan jika DSA tidak dapat mengunduh, DSA mencoba lagi nanti.\nDSA tidak menyimpan paket yang diunduh: paket dihapus begitu image dibuat."
+msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made."
+msgstr "Layanan Google Play dalam paket ini tidak berfungsi di Android ini, sehingga masuk ke Google gagal. Saat Android dimulai berikutnya, DSA mengunduh ulang paket untuk Android ini dan versi Android berikutnya, lalu mengambil layanan dari yang kedua. Instal ulang Google Play untuk melakukannya sekarang. Sampai saat itu image tetap digunakan, dan jika DSA tidak dapat mengunduh, DSA mencoba lagi nanti. DSA tidak menyimpan paket yang diunduh: paket dihapus begitu image dibuat."
 
 msgid "Downloading and installing Google Play. This can take several minutes."
 msgstr "Mengunduh dan menginstal Google Play. Ini dapat memakan waktu beberapa menit."
@@ -1290,8 +1290,8 @@ msgstr "Mengunduh dan menginstal Google Play. Ini dapat memakan waktu beberapa m
 msgid "Enter this number on Google's registration page."
 msgstr "Masukkan nomor ini di halaman pendaftaran Google."
 
-msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."
-msgstr "Android ID belum tersedia. Layanan Google Play membuatnya saat perangkat ini pertama kali check-in ke Google.\nUntuk itu Google Play harus terpasang, Android dimulai bersamanya, dan ada koneksi jaringan.\nJika tetap kosong beberapa menit kemudian, mulai ulang Android.\nID ini berupa angka desimal, format yang diterima halaman pendaftaran Google."
+msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."
+msgstr "Android ID belum tersedia. Layanan Google Play membuatnya saat perangkat ini pertama kali check-in ke Google. Untuk itu Google Play harus terpasang, Android dimulai bersamanya, dan ada koneksi jaringan. Jika tetap kosong beberapa menit kemudian, mulai ulang Android. ID ini berupa angka desimal, format yang diterima halaman pendaftaran Google."
 
 msgid "Android started before this change. Stop and start Android for Google Play to follow it."
 msgstr "Android dimulai sebelum perubahan ini. Hentikan lalu mulai Android agar Google Play mengikutinya."
@@ -1299,8 +1299,8 @@ msgstr "Android dimulai sebelum perubahan ini. Hentikan lalu mulai Android agar 
 msgid "Install Google Play"
 msgstr "Instal Google Play"
 
-msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."
-msgstr "Mengunduh LiteGapps Core untuk versi Android Anda (sekitar 120 hingga 260 MB) dari proyek LiteGapps, memeriksanya, lalu menginstalnya.\nAndroid dimulai jika belum berjalan. Google Play tersedia mulai Android dimulai berikutnya."
+msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."
+msgstr "Mengunduh LiteGapps Core untuk versi Android Anda (sekitar 120 hingga 260 MB) dari proyek LiteGapps, memeriksanya, lalu menginstalnya. Android dimulai jika belum berjalan. Google Play tersedia mulai Android dimulai berikutnya."
 
 msgid "Install"
 msgstr "Instal"
@@ -1317,8 +1317,8 @@ msgstr "Ketentuan Google"
 msgid "Google's ARM translator"
 msgstr "Penerjemah ARM Google"
 
-msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."
-msgstr "Menginstal penerjemah ARM dari image emulator Android yang ditawarkan Google untuk versi Android ini.\nMengunduh sekitar 2 GB dari Google, di bawah Android SDK License milik Google, dan hanya menyimpan penerjemahnya.\nTidak ada yang diunduh sebelum Anda setuju. DSA tidak menyertakan atau meneruskan penerjemah Google.\nPaket yang dibuat dari penerjemah lain, seperti Digitalis, melakukan tugas yang sama."
+msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."
+msgstr "Menginstal penerjemah ARM dari image emulator Android yang ditawarkan Google untuk versi Android ini. Mengunduh sekitar 2 GB dari Google, di bawah Android SDK License milik Google, dan hanya menyimpan penerjemahnya. Tidak ada yang diunduh sebelum Anda setuju. DSA tidak menyertakan atau meneruskan penerjemah Google. Paket yang dibuat dari penerjemah lain, seperti Digitalis, melakukan tugas yang sama."
 
 msgid "Get"
 msgstr "Dapatkan"
@@ -1341,14 +1341,14 @@ msgstr "DSA mengunduh image emulator Android milik Google untuk versi Android in
 msgid "Downloading about 2 GB from Google and taking out the translator. It takes minutes."
 msgstr "Mengunduh sekitar 2 GB dari Google dan mengambil penerjemahnya. Ini memakan waktu beberapa menit."
 
-msgid "Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."
-msgstr "Aplikasi Google adalah milik Google dan tunduk pada ketentuan Google.\nDSA tidak mendistribusikannya: DSA mengunduh paket publik LiteGapps saat Anda meminta."
+msgid "Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."
+msgstr "Aplikasi Google adalah milik Google dan tunduk pada ketentuan Google. DSA tidak mendistribusikannya: DSA mengunduh paket publik LiteGapps saat Anda meminta."
 
 msgid "Register this device with Google"
 msgstr "Daftarkan perangkat ini ke Google"
 
-msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."
-msgstr "Google belum menyertifikasi Android ini, sehingga Google mungkin menolak proses masuk Anda sampai Anda mendaftarkannya.\nBuka halaman pendaftaran Google, masuk dengan akun Google Anda, lalu masukkan Android ID di bawah."
+msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."
+msgstr "Google belum menyertifikasi Android ini, sehingga Google mungkin menolak proses masuk Anda sampai Anda mendaftarkannya. Buka halaman pendaftaran Google, masuk dengan akun Google Anda, lalu masukkan Android ID di bawah."
 
 msgid "Android ID"
 msgstr "Android ID"
@@ -1428,8 +1428,8 @@ msgstr "Komputer ini tidak menyebutkannya; Android mempertahankan nilainya sendi
 msgid "From this computer"
 msgstr "Dari komputer ini"
 
-msgid "These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it."
-msgstr "Nilai ini mengikuti komputer ini dan dibaca ulang setiap kali Android dimulai.\nPengaturan Android menampilkan nama perangkat dan chip.\nNama model hanya tampil di sini, karena Pengaturan Android tidak memiliki tempat untuknya."
+msgid "These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it."
+msgstr "Nilai ini mengikuti komputer ini dan dibaca ulang setiap kali Android dimulai. Pengaturan Android menampilkan nama perangkat dan chip. Nama model hanya tampil di sini, karena Pengaturan Android tidak memiliki tempat untuknya."
 
 msgid "Model name"
 msgstr "Nama model"
@@ -1461,11 +1461,11 @@ msgstr "Tidak tersedia"
 msgid "Not changed"
 msgstr "Tidak diubah"
 
-msgid "Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."
-msgstr "Tidak diizinkan menyembunyikan su dari aplikasi.\nTanya setiap kali meminta persetujuan administrator untuk setiap permintaan, lalu tidak bertanya lagi selama 15 menit.\nIngat menyetujui tanpa bertanya. Memilihnya memerlukan persetujuan administrator."
+msgid "Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."
+msgstr "Tidak diizinkan menyembunyikan su dari aplikasi. Tanya setiap kali meminta persetujuan administrator untuk setiap permintaan, lalu tidak bertanya lagi selama 15 menit. Ingat menyetujui tanpa bertanya. Memilihnya memerlukan persetujuan administrator."
 
-msgid "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su."
-msgstr "Berbagi ID pengguna dengan {0}, sehingga Android tidak dapat membedakannya.\nAkses root mereka adalah satu pengaturan: perubahan di sini berlaku untuk semuanya.\nJika salah satunya diatur ke Tidak diizinkan, tidak satu pun dapat menggunakan su."
+msgid "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su."
+msgstr "Berbagi ID pengguna dengan {0}, sehingga Android tidak dapat membedakannya. Akses root mereka adalah satu pengaturan: perubahan di sini berlaku untuk semuanya. Jika salah satunya diatur ke Tidak diizinkan, tidak satu pun dapat menggunakan su."
 
 msgid "Root access is off for this computer. An administrator turns it on under Advanced."
 msgstr "Akses root nonaktif untuk komputer ini. Administrator dapat mengaktifkannya di Lanjutan."
@@ -1491,17 +1491,17 @@ msgstr "Setiap permintaan dicatat di log layanan beserta aplikasi, waktu, perset
 msgid "Each request is kept in the service log with the app, the time, whether it was approved and the command."
 msgstr "Setiap permintaan dicatat di log layanan beserta aplikasi, waktu, persetujuan, dan perintahnya."
 
-msgid "Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."
-msgstr "Akses root nonaktif untuk komputer ini, sehingga tidak ada aplikasi yang dapat menggunakan su.\nAdministrator dapat mengaktifkannya di Lanjutan. Setelah itu, Anda memilih tingkat setiap aplikasi di sini."
+msgid "Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."
+msgstr "Akses root nonaktif untuk komputer ini, sehingga tidak ada aplikasi yang dapat menggunakan su. Administrator dapat mengaktifkannya di Lanjutan. Setelah itu, Anda memilih tingkat setiap aplikasi di sini."
 
-msgid "This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps."
-msgstr "Ini berlaku untuk setiap pengguna komputer ini, sehingga mengubahnya meminta izin administrator.\nPilih tingkat setiap aplikasi di Aplikasi."
+msgid "This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps."
+msgstr "Ini berlaku untuk setiap pengguna komputer ini, sehingga mengubahnya meminta izin administrator. Pilih tingkat setiap aplikasi di Aplikasi."
 
 msgid "Let Android apps ask for root"
 msgstr "Izinkan aplikasi Android meminta akses root"
 
-msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."
-msgstr "Nonaktif secara bawaan. Aplikasi yang diizinkan di Aplikasi dapat menjalankan perintah root setelah administrator setuju, seperti sudo.\nImage Android, properti build-nya, dan SELinux tetap seperti apa adanya."
+msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."
+msgstr "Nonaktif secara bawaan. Aplikasi yang diizinkan di Aplikasi dapat menjalankan perintah root setelah administrator setuju, seperti sudo. Image Android, properti build-nya, dan SELinux tetap seperti apa adanya."
 
 msgid "Root access changes from the next start of Android. Stop Android on the General page, then open an app."
 msgstr "Perubahan akses root berlaku mulai Android dimulai berikutnya. Hentikan Android di halaman Umum, lalu buka aplikasi."
@@ -1563,14 +1563,14 @@ msgstr "Sistem (paksa)"
 msgid "System (forced), not available yet"
 msgstr "Sistem (paksa), belum tersedia"
 
-msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System."
-msgstr "Sistem (paksa) memberi aplikasi skala baru tanpa dimulai ulang, meskipun aplikasi tidak menyatakan dapat menanganinya.\nOpsi ini belum tersedia: build ini belum memiliki perubahan Android yang diperlukan. Sebelum itu, opsi ini bekerja seperti Sistem."
+msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System."
+msgstr "Sistem (paksa) memberi aplikasi skala baru tanpa dimulai ulang, meskipun aplikasi tidak menyatakan dapat menanganinya. Opsi ini belum tersedia: build ini belum memiliki perubahan Android yang diperlukan. Sebelum itu, opsi ini bekerja seperti Sistem."
 
 msgid "System (recommended for this app)"
 msgstr "Sistem (disarankan untuk aplikasi ini)"
 
-msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app."
-msgstr "Aplikasi: aplikasi langsung memakai skala monitor baru saat jendela mencapainya dan menggambar ulang, sehingga teks tetap tajam.\nAplikasi yang tidak menyatakan menangani hal ini dibuat ulang dengan keadaannya dipertahankan, sehingga mungkin digambar ulang sebentar.\nSistem: DSA menskalakan jendela ke ukuran fisik yang sama. Teks bisa tampak sedikit buram.\nOtomatis memilih Sistem untuk aplikasi yang rusak jika skalanya berubah saat berjalan, seperti YouTube;\nuntuk aplikasi lain, ia memilih Aplikasi jika aplikasi menyatakan menanganinya, dan Sistem jika tidak.\nOtomatis dan Sistem tidak pernah memulai ulang aplikasi."
+msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app."
+msgstr "Aplikasi: aplikasi langsung memakai skala monitor baru saat jendela mencapainya dan menggambar ulang, sehingga teks tetap tajam.\nAplikasi yang tidak menyatakan menangani hal ini dibuat ulang dengan keadaannya dipertahankan, sehingga mungkin digambar ulang sebentar. Sistem: DSA menskalakan jendela ke ukuran fisik yang sama. Teks bisa tampak sedikit buram. Otomatis memilih Sistem untuk aplikasi yang rusak jika skalanya berubah saat berjalan, seperti YouTube; untuk aplikasi lain, ia memilih Aplikasi jika aplikasi menyatakan menanganinya, dan Sistem jika tidak. Otomatis dan Sistem tidak pernah memulai ulang aplikasi."
 
 msgid "Getting the update ready"
 msgstr "Menyiapkan pembaruan"
@@ -1608,8 +1608,8 @@ msgstr "Pembaruan DSA"
 msgid "Backup"
 msgstr "Cadangan"
 
-msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring."
-msgstr "DSA menyimpan cadangan terenkripsi data aplikasi Android Anda di sebuah folder dalam folder rumah Anda.\nAplikasi dan datanya dapat dipulihkan setelah data Android disetel ulang, atau di komputer lain.\nKunci untuk membukanya disimpan di ring kunci Anda."
+msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring."
+msgstr "DSA menyimpan cadangan terenkripsi data aplikasi Android Anda di sebuah folder dalam folder rumah Anda. Aplikasi dan datanya dapat dipulihkan setelah data Android disetel ulang, atau di komputer lain. Kunci untuk membukanya disimpan di ring kunci Anda."
 
 msgid "Folder"
 msgstr "Folder"
@@ -1728,8 +1728,8 @@ msgstr "Masukkan kunci pemulihan."
 msgid "The key was not used: {0}"
 msgstr "Kunci tidak digunakan: {0}"
 
-msgid "Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on."
-msgstr "Menyimpan salinan kedua terenkripsi dari data pengguna aplikasi Android Anda di komputer ini.\nSalinan ini dapat dipulihkan setelah data disetel ulang atau di komputer lain. Nonaktif sampai Anda mengaktifkannya."
+msgid "Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on."
+msgstr "Menyimpan salinan kedua terenkripsi dari data pengguna aplikasi Android Anda di komputer ini. Salinan ini dapat dipulihkan setelah data disetel ulang atau di komputer lain. Nonaktif sampai Anda mengaktifkannya."
 
 msgid "Earlier backups of {0} apps ({1}) are still kept in your DSA Backup folder."
 msgstr "Cadangan sebelumnya dari {0} aplikasi ({1}) masih tersimpan di folder DSA Backup Anda."
@@ -1749,11 +1749,11 @@ msgstr "Pencadangan nonaktif. Cadangan yang dibuat sejauh ini tetap disimpan."
 msgid "Android's keys get their protection the first time Android starts."
 msgstr "Kunci Android mendapat perlindungannya saat Android pertama kali dimulai."
 
-msgid "Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
-msgstr "Disegel oleh TPM komputer ini.\nSalinan disk Android tidak dapat membuka kunci aplikasi atau penyimpanan terenkripsi Android di tempat lain."
+msgid "Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
+msgstr "Disegel oleh TPM komputer ini. Salinan disk Android tidak dapat membuka kunci aplikasi atau penyimpanan terenkripsi Android di tempat lain."
 
-msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."
-msgstr "Hanya disimpan oleh ring kunci Anda, karena komputer ini tidak memiliki TPM 2.0 yang dapat digunakan.\nBegitu ada yang berfungsi, DSA menyegel kunci dengannya."
+msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."
+msgstr "Hanya disimpan oleh ring kunci Anda, karena komputer ini tidak memiliki TPM 2.0 yang dapat digunakan. Begitu ada yang berfungsi, DSA menyegel kunci dengannya."
 
 msgid "Protected by {0}."
 msgstr "Dilindungi oleh {0}."
@@ -1794,8 +1794,8 @@ msgstr "Hapus cadangan"
 msgid "Protected content"
 msgstr "Konten yang dilindungi"
 
-msgid "Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
-msgstr "Widevine memungkinkan aplikasi streaming memutar video yang dilindungi.\nDSA tidak menyertakan atau meneruskan Widevine. Jika Anda meminta, komputer Anda mengambilnya tanpa diubah dari image emulator Google."
+msgid "Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
+msgstr "Widevine memungkinkan aplikasi streaming memutar video yang dilindungi. DSA tidak menyertakan atau meneruskan Widevine. Jika Anda meminta, komputer Anda mengambilnya tanpa diubah dari image emulator Google."
 
 msgid "Android started before this change. Stop and start Android for Widevine to follow it."
 msgstr "Android dimulai sebelum perubahan ini. Hentikan lalu mulai Android agar Widevine mengikutinya."
@@ -1803,14 +1803,14 @@ msgstr "Android dimulai sebelum perubahan ini. Hentikan lalu mulai Android agar 
 msgid "Standard definition only"
 msgstr "Hanya definisi standar"
 
-msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app."
-msgstr "Widevine di sini memiliki tingkat keamanan L3, sehingga layanan streaming paling tinggi mengirim definisi standar (SD).\nUntuk menonton dalam definisi tinggi, gunakan browser atau aplikasi milik komputer ini."
+msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app."
+msgstr "Widevine di sini memiliki tingkat keamanan L3, sehingga layanan streaming paling tinggi mengirim definisi standar (SD). Untuk menonton dalam definisi tinggi, gunakan browser atau aplikasi milik komputer ini."
 
 msgid "Get Widevine"
 msgstr "Dapatkan Widevine"
 
-msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."
-msgstr "Mengunduh sekitar 2 GB dari Google, di bawah Android SDK License milik Google, dan hanya menyimpan Widevine.\nTidak ada yang diunduh sebelum Anda setuju. Widevine tersedia mulai Android dimulai berikutnya."
+msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."
+msgstr "Mengunduh sekitar 2 GB dari Google, di bawah Android SDK License milik Google, dan hanya menyimpan Widevine. Tidak ada yang diunduh sebelum Anda setuju. Widevine tersedia mulai Android dimulai berikutnya."
 
 msgid "Remove Widevine"
 msgstr "Hapus Widevine"
@@ -1884,8 +1884,8 @@ msgstr "Android berhenti lalu dimulai lagi.\n\nJendela aplikasinya ditutup. Buka
 msgid "Alternative stores"
 msgstr "Toko alternatif"
 
-msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app.\nDSA does not ship these stores, and each name is a trademark of its owner.\nInstalled stores appear in the app list like any other app, and you uninstall them there."
-msgstr "DSA mengunduh toko dari situs resminya, memeriksa siapa yang menandatanganinya, lalu memasangnya seperti aplikasi lain.\nDSA tidak menyertakan toko-toko ini, dan setiap nama adalah merek dagang pemiliknya.\nToko yang terpasang muncul di daftar aplikasi seperti aplikasi lain, dan Anda mencopotnya dari sana."
+msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there."
+msgstr "DSA mengunduh toko dari situs resminya, memeriksa siapa yang menandatanganinya, lalu memasangnya seperti aplikasi lain. DSA tidak menyertakan toko-toko ini, dan setiap nama adalah merek dagang pemiliknya. Toko yang terpasang muncul di daftar aplikasi seperti aplikasi lain, dan Anda mencopotnya dari sana."
 
 msgid "Not available while Google Play is installed: microG takes the same package names. Remove Google Play first."
 msgstr "Tidak tersedia selama Google Play terpasang: microG memakai nama paket yang sama. Hapus Google Play terlebih dahulu."
@@ -1902,8 +1902,8 @@ msgstr "Mengunduh dan memasang…"
 msgid "Not installed: {0}"
 msgstr "Tidak terpasang: {0}"
 
-msgid "Memory that several processes use together, such as window images and graphics buffers.\nIt is freed when the apps using it close."
-msgstr "Memori yang dipakai bersama oleh beberapa proses, seperti gambar jendela dan buffer grafis.\nDilepas saat aplikasi yang memakainya ditutup."
+msgid "Memory that several processes use together, such as window images and graphics buffers. It is freed when the apps using it close."
+msgstr "Memori yang dipakai bersama oleh beberapa proses, seperti gambar jendela dan buffer grafis. Dilepas saat aplikasi yang memakainya ditutup."
 
 msgid "Memory nothing uses right now. Android hands it back to the PC, so it does not take up the PC's RAM."
 msgstr "Memori yang saat ini tidak dipakai apa pun. Android mengembalikannya ke PC, jadi tidak memakan RAM PC."
@@ -1929,8 +1929,8 @@ msgstr "Kenyamanan game"
 msgid "Keep game focus"
 msgstr "Pertahankan fokus game"
 
-msgid "The list shows your games and the apps you add with Add app.\nApps turned on below keep running when you click another window, so a game that pauses without focus plays on.\nKeys and typing still go only to the window you are using."
-msgstr "Daftar ini menampilkan game Anda dan aplikasi yang Anda tambahkan dengan Tambah aplikasi.\nAplikasi yang diaktifkan di bawah tetap berjalan saat Anda mengeklik jendela lain, termasuk game yang berhenti tanpa fokus.\nTombol dan ketikan tetap hanya dikirim ke jendela yang sedang Anda gunakan."
+msgid "The list shows your games and the apps you add with Add app. Apps turned on below keep running when you click another window, so a game that pauses without focus plays on. Keys and typing still go only to the window you are using."
+msgstr "Daftar ini menampilkan game Anda dan aplikasi yang Anda tambahkan dengan Tambah aplikasi. Aplikasi yang diaktifkan di bawah tetap berjalan saat Anda mengeklik jendela lain, termasuk game yang berhenti tanpa fokus. Tombol dan ketikan tetap hanya dikirim ke jendela yang sedang Anda gunakan."
 
 msgid "Add app"
 msgstr "Tambah aplikasi"
@@ -2013,8 +2013,8 @@ msgstr "Pemetaan keyboard ke sentuhan"
 msgid "Key maps"
 msgstr "Pemetaan tombol"
 
-msgid "Play games that only take touch with the keyboard and mouse.\nOpen a game and press Ctrl+Shift+E, or choose Key mapping in its window menu.\nWhile you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints.\nCtrl+Shift+M turns the mouse view on or off."
-msgstr "Mainkan game yang hanya menerima sentuhan dengan keyboard dan mouse.\nBuka game lalu tekan Ctrl+Shift+E, atau pilih Pemetaan tombol di menu jendelanya.\nSaat bermain, Ctrl+Shift+K menyalakan atau mematikan dan Ctrl+Shift+H menampilkan petunjuk tombol.\nCtrl+Shift+M mengaktifkan atau menonaktifkan pandangan mouse."
+msgid "Play games that only take touch with the keyboard and mouse. Open a game and press Ctrl+Shift+E, or choose Key mapping in its window menu. While you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints. Ctrl+Shift+M turns the mouse view on or off."
+msgstr "Mainkan game yang hanya menerima sentuhan dengan keyboard dan mouse. Buka game lalu tekan Ctrl+Shift+E, atau pilih Pemetaan tombol di menu jendelanya. Saat bermain, Ctrl+Shift+K menyalakan atau mematikan dan Ctrl+Shift+H menampilkan petunjuk tombol. Ctrl+Shift+M mengaktifkan atau menonaktifkan pandangan mouse."
 
 msgid "Import"
 msgstr "Impor"
@@ -2052,8 +2052,8 @@ msgstr "Pemetaan tombol DSA (*.json)"
 msgid "Who approves root requests"
 msgstr "Siapa yang menyetujui permintaan root"
 
-msgid "Your own setting.\nAn administrator approves each request, and your own password follows when another account approved.\nWith Only you, your own password alone checks that it is you.\nSwitching to Only you needs an administrator's approval once; switching back needs none."
-msgstr "Pengaturan akun Anda sendiri.\nAdministrator menyetujui setiap permintaan, lalu kata sandi Anda sendiri jika akun lain yang menyetujui.\nDengan Hanya Anda, hanya kata sandi Anda yang memeriksa bahwa ini Anda.\nBeralih ke Hanya Anda memerlukan persetujuan administrator sekali; beralih kembali tidak memerlukannya."
+msgid "Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."
+msgstr "Pengaturan akun Anda sendiri. Administrator menyetujui setiap permintaan, lalu kata sandi Anda sendiri jika akun lain yang menyetujui. Dengan Hanya Anda, hanya kata sandi Anda yang memeriksa bahwa ini Anda. Beralih ke Hanya Anda memerlukan persetujuan administrator sekali; beralih kembali tidak memerlukannya."
 
 msgid "An administrator (default)"
 msgstr "Administrator (default)"
@@ -2064,8 +2064,8 @@ msgstr "Hanya Anda"
 msgid "polkit does not record the approving administrator"
 msgstr "polkit tidak mencatat administrator yang menyetujui"
 
-msgid "This PC's polkit does not record which administrator approved a root request.\nTo record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
-msgstr "polkit di PC ini tidak mencatat administrator mana yang menyetujui permintaan root.\nUntuk mencatatnya, turunkan tingkat log polkit ke INFO, yang berlaku hingga polkit dimulai ulang: {0}"
+msgid "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
+msgstr "polkit di PC ini tidak mencatat administrator mana yang menyetujui permintaan root. Untuk mencatatnya, turunkan tingkat log polkit ke INFO, yang berlaku hingga polkit dimulai ulang: {0}"
 
 msgid "Managed by your organization"
 msgstr "Dikelola oleh organisasi Anda"
@@ -2094,8 +2094,8 @@ msgstr "Aplikasi apa pun yang ditandatangani sertifikat ini"
 msgid "Management"
 msgstr "Pengelolaan"
 
-msgid "Which apps Android may install. This applies to every user of this computer.\nLoosening it asks for an administrator's permission; tightening it does not."
-msgstr "Aplikasi mana yang boleh diinstal Android. Ini berlaku untuk setiap pengguna komputer ini.\nMelonggarkannya meminta izin administrator; mengetatkannya tidak."
+msgid "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not."
+msgstr "Aplikasi mana yang boleh diinstal Android. Ini berlaku untuk setiap pengguna komputer ini. Melonggarkannya meminta izin administrator; mengetatkannya tidak."
 
 msgid "The install policy was not changed"
 msgstr "Kebijakan penginstalan tidak diubah"
@@ -2103,8 +2103,8 @@ msgstr "Kebijakan penginstalan tidak diubah"
 msgid "Install allowlist"
 msgstr "Daftar izin penginstalan"
 
-msgid "Apps signed by a certificate on the list may install in every mode.\nEnter the certificate's SHA-256, then a package name after a space to allow only that app."
-msgstr "Aplikasi yang ditandatangani sertifikat di daftar dapat diinstal dalam mode apa pun.\nMasukkan SHA-256 sertifikat, lalu nama paket setelah spasi untuk mengizinkan aplikasi itu saja."
+msgid "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app."
+msgstr "Aplikasi yang ditandatangani sertifikat di daftar dapat diinstal dalam mode apa pun. Masukkan SHA-256 sertifikat, lalu nama paket setelah spasi untuk mengizinkan aplikasi itu saja."
 
 msgid "Add a certificate"
 msgstr "Tambahkan sertifikat"
@@ -2115,11 +2115,11 @@ msgstr "Daftar izin tidak diubah"
 msgid "The allowlist is empty."
 msgstr "Daftar izin kosong."
 
-msgid "Android is not running.\nStart Android on the General page to view and manage installed apps."
-msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan mengelola aplikasi yang terinstal."
+msgid "Android is not running. Start Android on the General page to view and manage installed apps."
+msgstr "Android tidak berjalan. Mulai Android di halaman Umum untuk melihat dan mengelola aplikasi yang terinstal."
 
-msgid "Android is not running.\nStart Android on the General page to view and manage widgets."
-msgstr "Android tidak berjalan.\nMulai Android di halaman Umum untuk melihat dan mengelola widget."
+msgid "Android is not running. Start Android on the General page to view and manage widgets."
+msgstr "Android tidak berjalan. Mulai Android di halaman Umum untuk melihat dan mengelola widget."
 
 msgid "Sign-in"
 msgstr "Masuk"
@@ -2127,5 +2127,5 @@ msgstr "Masuk"
 msgid "Start Android at sign-in"
 msgstr "Mulai Android saat masuk"
 
-msgid "Starts Android in the background when you sign in, so apps open without waiting.\nOff, Android starts when you open an app or press Start.\nNotifications and widgets only run after Android starts."
-msgstr "Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu.\nJika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai.\nNotifikasi dan widget hanya berjalan setelah Android dimulai."
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai."

@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.AdvancedPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -124,7 +125,7 @@
                         <StackPanel>
                             <TextBlock Text="{l:Text BackupSwitchCard.Header}" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="{l:Text BackupSwitchCard.Description}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding BackupOffNote, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding BackupOffNote, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasBackupOffNote, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -138,13 +139,13 @@
                         <StackPanel>
                             <TextBlock Text="{l:Text BackupCard.Header}" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="{l:Text BackupCard.Description}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding BackupFolder, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding BackupFolder, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasBackupFolder, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding BackupLast, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding BackupLast, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasBackup, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding BackupApps, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding BackupApps, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasBackup, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding BackupLastError, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding BackupLastError, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasBackupLastError, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -180,7 +181,7 @@
                                                AutomationProperties.Name="{l:ItemName CopyButton.ToolTip, Item=RecoveryKeyCard.Header}" />
                                 </Grid>
                             </Border>
-                            <TextBlock Text="{Binding RecoveryKeyAdvice, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding RecoveryKeyAdvice, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasRecoveryKey, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -213,8 +214,8 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text KeyProtectionCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding KeyProtectionText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding KeyProtectionDetail, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding KeyProtectionText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding KeyProtectionDetail, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasKeyProtectionDetail, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -244,8 +245,8 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text ArmCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding ArmStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding ArmAbis, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding ArmStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding ArmAbis, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                             <TextBlock Text="{l:Text ArmCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -282,7 +283,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text ArmDefaultCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding ArmDefaultDescription, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding ArmDefaultDescription, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
                     <ui:Button Content="{l:Text ArmDefaultButton.Content}" Click="OnUseDefaultArmTranslator"
@@ -305,14 +306,14 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text GappsCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding GappsStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding GappsSource, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding GappsStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding GappsSource, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasGappsSource, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding GappsServicesSource, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding GappsServicesSource, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding HasGappsServicesSource, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding GappsServicesUpdateText, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding GappsServicesUpdateText, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding GappsServicesUpdateNeeded, Converter={StaticResource Visible}}" />
-                            <TextBlock Text="{Binding GappsBlockedText, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding GappsBlockedText, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding GappsBlocked, Converter={StaticResource Visible}}" />
                             <TextBlock Text="{l:Text GappsCard.Description}" Style="{StaticResource CardDescription}" />
                             <StackPanel Orientation="Horizontal" Margin="0,4,0,0"
@@ -360,7 +361,7 @@
                         <StackPanel>
                             <TextBlock Text="{l:Text GappsRegisterCard.Header}" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="{l:Text GappsRegisterCard.Description}" Style="{StaticResource CardDescription}" />
-                            <TextBlock Text="{Binding GappsDeviceIdText, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                            <TextBlock l:Words.Text="{Binding GappsDeviceIdText, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                        Visibility="{Binding ShowsGappsDeviceIdHint, Converter={StaticResource Visible}}" />
                             <Border Style="{StaticResource CodeBlock}"
                                     Visibility="{Binding HasGappsDeviceId, Converter={StaticResource Visible}}">
@@ -399,7 +400,7 @@
                                 <ui:CardControl.Header>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Name, Mode=OneWay}" Style="{StaticResource CardTitle}" />
-                                        <TextBlock Text="{Binding Status, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                                        <TextBlock l:Words.Text="{Binding Status, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
                                 </ui:CardControl.Header>
                                 <StackPanel Style="{StaticResource CardControls}">
@@ -424,7 +425,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text WidevineCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding WidevineStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding WidevineStatus, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                             <TextBlock Text="{l:Text WidevineCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -447,7 +448,7 @@
                     <ui:CardControl.Header>
                         <StackPanel>
                             <TextBlock Text="{l:Text WidevineQualityCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{Binding WidevineQualityNotice, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding WidevineQualityNotice, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
                 </ui:CardControl>
@@ -524,7 +525,7 @@
                                AutomationProperties.HelpText="{Binding RootElevationLog, Mode=OneWay}">
                     <StackPanel>
                         <TextBlock Text="{l:Text RootLogCard.Header}" Style="{StaticResource CardTitle}" />
-                        <TextBlock Text="{Binding RootElevationLog, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                        <TextBlock l:Words.Text="{Binding RootElevationLog, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                     </StackPanel>
                 </ui:CardAction>
                 <TextBlock Text="{l:Text RootNote.Text}" Style="{StaticResource Note}" />
@@ -613,7 +614,7 @@
                                 <ui:CardControl.Header>
                                     <StackPanel>
                                         <TextBlock Text="{Binding Label}" Style="{StaticResource CardTitle}" />
-                                        <TextBlock Text="{Binding Detail}" Style="{StaticResource CardDescription}" />
+                                        <TextBlock l:Words.Text="{Binding Detail}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
                                 </ui:CardControl.Header>
                                 <ui:Button Content="{l:Text AllowlistRemoveButton.Content}" Click="OnRemoveAllowlistEntry"
@@ -634,7 +635,7 @@
                             <ui:TextBox x:Name="AllowlistPackageEntry" Margin="0,6,0,0" PlaceholderText="{l:Text AllowlistPackageEntry.Placeholder}"
                                         IsEnabled="{Binding CanEditAllowlist, Mode=OneWay}"
                                         AutomationProperties.Name="{l:Text AllowlistPackageEntry.Name}" />
-                            <TextBlock Text="{Binding AllowlistInputProblem, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,4,0,0"
+                            <TextBlock l:Words.Text="{Binding AllowlistInputProblem, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,4,0,0"
                                        Visibility="{Binding HasAllowlistInputProblem, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -703,7 +704,7 @@
                                AutomationProperties.HelpText="{Binding LogDir, Mode=OneWay}">
                     <StackPanel>
                         <TextBlock Text="{l:Text ServiceLogsCard.Header}" Style="{StaticResource CardTitle}" />
-                        <TextBlock Text="{Binding LogDir, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                        <TextBlock l:Words.Text="{Binding LogDir, Mode=OneWay}" Style="{StaticResource CardDescription}" />
                     </StackPanel>
                 </ui:CardAction>
 

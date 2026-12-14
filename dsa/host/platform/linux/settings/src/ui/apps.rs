@@ -229,8 +229,8 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
             following.borrow_mut().clear();
             let running = android_running.get();
             if !running {
-                rows.group.set_description(None);
-                rows.note(&tr("Android is not running.\nStart Android on the General page to view and manage installed apps."));
+                set_group_description(&rows.group, None);
+                rows.note(&tr("Android is not running. Start Android on the General page to view and manage installed apps."));
             }
             let all = apps.borrow();
             let Some(all) = all.as_ref() else { return };
@@ -240,11 +240,14 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
             }
             let query = search.text().to_string();
             let shown = view::filter_apps(all, &query);
-            rows.group.set_description(Some(&view::apps_count(
-                all.len(),
-                shown.len(),
-                !query.trim().is_empty(),
-            )));
+            set_group_description(
+                &rows.group,
+                Some(&view::apps_count(
+                    all.len(),
+                    shown.len(),
+                    !query.trim().is_empty(),
+                )),
+            );
             if all.is_empty() {
                 rows.note(&tr(
                     "No app is installed in Android yet. Open an APK file to install one.",
@@ -253,7 +256,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                 rows.note(&tr("No app matches your search."));
             }
             if view::root_unavailable(all) {
-                rows.note(&tr("Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."));
+                rows.note(&tr("Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."));
             }
             for app in shown {
                 let window = windows.borrow().get(&app.package).cloned();
@@ -549,7 +552,7 @@ fn app_row(
     // For an app whose top bar is squeezed or hidden under the title bar. It is sent on its
     // own, so an app the user chose nothing for keeps following DSA's built-in list. The row
     // shows the first line of its explanation, and the whole of it as its tool tip.
-    let below_tip = tr("For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens.");
+    let below_tip = tr("For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens.");
     let below_title_bar = {
         let (ctx, page, package, label) = (
             ctx.clone(),
@@ -590,7 +593,7 @@ fn app_row(
     row.add_row(&below_title_bar.row);
     // For an app whose top bar belongs in the title bar row, such as a browser's tabs. Sent on
     // its own too, so an app the user chose nothing for keeps following DSA's built-in list.
-    let contract_tip = tr("For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window.\nApplies the next time the app's window opens.");
+    let contract_tip = tr("For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens.");
     let title_bar_contract = {
         let (ctx, page, package, label) = (
             ctx.clone(),
@@ -836,7 +839,7 @@ fn app_row(
 
     let (uninstall_row, uninstall) = button_row(&tr("Uninstall"), "", &tr("Uninstall"));
     if app.system_app {
-        uninstall_row.set_subtitle(&tr(
+        uninstall_row.set_subtitle_words(&tr(
             "This app is part of Android and cannot be uninstalled.",
         ));
     }
@@ -970,7 +973,7 @@ pub fn background(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let intro = group(
         &tr("Apps"),
-        Some(&tr("These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used.")),
+        Some(&tr("These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used.")),
     );
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     intro.set_header_suffix(Some(&refresh));
@@ -1124,7 +1127,7 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let placed = group(
         &tr("On your desktop"),
-        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove.")),
+        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove.")),
     );
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     placed.set_header_suffix(Some(&refresh));
@@ -1178,7 +1181,7 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
                         placed.note(&tr("No widget is on your desktop yet."));
                     }
                     if !list.running {
-                        offers.note(&tr("Android is not running.\nStart Android on the General page to view and manage widgets."));
+                        offers.note(&tr("Android is not running. Start Android on the General page to view and manage widgets."));
                     } else if list.offers.is_empty() {
                         offers.note(&tr("No app in Android offers a widget."));
                     }

@@ -1001,61 +1001,191 @@ fn fr17_every_string_is_translated_into_every_interface_language() {
     assert_eq!(listed, CATALOGS, "po/LINGUAS lists other languages");
 }
 
-/// The most columns one paragraph (the text between two line breaks) of a shown string may
-/// take, in English and in every translation alike. A longer one is a wall of text in a row
-/// or a dialog.
-const PARAGRAPH_COLUMNS: usize = 140;
+/// The tool tips whose first line a setting shows alone under its name, by how the English
+/// starts: that first line break stays.
+const FIRST_LINE_SHOWN: [&str; 3] = [
+    "For apps whose top bar",
+    "For apps with tabs",
+    "App: the app takes",
+];
 
-/// How many columns `text` takes on screen: an East Asian wide character, such as a Hangul
-/// syllable, a kana or a Chinese character, takes two and every other character one. A
-/// placeholder counts as written.
-fn columns(text: &str) -> usize {
-    text.chars()
-        .map(|c| match u32::from(c) {
-            0x1100..=0x115F
-            | 0x2E80..=0xA4CF
-            | 0xAC00..=0xD7A3
-            | 0xF900..=0xFAFF
-            | 0xFF00..=0xFF60 => 2,
-            _ => 1,
-        })
-        .sum()
+/// Strings whose lines are a table of values, one value to a line, by how the English starts.
+const VALUE_LINES: [&str; 1] = ["Buttons: {0}\n"];
+
+fn is_list_item(line: &str) -> bool {
+    let line = line.trim_start();
+    line.starts_with("• ")
+        || line
+            .split_once(". ")
+            .is_some_and(|(n, _)| !n.is_empty() && n.chars().all(|c| c.is_ascii_digit()))
 }
 
-/// The paragraphs of `text` that take more than [`PARAGRAPH_COLUMNS`].
-fn long_paragraphs(text: &str) -> Vec<(usize, String)> {
-    text.split('\n')
-        .map(|paragraph| (columns(paragraph), paragraph.to_string()))
-        .filter(|(width, _)| *width > PARAGRAPH_COLUMNS)
+fn ends_sentence(line: &str) -> bool {
+    line.trim_end()
+        .trim_end_matches([
+            '"', '\'', ')', '\u{FF09}', '\u{300D}', '\u{300F}', '\u{201D}',
+        ])
+        .ends_with([
+            '.', '!', '?', ':', '\u{3002}', '\u{FF01}', '\u{FF1F}', '\u{FF1A}',
+        ])
+}
+
+/// The line breaks of `text` that only shorten a line: between two lines of one paragraph, or
+/// inside a list item's sentence. `first_line_shown` keeps the first break of a tool tip whose
+/// first line is shown alone.
+fn soft_breaks(text: &str, first_line_shown: bool) -> Vec<String> {
+    let lines: Vec<&str> = text.split('\n').collect();
+    lines
+        .windows(2)
+        .enumerate()
+        .filter(|(i, pair)| {
+            let (line, next) = (pair[0], pair[1]);
+            !(line.trim().is_empty()
+                || next.trim().is_empty()
+                || is_list_item(next)
+                || (*i == 0 && first_line_shown)
+                || (is_list_item(line) && ends_sentence(line)))
+        })
+        .map(|(_, pair)| pair[0].to_string())
         .collect()
 }
 
 #[test]
-fn fr17_no_paragraph_of_a_shown_string_is_too_long() {
-    let ko = catalogue(&crate_dir().join("po/ko.po"));
-    let mut english: Vec<String> = ko.keys().filter(|id| !id.is_empty()).cloned().collect();
-    english.extend(shown_strings());
-    let mut too_long = Vec::new();
-    for text in &english {
-        for (width, paragraph) in long_paragraphs(text) {
-            too_long.push(format!("English, {width} columns: {paragraph}"));
-        }
-    }
-    for (language, catalogue) in catalogues() {
-        for (id, translated) in &catalogue {
-            if id.is_empty() {
+fn fr17_korean_words_stay_whole_when_a_text_wraps() {
+    use dsa_settings_linux::i18n::korean_words_markup;
+    // Each Korean word goes in a span that allows no break; spaces stay places to break.
+    assert_eq!(
+        korean_words_markup("이미지 업데이트").as_deref(),
+        Some(
+            "<span allow_breaks=\"false\">이미지</span> <span allow_breaks=\"false\">업데이트</span>"
+        )
+    );
+    // The text is escaped, so a screen reader and a copy get it as written.
+    assert_eq!(
+        korean_words_markup("R&D <앱을>").as_deref(),
+        Some("R&amp;D &lt;<span allow_breaks=\"false\">앱을</span>&gt;")
+    );
+    assert_eq!(korean_words_markup("Android 17"), None);
+}
+
+/// Every row title and subtitle and every group description is set through the helpers that
+/// keep Korean words whole ([`set_title_words`], [`set_subtitle_words`],
+/// [`set_group_description`], and the group heading's [`set_label_words`]), so none is drawn
+/// with a line break inside a Korean word. Only the helpers themselves set them directly.
+#[test]
+fn fr17_every_row_and_group_text_keeps_korean_words_whole() {
+    let ui = crate_dir().join("src/ui");
+    let mut direct = Vec::new();
+    let mut files: Vec<PathBuf> = std::fs::read_dir(&ui)
+        .unwrap()
+        .map(|e| e.unwrap().path())
+        .collect();
+    files.sort();
+    for file in files {
+        let source = std::fs::read_to_string(&file).unwrap();
+        let name = file.file_name().unwrap().to_string_lossy().to_string();
+        // The helpers live in common.rs, between these two markers.
+        let checked = if name == "common.rs" {
+            let start = source.find("fn words_markup").unwrap();
+            let end = source.find("pub fn group(").unwrap();
+            format!("{}{}", &source[..start], &source[end..])
+        } else {
+            source
+        };
+        let mut previous = "";
+        for (number, line) in checked.lines().enumerate() {
+            let code = line.trim_start();
+            // A banner is not a row or a group: its title is one short line.
+            let banner = code.contains("banner") || previous.contains("Banner::builder()");
+            previous = code;
+            if code.starts_with("//") || banner {
                 continue;
             }
-            for (width, paragraph) in long_paragraphs(translated) {
-                too_long.push(format!("{language}, {width} columns: {paragraph}"));
+            for call in [".set_title(", ".set_subtitle(", ".set_description("] {
+                if code.contains(call)
+                    && !code.contains("banner")
+                    && !code.contains("group.set_title(title)")
+                {
+                    direct.push(format!("{name}:{}: {}", number + 1, code));
+                }
             }
         }
     }
     assert!(
-        too_long.is_empty(),
-        "these paragraphs take more than {PARAGRAPH_COLUMNS} columns; break them into short \
-         paragraphs or lines:\n{}",
-        too_long.join("\n")
+        direct.is_empty(),
+        "these set a row or group text directly, so a Korean word can break inside; use \
+         set_title_words, set_subtitle_words or set_group_description:\n{}",
+        direct.join("\n")
+    );
+}
+
+/// What `tr` gives is plain: no word joiners and no markup, so names, copies, logs and the
+/// command line get the text as written. Only a row's drawn subtitle carries markup.
+#[test]
+fn fr17_the_texts_are_plain_without_word_joiners() {
+    for (language, catalogue) in catalogues() {
+        for (id, translated) in &catalogue {
+            assert!(
+                !translated.contains('\u{2060}') && !id.contains('\u{2060}'),
+                "{language}: {translated:?} has a word joiner"
+            );
+        }
+    }
+    let i18n = std::fs::read_to_string(crate_dir().join("src/i18n.rs")).unwrap();
+    let tr = i18n
+        .split("pub fn tr(")
+        .nth(1)
+        .unwrap()
+        .split("\n}")
+        .next()
+        .unwrap();
+    assert!(!tr.contains("korean"), "tr() must return the plain text");
+}
+
+#[test]
+fn fr17_a_soft_break_is_found_and_paragraph_and_list_breaks_are_not() {
+    assert_eq!(soft_breaks("Kept.\nIt gets updates.", false).len(), 1);
+    assert_eq!(
+        soft_breaks("• Automatic: some;\nfor the rest, App.", false).len(),
+        1
+    );
+    assert!(soft_breaks("Lead.\n\nNext.", false).is_empty());
+    assert!(soft_breaks("Check:\n1. One.\nMore on one.\n2. Two.", false).is_empty());
+    assert!(soft_breaks("Shown alone.\nThe rest.", true).is_empty());
+}
+
+/// A line break in a string stays where it was typed at every window width, so text broken to
+/// fit a column count ends lines early, or after a word or two, once the window is wider or
+/// narrower. Text wraps by its container instead; a string breaks only between paragraphs (a
+/// blank line) and list items.
+#[test]
+fn fr17_no_shown_string_breaks_a_line_inside_a_paragraph() {
+    let ko = catalogue(&crate_dir().join("po/ko.po"));
+    let mut english: Vec<String> = ko.keys().filter(|id| !id.is_empty()).cloned().collect();
+    english.extend(shown_strings());
+    let shown_alone = |id: &str| FIRST_LINE_SHOWN.iter().any(|start| id.starts_with(start));
+    let mut found = Vec::new();
+    let values = |id: &str| VALUE_LINES.iter().any(|start| id.starts_with(start));
+    for text in english.iter().filter(|text| !values(text)) {
+        for line in soft_breaks(text, shown_alone(text)) {
+            found.push(format!("English, after {line:?}"));
+        }
+    }
+    for (language, catalogue) in catalogues() {
+        for (id, translated) in &catalogue {
+            if id.is_empty() || values(id) {
+                continue;
+            }
+            for line in soft_breaks(translated, shown_alone(id)) {
+                found.push(format!("{language}, after {line:?}"));
+            }
+        }
+    }
+    assert!(
+        found.is_empty(),
+        "these strings break a line inside a paragraph; join the lines so the text wraps by \
+         the window, or separate paragraphs by a blank line:\n{}",
+        found.join("\n")
     );
 }
 

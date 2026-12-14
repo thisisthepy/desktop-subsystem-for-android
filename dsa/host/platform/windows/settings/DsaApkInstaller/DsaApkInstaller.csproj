@@ -81,6 +81,7 @@
        one source for both apps (SmoothScroll in DsaSettings, its rule in DsaSettings.Core). -->
   <ItemGroup>
     <Compile Include="..\DsaSettings\SmoothScroll.cs" Link="SmoothScroll.cs" />
+    <Compile Include="..\DsaSettings\Words.cs" Link="Words.cs" />
   </ItemGroup>
 
   <ItemGroup>

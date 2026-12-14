@@ -230,7 +230,7 @@ pub fn guest_rows(guest: &GuestMemory) -> Vec<MemoryRow> {
             tr("Kernel caches the kernel can free on demand."),
             guest.slab_reclaimable_kb,
         ),
-        row(tr("Shared memory"), tr("Memory that several processes use together, such as window images and graphics buffers.\nIt is freed when the apps using it close."), guest.shmem_kb),
+        row(tr("Shared memory"), tr("Memory that several processes use together, such as window images and graphics buffers. It is freed when the apps using it close."), guest.shmem_kb),
         row(
             tr("Compressed memory"),
             trf(
@@ -743,7 +743,7 @@ pub fn root_group_note(app: &App, apps: &[App]) -> Option<String> {
         .collect::<Vec<_>>()
         .join(", ");
     Some(trf(
-        "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su.",
+        "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su.",
         &[&names],
     ))
 }
@@ -845,9 +845,9 @@ pub fn first_line(text: &str) -> String {
 pub fn dpi_scaling_subtitle(window: Option<&AppWindow>, system_forced_available: bool) -> String {
     let scaling = window.map(|w| w.dpi_scaling).unwrap_or_default();
     if scaling == DpiScaling::SystemForced && !system_forced_available {
-        tr("System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System.")
+        tr("System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System.")
     } else {
-        tr("App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app.")
+        tr("App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app.")
     }
 }
 
@@ -1037,7 +1037,7 @@ pub struct RootView {
 pub fn root_view(app: &App) -> RootView {
     let index = ROOT_LEVELS.iter().position(|level| *level == app.root);
     let subtitle = match (index, app.root.as_str()) {
-        (Some(_), _) => tr("Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."),
+        (Some(_), _) => tr("Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."),
         (None, "unavailable") => {
             tr("Root access is off for this computer. An administrator turns it on under Advanced.")
         }
@@ -1106,7 +1106,7 @@ pub fn root_record_notice(unrecorded: bool) -> Option<(String, String)> {
         (
             tr("polkit does not record the approving administrator"),
             trf(
-                "This PC's polkit does not record which administrator approved a root request.\nTo record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}",
+                "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}",
                 &[dsa_host_core::ui_text::root_approval::POLKIT_INFO_COMMAND],
             ),
         )
@@ -1248,7 +1248,7 @@ pub fn arm_default_text(arm: &ArmTranslation) -> Option<String> {
         license.clone()
     };
     Some(trf(
-        "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android.",
+        "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android.",
         &[name, version, &license],
     ))
 }
@@ -1296,7 +1296,7 @@ pub fn gapps_status(gapps: &Gapps) -> String {
     if gapps.services_update_needed() {
         format!(
             "{status}\n{}",
-            tr("The Google Play services in this package do not work on this Android, so Google sign-in fails.\nThe next time Android starts,\nDSA downloads the packages for this Android and the next Android version again and takes the services from the latter.\nInstall Google Play again to do it now.\nUntil then the image stays in use, and if DSA cannot download, it tries again later.\nDSA keeps no downloaded package: it deletes them once the image is made.")
+            tr("The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made.")
         )
     } else {
         status
@@ -1313,7 +1313,7 @@ fn gapps_state_text(gapps: &Gapps, package: &str) -> String {
             tr("Removed. The Google apps stay in Android until it restarts.")
         }
         GappsState::ReinstallNeeded => trf(
-            "{0} needs its image made again, so Android starts without Google's apps.\nDSA could not download the packages again to make it, and tries again later.\nInstall Google Play again to do it now.",
+            "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now.",
             &[package],
         ),
         GappsState::Installed if gapps.package.is_some() => trf("Installed: {0}.", &[package]),
@@ -1401,7 +1401,7 @@ pub fn gapps_busy_text() -> String {
 pub fn gapps_device_id(gapps: &Gapps) -> String {
     match &gapps.device_id {
         Some(_) => tr("Enter this number on Google's registration page."),
-        None => tr("The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."),
+        None => tr("The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."),
     }
 }
 
@@ -1445,7 +1445,7 @@ pub fn widevine_notice() -> String {
 /// What the protected content item always says: L3 is standard definition at most, and where
 /// to watch in high definition.
 pub fn widevine_quality() -> String {
-    tr("Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app.")
+    tr("Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app.")
 }
 
 /// What the protected content item says while the module is taken from Google's image.
@@ -1491,7 +1491,7 @@ pub fn backup_busy_text(job: BackupJob) -> String {
 /// What the backup switch says under its title: what backup keeps, and while it is off, what
 /// earlier backups are still kept.
 pub fn backup_switch_subtitle(backup: Option<&Backup>) -> String {
-    let what = tr("Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on.");
+    let what = tr("Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on.");
     match backup {
         Some(backup) if !backup.enabled && backup.has_backups_kept() => format!(
             "{what}\n{}",
@@ -1529,8 +1529,8 @@ pub fn key_protection_text(key: &KeyProtection) -> String {
         KeyProtectionShown::NotYet => {
             tr("Android's keys get their protection the first time Android starts.")
         }
-        KeyProtectionShown::Tpm => tr("Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."),
-        KeyProtectionShown::Keyring => tr("Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."),
+        KeyProtectionShown::Tpm => tr("Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."),
+        KeyProtectionShown::Keyring => tr("Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."),
         KeyProtectionShown::Other => trf("Protected by {0}.", &[&key.description]),
     }
 }

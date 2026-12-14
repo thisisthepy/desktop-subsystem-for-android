@@ -37,7 +37,7 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
     page.add(&banner_group);
     let specs = group(
         &tr("Device specifications"),
-        Some(&tr("These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it.")),
+        Some(&tr("These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it.")),
     );
     let copy = item_button(&tr("Copy"), &tr("Device specifications"));
     copy.add_css_class("flat");
@@ -56,11 +56,11 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
 
     let intro = group(
         &tr("What Android reports"),
-        Some(&tr("The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android.")),
+        Some(&tr("The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android.")),
     );
     let warning = action_row(
         &tr("Apps may notice"),
-        &tr("Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."),
+        &tr("Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."),
     );
     warning.add_prefix(&gtk::Image::from_icon_name("dialog-warning-symbolic"));
     intro.add(&warning);
@@ -176,7 +176,7 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
                 origin.set_label(&view::origin_label(identity.origin(key)));
             }
             for (key, row) in spec_rows.iter() {
-                row.set_subtitle(&match identity.of_computer(key) {
+                row.set_subtitle_words(&match identity.of_computer(key) {
                     "" => tr("Not reported"),
                     value => value.to_string(),
                 });
@@ -188,13 +188,13 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
                 // The value Android reports shows where nothing is chosen.
                 entry.set_tooltip_text(Some(identity.effective(key)));
                 if identity.chosen(key).is_empty() {
-                    entry.set_title(&format!(
+                    entry.set_title_words(&format!(
                         "{} ({})",
                         view::identity_label(key),
                         identity.effective(key)
                     ));
                 } else {
-                    entry.set_title(&view::identity_label(key));
+                    entry.set_title_words(&view::identity_label(key));
                 }
             }
             *known.borrow_mut() = Some(identity);
@@ -327,7 +327,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     status.set_header_suffix(Some(&refresh));
     let mode = action_row("", "");
-    mode.set_title(&tr("Connection"));
+    mode.set_title_words(&tr("Connection"));
     status.add(&mode);
     let (_, address) = {
         let (row, label) = value_row(&tr("Address"), "");
@@ -360,7 +360,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
     // `certificates` replaces each time the service answers.
     let certificates = Rows::new(group(
         &tr("Trusted certificates"),
-        Some(&tr("Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own.")),
+        Some(&tr("Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own.")),
     ));
     let certificate_switch: Rc<RefCell<Option<Switch>>> = Rc::default();
     let show: Rc<dyn Fn(Result<Settings, crate::api::Failure>)> = Rc::new({
@@ -385,7 +385,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
                 certificates.add(&row);
             }
             let network = settings.network.as_ref();
-            mode.set_subtitle(&view::network_mode_text(network));
+            mode.set_subtitle_words(&view::network_mode_text(network));
             address.set_label(&view::list_or_none(
                 network.map(|n| n.addresses.as_slice()).unwrap_or_default(),
             ));
@@ -393,7 +393,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
             gateway.set_label(&network.map(|n| n.gateway.clone()).unwrap_or_default());
             let why = network.and_then(|n| n.problem.clone());
             problem.set_visible(why.is_some());
-            problem.set_subtitle(why.as_deref().unwrap_or_default());
+            problem.set_subtitle_words(why.as_deref().unwrap_or_default());
             restart.set_visible(view::network_restart_needed(
                 settings.advanced_networking,
                 network,
@@ -405,7 +405,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
         let (ctx, show, slot) = (ctx.clone(), show.clone(), switch.clone());
         Switch::new(
             &tr("Advanced networking"),
-            &tr("Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."),
+            &tr("Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."),
             move |on| {
                 let (show, slot) = (show.clone(), slot.clone());
                 request(&ctx, move |c| c.switch("advanced-networking", on), move |r| {
@@ -426,7 +426,7 @@ pub fn network(ctx: &Shared) -> gtk::Widget {
         let (ctx, show, slot) = (ctx.clone(), show.clone(), certificate_switch.clone());
         Switch::new(
             &tr("Trust certificates added to this computer"),
-            &tr("On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."),
+            &tr("On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."),
             move |on| {
                 let (show, slot) = (show.clone(), slot.clone());
                 request(&ctx, move |c| c.set_host_certificates(on), move |r| {
@@ -563,7 +563,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     let file_sharing = user_switch(
         "file-sharing",
         tr("Share folders with Android"),
-        tr("On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."),
+        tr("On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."),
     );
     files.add(&file_sharing.row);
     let folders_row = expander_row(
@@ -596,7 +596,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     files.add(&folders_row);
     let android_files = link_row(
         &tr("Android files"),
-        &tr("Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."),
+        &tr("Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."),
     );
     files.add(&android_files);
     // A row of its own, so the text wraps inside the group like the other rows.
@@ -620,7 +620,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     let links = user_switch(
         "links-in-android",
         tr("Open web links in Android apps"),
-        tr("Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."),
+        tr("Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."),
     );
     files.add(&links.row);
     page.add(&files);
@@ -630,7 +630,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     let arm = user_switch(
         "arm-translation",
         tr("Run apps built only for ARM"),
-        tr("Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."),
+        tr("Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."),
     );
     arm_group.add(&arm.row);
     let (arm_status_row, arm_status) = value_row(&tr("Status"), "");
@@ -671,13 +671,13 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
                 page.show_failure(&tr("The setting was not changed"), r.as_ref().err());
                 let Ok(status) = r else { return };
                 arm_status.set_label(&view::arm_status(&status));
-                arm_status_row.set_subtitle(&view::arm_abis(&status));
+                arm_status_row.set_subtitle_words(&view::arm_abis(&status));
                 arm_restart.set_visible(status.restart_needed);
                 let default = view::arm_default_text(&status);
                 arm_remove_row.set_visible(default.is_none());
                 arm_remove_row.set_sensitive(status.package.is_some());
                 arm_default_row.set_visible(default.is_some());
-                arm_default_row.set_subtitle(default.as_deref().unwrap_or_default());
+                arm_default_row.set_subtitle_words(default.as_deref().unwrap_or_default());
                 arm_default_row.set_sensitive(view::arm_can_use_default(&status));
                 google.offer(status.google_fetch_available);
             },
@@ -722,13 +722,13 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     let clipboard = user_switch(
         "clipboard",
         tr("Share the clipboard with Android"),
-        tr("On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."),
+        tr("On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."),
     );
     developer_group.add(&clipboard.row);
     let freeze = user_switch(
         "freeze",
         tr("Freeze Android when idle"),
-        tr("Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."),
+        tr("Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."),
     );
     developer_group.add(&freeze.row);
     page.add(&developer_group);
@@ -736,12 +736,12 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     // Root access: it applies to every user of the computer, from the next start of Android.
     let root_group = group(
         &tr("Root access"),
-        Some(&tr("This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps.")),
+        Some(&tr("This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps.")),
     );
     let root_elevation = machine_switch(
         "root-elevation",
         tr("Let Android apps ask for root"),
-        tr("Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."),
+        tr("Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."),
     );
     root_group.add(&root_elevation.row);
     let root_elevation_lock = Lock::new(&root_elevation.row);
@@ -751,7 +751,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
         let (ctx, show) = (ctx.clone(), show.clone());
         Combo::new(
             &tr("Who approves root requests"),
-            &tr("Your own setting.\nAn administrator approves each request, and your own password follows when another account approved.\nWith Only you, your own password alone checks that it is you.\nSwitching to Only you needs an administrator's approval once; switching back needs none."),
+            &tr("Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."),
             move |index| {
                 let Some(mode) = view::ROOT_APPROVALS.get(index as usize).copied() else {
                     return;
@@ -797,18 +797,18 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     // Diagnostics: they apply to every user of the computer.
     let diagnostics = group(
         &tr("Diagnostics"),
-        Some(&tr("The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission.")),
+        Some(&tr("The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission.")),
     );
     let input_trace = machine_switch(
         "input-trace",
         tr("Input trace"),
-        tr("Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."),
+        tr("Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."),
     );
     diagnostics.add(&input_trace.row);
     let resize_trace = machine_switch(
         "resize-trace",
         tr("Resize trace"),
-        tr("Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."),
+        tr("Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."),
     );
     diagnostics.add(&resize_trace.row);
     page.add(&diagnostics);
@@ -858,7 +858,7 @@ pub fn advanced(ctx: &Shared) -> gtk::Widget {
     let reset_group = group(&tr("Reset"), None);
     let (reset_row, reset) = button_row(
         &tr("Reset Android's data"),
-        &tr("Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."),
+        &tr("Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."),
         &tr("Reset"),
     );
     reset.add_css_class("destructive-action");
@@ -942,7 +942,7 @@ fn management(ctx: &Shared, page: &Rc<Page>, show_with: &ShowWith, followers: &F
 
     let modes_group = group(
         &tr("Management"),
-        Some(&tr("Which apps Android may install. This applies to every user of this computer.\nLoosening it asks for an administrator's permission; tightening it does not.")),
+        Some(&tr("Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not.")),
     );
     let modes_lock = managed_row();
     modes_group.add(&modes_lock);
@@ -984,7 +984,7 @@ fn management(ctx: &Shared, page: &Rc<Page>, show_with: &ShowWith, followers: &F
 
     let list_group = group(
         &tr("Install allowlist"),
-        Some(&tr("Apps signed by a certificate on the list may install in every mode.\nEnter the certificate's SHA-256, then a package name after a space to allow only that app.")),
+        Some(&tr("Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app.")),
     );
     let list_lock = managed_row();
     list_group.add(&list_lock);
@@ -1108,7 +1108,7 @@ fn developer(ctx: &Shared, page: &Rc<Page>) -> adw::PreferencesGroup {
                 lock.set(managed);
             }
             port.set_sensitive(!managed);
-            state.set_subtitle(&view::adb_auto_connect_text(now.adb_auto_connect_state));
+            state.set_subtitle_words(&view::adb_auto_connect_text(now.adb_auto_connect_state));
         })
     };
     // Shows what the service now keeps; every row follows it.
@@ -1140,18 +1140,18 @@ fn developer(ctx: &Shared, page: &Rc<Page>) -> adw::PreferencesGroup {
     let developer = user_switch(
         "developer-mode",
         tr("Developer mode"),
-        tr("Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."),
+        tr("Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."),
     );
     developer_group.add(&developer.row);
     *developer_lock.borrow_mut() = Some(Lock::new(&developer.row));
     let auto_connect = user_switch(
         "adb-auto-connect",
         tr("Connect adb automatically"),
-        tr("On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."),
+        tr("On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."),
     );
     developer_group.add(&auto_connect.row);
     developer_group.add(&auto_connect_state);
-    adb_row.set_subtitle(&tr(
+    adb_row.set_subtitle_words(&tr(
         "While developer mode is on and Android is running, run this command:",
     ));
     adb_command.add_css_class("monospace");
@@ -1203,7 +1203,7 @@ struct GoogleArm {
 fn google_arm_rows(arm_group: &adw::PreferencesGroup) -> GoogleArm {
     let (get_row, get) = button_row(
         &tr("Google's ARM translator"),
-        &tr("Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."),
+        &tr("Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."),
         &tr("Get"),
     );
     get.add_css_class("suggested-action");
@@ -1284,7 +1284,7 @@ fn google_play(
 ) -> Rc<dyn Fn()> {
     let gapps_group = group(
         &tr("Google Play"),
-        Some(&tr("Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before.")),
+        Some(&tr("Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before.")),
     );
     let (status_row, status) = value_row(&tr("Status"), "");
     gapps_group.add(&status_row);
@@ -1302,7 +1302,7 @@ fn google_play(
     gapps_group.add(&blocked);
     let (install_row, install) = button_row(
         &tr("Install Google Play"),
-        &tr("Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."),
+        &tr("Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."),
         &tr("Install"),
     );
     install.add_css_class("suggested-action");
@@ -1317,12 +1317,12 @@ fn google_play(
     gapps_group.add(&remove_row);
     let terms = link_row(
         &tr("Google's terms"),
-        &tr("Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."),
+        &tr("Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."),
     );
     gapps_group.add(&terms);
     let register = link_row(
         &tr("Register this device with Google"),
-        &tr("Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."),
+        &tr("Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."),
     );
     gapps_group.add(&register);
     let (id_row, id) = value_row(&tr("Android ID"), "");
@@ -1344,7 +1344,7 @@ fn google_play(
             install_row.set_sensitive(now.as_ref().is_some_and(|g| g.can_install(busy)));
             remove_row.set_sensitive(now.as_ref().is_some_and(|g| g.can_remove(busy)));
             if let Some(gapps) = &now {
-                blocked.set_title(&view::gapps_blocked_text(gapps));
+                blocked.set_title_words(&view::gapps_blocked_text(gapps));
                 blocked.set_visible(gapps.blocked());
             }
         })
@@ -1366,10 +1366,10 @@ fn google_play(
                 page.show_failure(&failed, r.as_ref().err());
                 if let Ok(gapps) = r {
                     status.set_label(&view::gapps_status(&gapps));
-                    status_row.set_subtitle(&view::gapps_source(&gapps));
+                    status_row.set_subtitle_words(&view::gapps_source(&gapps));
                     restart.set_visible(gapps.restart_needed);
                     id.set_label(gapps.device_id.as_deref().unwrap_or_default());
-                    id_row.set_subtitle(&view::gapps_device_id(&gapps));
+                    id_row.set_subtitle_words(&view::gapps_device_id(&gapps));
                     *now.borrow_mut() = Some(gapps);
                 }
                 buttons();
@@ -1483,7 +1483,7 @@ fn alt_stores(
 ) -> Rc<dyn Fn()> {
     let stores_group = group(
         &tr("Alternative stores"),
-        Some(&tr("DSA downloads a store from its official site, checks who signed it, and installs it like any other app.\nDSA does not ship these stores, and each name is a trademark of its owner.\nInstalled stores appear in the app list like any other app, and you uninstall them there.")),
+        Some(&tr("DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there.")),
     );
     page.add(&stores_group);
     type Row = (adw::ActionRow, gtk::Button, gtk::Button, Lock);
@@ -1528,8 +1528,8 @@ fn alt_stores(
                     .find(|(id, _)| id == &store.id)
                     .map(|(_, f)| f);
                 let this = installing.borrow().as_deref() == Some(store.id.as_str());
-                row.set_title(&store.name);
-                lock.set_subtitle(&view::alt_store_status(store, this, failure));
+                row.set_title_words(&store.name);
+                lock.set_subtitle_words(&view::alt_store_status(store, this, failure));
                 lock.set(!allowed.get());
                 install.set_visible(!store.installed);
                 install.set_sensitive(store.can_install(busy));
@@ -1642,7 +1642,7 @@ fn alt_stores(
 fn widevine(ctx: &Shared, page: &Rc<Page>) {
     let group_ = group(
         &tr("Protected content"),
-        Some(&tr("Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image.")),
+        Some(&tr("Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image.")),
     );
     let (status_row, status) = value_row(&tr("Status"), "");
     group_.add(&status_row);
@@ -1661,7 +1661,7 @@ fn widevine(ctx: &Shared, page: &Rc<Page>) {
     group_.add(&quality);
     let (install_row, install) = button_row(
         &tr("Get Widevine"),
-        &tr("Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."),
+        &tr("Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."),
         &tr("Get"),
     );
     install.add_css_class("suggested-action");
@@ -1812,12 +1812,12 @@ fn apply(s: &Switches, now: &Settings) {
     ));
     match view::root_record_notice(now.root_approver_unrecorded) {
         Some((title, subtitle)) => {
-            s.root_record.set_title(&title);
-            s.root_record.set_subtitle(&subtitle);
+            s.root_record.set_title_words(&title);
+            s.root_record.set_subtitle_words(&subtitle);
             s.root_record.set_visible(true);
         }
         None => s.root_record.set_visible(false),
     }
     s.root_log
-        .set_subtitle(&view::root_log_text(now.log_dir.as_deref()));
+        .set_subtitle_words(&view::root_log_text(now.log_dir.as_deref()));
 }

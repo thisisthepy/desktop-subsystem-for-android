@@ -76,9 +76,7 @@ Các cửa sổ ứng dụng của nó sẽ đóng. Hãy mở lại ứng dụng
     <value>DSA đang được cập nhật. Hãy khởi động lại Android khi cập nhật xong.</value>
   </data>
   <data name="LastReason_Virtualization" xml:space="preserve">
-    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt.
-Phiên bản Android đang dùng được giữ nguyên.
-Hãy kiểm tra ba điều sau rồi khởi động lại máy tính:
+    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt. Phiên bản Android đang dùng được giữ nguyên. Hãy kiểm tra ba điều sau rồi khởi động lại máy tính:
 1. Bật ảo hóa (Intel VT-x hoặc AMD-V) trong cài đặt UEFI/BIOS của máy tính.
 Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật" trong Hiệu suất, CPU.
 2. Bật tính năng Windows "Nền tảng Máy ảo" (Bật hoặc tắt tính năng Windows).
@@ -86,28 +84,21 @@ Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật"
 Nếu bcdedit hiển thị "hypervisorlaunchtype Off", hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.</value>
   </data>
   <data name="LastReason_VirtualizationOne" xml:space="preserve">
-    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt.
-Phiên bản Android đang dùng được giữ nguyên.
-{0} Sau đó khởi động lại máy tính.</value>
+    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt. Phiên bản Android đang dùng được giữ nguyên. {0} Sau đó khởi động lại máy tính.</value>
   </data>
   <data name="LastReason_VirtualizationTwo" xml:space="preserve">
-    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt.
-Phiên bản Android đang dùng được giữ nguyên.
-Hãy sửa các điểm sau rồi khởi động lại máy tính:
+    <value>Máy tính này không chạy được Android vì ảo hóa đang tắt. Phiên bản Android đang dùng được giữ nguyên. Hãy sửa các điểm sau rồi khởi động lại máy tính:
 1. {0}
 2. {1}</value>
   </data>
   <data name="LastReason_VirtualizationFirmware" xml:space="preserve">
-    <value>Ảo hóa (Intel VT-x hoặc AMD-V) đang tắt trong cài đặt UEFI/BIOS của máy tính: hãy bật nó ở đó.
-Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật" trong Hiệu suất, CPU.</value>
+    <value>Ảo hóa (Intel VT-x hoặc AMD-V) đang tắt trong cài đặt UEFI/BIOS của máy tính: hãy bật nó ở đó. Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật" trong Hiệu suất, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Tính năng Windows "Nền tảng Máy ảo" đang tắt.
-Hãy bật nó (Bật hoặc tắt tính năng Windows).</value>
+    <value>Tính năng Windows "Nền tảng Máy ảo" đang tắt. Hãy bật nó (Bật hoặc tắt tính năng Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
-    <value>Cấu hình khởi động đang ngăn hypervisor khởi chạy ("hypervisorlaunchtype Off").
-Hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.</value>
+    <value>Cấu hình khởi động đang ngăn hypervisor khởi chạy ("hypervisorlaunchtype Off"). Hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
     <value>Windows đã từ chối cài đặt cho máy ảo của Android. Hãy cập nhật hoặc cài đặt lại DSA.</value>
@@ -128,8 +119,7 @@ Hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.
     <value>Không thể khởi động Android. Hãy thử lại, và xem chi tiết nếu vẫn không thành công.</value>
   </data>
   <data name="LastReason_Host" xml:space="preserve">
-    <value>Sự cố của máy tính, không phải Android, khiến Android không chạy được.
-Phiên bản đang dùng được giữ; xem chi tiết.</value>
+    <value>Sự cố của máy tính, không phải Android, khiến Android không chạy được. Phiên bản đang dùng được giữ; xem chi tiết.</value>
   </data>
   <data name="LastReason_NotVerified" xml:space="preserve">
     <value>Ảnh hệ thống Android không vượt qua khởi động xác minh nên DSA đã không khởi động. Xem chi tiết để biết lý do.</value>
@@ -153,61 +143,40 @@ Phiên bản đang dùng được giữ; xem chi tiết.</value>
     <value>Đã chọn Android {0}. DSA tải xuống ngay bây giờ và dùng nó vào lần khởi động Android tiếp theo.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBack" xml:space="preserve">
-    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại.
-Android {0} được giữ lại trên máy tính này.
-Nó sẽ được thử lại khi một phiên bản DSA mới khởi động, hoặc khi bạn chọn lại phiên bản của nó hay chọn Kiểm tra ngay.
-Nếu có bản dựng mới hơn của nó, bản đó sẽ được thử thay thế.</value>
+    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại. Android {0} được giữ lại trên máy tính này. Nó sẽ được thử lại khi một phiên bản DSA mới khởi động, hoặc khi bạn chọn lại phiên bản của nó hay chọn Kiểm tra ngay. Nếu có bản dựng mới hơn của nó, bản đó sẽ được thử thay thế.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackNotReady" xml:space="preserve">
-    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại.
-Android {2} chưa khởi động xong ({3}). Hãy khởi động lại Android để hoàn tất.</value>
+    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại. Android {2} chưa khởi động xong ({3}). Hãy khởi động lại Android để hoàn tất.</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUp" xml:space="preserve">
-    <value>Android {0} không khởi động được ({1}), và không có ảnh nào khác được cài đặt.
-DSA sẽ tải xuống ảnh khác nếu có.
-Để thử lại ảnh này, hãy chọn phiên bản của nó hoặc chọn Kiểm tra ngay.
-Phiên bản DSA tiếp theo cũng sẽ thử lại ảnh này.</value>
+    <value>Android {0} không khởi động được ({1}), và không có ảnh nào khác được cài đặt. DSA sẽ tải xuống ảnh khác nếu có. Để thử lại ảnh này, hãy chọn phiên bản của nó hoặc chọn Kiểm tra ngay. Phiên bản DSA tiếp theo cũng sẽ thử lại ảnh này.</value>
   </data>
   <data name="UpdateNotice_AndroidOnTrial" xml:space="preserve">
     <value>Android {0} vẫn được giữ ở chế độ dùng thử và không phải là nguyên nhân: {1}</value>
   </data>
   <data name="UpdateNotice_AndroidFailedHere" xml:space="preserve">
-    <value>Chưa cài đặt ảnh Android nào vì các ảnh dành cho máy tính này không khởi động được trên đó: {0}
-Để thử lại, hãy chọn một phiên bản hoặc chọn Kiểm tra ngay (hoặc chạy dsa android use {1}).
-Nếu vẫn lỗi, hãy thu thập nhật ký bằng dsa logs collect -o dsa-logs.zip và đính kèm tệp vào báo cáo của bạn.</value>
+    <value>Chưa cài đặt ảnh Android nào vì các ảnh dành cho máy tính này không khởi động được trên đó: {0}. Để thử lại, hãy chọn một phiên bản hoặc chọn Kiểm tra ngay (hoặc chạy dsa android use {1}). Nếu vẫn lỗi, hãy thu thập nhật ký bằng dsa logs collect -o dsa-logs.zip và đính kèm tệp vào báo cáo của bạn.</value>
   </data>
   <data name="UpdateNotice_AndroidNoImageAvailable" xml:space="preserve">
-    <value>Chưa cài đặt ảnh Android nào và hiện chưa có ảnh nào để cài (hỗ trợ: Android {0}).
-DSA sẽ tiếp tục kiểm tra.</value>
+    <value>Chưa cài đặt ảnh Android nào và hiện chưa có ảnh nào để cài (hỗ trợ: Android {0}). DSA sẽ tiếp tục kiểm tra.</value>
   </data>
   <data name="UpdateNotice_AndroidRetried" xml:space="preserve">
-    <value>Android {0} trước đây không khởi động được trên máy tính này và sẽ được thử lại.
-DSA tải xuống ngay bây giờ và dùng nó vào lần khởi động Android tiếp theo.
-Nếu lại lỗi, DSA sẽ quay lại.</value>
+    <value>Android {0} trước đây không khởi động được trên máy tính này và sẽ được thử lại. DSA tải xuống ngay bây giờ và dùng nó vào lần khởi động Android tiếp theo. Nếu lại lỗi, DSA sẽ quay lại.</value>
   </data>
   <data name="UpdateNotice_AndroidRetriedKept" xml:space="preserve">
-    <value>Android {0} trước đây không khởi động được trên máy tính này và sẽ được thử lại.
-Nó vẫn còn trên máy tính này nên sẽ được dùng vào lần khởi động Android tiếp theo.
-Nếu lại lỗi, DSA sẽ quay lại.</value>
+    <value>Android {0} trước đây không khởi động được trên máy tính này và sẽ được thử lại. Nó vẫn còn trên máy tính này nên sẽ được dùng vào lần khởi động Android tiếp theo. Nếu lại lỗi, DSA sẽ quay lại.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackRemoved" xml:space="preserve">
-    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại.
-Android {0} đã bị xóa khỏi máy tính này.
-Nó chỉ được thử lại khi nó hoặc một bản dựng mới hơn của nó được cài đặt lại.
-Khi danh sách ảnh còn cung cấp nó, DSA sẽ tải lại nó khi một phiên bản DSA mới khởi động hoặc khi bạn chọn lại phiên bản của nó.</value>
+    <value>Android {0} không khởi động được ({1}), nên Android {2} được dùng lại. Android {0} đã bị xóa khỏi máy tính này. Nó chỉ được thử lại khi nó hoặc một bản dựng mới hơn của nó được cài đặt lại. Khi danh sách ảnh còn cung cấp nó, DSA sẽ tải lại nó khi một phiên bản DSA mới khởi động hoặc khi bạn chọn lại phiên bản của nó.</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUpRemoved" xml:space="preserve">
-    <value>Android {0} không khởi động được ({1}), và không có ảnh nào khác được cài đặt.
-DSA sẽ tải xuống ảnh khác nếu có.
-Android {0} đã bị xóa khỏi máy tính này và chỉ được thử lại khi nó hoặc một bản dựng mới hơn của nó được cài đặt lại.</value>
+    <value>Android {0} không khởi động được ({1}), và không có ảnh nào khác được cài đặt. DSA sẽ tải xuống ảnh khác nếu có. Android {0} đã bị xóa khỏi máy tính này và chỉ được thử lại khi nó hoặc một bản dựng mới hơn của nó được cài đặt lại.</value>
   </data>
   <data name="UpdateNotice_AndroidTrial" xml:space="preserve">
-    <value>Android {0} đang được dùng thử.
-Nó được giữ lại khi Android khởi động xong với nó, và được hoàn tác nếu không khởi động được.</value>
+    <value>Android {0} đang được dùng thử. Nó được giữ lại khi Android khởi động xong với nó, và được hoàn tác nếu không khởi động được.</value>
   </data>
   <data name="UpdateNotice_AndroidTrialFailed" xml:space="preserve">
-    <value>Android {0} đang được dùng thử và không khởi động được ({1}).
-Lần khởi động Android tiếp theo sẽ thử lại nó, và một ảnh mới hơn sẽ thay thế nó khi có.</value>
+    <value>Android {0} đang được dùng thử và không khởi động được ({1}). Lần khởi động Android tiếp theo sẽ thử lại nó, và một ảnh mới hơn sẽ thay thế nó khi có.</value>
   </data>
   <data name="UpdateNotice_DsaUpdated" xml:space="preserve">
     <value>DSA đã được cập nhật lên {0}.</value>
@@ -360,8 +329,7 @@ Lần khởi động Android tiếp theo sẽ thử lại nó, và một ảnh m
     <value>Bộ nhớ dùng chung</value>
   </data>
   <data name="Memory_SharedDetail" xml:space="preserve">
-    <value>Bộ nhớ nhiều tiến trình dùng chung, như hình ảnh cửa sổ và bộ đệm đồ họa.
-Được giải phóng khi các ứng dụng dùng nó đóng lại.</value>
+    <value>Bộ nhớ nhiều tiến trình dùng chung, như hình ảnh cửa sổ và bộ đệm đồ họa. Được giải phóng khi các ứng dụng dùng nó đóng lại.</value>
   </data>
   <data name="Memory_Zram" xml:space="preserve">
     <value>Bộ nhớ nén</value>
@@ -427,9 +395,7 @@ Lần khởi động Android tiếp theo sẽ thử lại nó, và một ảnh m
     <value>Trình điều khiển Vulkan</value>
   </data>
   <data name="VulkanDriverCard.Description" xml:space="preserve">
-    <value>Ứng dụng Android vẽ qua Vulkan.
-GPU thiếu trình điều khiển Vulkan có thể dùng Dozen (Vulkan on Direct3D 12) từ OpenCL, OpenGL, and Vulkan Compatibility Pack của Microsoft.
-Áp dụng khi trình quản lý cửa sổ khởi động lại.</value>
+    <value>Ứng dụng Android vẽ qua Vulkan. GPU thiếu trình điều khiển Vulkan có thể dùng Dozen (Vulkan on Direct3D 12) từ OpenCL, OpenGL, and Vulkan Compatibility Pack của Microsoft. Áp dụng khi trình quản lý cửa sổ khởi động lại.</value>
   </data>
   <data name="Vulkan_Auto" xml:space="preserve">
     <value>Tự động: trình điều khiển của GPU, chỉ dùng Dozen khi không có (khuyên dùng)</value>
@@ -453,9 +419,7 @@ GPU thiếu trình điều khiển Vulkan có thể dùng Dozen (Vulkan on Direc
     <value>Đang kết xuất qua Dozen trên CPU: GPU này không có trình điều khiển Direct3D 12.</value>
   </data>
   <data name="Graphics_Unavailable" xml:space="preserve">
-    <value>Không có Vulkan để kết xuất, nên Android không khởi động.
-Hãy cài Compatibility Pack từ Microsoft Store hoặc bằng winget install Microsoft.OpenCLGLVulkanCompatibilityPack,
-rồi đăng xuất và đăng nhập lại.</value>
+    <value>Không có Vulkan để kết xuất, nên Android không khởi động. Hãy cài Compatibility Pack từ Microsoft Store hoặc bằng winget install Microsoft.OpenCLGLVulkanCompatibilityPack, rồi đăng xuất và đăng nhập lại.</value>
   </data>
   <data name="Graphics_WithDetail" xml:space="preserve">
     <value>{0} ({1})</value>
@@ -473,8 +437,7 @@ rồi đăng xuất và đăng nhập lại.</value>
     <value>Tắt cử chỉ chạm của Windows trong cửa sổ ứng dụng DSA</value>
   </data>
   <data name="TouchGesturesCard.Description" xml:space="preserve">
-    <value>Khi một cửa sổ DSA ở phía trước, cử chỉ ba và bốn ngón của Windows bị tắt, để ứng dụng nhận đến mười ngón.
-Bật theo mặc định. Các ứng dụng khác giữ cử chỉ bạn đã đặt trong Cài đặt Windows.</value>
+    <value>Khi một cửa sổ DSA ở phía trước, cử chỉ ba và bốn ngón của Windows bị tắt, để ứng dụng nhận đến mười ngón. Bật theo mặc định. Các ứng dụng khác giữ cử chỉ bạn đã đặt trong Cài đặt Windows.</value>
   </data>
   <data name="TouchGestures_Failed" xml:space="preserve">
     <value>Không thể dùng cài đặt này: Windows từ chối thay đổi cử chỉ chạm ({0}). Bạn có thể tắt chúng cho mọi ứng dụng trong Cài đặt Windows.</value>
@@ -521,8 +484,7 @@ Android và các ứng dụng vẫn tiếp tục chạy.</value>
     <value>Nhận phiên bản phát hành trước</value>
   </data>
   <data name="PrereleaseUpdatesCard.Description" xml:space="preserve">
-    <value>Cài cả các phiên bản vẫn đang được hoàn thiện. Mọi bản phát hành trước 1.0 đều là bản phát hành trước.
-Tắt mục này không bao giờ đưa DSA lùi lại: DSA sẽ chờ một bản ổn định mới hơn.</value>
+    <value>Cài cả các phiên bản vẫn đang được hoàn thiện. Mọi bản phát hành trước 1.0 đều là bản phát hành trước. Tắt mục này không bao giờ đưa DSA lùi lại: DSA sẽ chờ một bản ổn định mới hơn.</value>
   </data>
   <data name="ImageUpdatesCard.Header" xml:space="preserve">
     <value>Tự động cập nhật ảnh Android</value>
@@ -531,15 +493,13 @@ Tắt mục này không bao giờ đưa DSA lùi lại: DSA sẽ chờ một b�
     <value>Tải xuống các bản cập nhật bảo mật đã ký và phiên bản Android mới. Áp dụng khi Android khởi động lại, theo cài đặt bên dưới.</value>
   </data>
   <data name="UpdatesMachineNote.Text" xml:space="preserve">
-    <value>Các cài đặt này áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được.
-Công tắc luôn tắt là tính năng mà bản cài đặt này không cung cấp.</value>
+    <value>Các cài đặt này áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được. Công tắc luôn tắt là tính năng mà bản cài đặt này không cung cấp.</value>
   </data>
   <data name="AdminBar.Title" xml:space="preserve">
     <value>Cần quyền quản trị viên</value>
   </data>
   <data name="AdminBar.Message" xml:space="preserve">
-    <value>Cài đặt cập nhật áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được.
-Hãy dùng Thay đổi với tư cách quản trị viên, và Windows sẽ hỏi quyền.</value>
+    <value>Cài đặt cập nhật áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được. Hãy dùng Thay đổi với tư cách quản trị viên, và Windows sẽ hỏi quyền.</value>
   </data>
   <data name="AdminShield.ToolTip" xml:space="preserve">
     <value>Chỉ quản trị viên mới có thể thay đổi cài đặt này.</value>
@@ -625,8 +585,7 @@ Dịch vụ DSA khởi động lại khi cài đặt xong.</value>
     <value>Chia sẻ thư mục Windows với Android</value>
   </data>
   <data name="FileSharingCard.Description" xml:space="preserve">
-    <value>Hiển thị các thư mục chọn bên dưới trong bộ nhớ dùng chung của Android, trong thư mục Host. Bật theo mặc định.
-Ứng dụng Android cần quyền bộ nhớ của Android, và chỉ làm được những gì tài khoản Windows của bạn được phép.</value>
+    <value>Hiển thị các thư mục chọn bên dưới trong bộ nhớ dùng chung của Android, trong thư mục Host. Bật theo mặc định. Ứng dụng Android cần quyền bộ nhớ của Android, và chỉ làm được những gì tài khoản Windows của bạn được phép.</value>
   </data>
   <data name="SharedFoldersCard.Header" xml:space="preserve">
     <value>Thư mục được chia sẻ</value>
@@ -656,8 +615,7 @@ Dịch vụ DSA khởi động lại khi cài đặt xong.</value>
     <value>Tệp Android</value>
   </data>
   <data name="AndroidFilesCard.Description" xml:space="preserve">
-    <value>Mở các tệp mà ứng dụng Android đã lưu, như ảnh và tệp tải xuống, trong File Explorer. Android sẽ khởi động nếu chưa chạy.
-Mục Android trong ngăn điều hướng của File Explorer cũng mở các tệp này.</value>
+    <value>Mở các tệp mà ứng dụng Android đã lưu, như ảnh và tệp tải xuống, trong File Explorer. Android sẽ khởi động nếu chưa chạy. Mục Android trong ngăn điều hướng của File Explorer cũng mở các tệp này.</value>
   </data>
   <data name="FilesDropCard.Header" xml:space="preserve">
     <value>Gửi tệp đến ứng dụng Android</value>
@@ -669,8 +627,7 @@ Mục Android trong ngăn điều hướng của File Explorer cũng mở các t
     <value>Mở liên kết web trong ứng dụng Android</value>
   </data>
   <data name="LinksCard.Description" xml:space="preserve">
-    <value>Mặc định tắt: liên kết trong ứng dụng Android mở bằng trình duyệt Windows. Khi bật, chúng mở trong ứng dụng Android như trên điện thoại.
-Liên kết mà một ứng dụng đã cài xác minh là của mình luôn mở trong ứng dụng đó.</value>
+    <value>Mặc định tắt: liên kết trong ứng dụng Android mở bằng trình duyệt Windows. Khi bật, chúng mở trong ứng dụng Android như trên điện thoại. Liên kết mà một ứng dụng đã cài xác minh là của mình luôn mở trong ứng dụng đó.</value>
   </data>
   <data name="ArmHeader.Text" xml:space="preserve">
     <value>Ứng dụng ARM</value>
@@ -679,9 +636,7 @@ Liên kết mà một ứng dụng đã cài xác minh là của mình luôn m�
     <value>Chạy ứng dụng chỉ dành cho ARM</value>
   </data>
   <data name="ArmCard.Description" xml:space="preserve">
-    <value>Cho phép ứng dụng chỉ dành cho bộ xử lý ARM cài và chạy ở đây qua trình dịch ARM. Áp dụng từ lần khởi động Android tiếp theo.
-Chỉ ứng dụng ARM 64-bit (arm64-v8a) chạy được.
-Android dùng trình dịch mã nguồn mở có sẵn, trừ khi bạn cài của Google bên dưới hoặc cái khác bằng dsa arm-translation install.</value>
+    <value>Cho phép ứng dụng chỉ dành cho bộ xử lý ARM cài và chạy ở đây qua trình dịch ARM. Áp dụng từ lần khởi động Android tiếp theo. Chỉ ứng dụng ARM 64-bit (arm64-v8a) chạy được. Android dùng trình dịch mã nguồn mở có sẵn, trừ khi bạn cài của Google bên dưới hoặc cái khác bằng dsa arm-translation install.</value>
   </data>
   <data name="ArmRestartBar.Title" xml:space="preserve">
     <value>Khởi động lại Android để áp dụng</value>
@@ -696,8 +651,7 @@ Android dùng trình dịch mã nguồn mở có sẵn, trừ khi bạn cài c�
     <value>Dùng</value>
   </data>
   <data name="Arm_DefaultDescription" xml:space="preserve">
-    <value>{0} {1} ({2}) đi kèm Android này và được dùng trừ khi bạn cài trình dịch khác.
-Quay lại trình dịch này sẽ gỡ gói đã cài, từ lần khởi động Android tiếp theo.</value>
+    <value>{0} {1} ({2}) đi kèm Android này và được dùng trừ khi bạn cài trình dịch khác. Quay lại trình dịch này sẽ gỡ gói đã cài, từ lần khởi động Android tiếp theo.</value>
   </data>
   <data name="Arm_SupportedDefault" xml:space="preserve">
     <value>Được hỗ trợ bởi {0} {1} ({2}), trình dịch đi kèm Android này.</value>
@@ -736,9 +690,7 @@ Quay lại trình dịch này sẽ gỡ gói đã cài, từ lần khởi độn
     <value>Trình dịch ARM của Google</value>
   </data>
   <data name="ArmGoogleCard.Description" xml:space="preserve">
-    <value>Cài trình dịch ARM từ ảnh trình giả lập Android của Google cho phiên bản Android này.
-Tải khoảng 2 GB từ Google, chỉ giữ lại trình dịch và xóa phần còn lại. Không có gì được tải xuống cho đến khi bạn đồng ý.
-Một gói tạo từ trình dịch khác, như Digitalis, cũng làm được việc tương tự.</value>
+    <value>Cài trình dịch ARM từ ảnh trình giả lập Android của Google cho phiên bản Android này. Tải khoảng 2 GB từ Google, chỉ giữ lại trình dịch và xóa phần còn lại. Không có gì được tải xuống cho đến khi bạn đồng ý. Một gói tạo từ trình dịch khác, như Digitalis, cũng làm được việc tương tự.</value>
   </data>
   <data name="ArmGoogleButton.Content" xml:space="preserve">
     <value>Tải xuống</value>
@@ -775,8 +727,7 @@ DSA không phân phối hay chuyển giao trình dịch.</value>
     <value>Dịch vụ Google Play và Play Store</value>
   </data>
   <data name="GappsCard.Description" xml:space="preserve">
-    <value>Cài LiteGapps Core, một gói công khai có Dịch vụ Google Play, Play Store và đồng bộ tài khoản cho phiên bản Android này.
-DSA không kèm theo ứng dụng của Google. Áp dụng từ lần khởi động Android tiếp theo.</value>
+    <value>Cài LiteGapps Core, một gói công khai có Dịch vụ Google Play, Play Store và đồng bộ tài khoản cho phiên bản Android này. DSA không kèm theo ứng dụng của Google. Áp dụng từ lần khởi động Android tiếp theo.</value>
   </data>
   <data name="GappsInstallButton.Content" xml:space="preserve">
     <value>Cài đặt</value>
@@ -797,8 +748,7 @@ DSA không kèm theo ứng dụng của Google. Áp dụng từ lần khởi đ�
     <value>Gỡ bỏ Google Play</value>
   </data>
   <data name="GappsRemoveCard.Description" xml:space="preserve">
-    <value>Xóa các ứng dụng của Google khỏi đĩa tiện ích bổ sung, từ lần khởi động Android tiếp theo.
-Ứng dụng từ Play Store vẫn còn, nhưng những ứng dụng cần Dịch vụ Google Play có thể ngừng hoạt động.</value>
+    <value>Xóa các ứng dụng của Google khỏi đĩa tiện ích bổ sung, từ lần khởi động Android tiếp theo. Ứng dụng từ Play Store vẫn còn, nhưng những ứng dụng cần Dịch vụ Google Play có thể ngừng hoạt động.</value>
   </data>
   <data name="GappsRemoveButton.Content" xml:space="preserve">
     <value>Gỡ bỏ</value>
@@ -807,8 +757,7 @@ DSA không kèm theo ứng dụng của Google. Áp dụng từ lần khởi đ�
     <value>Điều khoản của Google</value>
   </data>
   <data name="GappsTermsCard.Description" xml:space="preserve">
-    <value>Dịch vụ Google Play và Play Store là phần mềm của Google và tuân theo điều khoản của Google.
-DSA không phân phối chúng. DSA chỉ tải gói LiteGapps công khai khi bạn yêu cầu.</value>
+    <value>Dịch vụ Google Play và Play Store là phần mềm của Google và tuân theo điều khoản của Google. DSA không phân phối chúng. DSA chỉ tải gói LiteGapps công khai khi bạn yêu cầu.</value>
   </data>
   <data name="GappsTermsLink.Content" xml:space="preserve">
     <value>Điều khoản dịch vụ của Google</value>
@@ -841,9 +790,7 @@ DSA không phân phối chúng. DSA chỉ tải gói LiteGapps công khai khi b�
     <value>Đã gỡ bỏ: ứng dụng của Google sẽ rời Android ở lần khởi động tiếp theo.</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>Cần tạo lại ảnh của LiteGapps Core {0} cho Android {1} ({2}), nên Android khởi động mà không có ứng dụng Google.
-DSA không tải lại được các gói để tạo ảnh và sẽ thử lại sau.
-Hãy cài lại Google Play để làm việc này ngay.</value>
+    <value>Cần tạo lại ảnh của LiteGapps Core {0} cho Android {1} ({2}), nên Android khởi động mà không có ứng dụng Google. DSA không tải lại được các gói để tạo ảnh và sẽ thử lại sau. Hãy cài lại Google Play để làm việc này ngay.</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>Tải từ LiteGapps: {0}</value>
@@ -852,20 +799,13 @@ Hãy cài lại Google Play để làm việc này ngay.</value>
     <value>Dịch vụ Google Play {0} từ gói LiteGapps cho Android {1}: {2}</value>
   </data>
   <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
-    <value>Dịch vụ Google Play trong gói này không hoạt động trên Android này nên đăng nhập Google thất bại.
-Lần tới khi Android khởi động, DSA tải lại các gói cho Android này và cho phiên bản Android tiếp theo.
-Nó lấy dịch vụ từ gói sau. Hãy cài lại Google Play để làm việc này ngay.
-Trong lúc đó ảnh hiện tại vẫn được dùng, và nếu DSA không tải được, nó sẽ thử lại sau.
-DSA không giữ gói nào đã tải: nó xóa chúng ngay khi tạo xong ảnh.</value>
+    <value>Dịch vụ Google Play trong gói này không hoạt động trên Android này nên đăng nhập Google thất bại. Lần tới khi Android khởi động, DSA tải lại các gói cho Android này và cho phiên bản Android tiếp theo. Nó lấy dịch vụ từ gói sau. Hãy cài lại Google Play để làm việc này ngay. Trong lúc đó ảnh hiện tại vẫn được dùng, và nếu DSA không tải được, nó sẽ thử lại sau. DSA không giữ gói nào đã tải: nó xóa chúng ngay khi tạo xong ảnh.</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android ID: {0}</value>
   </data>
   <data name="Gapps_NoDeviceId" xml:space="preserve">
-    <value>Android ID chưa có. Dịch vụ Google Play tạo ID này khi thiết bị lần đầu check-in với Google.
-Việc đó cần Google Play đã cài, Android khởi động cùng nó và có kết nối mạng.
-Nếu vài phút sau vẫn trống, hãy khởi động lại Android.
-ID là một số thập phân, định dạng mà trang đăng ký của Google chấp nhận.</value>
+    <value>Android ID chưa có. Dịch vụ Google Play tạo ID này khi thiết bị lần đầu check-in với Google. Việc đó cần Google Play đã cài, Android khởi động cùng nó và có kết nối mạng. Nếu vài phút sau vẫn trống, hãy khởi động lại Android. ID là một số thập phân, định dạng mà trang đăng ký của Google chấp nhận.</value>
   </data>
   <data name="DeveloperHeader.Text" xml:space="preserve">
     <value>Nhà phát triển</value>
@@ -874,15 +814,13 @@ ID là một số thập phân, định dạng mà trang đăng ký của Google
     <value>Chế độ nhà phát triển</value>
   </data>
   <data name="DeveloperModeCard.Description" xml:space="preserve">
-    <value>Cho phép adb trên PC này kết nối với Android mà không cần xác nhận trong Android, qua một cổng chỉ PC này truy cập được.
-Tắt theo mặc định. Hãy tắt khi bạn dùng xong.</value>
+    <value>Cho phép adb trên PC này kết nối với Android mà không cần xác nhận trong Android, qua một cổng chỉ PC này truy cập được. Tắt theo mặc định. Hãy tắt khi bạn dùng xong.</value>
   </data>
   <data name="AdbAutoConnectCard.Header" xml:space="preserve">
     <value>Tự động kết nối adb</value>
   </data>
   <data name="AdbAutoConnectCard.Description" xml:space="preserve">
-    <value>Khi chế độ nhà phát triển bật, Android hiện trong adb devices và Android Studio mà không cần adb connect. Bật theo mặc định.
-Sau adb disconnect, tính năng này tắt cho đến khi máy chủ adb khởi động lại.</value>
+    <value>Khi chế độ nhà phát triển bật, Android hiện trong adb devices và Android Studio mà không cần adb connect. Bật theo mặc định. Sau adb disconnect, tính năng này tắt cho đến khi máy chủ adb khởi động lại.</value>
   </data>
   <data name="AdbAutoConnect_Off" xml:space="preserve">
     <value>Không kết nối: chế độ nhà phát triển hoặc kết nối tự động đang tắt.</value>
@@ -915,15 +853,13 @@ Sau adb disconnect, tính năng này tắt cho đến khi máy chủ adb khởi 
     <value>Chia sẻ bộ nhớ tạm với Android</value>
   </data>
   <data name="ClipboardCard.Description" xml:space="preserve">
-    <value>Văn bản bạn sao chép trong Windows có thể dán vào ứng dụng Android, và ngược lại. Bật theo mặc định.
-Hình ảnh ở lại nơi chúng được sao chép.</value>
+    <value>Văn bản bạn sao chép trong Windows có thể dán vào ứng dụng Android, và ngược lại. Bật theo mặc định. Hình ảnh ở lại nơi chúng được sao chép.</value>
   </data>
   <data name="FreezeCard.Header" xml:space="preserve">
     <value>Đóng băng Android khi nhàn rỗi</value>
   </data>
   <data name="FreezeCard.Description" xml:space="preserve">
-    <value>Tắt theo mặc định: Android nhàn rỗi sẽ vào Doze và vẫn nhận thông báo.
-Khi bị đóng băng, Android không dùng CPU nhưng không nhận gì cho đến khi bạn mở một ứng dụng.</value>
+    <value>Tắt theo mặc định: Android nhàn rỗi sẽ vào Doze và vẫn nhận thông báo. Khi bị đóng băng, Android không dùng CPU nhưng không nhận gì cho đến khi bạn mở một ứng dụng.</value>
   </data>
   <data name="FreezeNowCard.Header" xml:space="preserve">
     <value>Đóng băng Android ngay</value>
@@ -938,8 +874,7 @@ Khi bị đóng băng, Android không dùng CPU nhưng không nhận gì cho đ�
     <value>Giới hạn bộ nhớ</value>
   </data>
   <data name="MemoryLimitCard.Description" xml:space="preserve">
-    <value>Lượng bộ nhớ tối đa Android có thể dùng. Android chỉ lấy bộ nhớ khi cần và trả lại khi xong.
-Tự động: tối đa bằng bộ nhớ của PC này trừ phần Windows giữ lại. Áp dụng từ lần khởi động Android tiếp theo.</value>
+    <value>Lượng bộ nhớ tối đa Android có thể dùng. Android chỉ lấy bộ nhớ khi cần và trả lại khi xong. Tự động: tối đa bằng bộ nhớ của PC này trừ phần Windows giữ lại. Áp dụng từ lần khởi động Android tiếp theo.</value>
   </data>
   <data name="MemoryLimit_Auto" xml:space="preserve">
     <value>Tự động</value>
@@ -1017,8 +952,7 @@ Tự động: tối đa bằng bộ nhớ của PC này trừ phần Windows gi�
     <value>Mọi tiến trình DSA ghi lại từng giai đoạn của mỗi lần đổi kích thước cửa sổ, để tìm chỗ chậm hoặc nhấp nháy. Tắt theo mặc định.</value>
   </data>
   <data name="DiagnosticsNote.Text" xml:space="preserve">
-    <value>Dữ liệu theo dõi được ghi vào nhật ký DSA bên dưới và làm chúng lớn lên, nên chỉ bật khi cần báo cáo sự cố.
-Các cài đặt này áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được.</value>
+    <value>Dữ liệu theo dõi được ghi vào nhật ký DSA bên dưới và làm chúng lớn lên, nên chỉ bật khi cần báo cáo sự cố. Các cài đặt này áp dụng cho mọi người dùng của PC này, nên chỉ quản trị viên mới thay đổi được.</value>
   </data>
   <data name="LogsHeader.Text" xml:space="preserve">
     <value>Nhật ký</value>
@@ -1081,15 +1015,13 @@ Các cài đặt này áp dụng cho mọi người dùng của PC này, nên ch
     <value>Mã nguồn</value>
   </data>
   <data name="AboutIndependent.Text" xml:space="preserve">
-    <value>Desktop Subsystem for Android là một dự án mã nguồn mở độc lập.
-DSA không liên kết với Microsoft hay Google, và không được hai công ty này xác nhận hoặc tài trợ.</value>
+    <value>Desktop Subsystem for Android là một dự án mã nguồn mở độc lập. DSA không liên kết với Microsoft hay Google, và không được hai công ty này xác nhận hoặc tài trợ.</value>
   </data>
   <data name="AboutTrademark.Text" xml:space="preserve">
     <value>Android là nhãn hiệu của Google LLC.</value>
   </data>
   <data name="AboutRobotAttribution.Text" xml:space="preserve">
-    <value>The Android robot is reproduced or modified from work created and shared by Google
-and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
+    <value>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
   </data>
   <data name="FolderMissingTitle" xml:space="preserve">
     <value>Không thể mở thư mục</value>
@@ -1263,12 +1195,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>{0} phiên bản {1} đã được cài đặt. Thao tác này cài lại cùng phiên bản. Dữ liệu của ứng dụng được giữ nguyên.</value>
   </data>
   <data name="ApkWindow_SummaryDowngrade" xml:space="preserve">
-    <value>{0} phiên bản {1} đã được cài đặt, còn tệp này là phiên bản cũ hơn {2}. Android không cài phiên bản cũ đè lên phiên bản mới.
-Để dùng tệp này, hãy gỡ cài đặt ứng dụng trong Android trước.</value>
+    <value>{0} phiên bản {1} đã được cài đặt, còn tệp này là phiên bản cũ hơn {2}. Android không cài phiên bản cũ đè lên phiên bản mới. Để dùng tệp này, hãy gỡ cài đặt ứng dụng trong Android trước.</value>
   </data>
   <data name="ApkWindow_SummarySignature" xml:space="preserve">
-    <value>{0} đã được cài đặt, được ký bằng khóa khác với tệp này. Để bảo vệ dữ liệu của ứng dụng, Android không cho phép thay thế nó.
-Để dùng tệp này, hãy gỡ cài đặt ứng dụng trong Android trước.</value>
+    <value>{0} đã được cài đặt, được ký bằng khóa khác với tệp này. Để bảo vệ dữ liệu của ứng dụng, Android không cho phép thay thế nó. Để dùng tệp này, hãy gỡ cài đặt ứng dụng trong Android trước.</value>
   </data>
   <data name="ApkWindow_FactPackage" xml:space="preserve">
     <value>Gói</value>
@@ -1391,12 +1321,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Android không cài đặt ứng dụng.</value>
   </data>
   <data name="ApkWindow_AbiWarning" xml:space="preserve">
-    <value>Ứng dụng này chỉ có mã cho bộ xử lý {0}, không có cho bộ xử lý của PC này.
-Android chỉ chạy được ứng dụng khi có gói dịch ARM, và có thể từ chối cài đặt.</value>
+    <value>Ứng dụng này chỉ có mã cho bộ xử lý {0}, không có cho bộ xử lý của PC này. Android chỉ chạy được ứng dụng khi có gói dịch ARM, và có thể từ chối cài đặt.</value>
   </data>
   <data name="ApkWindow_Abi32Warning" xml:space="preserve">
-    <value>Ứng dụng này chỉ có mã cho bộ xử lý {0}.
-Trình dịch ARM chỉ chạy mã ARM 64-bit (arm64-v8a), nên Android có thể từ chối cài đặt, hoặc ứng dụng có thể không khởi động.</value>
+    <value>Ứng dụng này chỉ có mã cho bộ xử lý {0}. Trình dịch ARM chỉ chạy mã ARM 64-bit (arm64-v8a), nên Android có thể từ chối cài đặt, hoặc ứng dụng có thể không khởi động.</value>
   </data>
   <data name="ApkWindow_LaunchFailedAfterInstall" xml:space="preserve">
     <value>{0} đã được cài đặt, nhưng không mở được. {1}</value>
@@ -1411,8 +1339,7 @@ Trình dịch ARM chỉ chạy mã ARM 64-bit (arm64-v8a), nên Android có th�
     <value>Nhật ký</value>
   </data>
   <data name="LogsNote.Text" xml:space="preserve">
-    <value>Android chỉ gửi nhật ký khi trang này đang mở, và không ghi gì vào ổ đĩa.
-Lưu chẩn đoán gom những gì một báo cáo sự cố cần vào một tệp zip.</value>
+    <value>Android chỉ gửi nhật ký khi trang này đang mở, và không ghi gì vào ổ đĩa. Lưu chẩn đoán gom những gì một báo cáo sự cố cần vào một tệp zip.</value>
   </data>
   <data name="LogsSaveButton.Content" xml:space="preserve">
     <value>Lưu chẩn đoán</value>
@@ -1469,15 +1396,13 @@ Lưu chẩn đoán gom những gì một báo cáo sự cố cần vào một t�
     <value>Danh tính thiết bị</value>
   </data>
   <data name="IdentityIntro.Text" xml:space="preserve">
-    <value>Tên và dấu vân tay bản dựng mà Android báo cho ứng dụng. Để trống một ô để giữ giá trị đang hiển thị trong đó.
-Thay đổi được áp dụng từ lần khởi động Android tiếp theo.</value>
+    <value>Tên và dấu vân tay bản dựng mà Android báo cho ứng dụng. Để trống một ô để giữ giá trị đang hiển thị trong đó. Thay đổi được áp dụng từ lần khởi động Android tiếp theo.</value>
   </data>
   <data name="IdentityWarning.Title" xml:space="preserve">
     <value>Ứng dụng có thể nhận ra</value>
   </data>
   <data name="IdentityWarning.Message" xml:space="preserve">
-    <value>Thay đổi kiểu máy hoặc dấu vân tay có thể thay đổi cách ứng dụng hoạt động.
-Một số ứng dụng kiểm tra thiết bị trước khi chạy, và kiểm tra thanh toán và tính toàn vẹn có thể không thành công.</value>
+    <value>Thay đổi kiểu máy hoặc dấu vân tay có thể thay đổi cách ứng dụng hoạt động. Một số ứng dụng kiểm tra thiết bị trước khi chạy, và kiểm tra thanh toán và tính toàn vẹn có thể không thành công.</value>
   </data>
   <data name="IdentityDoneBar.Title" xml:space="preserve">
     <value>Danh tính thiết bị</value>
@@ -1536,8 +1461,7 @@ Một số ứng dụng kiểm tra thiết bị trước khi chạy, và kiểm 
     <value>Từ máy tính này</value>
   </data>
   <data name="IdentityComputerNote.Text" xml:space="preserve">
-    <value>Các giá trị này theo máy tính và được đọc lại mỗi lần Android khởi động, nên tên máy tính mới có hiệu lực từ lần khởi động sau.
-Cài đặt của Android hiển thị tên thiết bị và chip. Tên kiểu máy chỉ hiển thị ở đây.</value>
+    <value>Các giá trị này theo máy tính và được đọc lại mỗi lần Android khởi động, nên tên máy tính mới có hiệu lực từ lần khởi động sau. Cài đặt của Android hiển thị tên thiết bị và chip. Tên kiểu máy chỉ hiển thị ở đây.</value>
   </data>
   <data name="Identity_model_name" xml:space="preserve">
     <value>Tên kiểu máy</value>
@@ -1667,6 +1591,7 @@ Cài đặt của Android hiển thị tên thiết bị và chip. Tên kiểu m
   </data>
   <data name="Identity_fingerprint_Description" xml:space="preserve">
     <value>brand/name/device:release/id/incremental:type/tags
+
 Khi được đặt, đây là Build.FINGERPRINT, bất kể các phần ở trên là gì.</value>
   </data>
   <data name="Identity_fingerprint_Invalid" xml:space="preserve">
@@ -1682,9 +1607,7 @@ Khi được đặt, đây là Build.FINGERPRINT, bất kể các phần ở tr�
     <value>Làm mới</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Các ứng dụng Android được cài trên PC này.
-Mở ứng dụng, thay đổi quyền, bộ nhớ và thông báo của ứng dụng trong Thông tin ứng dụng, hoặc gỡ cài đặt ứng dụng bạn đã cài.
-Chúng cũng có trong Cài đặt Windows, tại Ứng dụng &gt; Ứng dụng đã cài đặt.</value>
+    <value>Các ứng dụng Android được cài trên PC này. Mở ứng dụng, thay đổi quyền, bộ nhớ và thông báo của ứng dụng trong Thông tin ứng dụng, hoặc gỡ cài đặt ứng dụng bạn đã cài. Chúng cũng có trong Cài đặt Windows, tại Ứng dụng &gt; Ứng dụng đã cài đặt.</value>
   </data>
   <data name="AppsErrorBar.Title" xml:space="preserve">
     <value>Không thể đọc hoặc thay đổi ứng dụng</value>
@@ -1815,8 +1738,7 @@ Không thể hoàn tác thao tác này.</value>
     <value>Làm mới</value>
   </data>
   <data name="BackgroundIntro.Text" xml:space="preserve">
-    <value>Các ứng dụng Android này vẫn chạy sau khi cửa sổ của chúng đóng, để phát nhạc, tải tệp xuống, giữ VPN bật hoặc làm việc khác.
-Mỗi ứng dụng có biểu tượng trong vùng thông báo của thanh tác vụ. Dừng ứng dụng sẽ kết thúc công việc của nó và giải phóng bộ nhớ.</value>
+    <value>Các ứng dụng Android này vẫn chạy sau khi cửa sổ của chúng đóng, để phát nhạc, tải tệp xuống, giữ VPN bật hoặc làm việc khác. Mỗi ứng dụng có biểu tượng trong vùng thông báo của thanh tác vụ. Dừng ứng dụng sẽ kết thúc công việc của nó và giải phóng bộ nhớ.</value>
   </data>
   <data name="BackgroundErrorBar.Title" xml:space="preserve">
     <value>Không thể đọc hoặc thay đổi các ứng dụng chạy nền</value>
@@ -1865,16 +1787,14 @@ Mỗi ứng dụng có biểu tượng trong vùng thông báo của thanh tác 
   </data>
   <data name="AppsBelowTitleBar.ToolTip" xml:space="preserve">
     <value>Dành cho ứng dụng có thanh trên cùng bị thanh tiêu đề ép lại hoặc che khuất.
-Ứng dụng bắt đầu bên dưới thanh tiêu đề thay vì vẽ phía sau thanh này.
-Áp dụng từ lần mở cửa sổ ứng dụng tiếp theo.</value>
+Ứng dụng bắt đầu bên dưới thanh tiêu đề thay vì vẽ phía sau thanh này. Áp dụng từ lần mở cửa sổ ứng dụng tiếp theo.</value>
   </data>
   <data name="AppsTitleBarContract.Content" xml:space="preserve">
     <value>Vẽ trong thanh tiêu đề</value>
   </data>
   <data name="AppsTitleBarContract.ToolTip" xml:space="preserve">
     <value>Dành cho ứng dụng có thẻ hoặc thanh công cụ ở trên cùng, như trình duyệt.
-Thanh trên cùng của ứng dụng chuyển lên thanh tiêu đề, và kéo phần trống của nó sẽ di chuyển cửa sổ.
-Áp dụng từ lần mở cửa sổ ứng dụng tiếp theo.</value>
+Thanh trên cùng của ứng dụng chuyển lên thanh tiêu đề, và kéo phần trống của nó sẽ di chuyển cửa sổ. Áp dụng từ lần mở cửa sổ ứng dụng tiếp theo.</value>
   </data>
   <data name="AppsStartSize.ToolTip" xml:space="preserve">
     <value>Kích thước khi cửa sổ của ứng dụng này mở</value>
@@ -1905,9 +1825,7 @@ Thanh trên cùng của ứng dụng chuyển lên thanh tiêu đề, và kéo p
 • Ứng dụng: ứng dụng dùng ngay tỷ lệ của màn hình mới khi cửa sổ chạm tới đó và vẽ lại ở tỷ lệ ấy, nên chữ vẫn sắc nét.
 Với ứng dụng không cho biết tự xử lý việc này, Android tạo lại màn hình và giữ trạng thái, nên ứng dụng có thể vẽ lại trong chốc lát.
 • Hệ thống: ứng dụng giữ tỷ lệ của nó và DSA co giãn cửa sổ về cùng kích thước thực. Chữ có thể hơi mờ.
-• Tự động: Hệ thống cho các ứng dụng bị lỗi khi tỷ lệ thay đổi lúc đang chạy, như YouTube;
-với ứng dụng khác, Ứng dụng nếu nó cho biết tự xử lý việc này, Hệ thống nếu không.
-Tự động và Hệ thống không bao giờ khởi động lại ứng dụng.</value>
+• Tự động: Hệ thống cho các ứng dụng bị lỗi khi tỷ lệ thay đổi lúc đang chạy, như YouTube; với ứng dụng khác, Ứng dụng nếu nó cho biết tự xử lý việc này, Hệ thống nếu không. Tự động và Hệ thống không bao giờ khởi động lại ứng dụng.</value>
   </data>
   <data name="Apps_DpiScaling_Auto" xml:space="preserve">
     <value>Tự động (ứng dụng)</value>
@@ -1928,8 +1846,7 @@ Tự động và Hệ thống không bao giờ khởi động lại ứng dụng
     <value>Hệ thống (bắt buộc), chưa khả dụng</value>
   </data>
   <data name="Apps_DpiScaling_SystemForcedTip" xml:space="preserve">
-    <value>Hệ thống (bắt buộc) đưa tỷ lệ mới cho ứng dụng mà không khởi động lại nó, kể cả khi ứng dụng không báo là xử lý được.
-Chưa khả dụng: cần một thay đổi trong framework Android mà bản dựng này chưa có, nên hiện tại nó hoạt động như Hệ thống.</value>
+    <value>Hệ thống (bắt buộc) đưa tỷ lệ mới cho ứng dụng mà không khởi động lại nó, kể cả khi ứng dụng không báo là xử lý được. Chưa khả dụng: cần một thay đổi trong framework Android mà bản dựng này chưa có, nên hiện tại nó hoạt động như Hệ thống.</value>
   </data>
   <data name="AppsFullScreen.Name" xml:space="preserve">
     <value>Yêu cầu toàn màn hình</value>
@@ -1962,9 +1879,7 @@ Chưa khả dụng: cần một thay đổi trong framework Android mà bản d�
     <value>Toàn màn hình của ứng dụng</value>
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
-    <value>Nơi yêu cầu toàn màn hình của ứng dụng hiển thị, như nút toàn màn hình của video.
-Khi trên toàn màn hình, nhấn Alt để hiện thanh tiêu đề.
-Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
+    <value>Nơi yêu cầu toàn màn hình của ứng dụng hiển thị, như nút toàn màn hình của video. Khi trên toàn màn hình, nhấn Alt để hiện thanh tiêu đề. Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
     <value>Ứng dụng ẩn thanh của mình</value>
@@ -1976,16 +1891,13 @@ Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu ti�
     <value>Thanh tiêu đề ở mép trên</value>
   </data>
   <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
-    <value>Ở chế độ toàn màn hình, hiện thanh tiêu đề khi con trỏ chạm mép trên màn hình.
-Mặc định tắt để không che trò chơi. Alt luôn hiện thanh tiêu đề, còn Esc ẩn nó.
-Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
+    <value>Ở chế độ toàn màn hình, hiện thanh tiêu đề khi con trỏ chạm mép trên màn hình. Mặc định tắt để không che trò chơi. Alt luôn hiện thanh tiêu đề, còn Esc ẩn nó. Lựa chọn riêng của ứng dụng trên trang Ứng dụng được ưu tiên.</value>
   </data>
   <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
     <value>Thanh tiêu đề ở mép trên</value>
   </data>
   <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
-    <value>Có hiện thanh tiêu đề của ứng dụng này ở chế độ toàn màn hình khi con trỏ chạm mép trên màn hình hay không.
-Alt luôn hiện nó, còn Esc ẩn nó.</value>
+    <value>Có hiện thanh tiêu đề của ứng dụng này ở chế độ toàn màn hình khi con trỏ chạm mép trên màn hình hay không. Alt luôn hiện nó, còn Esc ẩn nó.</value>
   </data>
   <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
     <value>Theo mặc định (Bật)</value>
@@ -2057,8 +1969,7 @@ Alt luôn hiện nó, còn Esc ẩn nó.</value>
     <value>Mạng nâng cao</value>
   </data>
   <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android tham gia mạng của PC này như một thiết bị riêng: thiết bị khác truy cập được ứng dụng Android, và ngược lại. Tắt theo mặc định.
-Chương trình trên PC này luôn truy cập được máy chủ trong Android qua địa chỉ ở trên.</value>
+    <value>Android tham gia mạng của PC này như một thiết bị riêng: thiết bị khác truy cập được ứng dụng Android, và ngược lại. Tắt theo mặc định. Chương trình trên PC này luôn truy cập được máy chủ trong Android qua địa chỉ ở trên.</value>
   </data>
   <data name="NetworkRestartBar.Title" xml:space="preserve">
     <value>Khởi động lại Android để áp dụng</value>
@@ -2073,8 +1984,7 @@ Chương trình trên PC này luôn truy cập được máy chủ trong Android
     <value>Dùng chứng chỉ gốc được thêm vào PC này</value>
   </data>
   <data name="HostCertificatesCard.Description" xml:space="preserve">
-    <value>Ứng dụng Android tin cậy chứng chỉ gốc được thêm vào PC này, như của công ty bạn hoặc của chương trình bảo mật. Bật theo mặc định.
-Chứng chỉ gốc đi kèm Windows không được liệt kê. Thay đổi được áp dụng ngay.</value>
+    <value>Ứng dụng Android tin cậy chứng chỉ gốc được thêm vào PC này, như của công ty bạn hoặc của chương trình bảo mật. Bật theo mặc định. Chứng chỉ gốc đi kèm Windows không được liệt kê. Thay đổi được áp dụng ngay.</value>
   </data>
   <data name="CertificatesNone.Text" xml:space="preserve">
     <value>Không tìm thấy chứng chỉ gốc nào được thêm vào PC này.</value>
@@ -2119,8 +2029,7 @@ Chứng chỉ gốc đi kèm Windows không được liệt kê. Thay đổi đ�
     <value>Sao lưu dữ liệu ứng dụng</value>
   </data>
   <data name="BackupCard.Description" xml:space="preserve">
-    <value>Android sao lưu dữ liệu ứng dụng vào thư mục người dùng của bạn, được mã hóa bằng khóa mà Windows giữ cho bạn.
-Hãy khôi phục sau khi đặt lại dữ liệu, hoặc trên PC khác bằng khóa khôi phục.</value>
+    <value>Android sao lưu dữ liệu ứng dụng vào thư mục người dùng của bạn, được mã hóa bằng khóa mà Windows giữ cho bạn. Hãy khôi phục sau khi đặt lại dữ liệu, hoặc trên PC khác bằng khóa khôi phục.</value>
   </data>
   <data name="BackupNowButton.Content" xml:space="preserve">
     <value>Sao lưu ngay</value>
@@ -2138,8 +2047,7 @@ Hãy khôi phục sau khi đặt lại dữ liệu, hoặc trên PC khác bằng
     <value>Khóa khôi phục</value>
   </data>
   <data name="RecoveryKeyCard.Description" xml:space="preserve">
-    <value>Khóa khôi phục mở bản sao lưu của bạn trên PC khác, hoặc sau khi cài đặt lại Windows.
-Nếu không có khóa, chỉ tài khoản Windows này trên PC này mới đọc được bản sao lưu.</value>
+    <value>Khóa khôi phục mở bản sao lưu của bạn trên PC khác, hoặc sau khi cài đặt lại Windows. Nếu không có khóa, chỉ tài khoản Windows này trên PC này mới đọc được bản sao lưu.</value>
   </data>
   <data name="RecoveryKeyShowButton.Content" xml:space="preserve">
     <value>Hiện khóa khôi phục</value>
@@ -2211,8 +2119,7 @@ Nếu không có khóa, chỉ tài khoản Windows này trên PC này mới đ�
     <value>Sao lưu dữ liệu ứng dụng vào PC này</value>
   </data>
   <data name="BackupSwitchCard.Description" xml:space="preserve">
-    <value>Giữ thêm một bản sao mã hóa của dữ liệu ứng dụng Android trên PC này, để khôi phục sau khi đặt lại dữ liệu hoặc trên PC khác.
-Tắt cho đến khi bạn bật.</value>
+    <value>Giữ thêm một bản sao mã hóa của dữ liệu ứng dụng Android trên PC này, để khôi phục sau khi đặt lại dữ liệu hoặc trên PC khác. Tắt cho đến khi bạn bật.</value>
   </data>
   <data name="Backup_Off" xml:space="preserve">
     <value>Sao lưu đang tắt. Không có bản sao lưu nào được tạo, và không có dữ liệu ứng dụng nào được giữ trên PC này.</value>
@@ -2253,8 +2160,7 @@ Xóa chúng cùng khóa của chúng, hay giữ lại để khôi phục sau?</v
     <value>Được niêm phong bằng TPM của PC này. Bản sao đĩa Android không thể mở khóa của ứng dụng hay bộ nhớ mã hóa của Android ở nơi khác.</value>
   </data>
   <data name="KeyProtection_Dpapi" xml:space="preserve">
-    <value>Windows giữ khóa cho riêng tài khoản của bạn vì PC này thiếu TPM dùng được. Thiếu tài khoản này, bản sao đĩa Android không mở được khóa.
-Khi TPM hoạt động, DSA sẽ niêm phong khóa bằng TPM.</value>
+    <value>Windows giữ khóa cho riêng tài khoản của bạn vì PC này thiếu TPM dùng được. Thiếu tài khoản này, bản sao đĩa Android không mở được khóa. Khi TPM hoạt động, DSA sẽ niêm phong khóa bằng TPM.</value>
   </data>
   <data name="KeyProtection_Hardware" xml:space="preserve">
     <value>Được niêm phong bằng {0}.</value>
@@ -2275,8 +2181,7 @@ Khi TPM hoạt động, DSA sẽ niêm phong khóa bằng TPM.</value>
     <value>Đặt lại dữ liệu Android</value>
   </data>
   <data name="ResetDataCard.Description" xml:space="preserve">
-    <value>Xóa mọi ứng dụng bạn đã cài, tài khoản của bạn và toàn bộ dữ liệu ứng dụng, để Android khởi động như lúc mới cài đặt.
-Ảnh Android và các cài đặt này được giữ nguyên.</value>
+    <value>Xóa mọi ứng dụng bạn đã cài, tài khoản của bạn và toàn bộ dữ liệu ứng dụng, để Android khởi động như lúc mới cài đặt. Ảnh Android và các cài đặt này được giữ nguyên.</value>
   </data>
   <data name="ResetDataButton.Content" xml:space="preserve">
     <value>Đặt lại</value>
@@ -2355,8 +2260,7 @@ Không thể hoàn tác thao tác này.</value>
     <value>Thay đổi</value>
   </data>
   <data name="AndroidChooseNote.Text" xml:space="preserve">
-    <value>Mọi người dùng của máy tính này chạy cùng phiên bản Android, nên việc thay đổi cần quản trị viên.
-Phiên bản đã chọn tiếp tục nhận bản cập nhật bảo mật. Khi hết hỗ trợ, DSA chuyển sang phiên bản tiếp theo và giữ ứng dụng của bạn.</value>
+    <value>Mọi người dùng của máy tính này chạy cùng phiên bản Android, nên việc thay đổi cần quản trị viên. Phiên bản đã chọn tiếp tục nhận bản cập nhật bảo mật. Khi hết hỗ trợ, DSA chuyển sang phiên bản tiếp theo và giữ ứng dụng của bạn.</value>
   </data>
   <data name="AndroidUpConfirm.Title" xml:space="preserve">
     <value>Chuyển sang Android mới hơn?</value>
@@ -2498,8 +2402,7 @@ Cài đặt lại sẽ xóa dữ liệu của nó: thông tin đăng nhập, cà
     <value>Gói không phải là một ứng dụng mà Android có thể cài đặt.</value>
   </data>
   <data name="ApkWindow_Reason_translation-off" xml:space="preserve">
-    <value>Ứng dụng chỉ chạy dưới dạng mã ARM (arm64-v8a), và dịch ARM chưa bật.
-Hãy bật trong Ứng dụng ARM, khởi động lại Android và cài đặt lại ứng dụng.</value>
+    <value>Ứng dụng chỉ chạy dưới dạng mã ARM (arm64-v8a), và dịch ARM chưa bật. Hãy bật trong Ứng dụng ARM, khởi động lại Android và cài đặt lại ứng dụng.</value>
   </data>
   <data name="UpdatesAndroidHeader.Text" xml:space="preserve">
     <value>Android</value>
@@ -2543,16 +2446,13 @@ Các cửa sổ ứng dụng sẽ đóng. Hãy mở lại ứng dụng khi Andro
     <value>Tự khởi động lại Android vào bản cập nhật</value>
   </data>
   <data name="ImageAutoRestartCard.Description" xml:space="preserve">
-    <value>Khởi động lại Android vào bản cập nhật đã tải ngay khi không có cửa sổ ứng dụng nào mở. Nếu có, DSA hỏi trước hoặc chờ bạn đóng chúng.
-Bật theo mặc định. Khi tắt, bản cập nhật được dùng vào lần tiếp theo bạn khởi động Android.</value>
+    <value>Khởi động lại Android vào bản cập nhật đã tải ngay khi không có cửa sổ ứng dụng nào mở. Nếu có, DSA hỏi trước hoặc chờ bạn đóng chúng. Bật theo mặc định. Khi tắt, bản cập nhật được dùng vào lần tiếp theo bạn khởi động Android.</value>
   </data>
   <data name="StartAtSignInCard.Header" xml:space="preserve">
     <value>Khởi động Android khi đăng nhập</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay.
-Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động.
-Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
+    <value>Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Thông số thiết bị</value>
@@ -2579,8 +2479,7 @@ Thông báo và tiện ích chỉ chạy sau khi Android khởi động.</value>
     <value>Root: ghi nhớ (không hỏi)</value>
   </data>
   <data name="Apps_RootGroup" xml:space="preserve">
-    <value>Dùng chung ID người dùng với {0}. Android không phân biệt được các ứng dụng này, nên chúng dùng chung một cài đặt quyền root.
-Thay đổi ở đây sẽ thay đổi cho tất cả. Nếu bất kỳ ứng dụng nào là Không cho phép, không ứng dụng nào dùng được su.</value>
+    <value>Dùng chung ID người dùng với {0}. Android không phân biệt được các ứng dụng này, nên chúng dùng chung một cài đặt quyền root. Thay đổi ở đây sẽ thay đổi cho tất cả. Nếu bất kỳ ứng dụng nào là Không cho phép, không ứng dụng nào dùng được su.</value>
   </data>
   <data name="Apps_RootTip_unavailable" xml:space="preserve">
     <value>Quyền root đang tắt trên PC này. Quản trị viên bật nó trong Nâng cao.</value>
@@ -2619,12 +2518,10 @@ Thay đổi ở đây sẽ thay đổi cho tất cả. Nếu bất kỳ ứng d�
     <value>Cho phép ứng dụng Android yêu cầu quyền root</value>
   </data>
   <data name="RootElevationCard.Description" xml:space="preserve">
-    <value>Ứng dụng bạn cho phép ở trang Ứng dụng có thể chạy lệnh với quyền root khi quản trị viên PC này chấp thuận, như sudo. Mặc định tắt.
-Ảnh Android, thuộc tính bản dựng và SELinux được giữ nguyên.</value>
+    <value>Ứng dụng bạn cho phép ở trang Ứng dụng có thể chạy lệnh với quyền root khi quản trị viên PC này chấp thuận, như sudo. Mặc định tắt. Ảnh Android, thuộc tính bản dựng và SELinux được giữ nguyên.</value>
   </data>
   <data name="RootElevationAdminReason.Text" xml:space="preserve">
-    <value>Chỉ quản trị viên mới thay đổi được mục này, vì nó áp dụng cho mọi người dùng của PC này.
-Hãy dùng Thay đổi với tư cách quản trị viên, và Windows sẽ hỏi quyền.</value>
+    <value>Chỉ quản trị viên mới thay đổi được mục này, vì nó áp dụng cho mọi người dùng của PC này. Hãy dùng Thay đổi với tư cách quản trị viên, và Windows sẽ hỏi quyền.</value>
   </data>
   <data name="RootElevationRestartBar.Title" xml:space="preserve">
     <value>Khởi động lại Android để áp dụng</value>
@@ -2645,8 +2542,7 @@ Hãy dùng Thay đổi với tư cách quản trị viên, và Windows sẽ hỏ
     <value>Ai phê duyệt yêu cầu root</value>
   </data>
   <data name="RootApprovalCard.Description" xml:space="preserve">
-    <value>Cài đặt riêng của tài khoản bạn.
-Chuyển sang Chỉ bạn cần quản trị viên phê duyệt một lần; chuyển lại thì không cần.</value>
+    <value>Cài đặt riêng của tài khoản bạn. Chuyển sang Chỉ bạn cần quản trị viên phê duyệt một lần; chuyển lại thì không cần.</value>
   </data>
   <data name="RootApproval_Admin" xml:space="preserve">
     <value>Quản trị viên (mặc định)</value>
@@ -2661,12 +2557,10 @@ Chuyển sang Chỉ bạn cần quản trị viên phê duyệt một lần; chu
     <value>Chọn ai phê duyệt yêu cầu root của các ứng dụng Android. Bạn có thể đổi sau trên trang này.</value>
   </data>
   <data name="RootApprovalDialog.AdminLine" xml:space="preserve">
-    <value>Mỗi lần, Kiểm soát Tài khoản Người dùng hỏi quản trị viên.
-Nếu tài khoản khác phê duyệt, Windows Hello sẽ xác minh đó là bạn.</value>
+    <value>Mỗi lần, Kiểm soát Tài khoản Người dùng hỏi quản trị viên. Nếu tài khoản khác phê duyệt, Windows Hello sẽ xác minh đó là bạn.</value>
   </data>
   <data name="RootApprovalDialog.OwnerLine" xml:space="preserve">
-    <value>Mỗi lần, Windows Hello (hoặc mật khẩu Windows) chỉ xác minh đó là bạn.
-Quản trị viên phê duyệt lựa chọn này một lần.</value>
+    <value>Mỗi lần, Windows Hello (hoặc mật khẩu Windows) chỉ xác minh đó là bạn. Quản trị viên phê duyệt lựa chọn này một lần.</value>
   </data>
   <data name="RootApprovalDialog.TurnOn" xml:space="preserve">
     <value>Bật</value>
@@ -2684,8 +2578,7 @@ Quản trị viên phê duyệt lựa chọn này một lần.</value>
     <value>Widevine</value>
   </data>
   <data name="WidevineCard.Description" xml:space="preserve">
-    <value>Cho phép ứng dụng phát trực tuyến phát video được bảo vệ. Áp dụng từ lần khởi động Android tiếp theo.
-Tải khoảng 2 GB từ Google theo Giấy phép Android SDK, chỉ giữ lại Widevine và xóa phần còn lại.</value>
+    <value>Cho phép ứng dụng phát trực tuyến phát video được bảo vệ. Áp dụng từ lần khởi động Android tiếp theo. Tải khoảng 2 GB từ Google theo Giấy phép Android SDK, chỉ giữ lại Widevine và xóa phần còn lại.</value>
   </data>
   <data name="WidevineInstallButton.Content" xml:space="preserve">
     <value>Tải xuống</value>
@@ -2723,8 +2616,7 @@ DSA không phân phối hay chuyển giao Widevine.</value>
     <value>Chỉ độ nét tiêu chuẩn</value>
   </data>
   <data name="Widevine_Quality" xml:space="preserve">
-    <value>Widevine ở đây có cấp bảo mật L3, nên dịch vụ phát trực tuyến chỉ gửi tối đa độ nét tiêu chuẩn (SD).
-Để xem độ nét cao, hãy dùng trình duyệt hoặc ứng dụng của chính máy tính này.</value>
+    <value>Widevine ở đây có cấp bảo mật L3, nên dịch vụ phát trực tuyến chỉ gửi tối đa độ nét tiêu chuẩn (SD). Để xem độ nét cao, hãy dùng trình duyệt hoặc ứng dụng của chính máy tính này.</value>
   </data>
   <data name="WidevineRemoveCard.Header" xml:space="preserve">
     <value>Gỡ bỏ Widevine</value>
@@ -2820,24 +2712,19 @@ DSA không phân phối hay chuyển giao Widevine.</value>
     <value>{0} là gói APK phân tách không đọc được, nên không thể cài đặt.</value>
   </data>
   <data name="ApkWindow_File_AppBundle" xml:space="preserve">
-    <value>{0} là Android App Bundle. App Bundle là định dạng phát hành cho cửa hàng ứng dụng và không thể cài đặt trực tiếp.
-Muốn tạo APK từ nó thì phải ký bằng khóa khác, và khi đó ứng dụng sẽ không còn nhận được bản cập nhật từ nguồn gốc của nó.
-Hãy lấy ứng dụng dưới dạng APK, hoặc gói .xapk, .apks hay .apkm.</value>
+    <value>{0} là Android App Bundle. App Bundle là định dạng phát hành cho cửa hàng ứng dụng và không thể cài đặt trực tiếp. Muốn tạo APK từ nó thì phải ký bằng khóa khác, và khi đó ứng dụng sẽ không còn nhận được bản cập nhật từ nguồn gốc của nó. Hãy lấy ứng dụng dưới dạng APK, hoặc gói .xapk, .apks hay .apkm.</value>
   </data>
   <data name="ApkWindow_File_EncryptedBundle" xml:space="preserve">
-    <value>{0} là gói đã mã hóa, nên không đọc được các APK của nó. Một số tệp .apkm cũ là như vậy, và chỉ ứng dụng tạo ra chúng mới mở được.
-Hãy lấy ứng dụng dưới dạng APK, hoặc gói mới hơn.</value>
+    <value>{0} là gói đã mã hóa, nên không đọc được các APK của nó. Một số tệp .apkm cũ là như vậy, và chỉ ứng dụng tạo ra chúng mới mở được. Hãy lấy ứng dụng dưới dạng APK, hoặc gói mới hơn.</value>
   </data>
   <data name="ApkWindow_File_SplitSignature" xml:space="preserve">
-    <value>{0} chứa một APK phân tách được ký bằng chứng chỉ khác với APK gốc, nghĩa là gói đã bị thay đổi sau khi được tạo.
-Android sẽ từ chối nó.</value>
+    <value>{0} chứa một APK phân tách được ký bằng chứng chỉ khác với APK gốc, nghĩa là gói đã bị thay đổi sau khi được tạo. Android sẽ từ chối nó.</value>
   </data>
   <data name="ApkWindow_File_AbiDetail" xml:space="preserve">
     <value>{0} không thể chạy trong DSA: {1}.</value>
   </data>
   <data name="ApkWindow_File_Abi" xml:space="preserve">
-    <value>{0} không thể chạy trong DSA: mã native của nó không chạy được trên Android của DSA, vốn chỉ chạy mã 64 bit.
-Hãy lấy bản dựng x86_64 hoặc arm64-v8a của ứng dụng.</value>
+    <value>{0} không thể chạy trong DSA: mã native của nó không chạy được trên Android của DSA, vốn chỉ chạy mã 64 bit. Hãy lấy bản dựng x86_64 hoặc arm64-v8a của ứng dụng.</value>
   </data>
   <data name="ApkWindow_File_NotApk" xml:space="preserve">
     <value>{0} không phải là tệp APK hợp lệ.</value>
@@ -2858,9 +2745,7 @@ Hãy lấy bản dựng x86_64 hoặc arm64-v8a của ứng dụng.</value>
     <value>Cửa hàng thay thế</value>
   </data>
   <data name="AltStoresCard.Description" xml:space="preserve">
-    <value>DSA tải cửa hàng từ trang chính thức, kiểm tra ai đã ký và cài đặt như mọi ứng dụng khác.
-DSA không đi kèm các cửa hàng này, và mỗi tên là nhãn hiệu của chủ sở hữu.
-Các cửa hàng đã cài xuất hiện trong danh sách ứng dụng như mọi ứng dụng khác, và bạn gỡ chúng ngay tại đó.</value>
+    <value>DSA tải cửa hàng từ trang chính thức, kiểm tra ai đã ký và cài đặt như mọi ứng dụng khác. DSA không đi kèm các cửa hàng này, và mỗi tên là nhãn hiệu của chủ sở hữu. Các cửa hàng đã cài xuất hiện trong danh sách ứng dụng như mọi ứng dụng khác, và bạn gỡ chúng ngay tại đó.</value>
   </data>
   <data name="AltStore_NotInstalled" xml:space="preserve">
     <value>Chưa cài đặt</value>
@@ -2911,9 +2796,7 @@ Các cửa hàng đã cài xuất hiện trong danh sách ứng dụng như mọ
     <value>Giữ tiêu điểm trò chơi</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>Danh sách hiện trò chơi của bạn và các ứng dụng bạn thêm bằng Thêm ứng dụng.
-Ứng dụng được bật bên dưới vẫn chạy khi bạn nhấp vào cửa sổ khác, kể cả trò chơi tự dừng khi mất tiêu điểm.
-Phím và văn bản vẫn chỉ được gửi tới cửa sổ bạn đang dùng.</value>
+    <value>Danh sách hiện trò chơi của bạn và các ứng dụng bạn thêm bằng Thêm ứng dụng. Ứng dụng được bật bên dưới vẫn chạy khi bạn nhấp vào cửa sổ khác, kể cả trò chơi tự dừng khi mất tiêu điểm. Phím và văn bản vẫn chỉ được gửi tới cửa sổ bạn đang dùng.</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>Chọn tất cả</value>
@@ -3005,10 +2888,7 @@ Cò {5}, {6}</value>
     <value>Gán phím</value>
   </data>
   <data name="GamesKeyMapCard.Description" xml:space="preserve">
-    <value>Chơi game chỉ nhận cảm ứng bằng bàn phím và chuột.
-Mở game rồi nhấn Ctrl+Shift+E, hoặc chọn Gán phím trong menu cửa sổ.
-Khi chơi, Ctrl+Shift+K bật hoặc tắt gán phím và Ctrl+Shift+H hiện hoặc ẩn gợi ý phím.
-Ctrl+Shift+M bật hoặc tắt góc nhìn bằng chuột.</value>
+    <value>Chơi game chỉ nhận cảm ứng bằng bàn phím và chuột. Mở game rồi nhấn Ctrl+Shift+E, hoặc chọn Gán phím trong menu cửa sổ. Khi chơi, Ctrl+Shift+K bật hoặc tắt gán phím và Ctrl+Shift+H hiện hoặc ẩn gợi ý phím. Ctrl+Shift+M bật hoặc tắt góc nhìn bằng chuột.</value>
   </data>
   <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
     <value>Nhập</value>

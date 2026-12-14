@@ -76,9 +76,7 @@
     <value>DSA 正在更新。更新完成後，請再次啟動 Android。</value>
   </data>
   <data name="LastReason_Virtualization" xml:space="preserve">
-    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。
-正在使用的 Android 版本會保留。
-請檢查以下三項，然後重新啟動電腦：
+    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。正在使用的 Android 版本會保留。請檢查以下三項，然後重新啟動電腦：
 1. 在電腦的 UEFI/BIOS 設定中開啟虛擬化（Intel VT-x 或 AMD-V）。
 開啟後，工作管理員的「效能」&gt;「CPU」中會顯示「虛擬化: 已啟用」。
 2. 開啟 Windows 功能「虛擬機器平台」（開啟或關閉 Windows 功能）。
@@ -86,28 +84,21 @@
 如果 bcdedit 顯示「hypervisorlaunchtype Off」，請以系統管理員身分執行「bcdedit /set hypervisorlaunchtype auto」。</value>
   </data>
   <data name="LastReason_VirtualizationOne" xml:space="preserve">
-    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。
-正在使用的 Android 版本會保留。
-{0}然後重新啟動電腦。</value>
+    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。正在使用的 Android 版本會保留。{0}然後重新啟動電腦。</value>
   </data>
   <data name="LastReason_VirtualizationTwo" xml:space="preserve">
-    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。
-正在使用的 Android 版本會保留。
-請修正以下各項，然後重新啟動電腦：
+    <value>這台電腦的虛擬化已關閉，因此無法執行 Android。正在使用的 Android 版本會保留。請修正以下各項，然後重新啟動電腦：
 1. {0}
 2. {1}</value>
   </data>
   <data name="LastReason_VirtualizationFirmware" xml:space="preserve">
-    <value>電腦的 UEFI/BIOS 設定中關閉了虛擬化（Intel VT-x 或 AMD-V）：請在那裡開啟。
-開啟後，工作管理員的「效能」&gt;「CPU」中會顯示「虛擬化: 已啟用」。</value>
+    <value>電腦的 UEFI/BIOS 設定中關閉了虛擬化（Intel VT-x 或 AMD-V）：請在那裡開啟。開啟後，工作管理員的「效能」&gt;「CPU」中會顯示「虛擬化: 已啟用」。</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Windows 功能「虛擬機器平台」已關閉。
-請開啟它（開啟或關閉 Windows 功能）。</value>
+    <value>Windows 功能「虛擬機器平台」已關閉。請開啟它（開啟或關閉 Windows 功能）。</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
-    <value>開機設定阻止了 Hypervisor 啟動（「hypervisorlaunchtype Off」）。
-請以系統管理員身分執行「bcdedit /set hypervisorlaunchtype auto」。</value>
+    <value>開機設定阻止了 Hypervisor 啟動（「hypervisorlaunchtype Off」）。請以系統管理員身分執行「bcdedit /set hypervisorlaunchtype auto」。</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
     <value>Windows 拒絕了 Android 虛擬機器的設定。請更新或重新安裝 DSA。</value>
@@ -128,8 +119,7 @@
     <value>無法啟動 Android。請再試一次，若持續失敗，請查看詳細資料。</value>
   </data>
   <data name="LastReason_Host" xml:space="preserve">
-    <value>是這台電腦的問題，不是 Android 的問題，導致 Android 無法執行。
-正在使用的版本會保留，原因請查看詳細資料。</value>
+    <value>是這台電腦的問題，不是 Android 的問題，導致 Android 無法執行。正在使用的版本會保留，原因請查看詳細資料。</value>
   </data>
   <data name="LastReason_NotVerified" xml:space="preserve">
     <value>Android 映像檔未通過驗證開機，因此 DSA 沒有啟動它。請查看詳細資料了解原因。</value>
@@ -153,61 +143,40 @@
     <value>已選擇 Android {0}。DSA 現在會下載它，並在下次啟動 Android 時使用。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBack" xml:space="preserve">
-    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。
-Android {0} 會保留在這台電腦上。
-在新的 DSA 版本啟動後，或是您再次選擇它的版本或選取「立即檢查」時，會再試一次。
-如果它推出較新的組建，會改為嘗試該組建。</value>
+    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。Android {0} 會保留在這台電腦上。在新的 DSA 版本啟動後，或是您再次選擇它的版本或選取「立即檢查」時，會再試一次。如果它推出較新的組建，會改為嘗試該組建。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackNotReady" xml:space="preserve">
-    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。
-Android {2} 尚未完成啟動 ({3})。請再次啟動 Android 以將其開機。</value>
+    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。Android {2} 尚未完成啟動 ({3})。請再次啟動 Android 以將其開機。</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUp" xml:space="preserve">
-    <value>Android {0} 無法啟動 ({1})，且未安裝其他映像。
-若有其他映像，DSA 會下載它。
-若要再試一次此映像，請選擇它的版本或選取「立即檢查」。
-下一個 DSA 版本也會再試一次。</value>
+    <value>Android {0} 無法啟動 ({1})，且未安裝其他映像。若有其他映像，DSA 會下載它。若要再試一次此映像，請選擇它的版本或選取「立即檢查」。下一個 DSA 版本也會再試一次。</value>
   </data>
   <data name="UpdateNotice_AndroidOnTrial" xml:space="preserve">
     <value>Android {0} 仍保持試用狀態，問題並非由它造成：{1}</value>
   </data>
   <data name="UpdateNotice_AndroidFailedHere" xml:space="preserve">
-    <value>未安裝 Android 映像，因為這台電腦可用的映像都無法在其上啟動：{0}
-若要重試，請選擇一個版本或選取「立即檢查」(或執行 dsa android use {1})。
-如果再次失敗，請用 dsa logs collect -o dsa-logs.zip 收集記錄，並將該檔案附加到您的回報中。</value>
+    <value>未安裝 Android 映像，因為這台電腦可用的映像都無法在其上啟動：{0}。若要重試，請選擇一個版本或選取「立即檢查」(或執行 dsa android use {1})。如果再次失敗，請用 dsa logs collect -o dsa-logs.zip 收集記錄，並將該檔案附加到您的回報中。</value>
   </data>
   <data name="UpdateNotice_AndroidNoImageAvailable" xml:space="preserve">
-    <value>未安裝 Android 映像，目前也沒有可安裝的映像（支援：Android {0}）。
-DSA 會繼續檢查。</value>
+    <value>未安裝 Android 映像，目前也沒有可安裝的映像（支援：Android {0}）。DSA 會繼續檢查。</value>
   </data>
   <data name="UpdateNotice_AndroidRetried" xml:space="preserve">
-    <value>Android {0} 先前無法在這台電腦上啟動，現在會再試一次。
-DSA 現在會下載它，並在下次啟動 Android 時使用。
-如果再次失敗，DSA 會退回。</value>
+    <value>Android {0} 先前無法在這台電腦上啟動，現在會再試一次。DSA 現在會下載它，並在下次啟動 Android 時使用。如果再次失敗，DSA 會退回。</value>
   </data>
   <data name="UpdateNotice_AndroidRetriedKept" xml:space="preserve">
-    <value>Android {0} 先前無法在這台電腦上啟動，現在會再試一次。
-它仍在這台電腦上，下次啟動 Android 時會使用它。
-如果再次失敗，DSA 會退回。</value>
+    <value>Android {0} 先前無法在這台電腦上啟動，現在會再試一次。它仍在這台電腦上，下次啟動 Android 時會使用它。如果再次失敗，DSA 會退回。</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackRemoved" xml:space="preserve">
-    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。
-Android {0} 已從這台電腦中移除。
-只有再次安裝它或它較新的組建後才會再試一次。
-只要映像清單仍提供它，新的 DSA 版本啟動後或您再次選擇它的版本時，DSA 會重新下載它。</value>
+    <value>Android {0} 無法啟動 ({1})，因此已改回使用 Android {2}。Android {0} 已從這台電腦中移除。只有再次安裝它或它較新的組建後才會再試一次。只要映像清單仍提供它，新的 DSA 版本啟動後或您再次選擇它的版本時，DSA 會重新下載它。</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUpRemoved" xml:space="preserve">
-    <value>Android {0} 無法啟動 ({1})，且未安裝其他映像。
-若有其他映像，DSA 會下載它。
-Android {0} 已從這台電腦中移除，只有再次安裝它或它較新的組建後才會再試一次。</value>
+    <value>Android {0} 無法啟動 ({1})，且未安裝其他映像。若有其他映像，DSA 會下載它。Android {0} 已從這台電腦中移除，只有再次安裝它或它較新的組建後才會再試一次。</value>
   </data>
   <data name="UpdateNotice_AndroidTrial" xml:space="preserve">
-    <value>Android {0} 正在試用。
-Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
+    <value>Android {0} 正在試用。Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
   </data>
   <data name="UpdateNotice_AndroidTrialFailed" xml:space="preserve">
-    <value>試用中的 Android {0} 無法啟動 ({1})。
-下次啟動 Android 時會再試一次，有較新的映像時會以新映像取代它。</value>
+    <value>試用中的 Android {0} 無法啟動 ({1})。下次啟動 Android 時會再試一次，有較新的映像時會以新映像取代它。</value>
   </data>
   <data name="UpdateNotice_DsaUpdated" xml:space="preserve">
     <value>DSA 已更新為 {0}。</value>
@@ -360,8 +329,7 @@ Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
     <value>共用記憶體</value>
   </data>
   <data name="Memory_SharedDetail" xml:space="preserve">
-    <value>多個程序共用的記憶體，例如視窗畫面和圖形緩衝區。
-使用它的應用程式關閉後即釋放。</value>
+    <value>多個程序共用的記憶體，例如視窗畫面和圖形緩衝區。使用它的應用程式關閉後即釋放。</value>
   </data>
   <data name="Memory_Zram" xml:space="preserve">
     <value>壓縮記憶體</value>
@@ -427,9 +395,7 @@ Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
     <value>Vulkan 驅動程式</value>
   </data>
   <data name="VulkanDriverCard.Description" xml:space="preserve">
-    <value>Android 應用程式透過 Vulkan 繪製。
-沒有 Vulkan 驅動程式的 GPU 可使用 Microsoft 的 OpenCL, OpenGL, and Vulkan Compatibility Pack 中的 Dozen (Vulkan on Direct3D 12)。
-會在視窗管理員重新啟動時套用。</value>
+    <value>Android 應用程式透過 Vulkan 繪製。沒有 Vulkan 驅動程式的 GPU 可使用 Microsoft 的 OpenCL, OpenGL, and Vulkan Compatibility Pack 中的 Dozen (Vulkan on Direct3D 12)。會在視窗管理員重新啟動時套用。</value>
   </data>
   <data name="Vulkan_Auto" xml:space="preserve">
     <value>自動：GPU 的驅動程式，沒有時才使用 Dozen (建議)</value>
@@ -453,9 +419,7 @@ Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
     <value>目前透過 CPU 上的 Dozen 轉譯：此 GPU 沒有 Direct3D 12 驅動程式。</value>
   </data>
   <data name="Graphics_Unavailable" xml:space="preserve">
-    <value>沒有 Vulkan 可轉譯，Android 無法啟動。
-請從 Microsoft Store 或以 winget install Microsoft.OpenCLGLVulkanCompatibilityPack 安裝 Compatibility Pack
-再登出並重新登入。</value>
+    <value>沒有 Vulkan 可轉譯，Android 無法啟動。請從 Microsoft Store 或以 winget install Microsoft.OpenCLGLVulkanCompatibilityPack 安裝 Compatibility Pack 再登出並重新登入。</value>
   </data>
   <data name="Graphics_WithDetail" xml:space="preserve">
     <value>{0} ({1})</value>
@@ -473,8 +437,7 @@ Android 以它完成啟動後會保留它，無法啟動則會退回。</value>
     <value>在 DSA 應用程式視窗中關閉 Windows 觸控手勢</value>
   </data>
   <data name="TouchGesturesCard.Description" xml:space="preserve">
-    <value>DSA 視窗位於前景時，會關閉 Windows 的三指與四指手勢，讓應用程式最多能接收十指觸控。
-預設為開啟。其他應用程式仍使用您在 Windows 設定中設定的手勢。</value>
+    <value>DSA 視窗位於前景時，會關閉 Windows 的三指與四指手勢，讓應用程式最多能接收十指觸控。預設為開啟。其他應用程式仍使用您在 Windows 設定中設定的手勢。</value>
   </data>
   <data name="TouchGestures_Failed" xml:space="preserve">
     <value>無法使用此設定：Windows 拒絕變更其觸控手勢 ({0})。您可以在 Windows 設定中為所有應用程式關閉這些手勢。</value>
@@ -521,8 +484,7 @@ Android 與其應用程式會繼續執行。</value>
     <value>取得預先發行版本</value>
   </data>
   <data name="PrereleaseUpdatesCard.Description" xml:space="preserve">
-    <value>也安裝仍在完成中的版本。1.0 之前的每個版本都是預先發行版。
-關閉此選項絕不會讓 DSA 退回舊版：它會等待更新的穩定版本。</value>
+    <value>也安裝仍在完成中的版本。1.0 之前的每個版本都是預先發行版。關閉此選項絕不會讓 DSA 退回舊版：它會等待更新的穩定版本。</value>
   </data>
   <data name="ImageUpdatesCard.Header" xml:space="preserve">
     <value>自動更新 Android 映像</value>
@@ -531,15 +493,13 @@ Android 與其應用程式會繼續執行。</value>
     <value>下載已簽署的安全性更新與 Android 新版本。依下方設定，會在 Android 重新啟動時套用。</value>
   </data>
   <data name="UpdatesMachineNote.Text" xml:space="preserve">
-    <value>這些設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。
-一直保持關閉的開關，表示此安裝未提供該功能。</value>
+    <value>這些設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。一直保持關閉的開關，表示此安裝未提供該功能。</value>
   </data>
   <data name="AdminBar.Title" xml:space="preserve">
     <value>需要系統管理員權限</value>
   </data>
   <data name="AdminBar.Message" xml:space="preserve">
-    <value>更新設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。
-使用「以系統管理員身分變更」，Windows 會要求您授權。</value>
+    <value>更新設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。使用「以系統管理員身分變更」，Windows 會要求您授權。</value>
   </data>
   <data name="AdminShield.ToolTip" xml:space="preserve">
     <value>只有系統管理員可以變更此設定。</value>
@@ -625,8 +585,7 @@ Android 與其應用程式會繼續執行。</value>
     <value>與 Android 共用 Windows 資料夾</value>
   </data>
   <data name="FileSharingCard.Description" xml:space="preserve">
-    <value>在 Android 共用儲存空間的 Host 資料夾中顯示下方選擇的資料夾。預設為開啟。
-Android 應用程式需要 Android 的儲存空間權限，且只能執行您的 Windows 帳戶有權執行的動作。</value>
+    <value>在 Android 共用儲存空間的 Host 資料夾中顯示下方選擇的資料夾。預設為開啟。Android 應用程式需要 Android 的儲存空間權限，且只能執行您的 Windows 帳戶有權執行的動作。</value>
   </data>
   <data name="SharedFoldersCard.Header" xml:space="preserve">
     <value>共用的資料夾</value>
@@ -656,8 +615,7 @@ Android 應用程式需要 Android 的儲存空間權限，且只能執行您的
     <value>Android 檔案</value>
   </data>
   <data name="AndroidFilesCard.Description" xml:space="preserve">
-    <value>在檔案總管中開啟 Android 應用程式儲存的檔案，例如相片與下載項目。若 Android 未在執行，會先啟動它。
-也可以從檔案總管瀏覽窗格中的 Android 開啟這些檔案。</value>
+    <value>在檔案總管中開啟 Android 應用程式儲存的檔案，例如相片與下載項目。若 Android 未在執行，會先啟動它。也可以從檔案總管瀏覽窗格中的 Android 開啟這些檔案。</value>
   </data>
   <data name="FilesDropCard.Header" xml:space="preserve">
     <value>傳送檔案給 Android 應用程式</value>
@@ -669,8 +627,7 @@ Android 應用程式需要 Android 的儲存空間權限，且只能執行您的
     <value>在 Android 應用程式中開啟網頁連結</value>
   </data>
   <data name="LinksCard.Description" xml:space="preserve">
-    <value>預設為關閉：您在 Android 應用程式中點選的連結會在 Windows 瀏覽器中開啟。開啟時，連結會像在手機上一樣於 Android 應用程式中開啟。
-已安裝的應用程式驗證為其所有的連結，一律在該應用程式中開啟。</value>
+    <value>預設為關閉：您在 Android 應用程式中點選的連結會在 Windows 瀏覽器中開啟。開啟時，連結會像在手機上一樣於 Android 應用程式中開啟。已安裝的應用程式驗證為其所有的連結，一律在該應用程式中開啟。</value>
   </data>
   <data name="ArmHeader.Text" xml:space="preserve">
     <value>ARM 應用程式</value>
@@ -679,9 +636,7 @@ Android 應用程式需要 Android 的儲存空間權限，且只能執行您的
     <value>執行僅為 ARM 建置的應用程式</value>
   </data>
   <data name="ArmCard.Description" xml:space="preserve">
-    <value>透過 ARM 轉譯器，讓僅為 ARM 處理器建置的應用程式能在此安裝與執行。從下次啟動 Android 起套用。
-只能執行 64 位元 ARM 應用程式 (arm64-v8a)。
-Android 會使用內建的開放原始碼轉譯器，除非您安裝下方的 Google 轉譯器，或以 dsa arm-translation install 安裝其他轉譯器。</value>
+    <value>透過 ARM 轉譯器，讓僅為 ARM 處理器建置的應用程式能在此安裝與執行。從下次啟動 Android 起套用。只能執行 64 位元 ARM 應用程式 (arm64-v8a)。Android 會使用內建的開放原始碼轉譯器，除非您安裝下方的 Google 轉譯器，或以 dsa arm-translation install 安裝其他轉譯器。</value>
   </data>
   <data name="ArmRestartBar.Title" xml:space="preserve">
     <value>重新啟動 Android 以套用</value>
@@ -696,8 +651,7 @@ Android 會使用內建的開放原始碼轉譯器，除非您安裝下方的 Go
     <value>使用</value>
   </data>
   <data name="Arm_DefaultDescription" xml:space="preserve">
-    <value>{0} {1} ({2}) 隨附於此 Android，除非您安裝其他轉譯器，否則會使用它。
-改回使用它會移除已安裝的套件，從下次啟動 Android 起生效。</value>
+    <value>{0} {1} ({2}) 隨附於此 Android，除非您安裝其他轉譯器，否則會使用它。改回使用它會移除已安裝的套件，從下次啟動 Android 起生效。</value>
   </data>
   <data name="Arm_SupportedDefault" xml:space="preserve">
     <value>由此 Android 隨附的轉譯器 {0} {1} ({2}) 支援。</value>
@@ -736,9 +690,7 @@ Android 會使用內建的開放原始碼轉譯器，除非您安裝下方的 Go
     <value>Google 的 ARM 轉譯器</value>
   </data>
   <data name="ArmGoogleCard.Description" xml:space="preserve">
-    <value>從適用於此 Android 版本的 Google Android 模擬器映像中安裝 ARM 轉譯器。
-從 Google 下載約 2 GB，只保留轉譯器並刪除其餘部分。在您同意之前不會下載任何內容。
-以其他轉譯器 (例如 Digitalis) 建置的套件也能達到相同效果。</value>
+    <value>從適用於此 Android 版本的 Google Android 模擬器映像中安裝 ARM 轉譯器。從 Google 下載約 2 GB，只保留轉譯器並刪除其餘部分。在您同意之前不會下載任何內容。以其他轉譯器 (例如 Digitalis) 建置的套件也能達到相同效果。</value>
   </data>
   <data name="ArmGoogleButton.Content" xml:space="preserve">
     <value>取得</value>
@@ -775,8 +727,7 @@ DSA 不會隨附或轉發此轉譯器。</value>
     <value>Google Play 服務與 Play 商店</value>
   </data>
   <data name="GappsCard.Description" xml:space="preserve">
-    <value>安裝 LiteGapps Core，這是適用於此 Android 版本的公開套件，包含 Google Play 服務、Play 商店與帳戶同步。
-DSA 不包含 Google 的應用程式。從下次啟動 Android 起套用。</value>
+    <value>安裝 LiteGapps Core，這是適用於此 Android 版本的公開套件，包含 Google Play 服務、Play 商店與帳戶同步。DSA 不包含 Google 的應用程式。從下次啟動 Android 起套用。</value>
   </data>
   <data name="GappsInstallButton.Content" xml:space="preserve">
     <value>安裝</value>
@@ -797,8 +748,7 @@ DSA 不包含 Google 的應用程式。從下次啟動 Android 起套用。</val
     <value>移除 Google Play</value>
   </data>
   <data name="GappsRemoveCard.Description" xml:space="preserve">
-    <value>從下次啟動 Android 起，從您的附加元件磁碟刪除 Google 的應用程式。
-從 Play 商店安裝的應用程式會保留，但需要 Google Play 服務的應用程式可能會停止運作。</value>
+    <value>從下次啟動 Android 起，從您的附加元件磁碟刪除 Google 的應用程式。從 Play 商店安裝的應用程式會保留，但需要 Google Play 服務的應用程式可能會停止運作。</value>
   </data>
   <data name="GappsRemoveButton.Content" xml:space="preserve">
     <value>移除</value>
@@ -807,8 +757,7 @@ DSA 不包含 Google 的應用程式。從下次啟動 Android 起套用。</val
     <value>Google 的條款</value>
   </data>
   <data name="GappsTermsCard.Description" xml:space="preserve">
-    <value>Google Play 服務與 Play 商店是 Google 的軟體，並遵循 Google 的條款。
-DSA 不會散布它們。只有在您要求時，才會下載公開的 LiteGapps 套件。</value>
+    <value>Google Play 服務與 Play 商店是 Google 的軟體，並遵循 Google 的條款。DSA 不會散布它們。只有在您要求時，才會下載公開的 LiteGapps 套件。</value>
   </data>
   <data name="GappsTermsLink.Content" xml:space="preserve">
     <value>Google 服務條款</value>
@@ -841,9 +790,7 @@ DSA 不會散布它們。只有在您要求時，才會下載公開的 LiteGapps
     <value>已移除：Google 的應用程式會在下次啟動 Android 時移除。</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>需要重新製作 LiteGapps Core {0}（Android {1}，{2}）的映像，因此 Android 啟動時沒有 Google 應用程式。
-DSA 無法重新下載製作映像所需的套件，稍後會再試。
-若要立即完成，請重新安裝 Google Play。</value>
+    <value>需要重新製作 LiteGapps Core {0}（Android {1}，{2}）的映像，因此 Android 啟動時沒有 Google 應用程式。DSA 無法重新下載製作映像所需的套件，稍後會再試。若要立即完成，請重新安裝 Google Play。</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>從 LiteGapps 下載：{0}</value>
@@ -852,20 +799,13 @@ DSA 無法重新下載製作映像所需的套件，稍後會再試。
     <value>來自 Android {1} 版 LiteGapps 套件的 Google Play 服務 {0}：{2}</value>
   </data>
   <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
-    <value>此套件中的 Google Play 服務無法在這個 Android 上運作，因此 Google 登入會失敗。
-下次 Android 啟動時，DSA 會重新下載適用於此 Android 與下一個 Android 版本的套件。
-服務從後者取得。若要立即完成，請重新安裝 Google Play。
-在此之前仍使用現有映像；如果 DSA 無法下載，會稍後再試。
-DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</value>
+    <value>此套件中的 Google Play 服務無法在這個 Android 上運作，因此 Google 登入會失敗。下次 Android 啟動時，DSA 會重新下載適用於此 Android 與下一個 Android 版本的套件。服務從後者取得。若要立即完成，請重新安裝 Google Play。在此之前仍使用現有映像；如果 DSA 無法下載，會稍後再試。DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android ID：{0}</value>
   </data>
   <data name="Gapps_NoDeviceId" xml:space="preserve">
-    <value>Android ID 目前無法使用。Google Play 服務會在此裝置首次向 Google 簽到時產生它。
-這需要已安裝 Google Play、Android 以它啟動，且已連上網路。
-若幾分鐘後仍為空，請重新啟動 Android。
-此 ID 是十進位數字，是 Google 註冊頁面接受的格式。</value>
+    <value>Android ID 目前無法使用。Google Play 服務會在此裝置首次向 Google 簽到時產生它。這需要已安裝 Google Play、Android 以它啟動，且已連上網路。若幾分鐘後仍為空，請重新啟動 Android。此 ID 是十進位數字，是 Google 註冊頁面接受的格式。</value>
   </data>
   <data name="DeveloperHeader.Text" xml:space="preserve">
     <value>開發人員</value>
@@ -874,15 +814,13 @@ DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</va
     <value>開發人員模式</value>
   </data>
   <data name="DeveloperModeCard.Description" xml:space="preserve">
-    <value>讓這部電腦上的 adb 不需在 Android 中確認即可連線到 Android，使用的連接埠只有這部電腦能存取。
-預設為關閉。使用完畢後請將它關閉。</value>
+    <value>讓這部電腦上的 adb 不需在 Android 中確認即可連線到 Android，使用的連接埠只有這部電腦能存取。預設為關閉。使用完畢後請將它關閉。</value>
   </data>
   <data name="AdbAutoConnectCard.Header" xml:space="preserve">
     <value>自動連線 adb</value>
   </data>
   <data name="AdbAutoConnectCard.Description" xml:space="preserve">
-    <value>開發人員模式開啟時，不需 adb connect，Android 就會出現在 adb devices 與 Android Studio 中。預設為開啟。
-執行 adb disconnect 後，會保持中斷，直到 adb 伺服器重新啟動。</value>
+    <value>開發人員模式開啟時，不需 adb connect，Android 就會出現在 adb devices 與 Android Studio 中。預設為開啟。執行 adb disconnect 後，會保持中斷，直到 adb 伺服器重新啟動。</value>
   </data>
   <data name="AdbAutoConnect_Off" xml:space="preserve">
     <value>未連線：開發人員模式或自動連線已關閉。</value>
@@ -915,15 +853,13 @@ DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</va
     <value>與 Android 共用剪貼簿</value>
   </data>
   <data name="ClipboardCard.Description" xml:space="preserve">
-    <value>您在 Windows 中複製的文字可以貼到 Android 應用程式中，反之亦然。預設為開啟。
-影像只留在複製它的地方。</value>
+    <value>您在 Windows 中複製的文字可以貼到 Android 應用程式中，反之亦然。預設為開啟。影像只留在複製它的地方。</value>
   </data>
   <data name="FreezeCard.Header" xml:space="preserve">
     <value>閒置時凍結 Android</value>
   </data>
   <data name="FreezeCard.Description" xml:space="preserve">
-    <value>預設為關閉：閒置的 Android 會進入 Doze，並繼續接收通知。
-凍結時不會使用 CPU，但在您開啟應用程式之前不會接收任何內容。</value>
+    <value>預設為關閉：閒置的 Android 會進入 Doze，並繼續接收通知。凍結時不會使用 CPU，但在您開啟應用程式之前不會接收任何內容。</value>
   </data>
   <data name="FreezeNowCard.Header" xml:space="preserve">
     <value>立即凍結 Android</value>
@@ -938,8 +874,7 @@ DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</va
     <value>記憶體上限</value>
   </data>
   <data name="MemoryLimitCard.Description" xml:space="preserve">
-    <value>Android 最多可成長到的記憶體。Android 只在需要時取用記憶體，用完就歸還。
-自動：最多為這部電腦的記憶體減去 Windows 保留的部分。從下次啟動 Android 起套用。</value>
+    <value>Android 最多可成長到的記憶體。Android 只在需要時取用記憶體，用完就歸還。自動：最多為這部電腦的記憶體減去 Windows 保留的部分。從下次啟動 Android 起套用。</value>
   </data>
   <data name="MemoryLimit_Auto" xml:space="preserve">
     <value>自動</value>
@@ -1017,8 +952,7 @@ DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</va
     <value>每個 DSA 處理程序都會記錄每次調整視窗大小的每個階段，以找出調整大小變慢或閃爍的地方。預設為關閉。</value>
   </data>
   <data name="DiagnosticsNote.Text" xml:space="preserve">
-    <value>追蹤會寫入下方的 DSA 記錄並使其變大，因此請只在回報問題時開啟。
-追蹤會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。</value>
+    <value>追蹤會寫入下方的 DSA 記錄並使其變大，因此請只在回報問題時開啟。追蹤會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。</value>
   </data>
   <data name="LogsHeader.Text" xml:space="preserve">
     <value>記錄</value>
@@ -1081,15 +1015,13 @@ DSA 不保留任何已下載的套件：映像製作完成後立即刪除。</va
     <value>原始程式碼</value>
   </data>
   <data name="AboutIndependent.Text" xml:space="preserve">
-    <value>Desktop Subsystem for Android 是獨立的開放原始碼專案。
-它與 Microsoft 或 Google 沒有任何關聯，也未獲得其背書或贊助。</value>
+    <value>Desktop Subsystem for Android 是獨立的開放原始碼專案。它與 Microsoft 或 Google 沒有任何關聯，也未獲得其背書或贊助。</value>
   </data>
   <data name="AboutTrademark.Text" xml:space="preserve">
     <value>Android 是 Google LLC 的商標。</value>
   </data>
   <data name="AboutRobotAttribution.Text" xml:space="preserve">
-    <value>The Android robot is reproduced or modified from work created and shared by Google
-and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
+    <value>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
   </data>
   <data name="FolderMissingTitle" xml:space="preserve">
     <value>無法開啟資料夾</value>
@@ -1263,12 +1195,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>已安裝 {0} 版本 {1}。這會再次安裝相同版本。其資料會保留。</value>
   </data>
   <data name="ApkWindow_SummaryDowngrade" xml:space="preserve">
-    <value>已安裝 {0} 版本 {1}，而此檔案是較舊的版本 {2}。Android 不會以較舊的版本覆蓋較新的版本。
-若要使用此檔案，請先在 Android 中解除安裝此應用程式。</value>
+    <value>已安裝 {0} 版本 {1}，而此檔案是較舊的版本 {2}。Android 不會以較舊的版本覆蓋較新的版本。若要使用此檔案，請先在 Android 中解除安裝此應用程式。</value>
   </data>
   <data name="ApkWindow_SummarySignature" xml:space="preserve">
-    <value>已安裝 {0}，但其簽署金鑰與此檔案不同。為了保護應用程式的資料，Android 不允許取代它。
-若要使用此檔案，請先在 Android 中解除安裝此應用程式。</value>
+    <value>已安裝 {0}，但其簽署金鑰與此檔案不同。為了保護應用程式的資料，Android 不允許取代它。若要使用此檔案，請先在 Android 中解除安裝此應用程式。</value>
   </data>
   <data name="ApkWindow_FactPackage" xml:space="preserve">
     <value>套件</value>
@@ -1391,12 +1321,10 @@ and used according to terms described in the Creative Commons 3.0 Attribution Li
     <value>Android 未安裝此應用程式。</value>
   </data>
   <data name="ApkWindow_AbiWarning" xml:space="preserve">
-    <value>此應用程式只有適用於 {0} 處理器的程式碼，沒有適用於這部電腦處理器的程式碼。
-Android 只有在安裝 ARM 轉譯套件時才能執行它，而且可能會拒絕安裝。</value>
+    <value>此應用程式只有適用於 {0} 處理器的程式碼，沒有適用於這部電腦處理器的程式碼。Android 只有在安裝 ARM 轉譯套件時才能執行它，而且可能會拒絕安裝。</value>
   </data>
   <data name="ApkWindow_Abi32Warning" xml:space="preserve">
-    <value>此應用程式只有適用於 {0} 處理器的程式碼。
-ARM 轉譯器只執行 64 位元 ARM (arm64-v8a) 程式碼，因此 Android 可能會拒絕安裝，或應用程式可能無法啟動。</value>
+    <value>此應用程式只有適用於 {0} 處理器的程式碼。ARM 轉譯器只執行 64 位元 ARM (arm64-v8a) 程式碼，因此 Android 可能會拒絕安裝，或應用程式可能無法啟動。</value>
   </data>
   <data name="ApkWindow_LaunchFailedAfterInstall" xml:space="preserve">
     <value>已安裝 {0}，但無法開啟。{1}</value>
@@ -1411,8 +1339,7 @@ ARM 轉譯器只執行 64 位元 ARM (arm64-v8a) 程式碼，因此 Android 可�
     <value>記錄</value>
   </data>
   <data name="LogsNote.Text" xml:space="preserve">
-    <value>Android 只在此頁面開啟時傳送其記錄，且不會寫入任何內容到磁碟。
-「儲存診斷資料」會將問題回報所需的內容收集到一個 zip 檔案中。</value>
+    <value>Android 只在此頁面開啟時傳送其記錄，且不會寫入任何內容到磁碟。「儲存診斷資料」會將問題回報所需的內容收集到一個 zip 檔案中。</value>
   </data>
   <data name="LogsSaveButton.Content" xml:space="preserve">
     <value>儲存診斷資料</value>
@@ -1469,15 +1396,13 @@ ARM 轉譯器只執行 64 位元 ARM (arm64-v8a) 程式碼，因此 Android 可�
     <value>裝置識別</value>
   </data>
   <data name="IdentityIntro.Text" xml:space="preserve">
-    <value>Android 向應用程式回報的名稱與組建指紋。將方塊留白即可保留其中顯示的值。
-變更從下次啟動 Android 起套用。</value>
+    <value>Android 向應用程式回報的名稱與組建指紋。將方塊留白即可保留其中顯示的值。變更從下次啟動 Android 起套用。</value>
   </data>
   <data name="IdentityWarning.Title" xml:space="preserve">
     <value>應用程式可能會察覺</value>
   </data>
   <data name="IdentityWarning.Message" xml:space="preserve">
-    <value>變更型號或指紋可能會改變應用程式的行為。
-有些應用程式會在執行前檢查裝置，付款與完整性檢查也可能會失敗。</value>
+    <value>變更型號或指紋可能會改變應用程式的行為。有些應用程式會在執行前檢查裝置，付款與完整性檢查也可能會失敗。</value>
   </data>
   <data name="IdentityDoneBar.Title" xml:space="preserve">
     <value>裝置識別</value>
@@ -1536,8 +1461,7 @@ ARM 轉譯器只執行 64 位元 ARM (arm64-v8a) 程式碼，因此 Android 可�
     <value>來自這部電腦</value>
   </data>
   <data name="IdentityComputerNote.Text" xml:space="preserve">
-    <value>這些值依循這部電腦，每次啟動 Android 時都會重新讀取，因此電腦改名後，會從下次啟動起跟著變更。
-Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡。</value>
+    <value>這些值依循這部電腦，每次啟動 Android 時都會重新讀取，因此電腦改名後，會從下次啟動起跟著變更。Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡。</value>
   </data>
   <data name="Identity_model_name" xml:space="preserve">
     <value>型號名稱</value>
@@ -1667,6 +1591,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
   </data>
   <data name="Identity_fingerprint_Description" xml:space="preserve">
     <value>brand/name/device:release/id/incremental:type/tags
+
 設定後，無論上方各部分為何，此值都會成為 Build.FINGERPRINT。</value>
   </data>
   <data name="Identity_fingerprint_Invalid" xml:space="preserve">
@@ -1682,9 +1607,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>重新整理</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>這部電腦上安裝的 Android 應用程式。
-開啟應用程式、在「應用程式資訊」中變更其權限、儲存空間與通知，或解除安裝您安裝的應用程式。
-這些應用程式也會列在 Windows 設定的「應用程式 &gt; 已安裝的應用程式」中。</value>
+    <value>這部電腦上安裝的 Android 應用程式。開啟應用程式、在「應用程式資訊」中變更其權限、儲存空間與通知，或解除安裝您安裝的應用程式。這些應用程式也會列在 Windows 設定的「應用程式 &gt; 已安裝的應用程式」中。</value>
   </data>
   <data name="AppsErrorBar.Title" xml:space="preserve">
     <value>無法讀取或變更應用程式</value>
@@ -1815,8 +1738,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>重新整理</value>
   </data>
   <data name="BackgroundIntro.Text" xml:space="preserve">
-    <value>這些 Android 應用程式在視窗關閉後仍會繼續執行，以播放音樂、下載檔案、保持 VPN 連線或進行其他工作。
-每個應用程式在工作列的通知區域中都有圖示。停止應用程式會結束其工作並釋放其記憶體。</value>
+    <value>這些 Android 應用程式在視窗關閉後仍會繼續執行，以播放音樂、下載檔案、保持 VPN 連線或進行其他工作。每個應用程式在工作列的通知區域中都有圖示。停止應用程式會結束其工作並釋放其記憶體。</value>
   </data>
   <data name="BackgroundErrorBar.Title" xml:space="preserve">
     <value>無法讀取或變更在背景執行的應用程式</value>
@@ -1865,16 +1787,14 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
   </data>
   <data name="AppsBelowTitleBar.ToolTip" xml:space="preserve">
     <value>適用於頂端列被標題列擠壓或遮住的應用程式。
-應用程式會從標題列下方開始顯示，而不是繪製在標題列後方。
-下次開啟該應用程式的視窗時生效。</value>
+應用程式會從標題列下方開始顯示，而不是繪製在標題列後方。下次開啟該應用程式的視窗時生效。</value>
   </data>
   <data name="AppsTitleBarContract.Content" xml:space="preserve">
     <value>在標題列中繪製</value>
   </data>
   <data name="AppsTitleBarContract.ToolTip" xml:space="preserve">
     <value>適用於頂端有索引標籤或工具列的應用程式，例如瀏覽器。
-應用程式的頂端列會移到標題列中，拖曳其空白處即可移動視窗。
-下次開啟該應用程式的視窗時生效。</value>
+應用程式的頂端列會移到標題列中，拖曳其空白處即可移動視窗。下次開啟該應用程式的視窗時生效。</value>
   </data>
   <data name="AppsStartSize.ToolTip" xml:space="preserve">
     <value>此應用程式視窗開啟時的大小</value>
@@ -1905,9 +1825,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
 • 應用程式：視窗到達新監視器時，應用程式立即採用該監視器的縮放比例並以此比例重繪，文字清晰。
 對於未聲明自行處理縮放變更的應用程式，Android 會重建畫面並保留狀態，因此可能會短暫重繪。
 • 系統：應用程式保留其縮放比例，由 DSA 將視窗縮放到相同的實際大小。文字可能看起來有點模糊。
-• 自動：對執行中變更縮放比例就會出問題的應用程式 (例如 YouTube) 使用「系統」；
-對其他應用程式，若其聲明自行處理則使用「應用程式」，否則使用「系統」。
-「自動」和「系統」不會重新啟動應用程式。</value>
+• 自動：對執行中變更縮放比例就會出問題的應用程式 (例如 YouTube) 使用「系統」；對其他應用程式，若其聲明自行處理則使用「應用程式」，否則使用「系統」。「自動」和「系統」不會重新啟動應用程式。</value>
   </data>
   <data name="Apps_DpiScaling_Auto" xml:space="preserve">
     <value>自動（應用程式）</value>
@@ -1928,8 +1846,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>系統（強制），尚無法使用</value>
   </data>
   <data name="Apps_DpiScaling_SystemForcedTip" xml:space="preserve">
-    <value>「系統 (強制)」會在不重新啟動應用程式的情況下提供新的縮放比例，即使應用程式未表明能處理縮放變更。
-尚未提供：它需要此組建缺少的 Android 架構變更，因此目前的運作方式與「系統」相同。</value>
+    <value>「系統 (強制)」會在不重新啟動應用程式的情況下提供新的縮放比例，即使應用程式未表明能處理縮放變更。尚未提供：它需要此組建缺少的 Android 架構變更，因此目前的運作方式與「系統」相同。</value>
   </data>
   <data name="AppsFullScreen.Name" xml:space="preserve">
     <value>全螢幕要求</value>
@@ -1962,9 +1879,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>應用程式全螢幕</value>
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
-    <value>應用程式的全螢幕要求 (例如影片的全螢幕按鈕) 顯示的位置。
-在整個螢幕上時，按 Alt 鍵會顯示標題列。
-「應用程式」頁面上的個別設定優先。</value>
+    <value>應用程式的全螢幕要求 (例如影片的全螢幕按鈕) 顯示的位置。在整個螢幕上時，按 Alt 鍵會顯示標題列。「應用程式」頁面上的個別設定優先。</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
     <value>隱藏其列的應用程式</value>
@@ -1976,16 +1891,13 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>頂端邊緣的標題列</value>
   </data>
   <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
-    <value>全螢幕時，指標移到螢幕頂端邊緣就顯示標題列。
-預設為關閉，以免遮住遊戲。按 Alt 鍵一律會顯示標題列，按 Esc 鍵則隱藏。
-「應用程式」頁面上的個別設定優先。</value>
+    <value>全螢幕時，指標移到螢幕頂端邊緣就顯示標題列。預設為關閉，以免遮住遊戲。按 Alt 鍵一律會顯示標題列，按 Esc 鍵則隱藏。「應用程式」頁面上的個別設定優先。</value>
   </data>
   <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
     <value>頂端邊緣的標題列</value>
   </data>
   <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
-    <value>此應用程式全螢幕時，指標移到螢幕頂端邊緣是否顯示標題列。
-按 Alt 鍵一律會顯示，按 Esc 鍵則隱藏。</value>
+    <value>此應用程式全螢幕時，指標移到螢幕頂端邊緣是否顯示標題列。按 Alt 鍵一律會顯示，按 Esc 鍵則隱藏。</value>
   </data>
   <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
     <value>依照預設值（開啟）</value>
@@ -2057,8 +1969,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>進階網路</value>
   </data>
   <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android 會以獨立裝置的身分加入這部電腦的網路：其他裝置可以連到 Android 應用程式，Android 應用程式也能連到它們。預設為關閉。
-這部電腦上的程式隨時都能透過上方的位址連到 Android 中的伺服器。</value>
+    <value>Android 會以獨立裝置的身分加入這部電腦的網路：其他裝置可以連到 Android 應用程式，Android 應用程式也能連到它們。預設為關閉。這部電腦上的程式隨時都能透過上方的位址連到 Android 中的伺服器。</value>
   </data>
   <data name="NetworkRestartBar.Title" xml:space="preserve">
     <value>重新啟動 Android 以套用</value>
@@ -2073,8 +1984,7 @@ Android 的設定會顯示裝置名稱與晶片。型號名稱只顯示在這裡
     <value>使用這部電腦上新增的根憑證</value>
   </data>
   <data name="HostCertificatesCard.Description" xml:space="preserve">
-    <value>Android 應用程式會信任新增到這部電腦的根憑證，例如您公司或安全性程式的憑證。預設為開啟。
-Windows 隨附的根憑證不會列出。變更會立即套用。</value>
+    <value>Android 應用程式會信任新增到這部電腦的根憑證，例如您公司或安全性程式的憑證。預設為開啟。Windows 隨附的根憑證不會列出。變更會立即套用。</value>
   </data>
   <data name="CertificatesNone.Text" xml:space="preserve">
     <value>在這部電腦上找不到任何新增的根憑證。</value>
@@ -2119,8 +2029,7 @@ Windows 隨附的根憑證不會列出。變更會立即套用。</value>
     <value>備份應用程式資料</value>
   </data>
   <data name="BackupCard.Description" xml:space="preserve">
-    <value>Android 會將其應用程式的資料備份到您的使用者資料夾，並以 Windows 為您保管的金鑰加密。
-可在重設資料後還原，或使用修復金鑰在其他電腦上還原。</value>
+    <value>Android 會將其應用程式的資料備份到您的使用者資料夾，並以 Windows 為您保管的金鑰加密。可在重設資料後還原，或使用修復金鑰在其他電腦上還原。</value>
   </data>
   <data name="BackupNowButton.Content" xml:space="preserve">
     <value>立即備份</value>
@@ -2138,8 +2047,7 @@ Windows 隨附的根憑證不會列出。變更會立即套用。</value>
     <value>修復金鑰</value>
   </data>
   <data name="RecoveryKeyCard.Description" xml:space="preserve">
-    <value>修復金鑰可在其他電腦上，或重新安裝 Windows 後開啟您的備份。
-沒有修復金鑰時，只有這部電腦上的這個 Windows 帳戶能讀取備份。</value>
+    <value>修復金鑰可在其他電腦上，或重新安裝 Windows 後開啟您的備份。沒有修復金鑰時，只有這部電腦上的這個 Windows 帳戶能讀取備份。</value>
   </data>
   <data name="RecoveryKeyShowButton.Content" xml:space="preserve">
     <value>顯示修復金鑰</value>
@@ -2211,8 +2119,7 @@ Windows 隨附的根憑證不會列出。變更會立即套用。</value>
     <value>將應用程式資料備份到這部電腦</value>
   </data>
   <data name="BackupSwitchCard.Description" xml:space="preserve">
-    <value>在這部電腦上保留一份 Android 應用程式使用者資料的加密副本，以便在重設資料後或在其他電腦上還原。
-在您開啟之前保持關閉。</value>
+    <value>在這部電腦上保留一份 Android 應用程式使用者資料的加密副本，以便在重設資料後或在其他電腦上還原。在您開啟之前保持關閉。</value>
   </data>
   <data name="Backup_Off" xml:space="preserve">
     <value>備份已關閉。不會建立備份，也不會在這部電腦上保留任何應用程式資料。</value>
@@ -2253,8 +2160,7 @@ Windows 隨附的根憑證不會列出。變更會立即套用。</value>
     <value>由這部電腦的 TPM 密封。Android 磁碟的複本在其他任何地方都無法開啟應用程式的金鑰或 Android 的加密儲存空間。</value>
   </data>
   <data name="KeyProtection_Dpapi" xml:space="preserve">
-    <value>由於這部電腦沒有可用的 TPM，由 Windows 只為您的帳戶保管。沒有您的帳戶，Android 磁碟的複本無法開啟這些金鑰。
-TPM 可以運作後，DSA 會以它密封金鑰。</value>
+    <value>由於這部電腦沒有可用的 TPM，由 Windows 只為您的帳戶保管。沒有您的帳戶，Android 磁碟的複本無法開啟這些金鑰。TPM 可以運作後，DSA 會以它密封金鑰。</value>
   </data>
   <data name="KeyProtection_Hardware" xml:space="preserve">
     <value>由 {0} 密封。</value>
@@ -2275,8 +2181,7 @@ TPM 可以運作後，DSA 會以它密封金鑰。</value>
     <value>重設 Android 的資料</value>
   </data>
   <data name="ResetDataCard.Description" xml:space="preserve">
-    <value>清除您安裝的每個應用程式、您的帳戶與所有應用程式資料，讓 Android 像初次安裝時一樣啟動。
-Android 映像與這些設定會保留。</value>
+    <value>清除您安裝的每個應用程式、您的帳戶與所有應用程式資料，讓 Android 像初次安裝時一樣啟動。Android 映像與這些設定會保留。</value>
   </data>
   <data name="ResetDataButton.Content" xml:space="preserve">
     <value>重設</value>
@@ -2355,8 +2260,7 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>變更</value>
   </data>
   <data name="AndroidChooseNote.Text" xml:space="preserve">
-    <value>這部電腦的所有使用者都執行相同的 Android 版本，因此變更版本需要系統管理員。
-所選的版本會持續取得安全性更新。其支援結束時，DSA 會移至下一個版本並保留您的應用程式。</value>
+    <value>這部電腦的所有使用者都執行相同的 Android 版本，因此變更版本需要系統管理員。所選的版本會持續取得安全性更新。其支援結束時，DSA 會移至下一個版本並保留您的應用程式。</value>
   </data>
   <data name="AndroidUpConfirm.Title" xml:space="preserve">
     <value>要移至較新的 Android 嗎？</value>
@@ -2498,8 +2402,7 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>此套件組合不是 Android 能安裝的單一應用程式。</value>
   </data>
   <data name="ApkWindow_Reason_translation-off" xml:space="preserve">
-    <value>此應用程式只能以 ARM 程式碼 (arm64-v8a) 執行，而 ARM 轉譯未開啟。
-請在「ARM 應用程式」下將其開啟，重新啟動 Android，然後再次安裝應用程式。</value>
+    <value>此應用程式只能以 ARM 程式碼 (arm64-v8a) 執行，而 ARM 轉譯未開啟。請在「ARM 應用程式」下將其開啟，重新啟動 Android，然後再次安裝應用程式。</value>
   </data>
   <data name="UpdatesAndroidHeader.Text" xml:space="preserve">
     <value>Android</value>
@@ -2543,16 +2446,13 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>自動重新啟動 Android 以套用更新</value>
   </data>
   <data name="ImageAutoRestartCard.Description" xml:space="preserve">
-    <value>沒有開啟任何應用程式視窗時，會立即重新啟動 Android 以套用已下載的更新。否則 DSA 會先詢問，或等到您關閉視窗。
-預設為開啟。關閉時，更新會在您下次啟動 Android 時使用。</value>
+    <value>沒有開啟任何應用程式視窗時，會立即重新啟動 Android 以套用已下載的更新。否則 DSA 會先詢問，或等到您關閉視窗。預設為開啟。關閉時，更新會在您下次啟動 Android 時使用。</value>
   </data>
   <data name="StartAtSignInCard.Header" xml:space="preserve">
     <value>登入時啟動 Android</value>
   </data>
   <data name="StartAtSignInCard.Description" xml:space="preserve">
-    <value>登入時在背景啟動 Android，開啟應用程式不必等待。
-關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。
-通知和小工具只會在 Android 啟動後執行。</value>
+    <value>登入時在背景啟動 Android，開啟應用程式不必等待。關閉後，Android 會在你開啟應用程式或按「啟動」時啟動。通知和小工具只會在 Android 啟動後執行。</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>裝置規格</value>
@@ -2579,8 +2479,7 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>root：記住 (不詢問)</value>
   </data>
   <data name="Apps_RootGroup" xml:space="preserve">
-    <value>與 {0} 共用使用者 ID。Android 無法區分這些應用程式，因此它們共用一個 root 存取權設定。
-在這裡變更會套用到全部。只要其中任何一個為「不允許」，它們都無法使用 su。</value>
+    <value>與 {0} 共用使用者 ID。Android 無法區分這些應用程式，因此它們共用一個 root 存取權設定。在這裡變更會套用到全部。只要其中任何一個為「不允許」，它們都無法使用 su。</value>
   </data>
   <data name="Apps_RootTip_unavailable" xml:space="preserve">
     <value>這部電腦的 root 存取權已關閉。系統管理員可在「進階」中將其開啟。</value>
@@ -2619,12 +2518,10 @@ Android 會立即停止，下次啟動時會回到初次安裝時的狀態。And
     <value>允許 Android 應用程式要求 root</value>
   </data>
   <data name="RootElevationCard.Description" xml:space="preserve">
-    <value>您在「應用程式」頁面上允許的應用程式，經這部電腦的系統管理員核准後，即可像 sudo 一樣以 root 執行指令。預設為關閉。
-Android 映像、其組建屬性與 SELinux 都會保持原狀。</value>
+    <value>您在「應用程式」頁面上允許的應用程式，經這部電腦的系統管理員核准後，即可像 sudo 一樣以 root 執行指令。預設為關閉。Android 映像、其組建屬性與 SELinux 都會保持原狀。</value>
   </data>
   <data name="RootElevationAdminReason.Text" xml:space="preserve">
-    <value>此設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。
-使用「以系統管理員身分變更」，Windows 會要求您授權。</value>
+    <value>此設定會套用到這部電腦的所有使用者，因此只有系統管理員可以變更。使用「以系統管理員身分變更」，Windows 會要求您授權。</value>
   </data>
   <data name="RootElevationRestartBar.Title" xml:space="preserve">
     <value>重新啟動 Android 以套用</value>
@@ -2645,8 +2542,7 @@ Android 映像、其組建屬性與 SELinux 都會保持原狀。</value>
     <value>由誰核准 root 要求</value>
   </data>
   <data name="RootApprovalCard.Description" xml:space="preserve">
-    <value>這是您自己的設定。
-切換為僅限本人需要系統管理員核准一次，切換回來則不需要。</value>
+    <value>這是您自己的設定。切換為僅限本人需要系統管理員核准一次，切換回來則不需要。</value>
   </data>
   <data name="RootApproval_Admin" xml:space="preserve">
     <value>系統管理員 (預設)</value>
@@ -2661,12 +2557,10 @@ Android 映像、其組建屬性與 SELinux 都會保持原狀。</value>
     <value>選擇由誰核准您的 Android 應用程式的 root 要求。之後可以在此頁面變更。</value>
   </data>
   <data name="RootApprovalDialog.AdminLine" xml:space="preserve">
-    <value>每次要求都由使用者帳戶控制詢問系統管理員。
-如果是其他帳戶核准，接著會用 Windows Hello 驗證是您本人。</value>
+    <value>每次要求都由使用者帳戶控制詢問系統管理員。如果是其他帳戶核准，接著會用 Windows Hello 驗證是您本人。</value>
   </data>
   <data name="RootApprovalDialog.OwnerLine" xml:space="preserve">
-    <value>每次要求只用 Windows Hello (或您的 Windows 密碼) 驗證是您本人。
-此選擇需系統管理員核准一次。</value>
+    <value>每次要求只用 Windows Hello (或您的 Windows 密碼) 驗證是您本人。此選擇需系統管理員核准一次。</value>
   </data>
   <data name="RootApprovalDialog.TurnOn" xml:space="preserve">
     <value>開啟</value>
@@ -2684,8 +2578,7 @@ Android 映像、其組建屬性與 SELinux 都會保持原狀。</value>
     <value>Widevine</value>
   </data>
   <data name="WidevineCard.Description" xml:space="preserve">
-    <value>讓串流應用程式能播放受保護的影片。從下次啟動 Android 起套用。
-依 Android SDK 授權從 Google 下載約 2 GB，只保留 Widevine 並刪除其餘部分。</value>
+    <value>讓串流應用程式能播放受保護的影片。從下次啟動 Android 起套用。依 Android SDK 授權從 Google 下載約 2 GB，只保留 Widevine 並刪除其餘部分。</value>
   </data>
   <data name="WidevineInstallButton.Content" xml:space="preserve">
     <value>取得</value>
@@ -2723,8 +2616,7 @@ DSA 不會隨附或轉發 Widevine。</value>
     <value>僅限標準畫質</value>
   </data>
   <data name="Widevine_Quality" xml:space="preserve">
-    <value>這裡的 Widevine 為安全性等級 L3，因此串流服務最多只提供標準畫質 (SD)。
-若要觀看高畫質內容，請使用這部電腦本身的瀏覽器或應用程式。</value>
+    <value>這裡的 Widevine 為安全性等級 L3，因此串流服務最多只提供標準畫質 (SD)。若要觀看高畫質內容，請使用這部電腦本身的瀏覽器或應用程式。</value>
   </data>
   <data name="WidevineRemoveCard.Header" xml:space="preserve">
     <value>移除 Widevine</value>
@@ -2820,24 +2712,19 @@ DSA 不會隨附或轉發 Widevine。</value>
     <value>{0} 是無法讀取的分割 APK 套件組合，因此無法安裝。</value>
   </data>
   <data name="ApkWindow_File_AppBundle" xml:space="preserve">
-    <value>{0} 是 Android App Bundle。App Bundle 是供應用程式商店使用的發佈格式，無法直接安裝。
-若要從中產生 APK，必須以其他金鑰簽署，之後應用程式將無法再從原本的來源取得更新。
-請以 APK，或 .xapk、.apks、.apkm 套件組合的形式取得應用程式。</value>
+    <value>{0} 是 Android App Bundle。App Bundle 是供應用程式商店使用的發佈格式，無法直接安裝。若要從中產生 APK，必須以其他金鑰簽署，之後應用程式將無法再從原本的來源取得更新。請以 APK，或 .xapk、.apks、.apkm 套件組合的形式取得應用程式。</value>
   </data>
   <data name="ApkWindow_File_EncryptedBundle" xml:space="preserve">
-    <value>{0} 是加密的套件組合，因此無法讀取其 APK。部分較舊的 .apkm 檔案就是如此，只有建立它們的應用程式能開啟。
-請以 APK 或較新的套件組合形式取得應用程式。</value>
+    <value>{0} 是加密的套件組合，因此無法讀取其 APK。部分較舊的 .apkm 檔案就是如此，只有建立它們的應用程式能開啟。請以 APK 或較新的套件組合形式取得應用程式。</value>
   </data>
   <data name="ApkWindow_File_SplitSignature" xml:space="preserve">
-    <value>{0} 中有分割 APK 的簽署憑證與其基本 APK 不同，表示此套件組合在建立後遭到變更。
-Android 會拒絕安裝。</value>
+    <value>{0} 中有分割 APK 的簽署憑證與其基本 APK 不同，表示此套件組合在建立後遭到變更。Android 會拒絕安裝。</value>
   </data>
   <data name="ApkWindow_File_AbiDetail" xml:space="preserve">
     <value>{0} 無法在 DSA 中執行：{1}。</value>
   </data>
   <data name="ApkWindow_File_Abi" xml:space="preserve">
-    <value>{0} 無法在 DSA 中執行：其原生程式碼都不是 DSA 的 Android 能執行的程式碼，而它只執行 64 位元程式碼。
-請取得應用程式的 x86_64 或 arm64-v8a 版本。</value>
+    <value>{0} 無法在 DSA 中執行：其原生程式碼都不是 DSA 的 Android 能執行的程式碼，而它只執行 64 位元程式碼。請取得應用程式的 x86_64 或 arm64-v8a 版本。</value>
   </data>
   <data name="ApkWindow_File_NotApk" xml:space="preserve">
     <value>{0} 不是有效的 APK 檔案。</value>
@@ -2858,9 +2745,7 @@ Android 會拒絕安裝。</value>
     <value>其他應用程式商店</value>
   </data>
   <data name="AltStoresCard.Description" xml:space="preserve">
-    <value>DSA 會從官方網站下載應用程式商店，確認簽署者後，像其他應用程式一樣安裝。
-DSA 不隨附這些商店，各名稱為其所有者的商標。
-已安裝的商店會像其他應用程式一樣顯示在應用程式清單中，解除安裝也在應用程式清單中進行。</value>
+    <value>DSA 會從官方網站下載應用程式商店，確認簽署者後，像其他應用程式一樣安裝。DSA 不隨附這些商店，各名稱為其所有者的商標。已安裝的商店會像其他應用程式一樣顯示在應用程式清單中，解除安裝也在應用程式清單中進行。</value>
   </data>
   <data name="AltStore_NotInstalled" xml:space="preserve">
     <value>未安裝</value>
@@ -2911,9 +2796,7 @@ DSA 不隨附這些商店，各名稱為其所有者的商標。
     <value>保持遊戲焦點</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>清單會顯示遊戲和你用「新增應用程式」加入的應用程式。
-下方開啟的應用程式在你點選其他視窗時仍會繼續執行，失去焦點就會暫停的遊戲也會繼續。
-按鍵和文字輸入仍只會傳送到你正在使用的視窗。</value>
+    <value>清單會顯示遊戲和你用「新增應用程式」加入的應用程式。下方開啟的應用程式在你點選其他視窗時仍會繼續執行，失去焦點就會暫停的遊戲也會繼續。按鍵和文字輸入仍只會傳送到你正在使用的視窗。</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>全選</value>
@@ -3005,10 +2888,7 @@ DSA 不隨附這些商店，各名稱為其所有者的商標。
     <value>按鍵對應</value>
   </data>
   <data name="GamesKeyMapCard.Description" xml:space="preserve">
-    <value>用鍵盤和滑鼠玩只支援觸控的遊戲。
-開啟遊戲後按 Ctrl+Shift+E，或在視窗功能表中選擇按鍵對應。
-遊戲時按 Ctrl+Shift+K 開啟或關閉對應，按 Ctrl+Shift+H 顯示或隱藏按鍵提示。
-滑鼠視角用 Ctrl+Shift+M 開啟或關閉。</value>
+    <value>用鍵盤和滑鼠玩只支援觸控的遊戲。開啟遊戲後按 Ctrl+Shift+E，或在視窗功能表中選擇按鍵對應。遊戲時按 Ctrl+Shift+K 開啟或關閉對應，按 Ctrl+Shift+H 顯示或隱藏按鍵提示。滑鼠視角用 Ctrl+Shift+M 開啟或關閉。</value>
   </data>
   <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
     <value>匯入</value>

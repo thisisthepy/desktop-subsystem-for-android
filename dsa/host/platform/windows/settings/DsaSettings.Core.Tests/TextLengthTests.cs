@@ -3,20 +3,17 @@ using Xunit;
 
 namespace Dsa.Settings.Core.Tests;
 
-/// <summary>Every text the settings app and the APK Installer show is short enough to read at a
-/// glance, in every interface language. A paragraph (the text between two line breaks) is at
-/// most 140 columns, where a wide character (Hangul, kana, Han and the full-width forms) takes
-/// two, because it is about twice as wide on screen; that keeps a paragraph to about the same
-/// width in every language. Longer texts are split into lines, a list, or paragraphs separated
-/// by a blank line. The Widevine confirmation was one 400-character paragraph, and card
-/// descriptions ran to 450.
+/// <summary>Every text the settings app and the APK Installer show wraps by the width of the
+/// window, in every interface language: a string breaks a line only between paragraphs (a blank
+/// line) and list items, never inside a paragraph to fit a column count, as Fluent, the Apple
+/// HIG and Material leave line breaking to the layout. How wide a line may grow is set once in
+/// the layout (DescriptionMaxWidth), not per string. A dialog body that runs long is still split
+/// into a lead paragraph and the facts after it.
 ///
 /// Each translation says the same things as English in the same order: the same keys, the same
 /// format holes, and the same lines, list items and blank lines.</summary>
 public class TextLengthTests
 {
-    private const int MaxColumns = 140;
-
     /// <summary>U+2014, which no DSA text uses; written by its number, so this file has none.</summary>
     public const char EmDash = (char)0x2014;
 
@@ -131,17 +128,69 @@ public class TextLengthTests
         Assert.True(offenders.Count == 0, $"{file} has an em dash in: {string.Join(", ", offenders)}");
     }
 
+    /// <summary>Texts whose lines are a table of values, one value to a line.</summary>
+    private static readonly HashSet<string> ValueLines = new() { "GamesControllerTest_Values" };
+
+    /// <summary>Tool tips whose first line a setting shows alone under its name.</summary>
+    private static readonly HashSet<string> FirstLineShown = new()
+    {
+        "AppsBelowTitleBar.ToolTip", "AppsTitleBarContract.ToolTip", "AppsDpiScaling.ToolTip",
+    };
+
+    private static bool IsListItem(string line) =>
+        line.TrimStart().StartsWith("• ", StringComparison.Ordinal) || Regex.IsMatch(line.TrimStart(), @"^\d+\. ");
+
+    private static bool EndsSentence(string line) =>
+        line.TrimEnd().TrimEnd('"', '\'', ')', '\uFF09', '\u300D', '\u300F', '\u201D') is { Length: > 0 } end
+        && end[^1] is '.' or '!' or '?' or ':' or '\u3002' or '\uFF01' or '\uFF1F' or '\uFF1A';
+
+    /// <summary>The line breaks of <paramref name="text"/> that only shorten a line: a break
+    /// between two lines of one paragraph, or inside a list item's sentence. A paragraph is
+    /// separated from the next by a blank line, and a list item starts its own line.</summary>
+    public static List<string> SoftBreaks(string key, string text)
+    {
+        var found = new List<string>();
+        if (ValueLines.Contains(key))
+        {
+            return found;
+        }
+        var lines = Lines(text);
+        for (var i = 0; i + 1 < lines.Length; i++)
+        {
+            var (line, next) = (lines[i], lines[i + 1]);
+            if (line.Trim().Length == 0 || next.Trim().Length == 0 || IsListItem(next)
+                || (i == 0 && FirstLineShown.Contains(key))
+                || (IsListItem(line) && EndsSentence(line)))
+            {
+                continue;
+            }
+            found.Add($"{key}, after \"{line}\"");
+        }
+        return found;
+    }
+
     [Theory]
     [MemberData(nameof(StringTables.Files), MemberType = typeof(StringTables))]
-    public void Fr17_no_text_has_a_paragraph_wider_than_140_columns(string file)
+    public void Fr17_no_text_breaks_a_line_inside_a_paragraph(string file)
     {
-        var offenders = Strings(file)
-            .SelectMany(s => Lines(s.Value).Where(line => Columns(line) > MaxColumns)
-                .Select(line => $"{s.Key} ({Columns(line)} columns): {line}"))
-            .ToList();
+        // A line break in a string stays where it was typed at every window width, so text that
+        // was broken to fit a column count ends lines early, or ends one after a word or two,
+        // once the window is wider or narrower. Text wraps by the width of its container
+        // instead; the string breaks only between paragraphs and list items.
+        var offenders = Strings(file).SelectMany(s => SoftBreaks(s.Key, s.Value)).ToList();
         Assert.True(offenders.Count == 0,
-            $"{file} has paragraphs over {MaxColumns} columns; shorten them or split them into lines: "
+            $"{file} breaks lines inside a paragraph; join them, so the text wraps by the window, or separate paragraphs by a blank line: "
             + string.Join(" || ", offenders));
+    }
+
+    [Fact]
+    public void Fr17_a_soft_break_is_found_and_paragraph_and_list_breaks_are_not()
+    {
+        Assert.Single(SoftBreaks("Any", "Android 17 is kept.\nIt gets security updates."));
+        Assert.Single(SoftBreaks("Any", "• Automatic: System for some apps;\nfor any other app, App."));
+        Assert.Empty(SoftBreaks("Any", "Lead.\n\nNext paragraph."));
+        Assert.Empty(SoftBreaks("Any", "Check these:\n1. One.\nMore on one.\n2. Two."));
+        Assert.Empty(SoftBreaks("AppsDpiScaling.ToolTip", "Shown under the name.\nThe rest."));
     }
 
     [Theory]
