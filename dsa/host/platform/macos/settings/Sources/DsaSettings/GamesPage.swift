@@ -3,7 +3,8 @@ import DsaSettingsCore
 import SwiftUI
 
 /// Games, top to bottom: the game controllers, each given to Android or kept away, with its
-/// battery and a live input test; the apps' keyboard to touch maps, which are made on the
+/// battery and a live input test; the key maps' design, with a live preview, the key hints and
+/// the press effects; the apps' keyboard to touch maps, which are made on the
 /// game's window, with import, export, delete and a switch each; and last game convenience,
 /// with "Keep game focus" for the installed games and the apps the user added. An app with it
 /// on keeps running while another Android window has the focus, so a game that pauses when it
@@ -29,6 +30,7 @@ struct GamesPage: View {
             }
             BannerSection(shown: vm.error != nil, kind: .error, title: T("GamesErrorBar.Title"), message: vm.error ?? "")
             controllersSection
+            designSection
             keyMapsSection
             Section {
                 HStack(alignment: .top) {
@@ -98,6 +100,43 @@ struct GamesPage: View {
         }
     }
 
+    /// The key maps' look: the six designs as cards with the default chosen, a live preview of
+    /// it, the key hints and the press effects.
+    @ViewBuilder private var designSection: some View {
+        Section {
+            RowLabel(title: T("GamesDesignCard.Header"), detail: T("GamesDesignCard.Description"))
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 120), spacing: 8)], spacing: 8) {
+                ForEach(KeyMapLook.designs, id: \.self) { key in
+                    let colors = DesignColors.of(key)
+                    Button { Task { await vm.setDefaultDesign(key) } } label: {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text(vm.designName(key)).fontWeight(.semibold).foregroundColor(colors.text)
+                            Circle().strokeBorder(colors.accent, lineWidth: 2)
+                                .frame(width: 30, height: 30)
+                                .overlay(Text("W").bold().foregroundColor(colors.accent))
+                        }
+                        .padding(10)
+                        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+                        .background(RoundedRectangle(cornerRadius: 6).fill(colors.panel))
+                        .overlay(RoundedRectangle(cornerRadius: 6)
+                            .strokeBorder(vm.look.design == key ? Color.accentColor : .clear, lineWidth: 2))
+                    }
+                    .buttonStyle(.plain)
+                    .accessibilityLabel(vm.designName(key))
+                    .accessibilityAddTraits(vm.look.design == key ? .isSelected : [])
+                }
+            }
+            DesignPreview(name: vm.designName(vm.look.design), colors: DesignColors.of(vm.look.design))
+            Toggle(T("GamesHintsCard.Header"), isOn: Binding(get: { vm.look.hints }, set: { on in Task { await vm.setKeyHints(on) } }))
+                .toggleStyle(.switch)
+            Toggle(T("GamesPressEffectsCard.Header"), isOn: Binding(get: { vm.look.pressEffects }, set: { on in Task { await vm.setPressEffects(on) } }))
+                .toggleStyle(.switch)
+        } header: {
+            SectionHeading(text: T("GamesDesignHeader.Text"))
+        }
+        .disabled(vm.isBusy)
+    }
+
     /// Keyboard to touch mapping: every app's key map, with Import for a map file.
     @ViewBuilder private var keyMapsSection: some View {
         Section {
@@ -118,6 +157,14 @@ struct GamesPage: View {
                     PngImage(data: map.icon)
                     RowLabel(title: map.label, detail: map.detail)
                     Spacer()
+                    Picker(T("GamesKeyMapDesign.Text"), selection: Binding(get: { map.design }, set: { key in Task { await vm.setAppDesign(map.package, key) } })) {
+                        ForEach(map.designs, id: \.key) { choice in
+                            Text(choice.name).tag(choice.key)
+                        }
+                    }
+                    .labelsHidden()
+                    .fixedSize()
+                    .accessibilityLabel(AccessibleText.itemName(appText, "GamesKeyMapDesign.Text", map.label))
                     Button(T("GamesKeyMapExportButton.Content")) { exportKeyMap(map) }
                         .accessibilityLabel(AccessibleText.itemName(appText, "GamesKeyMapExportButton.Content", map.label))
                     Button(T("GamesKeyMapDeleteButton.Content")) { Task { await vm.deleteKeyMap(map.package) } }
@@ -236,5 +283,50 @@ struct AddGameSheet: View {
         }
         .padding(20)
         .frame(width: 480)
+    }
+}
+
+/// The colours a design's card and preview show: its panel, accent and text.
+struct DesignColors {
+    var panel, accent, text: Color
+
+    static func of(_ key: String) -> DesignColors {
+        func rgb(_ value: UInt32, _ alpha: Double = 1) -> Color {
+            Color(red: Double((value >> 16) & 0xff) / 255, green: Double((value >> 8) & 0xff) / 255,
+                  blue: Double(value & 0xff) / 255, opacity: alpha)
+        }
+        switch key {
+        case "tactical": return DesignColors(panel: rgb(0x0D0B06, 0.9), accent: rgb(0xFFB000), text: rgb(0xFFF3D6))
+        case "fantasy": return DesignColors(panel: rgb(0x2A1C10, 0.94), accent: rgb(0xE8C27A), text: rgb(0xF5E6C8))
+        case "neon": return DesignColors(panel: rgb(0x0A0418, 0.9), accent: rgb(0xFF2BD6), text: rgb(0xF8E8FF))
+        case "casual": return DesignColors(panel: rgb(0xFFFFFF, 0.95), accent: rgb(0xFF7A45), text: rgb(0x3A2E2A))
+        case "arcade": return DesignColors(panel: rgb(0x101018, 0.94), accent: rgb(0xFFD23F), text: rgb(0xFFFFFF))
+        default: return DesignColors(panel: rgb(0x070B10, 0.9), accent: rgb(0x00E5FF), text: rgb(0xE6F7FF))
+        }
+    }
+}
+
+/// The live preview of a design: a joystick and a key in its colours, as a game shows them.
+struct DesignPreview: View {
+    var name: String
+    var colors: DesignColors
+
+    var body: some View {
+        HStack(spacing: 24) {
+            Circle().fill(colors.panel)
+                .overlay(Circle().strokeBorder(colors.accent, lineWidth: 2))
+                .overlay(Text("WASD").bold().foregroundColor(colors.accent))
+                .frame(width: 76, height: 76)
+            RoundedRectangle(cornerRadius: 8).fill(colors.panel)
+                .overlay(RoundedRectangle(cornerRadius: 8).strokeBorder(colors.accent, lineWidth: 2))
+                .overlay(Text("Space").font(.caption).foregroundColor(colors.text))
+                .frame(width: 48, height: 48)
+            Text(name).font(.headline).foregroundColor(colors.text)
+            Spacer()
+        }
+        .padding(16)
+        .frame(height: 120)
+        .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.106, green: 0.125, blue: 0.188)))
+        .accessibilityElement(children: .combine)
     }
 }

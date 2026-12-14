@@ -194,6 +194,12 @@ pub enum ToHost {
         task_id: i32,
         back: bool,
     },
+    /// The colour the app gives the task as its own, as 0xAARRGGBB (0 for none): the title
+    /// bar's key map accent.
+    AppColor {
+        task_id: i32,
+        color: u32,
+    },
     /// The window opened for task `task_id` shows task `shown_task_id` from now on, which
     /// took it over after a GPU reset. Messages still name the window by `task_id`; what the
     /// window sends Android itself goes to `shown_task_id` (see [`super::window_tasks`]).
@@ -314,6 +320,7 @@ impl ToHost {
             | ToHost::Mode { task_id, .. }
             | ToHost::CaptionMode { task_id, .. }
             | ToHost::CaptionBack { task_id, .. }
+            | ToHost::AppColor { task_id, .. }
             | ToHost::ShownTask { task_id, .. }
             | ToHost::Overlay { task_id, .. }
             | ToHost::Close { task_id } => *task_id,
@@ -902,6 +909,10 @@ impl WindowHosts {
                 task_id: *task_id,
                 back: *back,
             }),
+            WindowChange::AppColor { task_id, color } => self.forward(ToHost::AppColor {
+                task_id: *task_id,
+                color: *color,
+            }),
             WindowChange::ShownTask {
                 task_id,
                 shown_task_id,
@@ -1489,6 +1500,9 @@ pub fn to_wire(message: &ToHost) -> Body {
         ToHost::CaptionBack { task_id, back } => {
             Body::SetCaptionBack(dsa_protocol::window_host::types::SetCaptionBack { task_id, back })
         }
+        ToHost::AppColor { task_id, color } => {
+            Body::SetAppColor(dsa_protocol::window_host::types::SetAppColor { task_id, color })
+        }
         ToHost::PointerCapture { task_id, captured } => {
             Body::SetPointerCapture(dsa_protocol::window_host::types::SetPointerCapture {
                 task_id,
@@ -1688,6 +1702,10 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
         Body::SetCaptionBack(set) => ToHost::CaptionBack {
             task_id: set.task_id,
             back: set.back,
+        },
+        Body::SetAppColor(set) => ToHost::AppColor {
+            task_id: set.task_id,
+            color: set.color,
         },
         Body::SetPointerCapture(set) => ToHost::PointerCapture {
             task_id: set.task_id,
@@ -2731,6 +2749,10 @@ mod tests {
             ToHost::CaptionBack {
                 task_id: 11,
                 back: true,
+            },
+            ToHost::AppColor {
+                task_id: 11,
+                color: 0xFF6750A4,
             },
             ToHost::PointerCapture {
                 task_id: 11,

@@ -47,6 +47,9 @@ final class GamesViewModelTests: XCTestCase {
         if cli.answers["keymap list --json"] == nil {
             cli.answer("keymap list --json", maps())
         }
+        if cli.answers["keymap look --json"] == nil {
+            cli.answer("keymap look --json", #"{"design":"sf","hints":true,"press_effects":true}"#)
+        }
         if cli.answers["games list --json"] == nil {
             cli.answer("games list --json", list())
         }
@@ -396,5 +399,28 @@ final class GamesViewModelTests: XCTestCase {
         XCTAssertNotNil(vm.error)
         XCTAssertEqual(vm.controllers.count, 1)
         XCTAssertEqual(vm.keyMaps.count, 1)
+    }
+
+    func test_fr44_the_default_design_and_each_games_own_are_chosen_on_the_page() async throws {
+        let cli = FakeCli()
+        cli.answer("keymap list --json", maps(map("com.example.chess", "Chess", on: true)))
+        cli.answer("keymap design arcade --json", #"{"design":"arcade","hints":true,"press_effects":true}"#)
+        cli.answer("keymap effects off --json", #"{"design":"arcade","hints":true,"press_effects":false}"#)
+        cli.answer("keymap design com.example.chess neon --json",
+                   #"{"maps":[{"package":"com.example.chess","label":"Chess","icon_png":"","on":true,"controls":[],"design":"neon"}]}"#)
+        let vm = model(cli, text: try LanguageText("en"))
+        await vm.refresh()
+        XCTAssertEqual(vm.look.design, "sf")
+        // A game without its own design follows the default, which its list names first.
+        XCTAssertEqual(vm.keyMaps[0].design, "")
+        XCTAssertEqual(vm.keyMaps[0].designs.count, 7)
+        XCTAssertEqual(vm.keyMaps[0].designs[0].key, "")
+        await vm.setDefaultDesign("arcade")
+        XCTAssertEqual(vm.look.design, "arcade")
+        await vm.setPressEffects(false)
+        XCTAssertFalse(vm.look.pressEffects)
+        await vm.setAppDesign("com.example.chess", "neon")
+        XCTAssertNil(vm.error)
+        XCTAssertEqual(vm.keyMaps[0].design, "neon")
     }
 }

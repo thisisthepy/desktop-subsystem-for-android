@@ -3010,4 +3010,43 @@ Tetikler {5}, {6}</value>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>Bir sertifikanın SHA-256 değeri 64 onaltılık basamaktır (0 ile 9 ve A ile F arası), iki noktalı ya da iki noktasız.</value>
   </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Tuş eşleme tasarımı</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Varsayılan tasarım</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Kendi tasarımı olmayan oyunlar bunu kullanır.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>İpuçlarını göster</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Basma efektleri</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Bu uygulamanın tasarımı</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (varsayılan)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Taktik</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantastik</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Rahat</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Atari</value>
+  </data>
 </root>

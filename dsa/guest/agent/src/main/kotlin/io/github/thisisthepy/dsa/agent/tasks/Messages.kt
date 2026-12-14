@@ -41,6 +41,7 @@ object Messages {
             },
         )
         update.setStatusBarColor(task.statusBarColor)
+        update.setPrimaryColor(task.primaryColor)
         update.setOrientation(
             when (task.orientation) {
                 TaskOrientation.PORTRAIT -> io.github.thisisthepy.dsa.control.v1.TaskOrientation.TASK_ORIENTATION_PORTRAIT

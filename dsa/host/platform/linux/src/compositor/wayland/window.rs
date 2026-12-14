@@ -442,6 +442,9 @@ impl State {
                 }
                 self.redraw(*task_id);
             }
+            WindowChange::AppColor { task_id, color } => {
+                self.key_map_app_color(*task_id, *color);
+            }
             // The compositor's session sends each window's input to the task it shows (its
             // `GpuResetWindows`); the window itself has nothing to change.
             WindowChange::ShownTask { .. } => {}
@@ -757,8 +760,13 @@ impl Window {
             return None;
         }
         let layout = self.model.caption_layout();
-        dsa_host_core::key_map_hud::KeyMapCells::of(&layout, self.model.dpi(), &shown.profile)
-            .at(x, y)
+        dsa_host_core::key_map_hud::KeyMapCells::of(
+            &layout,
+            self.model.dpi(),
+            shown,
+            &dsa_host_core::key_map_hud::TitleStyle::GNOME,
+        )
+        .at(x, y)
     }
 
     /// Lays the app's name out again when it or the room for it changed. An app that draws
@@ -1053,27 +1061,51 @@ fn key_map_cells(
     layout: &CaptionLayout,
     dpi: u32,
     shown: &dsa_host_core::key_map_hud::CaptionKeyMap,
-    words: &dsa_host_core::ui_text::key_map::HudText,
+    _words: &dsa_host_core::ui_text::key_map::HudText,
     text: Option<&Text>,
 ) {
-    use dsa_host_core::key_map_hud::{cells_onto_band, shifted, KeyMapCells};
-    let cells = KeyMapCells::of(layout, dpi, &shown.profile);
+    use dsa_host_core::key_map_hud::{cells_onto_band, shifted, KeyMapCells, TitleStyle};
+    use dsa_host_core::key_map_overlay::{paint_prims_with_icons, TextImage};
+    use dsa_host_core::key_map_theme::TitleIcon;
+    let cells = KeyMapCells::of(layout, dpi, shown, &TitleStyle::GNOME);
     let Some(cover) = cells.cover(dpi) else {
         return;
     };
-    let prims = shifted(
-        cells.prims(shown, words, dpi as f32 / 96.0),
-        (-cover.0 as f32, 0.0),
-    );
+    let prims = shifted(cells.prims(shown), (-cover.0 as f32, 0.0));
     let size = ((cover.1 - cover.0).max(1) as u32, layout.height.max(1));
-    let drawn =
-        dsa_host_core::key_map_overlay::paint_prims(&prims, size, &mut |words, px, bold, width| {
-            let coverage = text?.mono_paragraph(words, f64::from(px), width, bold)?;
-            Some(dsa_host_core::key_map_overlay::TextImage {
+    let drawn = paint_prims_with_icons(
+        &prims,
+        size,
+        &mut |words, px, bold, width| {
+            let coverage = text?.paragraph(words, f64::from(px), width, bold)?;
+            Some(TextImage {
                 width: coverage.width,
                 height: coverage.height,
                 alpha: coverage.alpha,
             })
-        });
+        },
+        // Adwaita's symbolic icons from the desktop's icon theme; a theme without one gets
+        // the same symbol from the desktop's fonts.
+        &mut |icon, side| {
+            if let Some(alpha) = crate::compositor::symbolic_icons::coverage(icon, side) {
+                return Some(TextImage {
+                    width: side,
+                    height: side,
+                    alpha: alpha.as_ref().clone(),
+                });
+            }
+            let glyph = match icon {
+                TitleIcon::Help => "?",
+                TitleIcon::Eye => "\u{1f441}",
+                TitleIcon::Pen => "\u{270e}",
+            };
+            let coverage = text?.paragraph(glyph, f64::from(side) * 0.8, side, true)?;
+            Some(TextImage {
+                width: coverage.width,
+                height: coverage.height,
+                alpha: coverage.alpha,
+            })
+        },
+    );
     cells_onto_band(pixels, layout.width, 0, layout.height, cover, &drawn);
 }

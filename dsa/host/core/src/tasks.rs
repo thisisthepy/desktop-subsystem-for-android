@@ -59,6 +59,9 @@ pub struct Task {
     pub status_bar: StatusBarAppearance,
     /// The status bar color the app set, as 0xAARRGGBB; 0 when none.
     pub status_bar_color: u32,
+    /// The colour the app gives the task as its own (its task description's primary colour),
+    /// as 0xAARRGGBB; 0 when none. The title bar's key map accent follows it.
+    pub primary_color: u32,
     /// The orientation the task's top activity is locked to, if any.
     pub orientation: TaskOrientation,
     /// Which kind of full screen the task's app asks for, if any.

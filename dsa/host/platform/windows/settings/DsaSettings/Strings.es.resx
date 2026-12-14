@@ -3010,4 +3010,43 @@ Gatillos {5}, {6}</value>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>El SHA-256 de un certificado tiene 64 dígitos hexadecimales (0 a 9 y A a F), con o sin dos puntos.</value>
   </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Diseño del mapeo de teclas</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Diseño predeterminado</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Los juegos sin diseño propio usan este.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Mostrar pistas</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Efectos al pulsar</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Diseño de esta app</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (predeterminado)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Táctico</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantasía</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neón</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Casual</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Arcade</value>
+  </data>
 </root>

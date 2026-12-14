@@ -66,6 +66,20 @@ impl Overlay {
 /// same size and weight, wrapped by words at the same width.
 struct PangoMeasure {
     text: crate::compositor::text::Text,
+    /// The face of the HUD being laid out.
+    face: std::cell::Cell<dsa_host_core::key_map_theme::Face>,
+}
+
+/// The Pango family a key map design's `face` is written in on a Linux desktop.
+pub(crate) fn face_family(face: dsa_host_core::key_map_theme::Face) -> &'static std::ffi::CStr {
+    use dsa_host_core::key_map_theme::Face;
+    match face {
+        Face::Mono => c"Monospace",
+        Face::Gothic => c"Noto Sans CJK KR, Sans",
+        Face::Display => c"Cantarell, Sans",
+        Face::Round => c"NanumSquareRound, Sans",
+        Face::Text => c"Noto Sans, Sans",
+    }
 }
 
 impl std::fmt::Debug for PangoMeasure {
@@ -77,7 +91,13 @@ impl std::fmt::Debug for PangoMeasure {
 impl dsa_host_core::key_map_hud::TextMeasure for PangoMeasure {
     fn width(&self, words: &str, px: f32, bold: bool) -> f32 {
         self.text
-            .mono_size(words, f64::from(px), None, bold)
+            .face_size(
+                words,
+                f64::from(px),
+                None,
+                bold,
+                face_family(self.face.get()),
+            )
             .map_or_else(
                 || dsa_host_core::key_map_hud::text_width(words, px),
                 |(width, _)| width as f32,
@@ -87,19 +107,36 @@ impl dsa_host_core::key_map_hud::TextMeasure for PangoMeasure {
     fn height(&self, words: &str, px: f32, bold: bool, width: f32) -> f32 {
         let wrap = width.max(1.0).min(u32::MAX as f32) as u32;
         self.text
-            .mono_size(words, f64::from(px), Some(wrap), bold)
+            .face_size(
+                words,
+                f64::from(px),
+                Some(wrap),
+                bold,
+                face_family(self.face.get()),
+            )
             .map_or_else(
                 || dsa_host_core::key_map_hud::text_height(words, px, width),
                 |(_, height)| height as f32,
             )
     }
+
+    fn use_face(&self, face: dsa_host_core::key_map_theme::Face) {
+        self.face.set(face);
+    }
 }
+
+/// Hands the text of a profile file the user picked for task `task_id`'s editor to the main
+/// thread, which imports it ([`State::key_map_imported`](super::State)).
+pub type KeyMapImported = std::sync::Arc<dyn Fn(i32, String) + Send + Sync>;
 
 /// The task windows' maps.
 pub struct KeyMaps {
     host: KeyMapWindows<i32>,
     overlays: HashMap<i32, Overlay>,
     saver: Option<KeyMapSaver>,
+    /// Hands a profile the user picked to import to the main thread, by task.
+    imported: Option<KeyMapImported>,
+    language: UiLanguage,
     /// The overlay the pointer is on while its editor is open, and where, in logical units.
     pointer_on: Option<(i32, (f64, f64))>,
 }
@@ -107,10 +144,14 @@ pub struct KeyMaps {
 impl KeyMaps {
     pub fn new(language: UiLanguage) -> KeyMaps {
         let mut host = KeyMapWindows::new(ShortcutStyle::Control, key_map_text(language))
-            .with_words(hud_text(language));
+            .with_words(hud_text(language))
+            .with_language(language);
         // The HUD sizes its boxes by what Pango lays out, as the overlay draws it.
         match crate::compositor::text::Text::load() {
-            Ok(text) => host.set_text_measure(std::rc::Rc::new(PangoMeasure { text })),
+            Ok(text) => host.set_text_measure(std::rc::Rc::new(PangoMeasure {
+                text,
+                face: std::cell::Cell::new(dsa_host_core::key_map_theme::Face::Mono),
+            })),
             Err(why) => eprintln!(
                 "dsa-app-window: key map: Pango cannot measure the HUD's text ({why}); it is 
                  sized by rule"
@@ -120,6 +161,8 @@ impl KeyMaps {
             host,
             overlays: HashMap::new(),
             saver: None,
+            imported: None,
+            language,
             pointer_on: None,
         }
     }
@@ -147,6 +190,17 @@ impl State {
         self.key_maps.saver = Some(saver);
     }
 
+    /// Where the profiles picked in the editor's Import go, to come back to the main thread.
+    pub fn set_key_map_imported(&mut self, imported: KeyMapImported) {
+        self.key_maps.imported = Some(imported);
+    }
+
+    /// The file task `task_id`'s editor asked to import was read: its profile goes in.
+    pub fn key_map_imported(&mut self, task_id: i32, text: &str) {
+        let out = self.key_maps.host.import_profile(task_id, text);
+        self.key_map_apply(out);
+    }
+
     /// Does what the map asked for after a call.
     fn key_map_apply(&mut self, out: Effects<i32>) {
         for line in &out.log {
@@ -164,6 +218,25 @@ impl State {
                 Some(saver) => saver.save(map),
                 None => log("key map: the map is not kept: no service to keep it"),
             }
+        }
+        if let Some((task_id, ask)) = out.file {
+            // The desktop's own file chooser, through its portal.
+            let words = dsa_host_core::ui_text::key_map_theme::theme_text(self.key_maps.language);
+            let title = match ask {
+                dsa_host_core::key_map_windows::FileAsk::Import => words.import,
+                dsa_host_core::key_map_windows::FileAsk::Export { .. } => words.export,
+            }
+            .to_string();
+            let back = self.key_maps.imported.clone();
+            crate::compositor::file_chooser::ask(
+                ask,
+                title,
+                Box::new(move |text| match back {
+                    Some(back) => back(task_id, text),
+                    None => log("key map: the imported profile has nowhere to go"),
+                }),
+                log,
+            );
         }
         // The touches the mouse view lifted are out first; then its pointer lock follows.
         for (task_id, on) in out.view_lock {
@@ -297,16 +370,36 @@ impl State {
     }
 
     /// The service's maps, every one the user has.
-    pub fn key_map_set_maps(&mut self, maps: &[KeyMap]) {
+    pub fn key_map_set_maps(
+        &mut self,
+        maps: &[KeyMap],
+        look: &dsa_host_core::key_map_theme::KeyMapLook,
+    ) {
         let windows = &self.windows;
         let frame = |task_id: i32| frame_of(windows, task_id);
-        let out = self.key_maps.host.set_maps(maps, &frame);
+        let mut out = self.key_maps.host.set_look(look);
+        out.extend(self.key_maps.host.set_maps(maps, &frame));
         self.key_map_apply(out);
     }
 
     /// Task `task_id`'s window of `package` opened.
     pub(crate) fn key_map_opened(&mut self, task_id: i32, package: &str) {
         let out = self.key_maps.host.window_opened(task_id, package, task_id);
+        self.key_map_apply(out);
+    }
+
+    /// Task `task_id`'s app gave it a colour of its own (0xAARRGGBB, 0 for none): the title
+    /// bar's key map buttons take their accent from it, and GNOME's while it has none.
+    pub(crate) fn key_map_app_color(&mut self, task_id: i32, color: u32) {
+        let Some(package) = self
+            .windows
+            .get(&task_id)
+            .map(|window| window.model.package.clone())
+        else {
+            return;
+        };
+        let own = (color >> 24 != 0).then_some(color & 0x00ff_ffff);
+        let out = self.key_maps.host.set_app_color(&package, own);
         self.key_map_apply(out);
     }
 
@@ -524,8 +617,9 @@ impl State {
         let scale = window.model.scale.max(1);
         let parent = window.surface.clone();
         let text = self.text.as_ref();
+        let family = face_family(hud.face());
         let pixels = paint_prims(&hud.prims, size, &mut |words, px, bold, width| {
-            let coverage = text?.mono_paragraph(words, f64::from(px), width, bold)?;
+            let coverage = text?.face_paragraph(words, f64::from(px), width, bold, family)?;
             Some(TextImage {
                 width: coverage.width,
                 height: coverage.height,
@@ -625,7 +719,8 @@ impl State {
     /// The pointer left the editor.
     pub(crate) fn key_map_pointer_left(&mut self) {
         if let Some((task_id, _)) = self.key_maps.pointer_on.take() {
-            self.key_maps.host.editor_release(task_id);
+            let out = self.key_maps.host.editor_release(task_id);
+            self.key_map_apply(out);
         }
     }
 
@@ -686,7 +781,10 @@ impl State {
                 let (_, out) = self.key_maps.host.editor_press(task_id, point, &frame);
                 self.key_map_apply(out);
             }
-            (evdev_button::LEFT, false) => self.key_maps.host.editor_release(task_id),
+            (evdev_button::LEFT, false) => {
+                let out = self.key_maps.host.editor_release(task_id);
+                self.key_map_apply(out);
+            }
             (evdev_button::RIGHT, false) => {
                 let Some(menu) = self.key_maps.host.editor_menu(task_id, point, &frame) else {
                     return;

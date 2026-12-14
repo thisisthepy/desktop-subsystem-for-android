@@ -127,6 +127,7 @@ PROTOBUF_CONSTEXPR TaskUpdated::TaskUpdated(
   , /*decltype(_impl_.transparent_caption_)*/false
   , /*decltype(_impl_.orientation_)*/0
   , /*decltype(_impl_.fullscreen_request_)*/0
+  , /*decltype(_impl_.primary_color_)*/0u
   , /*decltype(_impl_.can_go_back_)*/false
   , /*decltype(_impl_.handles_density_change_)*/false
   , /*decltype(_impl_.forced_density_available_)*/false
@@ -9545,6 +9546,7 @@ TaskUpdated::TaskUpdated(const TaskUpdated& from)
     , decltype(_impl_.transparent_caption_){}
     , decltype(_impl_.orientation_){}
     , decltype(_impl_.fullscreen_request_){}
+    , decltype(_impl_.primary_color_){}
     , decltype(_impl_.can_go_back_){}
     , decltype(_impl_.handles_density_change_){}
     , decltype(_impl_.forced_density_available_){}
@@ -9605,6 +9607,7 @@ inline void TaskUpdated::SharedCtor(
     , decltype(_impl_.transparent_caption_){false}
     , decltype(_impl_.orientation_){0}
     , decltype(_impl_.fullscreen_request_){0}
+    , decltype(_impl_.primary_color_){0u}
     , decltype(_impl_.can_go_back_){false}
     , decltype(_impl_.handles_density_change_){false}
     , decltype(_impl_.forced_density_available_){false}
@@ -9861,6 +9864,14 @@ const char* TaskUpdated::_InternalParse(const char* ptr, ::_pbi::ParseContext* c
         } else
           goto handle_unusual;
         continue;
+      // fixed32 primary_color = 30;
+      case 30:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 245)) {
+          _impl_.primary_color_ = ::PROTOBUF_NAMESPACE_ID::internal::UnalignedLoad<uint32_t>(ptr);
+          ptr += sizeof(uint32_t);
+        } else
+          goto handle_unusual;
+        continue;
       // bool below_title_bar = 40;
       case 40:
         if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 64)) {
@@ -10053,6 +10064,12 @@ uint8_t* TaskUpdated::_InternalSerialize(
     target = ::_pbi::WireFormatLite::WriteBoolToArray(29, this->_internal_forced_density_available(), target);
   }
 
+  // fixed32 primary_color = 30;
+  if (this->_internal_primary_color() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteFixed32ToArray(30, this->_internal_primary_color(), target);
+  }
+
   // bool below_title_bar = 40;
   if (this->_internal_below_title_bar() != 0) {
     target = stream->EnsureSpace(target);
@@ -10189,6 +10206,11 @@ size_t TaskUpdated::ByteSizeLong() const {
       ::_pbi::WireFormatLite::EnumSize(this->_internal_fullscreen_request());
   }
 
+  // fixed32 primary_color = 30;
+  if (this->_internal_primary_color() != 0) {
+    total_size += 2 + 4;
+  }
+
   // bool can_go_back = 25;
   if (this->_internal_can_go_back() != 0) {
     total_size += 2 + 1;
@@ -10291,6 +10313,9 @@ void TaskUpdated::MergeFrom(const TaskUpdated& from) {
   }
   if (from._internal_fullscreen_request() != 0) {
     _this->_internal_set_fullscreen_request(from._internal_fullscreen_request());
+  }
+  if (from._internal_primary_color() != 0) {
+    _this->_internal_set_primary_color(from._internal_primary_color());
   }
   if (from._internal_can_go_back() != 0) {
     _this->_internal_set_can_go_back(from._internal_can_go_back());

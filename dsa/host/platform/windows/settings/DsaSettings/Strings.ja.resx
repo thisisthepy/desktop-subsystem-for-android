@@ -3010,4 +3010,43 @@ DSA は Widevine を同梱も再配布もしません。</value>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>証明書の SHA-256 は 16 進数 (0 から 9、A から F) 64 桁です。コロンはあってもなくてもかまいません。</value>
   </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>キー割り当てのデザイン</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>既定のデザイン</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>独自のデザインがないゲームはこのデザインを使います。</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>ヒントを表示</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>押したときの効果</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>このアプリのデザイン</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0}(既定)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>タクティカル</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>ファンタジー</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>ネオン</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>カジュアル</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>アーケード</value>
+  </data>
 </root>

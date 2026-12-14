@@ -82,6 +82,91 @@
                     </l:RowList.ItemTemplate>
                 </l:RowList>
 
+                <TextBlock Text="{l:Text GamesDesignHeader.Text}" Style="{StaticResource SectionHeader}" />
+                <ui:CardControl Icon="{ui:SymbolIcon PaintBrush24}">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="{l:Text GamesDesignCard.Header}" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="{l:Text GamesDesignCard.Description}" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                </ui:CardControl>
+                <!-- The six designs as cards, each with its own colours; the default is checked. -->
+                <ItemsControl ItemsSource="{Binding DesignCards, Mode=OneWay}" Margin="0,4,0,0">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <RadioButton GroupName="KeyMapDesign" IsChecked="{Binding Chosen, Mode=OneWay}"
+                                         Tag="{Binding Key}" Click="OnDefaultDesign" Margin="0,0,8,8"
+                                         AutomationProperties.Name="{Binding Name}">
+                                <RadioButton.Template>
+                                    <ControlTemplate TargetType="RadioButton">
+                                        <Border x:Name="Card" Width="132" Height="84" CornerRadius="6" BorderThickness="2"
+                                                Background="{Binding Panel}" BorderBrush="Transparent" Padding="10">
+                                            <StackPanel>
+                                                <TextBlock Text="{Binding Name}" Foreground="{Binding Text}" FontWeight="SemiBold" />
+                                                <Border Margin="0,10,0,0" Width="34" Height="34" CornerRadius="17"
+                                                        HorizontalAlignment="Left" BorderThickness="2"
+                                                        BorderBrush="{Binding Accent}">
+                                                    <TextBlock Text="W" Foreground="{Binding Accent}" FontWeight="Bold"
+                                                               HorizontalAlignment="Center" VerticalAlignment="Center" />
+                                                </Border>
+                                            </StackPanel>
+                                        </Border>
+                                        <ControlTemplate.Triggers>
+                                            <Trigger Property="IsChecked" Value="True">
+                                                <Setter TargetName="Card" Property="BorderBrush"
+                                                        Value="{DynamicResource SystemAccentColorPrimaryBrush}" />
+                                            </Trigger>
+                                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                                <Setter TargetName="Card" Property="BorderBrush"
+                                                        Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                            </Trigger>
+                                        </ControlTemplate.Triggers>
+                                    </ControlTemplate>
+                                </RadioButton.Template>
+                            </RadioButton>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+                <!-- The live preview: a key and a joystick in the default design, as a game shows them. -->
+                <Border DataContext="{Binding DefaultDesign, Mode=OneWay}" Height="120" CornerRadius="6"
+                        Background="#FF1B2030" Padding="16" Margin="0,0,0,4"
+                        AutomationProperties.Name="{Binding Name}">
+                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
+                        <Border Width="76" Height="76" CornerRadius="38" BorderThickness="2" Background="{Binding Panel}"
+                                BorderBrush="{Binding Accent}">
+                            <TextBlock Text="WASD" Foreground="{Binding Accent}" FontWeight="Bold"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <Border Width="48" Height="48" CornerRadius="8" BorderThickness="2" Margin="24,0,0,0"
+                                Background="{Binding Panel}" BorderBrush="{Binding Accent}">
+                            <TextBlock Text="Space" Foreground="{Binding Text}" FontSize="11"
+                                       HorizontalAlignment="Center" VerticalAlignment="Center" />
+                        </Border>
+                        <TextBlock Text="{Binding Name}" Foreground="{Binding Text}" Margin="24,0,0,0"
+                                   VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" />
+                    </StackPanel>
+                </Border>
+                <ui:CardControl Icon="{ui:SymbolIcon Eye24}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text GamesHintsCard.Header}" Style="{StaticResource CardTitle}" />
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch IsChecked="{Binding KeyHints, Mode=OneWay}" Click="OnKeyHints"
+                                     AutomationProperties.Name="{l:Text GamesHintsCard.Header}" />
+                </ui:CardControl>
+                <ui:CardControl Icon="{ui:SymbolIcon Sparkle24}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text GamesPressEffectsCard.Header}" Style="{StaticResource CardTitle}" />
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch IsChecked="{Binding PressEffects, Mode=OneWay}" Click="OnPressEffects"
+                                     AutomationProperties.Name="{l:Text GamesPressEffectsCard.Header}" />
+                </ui:CardControl>
+
                 <TextBlock Text="{l:Text GamesKeyMapHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <ui:CardControl Icon="{ui:SymbolIcon Keyboard24}">
                     <ui:CardControl.Header>
@@ -119,6 +204,10 @@
                                     </StackPanel>
                                 </ui:CardControl.Header>
                                 <StackPanel Style="{StaticResource CardControls}">
+                                    <ComboBox ItemsSource="{Binding Designs}" SelectedItem="{Binding Design, Mode=OneWay}"
+                                              Tag="{Binding Package}" SelectionChanged="OnAppDesign" MinWidth="140"
+                                              Margin="0,0,8,0"
+                                              AutomationProperties.Name="{l:ItemName GamesKeyMapDesign.Text}" />
                                     <ui:Button Content="{l:Text GamesKeyMapExportButton.Content}" Tag="{Binding Package}"
                                                Click="OnExportKeyMap" Margin="0,0,8,0"
                                                AutomationProperties.Name="{l:ItemName GamesKeyMapExportButton.Content}" />

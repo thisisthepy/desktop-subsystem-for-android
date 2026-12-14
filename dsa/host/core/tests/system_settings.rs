@@ -1522,7 +1522,7 @@ fn fr44_nfr3_a_window_that_cannot_reach_the_service_watches_the_maps_again_only_
         Box::new(StartsByHand { started }),
         "test",
         "test-key-maps",
-        Box::new(move |now: Vec<KeyMap>| {
+        Box::new(move |now: Vec<KeyMap>, _| {
             let _ = heard.send(now);
         }),
         saver.clone(),
@@ -1801,4 +1801,31 @@ fn fr35_the_settings_say_when_polkit_does_not_record_the_approving_admin() {
         assert!(!notice.contains(dash), "{language:?}: {notice}");
     }
     assert!(POLKIT_INFO_COMMAND.contains("LogLevel s info"));
+}
+
+#[test]
+fn fr44_the_default_design_reaches_every_window_watching_the_maps() {
+    use dsa_host_core::key_map_theme::{KeyMapLook, ThemeId};
+    let android = Arc::new(Following::default());
+    let (mut connector, _service) = service(android);
+    let watcher = HostApiClient::connect(&mut connector, "dsa-app-window key map", WAIT).unwrap();
+    let ((_, look), mut changes) = watcher.watch_key_maps_and_look().unwrap();
+    assert_eq!(look.theme_id(), ThemeId::Sf, "SF is the default design");
+    assert!(!look.hide_hints && !look.no_press_effects);
+
+    let mut settings = HostApiClient::connect(&mut connector, "settings", WAIT).unwrap();
+    let neon = KeyMapLook::default().with_theme(ThemeId::Neon);
+    assert_eq!(settings.set_key_map_look(&neon).unwrap(), neon);
+    assert_eq!(
+        changes.changed_with_look().unwrap().1.theme_id(),
+        ThemeId::Neon
+    );
+
+    // A design this DSA does not know is refused, and the kept one stays.
+    let unknown = KeyMapLook {
+        theme: "plaid".into(),
+        ..KeyMapLook::default()
+    };
+    assert!(settings.set_key_map_look(&unknown).is_err());
+    assert_eq!(settings.key_map_look().unwrap(), neon);
 }

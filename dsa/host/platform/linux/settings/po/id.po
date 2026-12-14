@@ -2129,3 +2129,21 @@ msgstr "Mulai Android saat masuk"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Memulai Android di latar belakang saat Anda masuk, sehingga aplikasi terbuka tanpa menunggu. Jika nonaktif, Android dimulai saat Anda membuka aplikasi atau menekan Mulai. Notifikasi dan widget hanya berjalan setelah Android dimulai."
+
+msgid "Key map design"
+msgstr "Desain pemetaan tombol"
+
+msgid "Default design"
+msgstr "Desain bawaan"
+
+msgid "Games without their own design use this one."
+msgstr "Game tanpa desain sendiri memakai desain ini."
+
+msgid "Key hints"
+msgstr "Tampilkan petunjuk"
+
+msgid "Press effects"
+msgstr "Efek saat ditekan"
+
+msgid "Design"
+msgstr "Desain aplikasi ini"

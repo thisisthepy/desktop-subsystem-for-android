@@ -7,7 +7,8 @@ namespace Dsa.Settings.Pages;
 
 /// <summary>The Games page, top to bottom: the game controllers, each given to Android or kept
 /// away, with a live input test; the apps' keyboard to touch maps, which are made on the game's
-/// window; and last game convenience, with "Keep game focus" for the installed games and the
+/// window, with each game's design; the key map's default design with a live preview, the
+/// key hints and the press effects; and last game convenience, with "Keep game focus" for the installed games and the
 /// apps the user added (games first), an Add app picker, a Remove for each added app, and a
 /// Select all that turns every app of the list on, then every one off.</summary>
 public partial class GamesPage : Page
@@ -105,6 +106,41 @@ public partial class GamesPage : Page
         if (sender is ToggleButton { Tag: string package } toggle)
         {
             await ViewModel.SetKeyMapOnAsync(package, toggle.IsChecked == true);
+        }
+    }
+
+    private async void OnDefaultDesign(object sender, RoutedEventArgs e)
+    {
+        if (sender is FrameworkElement { Tag: string design })
+        {
+            await ViewModel.SetDefaultDesignAsync(design);
+        }
+    }
+
+    private async void OnKeyHints(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton toggle)
+        {
+            await ViewModel.SetKeyHintsAsync(toggle.IsChecked == true);
+        }
+    }
+
+    private async void OnPressEffects(object sender, RoutedEventArgs e)
+    {
+        if (sender is ToggleButton toggle)
+        {
+            await ViewModel.SetPressEffectsAsync(toggle.IsChecked == true);
+        }
+    }
+
+    /// <summary>A game's design was picked: its own, or the default's (the first choice).</summary>
+    private async void OnAppDesign(object sender, SelectionChangedEventArgs e)
+    {
+        // Only a choice the user made: the list setting its chosen item says nothing.
+        if (sender is ComboBox { Tag: string package, SelectedItem: DesignChoice choice } &&
+            e.RemovedItems.Count > 0 && e.AddedItems.Count > 0)
+        {
+            await ViewModel.SetAppDesignAsync(package, choice.Key);
         }
     }
 

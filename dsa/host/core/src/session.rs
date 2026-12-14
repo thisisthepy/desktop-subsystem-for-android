@@ -9152,6 +9152,7 @@ impl Worker {
                     min_height: update.min_height,
                     status_bar,
                     status_bar_color: update.status_bar_color,
+                    primary_color: update.primary_color,
                     orientation,
                     fullscreen_request,
                     picture_in_picture: update.picture_in_picture,

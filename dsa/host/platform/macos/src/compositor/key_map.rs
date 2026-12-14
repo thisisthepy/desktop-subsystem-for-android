@@ -38,9 +38,11 @@ use std::time::Instant;
 use dsa_host_core::input::InputEvent;
 use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::{self, Connect, KeyMapSaver, Log};
-use dsa_host_core::key_map_overlay::{paint_prims, TextImage};
+use dsa_host_core::key_map_overlay::{paint_prims, paint_prims_with_icons, TextImage};
+use dsa_host_core::key_map_theme::{KeyMapLook, TitleIcon};
 use dsa_host_core::key_map_windows::{
-    EditorCommand, EditorMenu, EditorMenuEntry, Effects, KeyMapWindows, MouseState, TaskFrame,
+    EditorCommand, EditorMenu, EditorMenuEntry, Effects, FileAsk, KeyMapWindows, MouseState,
+    TaskFrame,
 };
 use dsa_host_core::ui_text::key_map::{hud_text, key_map_text};
 use dsa_host_unix::socket::UnixLocalConnector;
@@ -104,6 +106,9 @@ thread_local! {
     static STATE: RefCell<Option<State>> = const { RefCell::new(None) };
     /// The command chosen in the editor's menu, while it is open.
     static CHOSEN: Cell<Option<isize>> = const { Cell::new(None) };
+    /// The face of the HUD being laid out and drawn: its design's.
+    static FACE: Cell<dsa_host_core::key_map_theme::Face> =
+        const { Cell::new(dsa_host_core::key_map_theme::Face::Mono) };
 }
 
 #[link(name = "CoreGraphics", kind = "framework")]
@@ -203,7 +208,8 @@ pub fn start(package: &str, host_api: PathBuf, events: Sender<InputEvent>) {
         })
     });
     let log: Log = Arc::new(|line: &str| eprintln!("dsa-app-window: {line}"));
-    let on_maps = Box::new(|maps: Vec<KeyMap>| on_main(move || maps_arrived(maps)));
+    let on_maps =
+        Box::new(|maps: Vec<KeyMap>, look: KeyMapLook| on_main(move || maps_arrived(maps, look)));
     let saver = KeyMapSaver::new(Arc::clone(&connect), BUILD, Arc::clone(&log));
     if let Err(why) = key_map_follow::follow(
         connect,
@@ -233,7 +239,11 @@ pub fn start(package: &str, host_api: PathBuf, events: Sender<InputEvent>) {
             pad(pad_input, connected);
         }
     })));
-    let mut host = KeyMapWindows::new(ShortcutStyle::Command, text).with_words(hud_text(language));
+    let mut host = KeyMapWindows::new(ShortcutStyle::Command, text)
+        .with_words(hud_text(language))
+        .with_language(language);
+    // SAFETY: reads a property of the shared workspace on the main thread.
+    host.set_reduced_motion(unsafe { reduce_motion() });
     // The HUD sizes its boxes by what Core Text lays out, as the overlay draws it.
     host.set_text_measure(std::rc::Rc::new(CoreTextMeasure));
     STATE.with(|state| {
@@ -324,8 +334,167 @@ pub fn window_closed(task_id: i32) {
 }
 
 /// The service's maps arrived: every window takes the one of its app.
-fn maps_arrived(maps: Vec<KeyMap>) {
-    call(|host, frame| host.set_maps(&maps, frame));
+fn maps_arrived(maps: Vec<KeyMap>, look: KeyMapLook) {
+    call(|host, frame| {
+        let mut out = host.set_look(&look);
+        out.extend(host.set_maps(&maps, frame));
+        out
+    });
+}
+
+/// The app gave its task a colour of its own (0xAARRGGBB, 0 for none): the title bar's key map
+/// buttons take their accent from it, and macOS's accent colour while it has none.
+pub fn app_color(color: u32) {
+    with_state(|state| {
+        let package = state.package.clone();
+        let own = (color >> 24 != 0).then_some(color & 0x00ff_ffff);
+        let out = state.host.set_app_color(&package, own);
+        state.apply(out);
+    });
+}
+
+/// The accessibility setting "Reduce motion" changed: a press then only flashes, and the
+/// knob does not spring. The window host calls it from the workspace's notification.
+pub fn reduced_motion_changed() {
+    // SAFETY: reads a property of the shared workspace on the main thread.
+    let reduced = unsafe { reduce_motion() };
+    call(|host, _| host.set_reduced_motion(reduced));
+}
+
+/// Whether the user asked macOS to reduce motion.
+///
+/// # Safety
+///
+/// Runs on the main thread.
+unsafe fn reduce_motion() -> bool {
+    let Ok(workspace) = class(c"NSWorkspace") else {
+        return false;
+    };
+    let shared: *mut AnyObject = msg_send![workspace, sharedWorkspace];
+    if shared.is_null() {
+        return false;
+    }
+    let reduced: Bool = msg_send![shared, accessibilityDisplayShouldReduceMotion];
+    reduced.as_bool()
+}
+
+/// The SF Symbol of a title bar icon, as coverage `side` pixels square.
+fn symbol_image(icon: TitleIcon, side: u32) -> Option<TextImage> {
+    if side == 0 {
+        return None;
+    }
+    // SAFETY: AppKit and Core Graphics calls on objects made and released here, on the main
+    // thread.
+    unsafe {
+        let image: *mut AnyObject = msg_send![
+            class(c"NSImage").ok()?,
+            imageWithSystemSymbolName: &*ns_string(icon.sf_symbol()),
+            accessibilityDescription: std::ptr::null::<AnyObject>()
+        ];
+        if image.is_null() {
+            return None;
+        }
+        let side = side as usize;
+        let mut alpha = vec![0u8; side * side];
+        let context = CGBitmapContextCreate(
+            alpha.as_mut_ptr() as *mut c_void,
+            side,
+            side,
+            8,
+            side,
+            std::ptr::null_mut(),
+            ALPHA_ONLY,
+        );
+        if context.is_null() {
+            return None;
+        }
+        let graphics: *mut AnyObject = msg_send![
+            class(c"NSGraphicsContext").ok()?,
+            graphicsContextWithCGContext: context,
+            flipped: Bool::NO
+        ];
+        if !graphics.is_null() {
+            let _: () = msg_send![class(c"NSGraphicsContext").ok()?, saveGraphicsState];
+            let _: () = msg_send![class(c"NSGraphicsContext").ok()?, setCurrentContext: graphics];
+            // The symbol keeps its own proportions, centred in the square.
+            let size: CGSize = msg_send![image, size];
+            let fit = (side as f64 / size.width.max(size.height).max(1.0)).min(64.0);
+            let (w, h) = (size.width * fit, size.height * fit);
+            let rect = CGRect {
+                origin: CGPoint {
+                    x: (side as f64 - w) / 2.0,
+                    y: (side as f64 - h) / 2.0,
+                },
+                size: CGSize {
+                    width: w,
+                    height: h,
+                },
+            };
+            let _: () = msg_send![image, drawInRect: rect];
+            let _: () = msg_send![class(c"NSGraphicsContext").ok()?, restoreGraphicsState];
+        }
+        CGContextRelease(context);
+        Some(TextImage {
+            width: side as u32,
+            height: side as u32,
+            alpha,
+        })
+    }
+}
+
+/// Shows the open or save panel the editor's header asked for and does what the user picked:
+/// reads a profile into the editor over `task_id`'s window, or writes the exported one.
+fn ask_file(host: &mut KeyMapWindows<i32>, task_id: i32, ask: FileAsk) -> Effects<i32> {
+    // SAFETY: AppKit's panels, run modally on the main thread.
+    unsafe {
+        let save = matches!(ask, FileAsk::Export { .. });
+        let Ok(panels) = class(if save { c"NSSavePanel" } else { c"NSOpenPanel" }) else {
+            return Effects::default();
+        };
+        let panel: *mut AnyObject = if save {
+            msg_send![panels, savePanel]
+        } else {
+            msg_send![panels, openPanel]
+        };
+        if panel.is_null() {
+            return Effects::default();
+        }
+        if let FileAsk::Export { name, .. } = &ask {
+            let _: () = msg_send![panel, setNameFieldStringValue: &*ns_string(name)];
+        }
+        let answer: isize = msg_send![panel, runModal];
+        // NSModalResponseOK.
+        if answer != 1 {
+            return Effects::default();
+        }
+        let url: *mut AnyObject = msg_send![panel, URL];
+        if url.is_null() {
+            return Effects::default();
+        }
+        let path: *mut AnyObject = msg_send![url, path];
+        let path = PathBuf::from(crate::objc::string_of(path));
+        match ask {
+            FileAsk::Import => match std::fs::read_to_string(&path) {
+                Ok(text) => host.import_profile(task_id, &text),
+                Err(why) => {
+                    eprintln!(
+                        "dsa-app-window: key map: cannot read {}: {why}",
+                        path.display()
+                    );
+                    Effects::default()
+                }
+            },
+            FileAsk::Export { text, .. } => {
+                if let Err(why) = std::fs::write(&path, text) {
+                    eprintln!(
+                        "dsa-app-window: key map: cannot write {}: {why}",
+                        path.display()
+                    );
+                }
+                Effects::default()
+            }
+        }
+    }
 }
 
 /// A text field of the app took the keyboard focus in the window's task, or lost it.
@@ -605,7 +774,7 @@ pub fn editor_pointer(
             }
         }
         EditorPointer::Up(0) => {
-            with_state(|state| state.host.editor_release(task_id));
+            call(|host, _| host.editor_release(task_id));
         }
         EditorPointer::Up(1) => open_editor_menu(task_id, point, view, event),
         EditorPointer::Down(number) => {
@@ -692,8 +861,12 @@ impl State {
     /// that saw its press, so the mouse is never taken.
     fn apply(&mut self, out: Effects<i32>) {
         self.send(&out);
-        if let Some(map) = out.save {
+        if let Some(map) = out.save.clone() {
             self.saver.save(map);
+        }
+        if let Some((task_id, ask)) = out.file.clone() {
+            let more = ask_file(&mut self.host, task_id, ask);
+            self.apply(more);
         }
         // The touches the mouse view lifted are out first; then its pointer lock follows.
         for (task_id, on) in &out.view_lock {
@@ -719,7 +892,6 @@ impl State {
         use dsa_host_core::compositor::caption::CaptionLayout;
         use dsa_host_core::key_map_hud::{shifted, KeyMapCells};
         let shown = self.host.caption(task_id);
-        let words = *self.host.words();
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
         };
@@ -745,18 +917,26 @@ impl State {
             // as they are.
             let height = (f64::from(CELLS_BAND) * scale).round() as u32;
             let layout = CaptionLayout::new(16_384, height, dpi, 0);
-            let laid_out = KeyMapCells::of(&layout, dpi, &shown.profile);
+            let laid_out = KeyMapCells::of(
+                &layout,
+                dpi,
+                &shown,
+                &dsa_host_core::key_map_hud::TitleStyle::MACOS,
+            );
             let Some((left, right)) = laid_out.cover(dpi) else {
                 return;
             };
             let size = ((right - left).max(1) as u32, height.max(1));
-            let prims = shifted(
-                laid_out.prims(&shown, &words, scale as f32),
-                (-left as f32, 0.0),
+            let prims = shifted(laid_out.prims(&shown), (-left as f32, 0.0));
+            // The title bar writes in the system's face, as its other buttons do.
+            let before = FACE.with(|face| face.replace(dsa_host_core::key_map_theme::Face::Text));
+            let pixels = paint_prims_with_icons(
+                &prims,
+                size,
+                &mut |words, px, bold, width| text_image(words, px, bold, width),
+                &mut symbol_image,
             );
-            let pixels = paint_prims(&prims, size, &mut |words, px, bold, width| {
-                text_image(words, px, bold, width)
-            });
+            FACE.with(|face| face.set(before));
             if window.cells.is_none() {
                 window.cells = new_title_cells(ns_window, size, scale);
             }
@@ -1114,6 +1294,43 @@ unsafe fn show_pixels(
 /// # Safety
 ///
 /// Called on the main thread.
+/// The font macOS writes a key map design's `face` in: SF Mono, Apple SD Gothic Neo, SF Pro
+/// Display, Hiragino Maru Gothic (rounded) or SF Pro Text, at `px` and `weight`.
+///
+/// # Safety
+///
+/// `fonts` is the NSFont class.
+unsafe fn face_font(
+    fonts: &AnyClass,
+    face: dsa_host_core::key_map_theme::Face,
+    px: f64,
+    weight: f64,
+) -> *mut AnyObject {
+    use dsa_host_core::key_map_theme::Face;
+    let named = |name: &str| -> *mut AnyObject {
+        msg_send![fonts, fontWithName: &*ns_string(name), size: px]
+    };
+    let font = match face {
+        Face::Mono => std::ptr::null_mut(),
+        Face::Gothic => named(if weight > 0.0 {
+            "AppleSDGothicNeo-Bold"
+        } else {
+            "AppleSDGothicNeo-Regular"
+        }),
+        Face::Round => named(if weight > 0.0 {
+            "HiraMaruProN-W6"
+        } else {
+            "HiraMaruProN-W4"
+        }),
+        Face::Display | Face::Text => msg_send![fonts, systemFontOfSize: px, weight: weight],
+    };
+    if font.is_null() {
+        msg_send![fonts, monospacedSystemFontOfSize: px, weight: weight]
+    } else {
+        font
+    }
+}
+
 unsafe fn hud_framesetter(words: &str, px: f32, bold: bool) -> Option<*const c_void> {
     // SAFETY: Foundation, AppKit and Core Text calls on objects made and released here.
     unsafe {
@@ -1121,8 +1338,7 @@ unsafe fn hud_framesetter(words: &str, px: f32, bold: bool) -> Option<*const c_v
         // The HUD's labels are in the system's monospaced face (`NSFontWeightBold` and
         // `NSFontWeightRegular`).
         let weight: f64 = if bold { 0.4 } else { 0.0 };
-        let font: *mut AnyObject =
-            msg_send![fonts, monospacedSystemFontOfSize: f64::from(px), weight: weight];
+        let font = face_font(fonts, FACE.with(Cell::get), f64::from(px), weight);
         if font.is_null() {
             return None;
         }
@@ -1205,6 +1421,10 @@ impl dsa_host_core::key_map_hud::TextMeasure for CoreTextMeasure {
                 || dsa_host_core::key_map_hud::text_height(words, px, width),
                 |(_, height)| height,
             )
+    }
+
+    fn use_face(&self, face: dsa_host_core::key_map_theme::Face) {
+        FACE.with(|current| current.set(face));
     }
 }
 

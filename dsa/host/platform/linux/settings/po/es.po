@@ -2129,3 +2129,21 @@ msgstr "Iniciar Android al iniciar sesión"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Inicia Android en segundo plano al iniciar sesión, para que las aplicaciones se abran sin esperar. Desactivado, Android se inicia al abrir una aplicación o al pulsar Iniciar. Las notificaciones y los widgets solo funcionan después de que Android se inicie."
+
+msgid "Key map design"
+msgstr "Diseño del mapeo de teclas"
+
+msgid "Default design"
+msgstr "Diseño predeterminado"
+
+msgid "Games without their own design use this one."
+msgstr "Los juegos sin diseño propio usan este."
+
+msgid "Key hints"
+msgstr "Mostrar pistas"
+
+msgid "Press effects"
+msgstr "Efectos al pulsar"
+
+msgid "Design"
+msgstr "Diseño de esta app"

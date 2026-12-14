@@ -256,4 +256,31 @@ public class GamesControlsTests
         Assert.Equal("Sniper", maps[0].Profile);
         Assert.Equal(new[] { "Sniper", "Default" }, maps[0].Profiles);
     }
+
+    [Fact]
+    public async Task Fr44_the_default_design_and_each_games_own_are_chosen_on_the_page()
+    {
+        var neon = "{\"package\":\"com.example.chess\",\"label\":\"Chess\",\"icon_png\":\"\",\"on\":true," +
+            "\"controls\":[],\"design\":\"neon\"}";
+        var cli = Cli()
+            .Answer("keymap look --json", "{\"design\":\"sf\",\"hints\":true,\"press_effects\":true}")
+            .Answer("keymap design arcade --json", "{\"design\":\"arcade\",\"hints\":true,\"press_effects\":true}")
+            .Answer("keymap effects off --json", "{\"design\":\"arcade\",\"hints\":true,\"press_effects\":false}")
+            .Answer("keymap design com.example.chess neon --json", Maps(neon));
+        var vm = new GamesViewModel(new DsaService(cli), new KeyText());
+        await vm.RefreshControlsAsync();
+        Assert.Equal(6, vm.DesignCards.Count);
+        Assert.Equal("sf", vm.DefaultDesign.Key);
+        // A game without its own design follows the default, which its list names first.
+        Assert.Equal("", vm.KeyMaps[0].Design!.Key);
+        Assert.Equal("", vm.KeyMaps[0].Designs![0].Key);
+        await vm.SetDefaultDesignAsync("arcade");
+        Assert.Equal("arcade", vm.DefaultDesign.Key);
+        await vm.SetPressEffectsAsync(false);
+        Assert.False(vm.PressEffects);
+        Assert.True(vm.KeyHints);
+        await vm.SetAppDesignAsync("com.example.chess", "neon");
+        Assert.False(vm.HasError);
+        Assert.Equal("neon", vm.KeyMaps[0].Design!.Key);
+    }
 }

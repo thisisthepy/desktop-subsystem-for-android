@@ -2129,3 +2129,21 @@ msgstr "登录时启动 Android"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "登录时在后台启动 Android，打开应用无需等待。关闭后，Android 会在你打开应用或按“启动”时启动。通知和小组件只在 Android 启动后运行。"
+
+msgid "Key map design"
+msgstr "按键映射设计"
+
+msgid "Default design"
+msgstr "默认设计"
+
+msgid "Games without their own design use this one."
+msgstr "没有自己设计的游戏使用此设计。"
+
+msgid "Key hints"
+msgstr "显示提示"
+
+msgid "Press effects"
+msgstr "按下效果"
+
+msgid "Design"
+msgstr "此应用的设计"

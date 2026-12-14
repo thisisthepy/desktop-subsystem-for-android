@@ -1905,6 +1905,7 @@ fn task_to_wire(task: Task) -> types::Task {
             StatusBarAppearance::Dark => types::StatusBarAppearance::Dark,
         } as i32,
         status_bar_color: task.status_bar_color,
+        primary_color: task.primary_color,
         orientation: match task.orientation {
             TaskOrientation::Unspecified => types::TaskOrientation::Unspecified,
             TaskOrientation::Portrait => types::TaskOrientation::Portrait,
@@ -1974,6 +1975,7 @@ fn task_from_wire(task: types::Task) -> Task {
         min_height: task.min_height,
         status_bar,
         status_bar_color: task.status_bar_color,
+        primary_color: task.primary_color,
         orientation,
         fullscreen_request,
         picture_in_picture: task.picture_in_picture,
@@ -7427,6 +7429,9 @@ impl HostApiService {
             Some(request::Body::SetKeyMap(set)) => {
                 self.key_maps(peer, Some(set.map.unwrap_or_default()))
             }
+            Some(request::Body::SetKeyMapLook(set)) => {
+                self.key_map_look(peer, set.look.unwrap_or_default())
+            }
             Some(request::Body::PressKeys(_)) => error(
                 ErrorCode::UnknownRequest,
                 "a key press is served on a connection of its own".into(),
@@ -7623,6 +7628,7 @@ impl HostApiService {
                         | request::Body::TestGamepadRumble(_)
                         | request::Body::ListKeyMaps(_)
                         | request::Body::SetKeyMap(_)
+                        | request::Body::SetKeyMapLook(_)
                         | request::Body::WatchKeyMaps(_)
                         | request::Body::WatchGamepadList(_)
                         | request::Body::PressKeys(_)

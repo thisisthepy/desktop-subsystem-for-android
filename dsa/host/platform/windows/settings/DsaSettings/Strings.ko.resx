@@ -3008,4 +3008,43 @@ DSA는 Widevine을 싣거나 다시 배포하지 않습니다.</value>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>인증서의 SHA-256은 16진수(0부터 9, A부터 F) 64자리이며, 콜론은 있어도 없어도 됩니다.</value>
   </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>키 매핑 디자인</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>기본 디자인</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>자체 디자인이 없는 게임은 이 디자인을 씁니다.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>힌트 표시</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>누를 때 효과</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>이 앱의 디자인</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0}(기본)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>전술</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>판타지</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>네온</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>캐주얼</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>아케이드</value>
+  </data>
 </root>

@@ -219,6 +219,18 @@ impl Text {
         self.render(text, px, Some(width), true, bold, c"Monospace")
     }
 
+    /// The same in `family`, a key map design's face.
+    pub fn face_paragraph(
+        &self,
+        text: &str,
+        px: f64,
+        width: u32,
+        bold: bool,
+        family: &CStr,
+    ) -> Option<Coverage> {
+        self.render(text, px, Some(width), true, bold, family)
+    }
+
     /// The size in pixels `text` takes in the monospace face at `px`, laid out as
     /// [`Text::mono_paragraph`] lays it out: wrapped by words at `width`, or on one line when
     /// there is none. `None` for empty text, or when cairo cannot lay it out.
@@ -228,6 +240,18 @@ impl Text {
         px: f64,
         width: Option<u32>,
         bold: bool,
+    ) -> Option<(u32, u32)> {
+        self.face_size(text, px, width, bold, c"Monospace")
+    }
+
+    /// The same in `family` ([`Text::face_paragraph`]).
+    pub fn face_size(
+        &self,
+        text: &str,
+        px: f64,
+        width: Option<u32>,
+        bold: bool,
+        family: &CStr,
     ) -> Option<(u32, u32)> {
         if text.is_empty() || width == Some(0) {
             return None;
@@ -242,7 +266,7 @@ impl Text {
                 return None;
             }
             let cr = (api.create)(scratch);
-            let layout = self.layout(cr, text, px, width, width.is_some(), bold, c"Monospace");
+            let layout = self.layout(cr, text, px, width, width.is_some(), bold, family);
             let laid = !layout.is_null();
             if laid {
                 (api.layout_get_pixel_size)(layout, &mut w, &mut h);

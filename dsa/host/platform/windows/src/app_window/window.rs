@@ -1584,6 +1584,8 @@ unsafe extern "system" fn task_window_proc(
                     tree_may_be_due(hwnd, data);
                     report_room(hwnd, data);
                 }
+                // The animations setting and the accent the key map draws with.
+                super::key_mapping::settings_changed();
             }
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
@@ -3071,6 +3073,7 @@ impl Ui {
                             }
                         }
                     }
+                    ToHost::AppColor { color, .. } => super::key_mapping::app_color(color),
                     ToHost::PointerCapture { task_id, captured } => {
                         if let Some(hwnd) = self.open.get(&task_id) {
                             if let Some(data) = window_data(*hwnd) {

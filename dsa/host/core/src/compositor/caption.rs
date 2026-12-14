@@ -680,8 +680,8 @@ pub enum CaptionKind {
     KeyMapHints,
     /// The key map's editor toggle.
     KeyMapEdit,
-    /// The key map's profile cell, which makes the next profile current.
-    KeyMapProfile,
+    /// The key map's help button, which shows what each shortcut does.
+    KeyMapHelp,
     Minimize,
     /// Maximize, or Restore while the window is maximized or fills its monitor.
     Maximize,
@@ -696,7 +696,7 @@ impl CaptionKind {
         CaptionKind::KeyMapSwitch,
         CaptionKind::KeyMapHints,
         CaptionKind::KeyMapEdit,
-        CaptionKind::KeyMapProfile,
+        CaptionKind::KeyMapHelp,
         CaptionKind::Minimize,
         CaptionKind::Maximize,
         CaptionKind::Close,
@@ -708,7 +708,7 @@ impl CaptionKind {
             CaptionKind::KeyMapSwitch => Some(KeyMapCell::Switch),
             CaptionKind::KeyMapHints => Some(KeyMapCell::Hints),
             CaptionKind::KeyMapEdit => Some(KeyMapCell::Edit),
-            CaptionKind::KeyMapProfile => Some(KeyMapCell::Profile),
+            CaptionKind::KeyMapHelp => Some(KeyMapCell::Help),
             _ => None,
         }
     }
@@ -719,7 +719,7 @@ impl CaptionKind {
             KeyMapCell::Switch => CaptionKind::KeyMapSwitch,
             KeyMapCell::Hints => CaptionKind::KeyMapHints,
             KeyMapCell::Edit => CaptionKind::KeyMapEdit,
-            KeyMapCell::Profile => CaptionKind::KeyMapProfile,
+            KeyMapCell::Help => CaptionKind::KeyMapHelp,
         }
     }
 }
@@ -794,7 +794,7 @@ impl CaptionCells {
             CaptionKind::KeyMapSwitch
             | CaptionKind::KeyMapHints
             | CaptionKind::KeyMapEdit
-            | CaptionKind::KeyMapProfile => kind
+            | CaptionKind::KeyMapHelp => kind
                 .key_map_cell()
                 .and_then(|cell| self.key_map[cell.index()]),
             CaptionKind::Minimize => self.buttons.map(|cells| cells[0]),
@@ -3498,7 +3498,22 @@ mod tests {
     #[test]
     fn fr44_the_key_map_cells_are_title_bar_buttons_between_the_icon_and_minimize() {
         let layout = CaptionLayout::new(1200, 32, 96, 4);
-        let map = KeyMapCells::of(&layout, 96, "Default");
+        let state = crate::key_map_hud::CaptionKeyMap {
+            on: true,
+            hints: false,
+            editing: false,
+            help: false,
+            profile: "Default".into(),
+            labels: Default::default(),
+            chips: Default::default(),
+            app_color: 0,
+        };
+        let map = KeyMapCells::of(
+            &layout,
+            96,
+            &state,
+            &crate::key_map_hud::TitleStyle::WINDOWS,
+        );
         assert_eq!(map.cells.len(), 4, "a wide band has room for the cells");
         let cells = buttons_of(&layout, false, false).with_key_map(&map);
         assert_eq!(
@@ -3508,7 +3523,7 @@ mod tests {
                 CaptionKind::KeyMapSwitch,
                 CaptionKind::KeyMapHints,
                 CaptionKind::KeyMapEdit,
-                CaptionKind::KeyMapProfile,
+                CaptionKind::KeyMapHelp,
                 CaptionKind::Minimize,
                 CaptionKind::Maximize,
                 CaptionKind::Close,

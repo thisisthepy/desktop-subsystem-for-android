@@ -2129,3 +2129,21 @@ msgstr "Запускать Android при входе в систему"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Запускает Android в фоне при входе в систему, чтобы приложения открывались без ожидания. Если выключено, Android запускается, когда вы открываете приложение или нажимаете «Запустить». Уведомления и виджеты работают только после запуска Android."
+
+msgid "Key map design"
+msgstr "Оформление раскладки клавиш"
+
+msgid "Default design"
+msgstr "Оформление по умолчанию"
+
+msgid "Games without their own design use this one."
+msgstr "Игры без своего оформления используют это."
+
+msgid "Key hints"
+msgstr "Показать подсказки"
+
+msgid "Press effects"
+msgstr "Эффекты нажатия"
+
+msgid "Design"
+msgstr "Оформление этого приложения"

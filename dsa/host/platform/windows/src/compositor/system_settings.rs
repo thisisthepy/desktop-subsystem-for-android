@@ -59,6 +59,13 @@ pub fn accent_from_dwm(value: u32) -> u32 {
     0xff00_0000 | (red << 16) | (green << 8) | blue
 }
 
+/// The user's accent color now, as `0xAARRGGBB`; 0 when Windows keeps none.
+pub fn accent_color() -> u32 {
+    user_dword("Software\\Microsoft\\Windows\\DWM", "AccentColor")
+        .map(accent_from_dwm)
+        .unwrap_or(0)
+}
+
 /// The key under the current user's registry key that holds the text size.
 const ACCESSIBILITY_KEY: &str = "Software\\Microsoft\\Accessibility";
 

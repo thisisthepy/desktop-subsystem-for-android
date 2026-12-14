@@ -3010,4 +3010,43 @@ DSA 不會隨附或轉發 Widevine。</value>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>憑證的 SHA-256 是 64 位十六進位數（0 到 9、A 到 F），可以帶冒號，也可以不帶。</value>
   </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>按鍵對應設計</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>預設設計</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>沒有自己設計的遊戲會使用此設計。</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>顯示提示</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>按下效果</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>此應用程式的設計</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0}(預設)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>戰術</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>奇幻</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>霓虹</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>休閒</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>街機</value>
+  </data>
 </root>

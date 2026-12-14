@@ -115,6 +115,17 @@ public final class GamesViewModel: ObservableObject {
     @Published public private(set) var controllersRead = false
     /// Every app's key map; nil until read.
     @Published public private(set) var keyMapList: [KeyMapEntry]?
+    /// How every key map is drawn.
+    @Published public private(set) var look = KeyMapLook(design: "sf", hints: true, pressEffects: true)
+
+    /// A design's name in the page's language.
+    public func designName(_ key: String) -> String { text.get("GamesDesign_" + key) }
+
+    /// A game's design choices: following the default first ("SF (default)"), then each design.
+    public var designChoices: [DesignChoice] {
+        [DesignChoice(key: "", name: text.format("GamesDesign_Default", designName(look.design)))]
+            + KeyMapLook.designs.map { DesignChoice(key: $0, name: designName($0)) }
+    }
     /// What the last import left out, said under the key maps; nil when it left out nothing.
     @Published public private(set) var keyMapNotice: String?
 
@@ -149,7 +160,9 @@ public final class GamesViewModel: ObservableObject {
             KeyMapRow(package: $0.package, label: $0.label.isEmpty ? $0.package : $0.label,
                       detail: text.format("GamesKeyMap_Detail", $0.controls.count,
                                           $0.controls.map(controlLabel).joined(separator: ", ")),
-                      on: $0.on, icon: $0.iconPng.isEmpty ? nil : $0.iconPng)
+                      on: $0.on, icon: $0.iconPng.isEmpty ? nil : $0.iconPng,
+                      designs: designChoices,
+                      design: KeyMapLook.designs.contains($0.design) ? $0.design : "")
         }
     }
 
@@ -220,6 +233,11 @@ public final class GamesViewModel: ObservableObject {
             }
             do {
                 keyMapList = try await service.keyMaps()
+            } catch {
+                failure = failure ?? error
+            }
+            do {
+                look = try await service.keyMapLook()
             } catch {
                 failure = failure ?? error
             }
@@ -350,6 +368,24 @@ public final class GamesViewModel: ObservableObject {
 
     public func setKeyMapOn(_ package: String, _ on: Bool) async {
         await run { keyMapList = try await service.setKeyMapOn(package, on) }
+    }
+
+    /// Makes `design` the default design.
+    public func setDefaultDesign(_ design: String) async {
+        await run { look = try await service.setDefaultDesign(design) }
+    }
+
+    public func setKeyHints(_ on: Bool) async {
+        await run { look = try await service.setKeyHints(on) }
+    }
+
+    public func setPressEffects(_ on: Bool) async {
+        await run { look = try await service.setPressEffects(on) }
+    }
+
+    /// Gives the game its own design, or makes it follow the default (an empty key).
+    public func setAppDesign(_ package: String, _ design: String) async {
+        await run { keyMapList = try await service.setAppDesign(package, design) }
     }
 
     public func deleteKeyMap(_ package: String) async {

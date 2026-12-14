@@ -23,6 +23,7 @@ use super::{
 use crate::gamepads::{FromService, GamepadReport, GamepadRumble, HubCommand, MAX_TEST_RUMBLE_MS};
 use crate::games::GameSettings;
 use crate::key_map::{self, KeyMap};
+use crate::key_map_theme::KeyMapLook;
 use crate::keys::{keycode, KeysOutcome, PressedKeys, WindowKeys, MAX_PRESSED_KEYS};
 use crate::queue::Bell;
 use crate::session::SessionState;
@@ -155,10 +156,37 @@ impl HostApiService {
 
     /// Answers ListKeyMaps, and SetKeyMap after checking and keeping the map.
     pub(super) fn key_maps(&self, peer: &Peer, set: Option<types::KeyMap>) -> response::Body {
+        self.key_maps_and_look(peer, set, None)
+    }
+
+    /// Answers SetKeyMapLook after checking and keeping the look; the watches of the maps hear
+    /// it as they hear a map.
+    pub(super) fn key_map_look(&self, peer: &Peer, look: types::KeyMapLook) -> response::Body {
+        self.key_maps_and_look(peer, None, Some(look))
+    }
+
+    fn key_maps_and_look(
+        &self,
+        peer: &Peer,
+        set: Option<types::KeyMap>,
+        look: Option<types::KeyMapLook>,
+    ) -> response::Body {
         let mut games = match self.games_of(peer) {
             Ok(games) => games,
             Err(body) => return *body,
         };
+        if let Some(look) = look {
+            games.key_map_look = match crate::key_map_theme::KeyMapLook::from_wire(&look) {
+                Ok(look) => look,
+                Err(why) => return error(ErrorCode::InvalidSetting, why),
+            };
+            if let Err(body) = self.save_games(peer, &games) {
+                return *body;
+            }
+            eprintln!("local API: {} changed how the key maps look", peer.user);
+            self.key_map_watchers.ring(&peer.user);
+            self.settings_saves.saved();
+        }
         if let Some(set) = set {
             let package = set.package_name.clone();
             let replaced = KeyMap::from_wire(&set)
@@ -179,6 +207,7 @@ impl HostApiService {
         }
         response::Body::KeyMaps(types::KeyMaps {
             maps: games.key_maps.iter().map(KeyMap::to_wire).collect(),
+            look: Some(games.key_map_look.to_wire()),
         })
     }
 
@@ -783,6 +812,12 @@ impl KeyMapStream {
     /// Every key map of the caller's once one of them changes, waiting as long as it takes.
     /// An error means the connection has ended, and a new watch is needed.
     pub fn changed(&mut self) -> Result<Vec<KeyMap>, ClientError> {
+        Ok(self.changed_with_look()?.0)
+    }
+
+    /// Every key map of the caller's and how they are drawn, once one of them or the look
+    /// changes ([`KeyMapStream::changed`]).
+    pub fn changed_with_look(&mut self) -> Result<(Vec<KeyMap>, KeyMapLook), ClientError> {
         let frame = self.connection.recv(None).map_err(ClientError::Transport)?;
         match decode(&frame) {
             Ok(Envelope {
@@ -790,7 +825,7 @@ impl KeyMapStream {
                     Some(Body::Response(Response {
                         body: Some(body), ..
                     })),
-            }) => key_maps_of(body),
+            }) => key_maps_and_look(body),
             Ok(_) => Err(ClientError::Malformed("expected the key maps".into())),
             Err(error) => Err(ClientError::Malformed(error.to_string())),
         }
@@ -881,9 +916,17 @@ impl HostApiClient {
     /// Watches the caller's key maps: every map as it is now, and a stream that gives them
     /// all again each time one changes. The connection carries nothing else from here on, so
     /// the client is used up.
-    pub fn watch_key_maps(mut self) -> Result<(Vec<KeyMap>, KeyMapStream), ClientError> {
+    pub fn watch_key_maps(self) -> Result<(Vec<KeyMap>, KeyMapStream), ClientError> {
+        let ((maps, _), stream) = self.watch_key_maps_and_look()?;
+        Ok((maps, stream))
+    }
+
+    /// Watches the caller's key maps and how they are drawn ([`HostApiClient::watch_key_maps`]).
+    pub fn watch_key_maps_and_look(
+        mut self,
+    ) -> Result<((Vec<KeyMap>, KeyMapLook), KeyMapStream), ClientError> {
         let body = request::Body::WatchKeyMaps(types::WatchKeyMaps {});
-        let maps = key_maps_of(self.exchange(body, self.timeout)?)?;
+        let maps = key_maps_and_look(self.exchange(body, self.timeout)?)?;
         Ok((
             maps,
             KeyMapStream {
@@ -938,6 +981,20 @@ impl HostApiClient {
         }))
     }
 
+    /// How the caller's key maps are drawn.
+    pub fn key_map_look(&mut self) -> Result<KeyMapLook, ClientError> {
+        let body = request::Body::ListKeyMaps(types::ListKeyMaps {});
+        Ok(key_maps_and_look(self.exchange(body, self.timeout)?)?.1)
+    }
+
+    /// Replaces how the caller's key maps are drawn, and returns it as the service kept it.
+    pub fn set_key_map_look(&mut self, look: &KeyMapLook) -> Result<KeyMapLook, ClientError> {
+        let body = request::Body::SetKeyMapLook(types::SetKeyMapLook {
+            look: Some(look.to_wire()),
+        });
+        Ok(key_maps_and_look(self.exchange(body, self.timeout)?)?.1)
+    }
+
     /// Replaces the caller's key map for one app, and returns every map as it is then.
     pub fn set_key_map(&mut self, map: &KeyMap) -> Result<Vec<KeyMap>, ClientError> {
         let body = request::Body::SetKeyMap(types::SetKeyMap {
@@ -958,6 +1015,19 @@ fn gamepad_list(body: response::Body) -> Result<GamepadList, ClientError> {
             watched: list.watched,
         }),
         _ => Err(ClientError::Malformed("expected the controllers".into())),
+    }
+}
+
+fn key_maps_and_look(body: response::Body) -> Result<(Vec<KeyMap>, KeyMapLook), ClientError> {
+    match body {
+        response::Body::KeyMaps(list) => Ok((
+            list.maps.iter().map(KeyMap::from_wire).collect(),
+            list.look
+                .as_ref()
+                .and_then(|look| KeyMapLook::from_wire(look).ok())
+                .unwrap_or_default(),
+        )),
+        _ => Err(ClientError::Malformed("expected the key maps".into())),
     }
 }
 

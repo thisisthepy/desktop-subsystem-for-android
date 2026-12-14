@@ -79,8 +79,20 @@ public sealed class GamepadRow : ObservableObject
     }
 }
 
-/// <summary>An app's key map as the Games page lists it.</summary>
-public sealed record KeyMapRow(string Package, string Label, string Detail, bool On, byte[]? Icon);
+/// <summary>An app's key map as the Games page lists it, with its design: the choices, the
+/// default's first, and which is chosen.</summary>
+public sealed record KeyMapRow(string Package, string Label, string Detail, bool On, byte[]? Icon,
+    IReadOnlyList<DesignChoice>? Designs = null, DesignChoice? Design = null);
+
+/// <summary>A design as a choice: its stored name (empty follows the default) and its name.</summary>
+public sealed record DesignChoice(string Key, string Name)
+{
+    public override string ToString() => Name;
+}
+
+/// <summary>A design's card on the Games page: its name, its colours for the preview, and
+/// whether it is the default.</summary>
+public sealed record DesignCard(string Key, string Name, string Panel, string Accent, string Text, bool Chosen);
 
 /// <summary>The Games page's other two parts: "Game controllers", every controller Windows sees
 /// with whether Android has it, its battery and a live input test; and "Keyboard to touch
@@ -93,6 +105,42 @@ public sealed partial class GamesViewModel
     private bool _controllersRead;
     private IReadOnlyList<KeyMapEntry>? _keyMaps;
     private string? _keyMapNotice;
+    private KeyMapLook _look = new("sf", true, true);
+
+    /// <summary>The colours each design's preview shows: its panel, accent and text, from its
+    /// tokens.</summary>
+    private static readonly IReadOnlyDictionary<string, (string Panel, string Accent, string Text)> DesignColors =
+        new Dictionary<string, (string, string, string)>
+        {
+            ["sf"] = ("#E6070B10", "#00E5FF", "#E6F7FF"),
+            ["tactical"] = ("#E60D0B06", "#FFB000", "#FFF3D6"),
+            ["fantasy"] = ("#F02A1C10", "#E8C27A", "#F5E6C8"),
+            ["neon"] = ("#E60A0418", "#FF2BD6", "#F8E8FF"),
+            ["casual"] = ("#F2FFFFFF", "#FF7A45", "#3A2E2A"),
+            ["arcade"] = ("#F0101018", "#FFD23F", "#FFFFFF"),
+        };
+
+    private string DesignName(string key) => _text.Get("GamesDesign_" + key);
+
+    /// <summary>The designs as cards, the default marked.</summary>
+    public IReadOnlyList<DesignCard> DesignCards => DsaService.Designs
+        .Select(key => new DesignCard(key, DesignName(key), DesignColors[key].Panel, DesignColors[key].Accent,
+            DesignColors[key].Text, key == _look.Design))
+        .ToList();
+
+    /// <summary>The default design's card, which the live preview shows.</summary>
+    public DesignCard DefaultDesign => DesignCards.First(card => card.Chosen);
+
+    public bool KeyHints => _look.Hints;
+    public bool PressEffects => _look.PressEffects;
+
+    /// <summary>A game's design choices: following the default first ("SF (default)"), then
+    /// each design.</summary>
+    private IReadOnlyList<DesignChoice> DesignChoices() =>
+        new[] { new DesignChoice("", string.Format(CultureInfo.CurrentCulture, _text.Get("GamesDesign_Default"),
+                DesignName(_look.Design))) }
+            .Concat(DsaService.Designs.Select(key => new DesignChoice(key, DesignName(key))))
+            .ToList();
 
     public IReadOnlyList<GamepadRow> Controllers => _controllers.ToList();
     public bool HasControllers => _controllers.Count > 0;
@@ -106,7 +154,9 @@ public sealed partial class GamesViewModel
             string.Format(CultureInfo.CurrentCulture, _text.Get("GamesKeyMap_Detail"), m.Controls.Count,
                 string.Join(", ", m.Controls.Select(ControlLabel))),
             m.On,
-            m.IconPng.Length > 0 ? m.IconPng : null))
+            m.IconPng.Length > 0 ? m.IconPng : null,
+            DesignChoices(),
+            DesignChoices().FirstOrDefault(choice => choice.Key == m.Design) ?? DesignChoices()[0]))
         .ToList();
 
     /// <summary>How a control is named in its map's line: its key, or for a mouse view, which
@@ -166,7 +216,22 @@ public sealed partial class GamesViewModel
     {
         Apply(await _service.GamepadsAsync().ConfigureAwait(true));
         _keyMaps = await _service.KeyMapsAsync().ConfigureAwait(true);
+        _look = await _service.KeyMapLookAsync().ConfigureAwait(true);
     });
+
+    /// <summary>Makes <paramref name="design"/> the default design.</summary>
+    public Task SetDefaultDesignAsync(string design) =>
+        RunControls(async () => _look = await _service.SetDefaultDesignAsync(design).ConfigureAwait(true));
+
+    public Task SetKeyHintsAsync(bool on) =>
+        RunControls(async () => _look = await _service.SetKeyHintsAsync(on).ConfigureAwait(true));
+
+    public Task SetPressEffectsAsync(bool on) =>
+        RunControls(async () => _look = await _service.SetPressEffectsAsync(on).ConfigureAwait(true));
+
+    /// <summary>Gives the game its own design, or makes it follow the default (an empty key).</summary>
+    public Task SetAppDesignAsync(string package, string design) =>
+        RunControls(async () => _keyMaps = await _service.SetAppDesignAsync(package, design).ConfigureAwait(true));
 
     /// <summary>Gives Android a controller, or keeps it away.</summary>
     public Task SetControllerAndroidAsync(string key, bool on) =>
@@ -220,6 +285,10 @@ public sealed partial class GamesViewModel
         Changed(nameof(HasError));
         Changed(nameof(KeyMaps));
         Changed(nameof(HasNoKeyMaps));
+        Changed(nameof(DesignCards));
+        Changed(nameof(DefaultDesign));
+        Changed(nameof(KeyHints));
+        Changed(nameof(PressEffects));
     }
 
     /// <summary>Follows the controllers through <c>dsa gamepads watch</c> until

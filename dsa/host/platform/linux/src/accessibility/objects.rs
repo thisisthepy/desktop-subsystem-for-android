@@ -87,7 +87,7 @@ impl TitleButton {
             TitleButton::KeyMap(KeyMapCell::Switch) => "key-map-switch",
             TitleButton::KeyMap(KeyMapCell::Hints) => "key-map-hints",
             TitleButton::KeyMap(KeyMapCell::Edit) => "key-map-edit",
-            TitleButton::KeyMap(KeyMapCell::Profile) => "key-map-profile",
+            TitleButton::KeyMap(KeyMapCell::Help) => "key-map-help",
             TitleButton::Minimize => "minimize",
             TitleButton::Maximize => "maximize",
             TitleButton::Close => "close",
@@ -100,7 +100,7 @@ impl TitleButton {
             TitleButton::KeyMap(KeyMapCell::Switch),
             TitleButton::KeyMap(KeyMapCell::Hints),
             TitleButton::KeyMap(KeyMapCell::Edit),
-            TitleButton::KeyMap(KeyMapCell::Profile),
+            TitleButton::KeyMap(KeyMapCell::Help),
             TitleButton::Minimize,
             TitleButton::Maximize,
             TitleButton::Close,
@@ -433,13 +433,18 @@ pub fn splash_window_facts(
 
 /// What a window shows of itself now, from its model, its title bar and its app's key map
 /// profile while the band shows the key map cells (`key_map`, `None` for an app with no map).
-pub fn window_facts(model: &Toplevel, title_bar: &TitleBar, key_map: Option<&str>) -> WindowFacts {
+pub fn window_facts(
+    model: &Toplevel,
+    title_bar: &TitleBar,
+    key_map: Option<&dsa_host_core::key_map_hud::CaptionKeyMap>,
+) -> WindowFacts {
     let caption = model.has_caption().then(|| {
         let layout = model.caption_layout();
         let mut cells = [None; 4];
         // The band draws them only while the app leaves it to the window.
-        if let Some(profile) = key_map.filter(|_| !title_bar.app_drawn) {
-            for (cell, rect) in KeyMapCells::of(&layout, model.dpi(), profile).cells {
+        if let Some(shown) = key_map.filter(|_| !title_bar.app_drawn) {
+            let style = dsa_host_core::key_map_hud::TitleStyle::GNOME;
+            for (cell, rect) in KeyMapCells::of(&layout, model.dpi(), shown, &style).cells {
                 cells[cell.index()] = Some(rect);
             }
         }
@@ -1768,7 +1773,18 @@ mod tests {
         use dsa_host_core::compositor::caption::CaptionLayout;
         let layout = CaptionLayout::new(1200, 32, 96, 4);
         let mut key_map = [None; 4];
-        for (cell, rect) in KeyMapCells::of(&layout, 96, "Default").cells {
+        let shown = dsa_host_core::key_map_hud::CaptionKeyMap {
+            on: true,
+            hints: false,
+            editing: false,
+            help: false,
+            profile: "Default".into(),
+            labels: Default::default(),
+            chips: Default::default(),
+            app_color: 0,
+        };
+        let style = dsa_host_core::key_map_hud::TitleStyle::GNOME;
+        for (cell, rect) in KeyMapCells::of(&layout, 96, &shown, &style).cells {
             key_map[cell.index()] = Some(rect);
         }
         let facts = WindowFacts {

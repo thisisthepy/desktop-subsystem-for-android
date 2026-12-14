@@ -216,7 +216,7 @@ pub fn caption_name(kind: CaptionKind, maximized: bool, language: UiLanguage) ->
         CaptionKind::KeyMapSwitch => crate::ui_text::key_map::hud_text(language).switch_name,
         CaptionKind::KeyMapHints => crate::ui_text::key_map::hud_text(language).hints_name,
         CaptionKind::KeyMapEdit => crate::ui_text::key_map::hud_text(language).edit_name,
-        CaptionKind::KeyMapProfile => crate::ui_text::key_map::hud_text(language).profile_name,
+        CaptionKind::KeyMapHelp => crate::ui_text::key_map_theme::theme_text(language).help,
         CaptionKind::Minimize => minimize,
         CaptionKind::Maximize if maximized => restore,
         CaptionKind::Maximize => maximize,
@@ -283,7 +283,10 @@ mod tests {
                 (CaptionKind::KeyMapSwitch, words.switch_name),
                 (CaptionKind::KeyMapHints, words.hints_name),
                 (CaptionKind::KeyMapEdit, words.edit_name),
-                (CaptionKind::KeyMapProfile, words.profile_name),
+                (
+                    CaptionKind::KeyMapHelp,
+                    crate::ui_text::key_map_theme::theme_text(language).help,
+                ),
             ] {
                 assert_eq!(caption_name(kind, false, language), name);
                 assert_eq!(caption_name(kind, true, language), name);

@@ -178,6 +178,7 @@ pub mod key_map;
 pub mod key_map_follow;
 pub mod key_map_hud;
 pub mod key_map_overlay;
+pub mod key_map_theme;
 pub mod key_map_windows;
 pub mod key_transfer;
 pub mod keymint_root;

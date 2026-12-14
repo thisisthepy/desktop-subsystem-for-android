@@ -2176,6 +2176,7 @@ impl Manager {
                         | ToHost::CaptionTone { .. }
                         | ToHost::CaptionMode { .. }
                         | ToHost::CaptionBack { .. }
+                        | ToHost::AppColor { .. }
                         | ToHost::ShownTask { .. }
                         | ToHost::Overlay { .. }
                         | ToHost::Mode { .. } => {}

@@ -178,6 +178,11 @@ pub struct TaskUpdated {
     /// `transparent_caption` is not and `caption_interactive` is empty: the band is the host's.
     #[prost(bool, tag = "40")]
     pub below_title_bar: bool,
+    /// The colour the app gives its task as its own: its task description's primary colour, which
+    /// comes from the theme's colorPrimary unless the app set one, as 0xAARRGGBB. The title bar's
+    /// key map buttons take their accent from it. 0 when the app has none.
+    #[prost(fixed32, tag = "30")]
+    pub primary_color: u32,
     /// Whether the task's app has the title bar contract forced on it (CaptionCompat's
     /// `title_bar_contract`), settled when the task starts: it is reported with
     /// `transparent_caption` set although it never asked. Such an app is given no top inset, so it

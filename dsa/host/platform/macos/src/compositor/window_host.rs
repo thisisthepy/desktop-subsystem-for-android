@@ -493,6 +493,44 @@ fn report_room(reports: Option<&Reports>, task_id: i32, window: &mut TaskWindow)
     }
 }
 
+/// Watches the accessibility display options for as long as the window host runs: when the
+/// user turns Reduce motion on or off, the key map's press effects and knob follow at once.
+fn watch_reduce_motion() {
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    unsafe {
+        let Ok(workspaces) = class(c"NSWorkspace") else {
+            return;
+        };
+        let workspace: *mut AnyObject = msg_send![workspaces, sharedWorkspace];
+        let Ok(queues) = class(c"NSOperationQueue") else {
+            return;
+        };
+        let main_queue: *mut AnyObject = msg_send![queues, mainQueue];
+        if workspace.is_null() || main_queue.is_null() {
+            return;
+        }
+        // The workspace posts it on its own notification centre, not the default one.
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        if center.is_null() {
+            return;
+        }
+        let changed = RcBlock::new(|_note: *mut AnyObject| {
+            super::key_map::reduced_motion_changed();
+        });
+        let none: *mut AnyObject = std::ptr::null_mut();
+        let observer: Option<Retained<AnyObject>> = msg_send![
+            center,
+            addObserverForName: &*ns_string("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"),
+            object: none,
+            queue: main_queue,
+            usingBlock: &*changed
+        ];
+        // The window host watches until it quits, which ends the process.
+        std::mem::forget(observer);
+    }
+}
+
 /// Watches the screens for as long as the window host runs: when the Dock or the menu bar
 /// changes a screen's visible frame, or the screens are arranged anew, each window may turn to
 /// another size there, and says so.
@@ -738,6 +776,7 @@ fn handle(message: ToHost) {
                 window.set_back(back);
             }
         }),
+        ToHost::AppColor { color, .. } => super::key_map::app_color(color),
         // The window's view holds the pointer for the app's capture while it is the key window.
         ToHost::PointerCapture { task_id, captured } => {
             let view = STATE.with(|state| {
@@ -1187,6 +1226,7 @@ pub fn run(setup: HostSetup) -> Result<(), String> {
         state.drags = Some(drags);
     });
     watch_screen_parameters();
+    watch_reduce_motion();
 
     std::thread::Builder::new()
         .name("dsa-app-window-messages".into())

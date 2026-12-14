@@ -30,7 +30,8 @@
 //!     remove <package>... | addable | watch]
 //! dsa gamepads [list | watch | android <key> on|off | rumble <key>]
 //! dsa keymap [list | show <package> | on|off <package> | delete <package> |
-//!     export <package> <file> | import <file>]
+//!     export <package> <file> | import <file> | look | design <design> |
+//!     design <package> <design>|default | hints on|off | effects on|off]
 //! dsa key <package> <key>... [--hold <ms>]
 //! dsa logcat [-d] [-b <buffers>] [<tag>[:<priority>] ...]
 //! dsa logs collect -o <file.zip>
@@ -604,7 +605,8 @@ pub const USAGE: &str =
      remove <package>... | addable | watch] | \
      gamepads [list | watch | android <key> on|off | rumble <key>] | \
      keymap [list | show <package> | on|off <package> | delete <package> | \
-     export <package> <file> | import <file>] | \
+     export <package> <file> | import <file> | look | design <design> | \
+     design <package> <design>|default | hints on|off | effects on|off] | \
      key <package> <key>... [--hold <ms>] | \
      logcat [-d] [-b <buffers>] [<tag>[:<priority>] ...] | logs collect -o <file.zip> | \
      arm-translation [status | install <folder> | fetch google [--yes] | remove | use-default] | \

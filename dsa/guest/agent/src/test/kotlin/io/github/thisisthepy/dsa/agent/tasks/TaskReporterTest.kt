@@ -52,6 +52,17 @@ class TaskReporterTest {
     }
 
     @Test
+    fun fr44_a_task_carries_its_apps_own_colour_and_is_sent_again_when_it_changes() {
+        val purple = appTask(4).copy(primaryColor = 0xFF6750A4.toInt())
+        reporter.update(listOf(purple))
+        assertEquals(0xFF6750A4.toInt(), sent.single().taskUpdated.primaryColor)
+
+        sent.clear()
+        reporter.update(listOf(purple.copy(primaryColor = 0xFF006A6A.toInt())))
+        assertEquals(0xFF006A6A.toInt(), sent.single().taskUpdated.primaryColor)
+    }
+
+    @Test
     fun fr22_a_task_carries_its_status_bar_and_is_sent_again_when_it_changes() {
         val dark = appTask(4).copy(statusBar = StatusBarAppearance.DARK, statusBarColor = 0xFF202124.toInt())
         reporter.update(listOf(dark))

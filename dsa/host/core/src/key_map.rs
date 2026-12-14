@@ -333,6 +333,14 @@ pub struct KeyControl {
     /// A macro's steps; empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<MacroStep>,
+    /// Whether the user placed the control themselves: moved or sized it, or added it where
+    /// it is. A design that arranges controls its own way leaves such a control where it is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub placed: bool,
+}
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -391,6 +399,7 @@ impl KeyControl {
             } else {
                 Vec::new()
             },
+            placed: false,
         }
     }
 
@@ -576,6 +585,7 @@ impl KeyControl {
             pad_buttons: control.pad_buttons.clone(),
             pad_stick: control.pad_stick,
             steps: control.steps.iter().map(MacroStep::from_wire).collect(),
+            placed: control.placed,
         })
     }
 
@@ -594,6 +604,7 @@ impl KeyControl {
             pad_buttons: self.pad_buttons.clone(),
             pad_stick: self.pad_stick,
             steps: self.steps.iter().map(|step| step.to_wire()).collect(),
+            placed: self.placed,
         }
     }
 }
@@ -639,6 +650,10 @@ pub struct KeyMap {
     /// The app's other profiles, in the order the user made them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<KeyProfile>,
+    /// The design the app's key map is drawn in (a [`crate::key_map_theme::ThemeId`]'s stored
+    /// name); empty while the app follows the default design.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub theme: String,
 }
 
 impl Default for KeyMap {
@@ -656,13 +671,14 @@ impl KeyMap {
             controls: Vec::new(),
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
         }
     }
 
     /// Whether the map says nothing: off, without controls and without other profiles. Such a
     /// map is not kept.
     pub fn is_empty(&self) -> bool {
-        !self.on && self.controls.is_empty() && self.profiles.is_empty()
+        !self.on && self.controls.is_empty() && self.profiles.is_empty() && self.theme.is_empty()
     }
 
     /// The current profile's name as the user sees it.
@@ -880,6 +896,7 @@ impl KeyMap {
                 controls: profile.controls.clone(),
                 profile: profile.name.clone(),
                 profiles: Vec::new(),
+                theme: String::new(),
             }
             .checked_controls()?;
         }
@@ -932,6 +949,7 @@ impl KeyMap {
                     controls: controls(&profile.controls),
                 })
                 .collect(),
+            theme: map.theme.clone(),
         }
     }
 
@@ -949,6 +967,7 @@ impl KeyMap {
                     controls: profile.controls.iter().map(KeyControl::to_wire).collect(),
                 })
                 .collect(),
+            theme: self.theme.clone(),
         }
     }
 
@@ -1150,6 +1169,8 @@ pub fn export(map: &KeyMap) -> String {
         version: EXPORT_VERSION,
         map: KeyMap {
             profiles: Vec::new(),
+            // A profile file carries keys, not the look the user chose for the app here.
+            theme: String::new(),
             ..map.clone()
         },
     };
@@ -3055,6 +3076,69 @@ impl KeyMapEditor {
         true
     }
 
+    /// Adds a copy of the selected control beside it, with no keys, and selects the copy;
+    /// false when nothing is selected or the map is full. A mouse view has no copy: a map
+    /// holds one.
+    pub fn duplicate(&mut self) -> bool {
+        let Some(index) = self.selected else {
+            return false;
+        };
+        let Some(control) = self.map.controls.get(index).cloned() else {
+            return false;
+        };
+        if control.kind == ControlKind::MouseView || self.map.controls.len() >= MAX_CONTROLS {
+            return false;
+        }
+        self.changing();
+        let mut copy = control;
+        copy.x = (copy.x + 0.04).min(1.0);
+        copy.y = (copy.y + 0.04).min(1.0);
+        if copy.kind != ControlKind::Joystick {
+            copy.keys.clear();
+        }
+        copy.mouse_button = 0;
+        copy.pad_buttons.clear();
+        self.map.controls.push(copy);
+        self.selected = Some(self.map.controls.len() - 1);
+        self.drag = None;
+        self.recording_step = false;
+        true
+    }
+
+    /// Takes every control off the profile being edited, as one change to undo; false when it
+    /// has none.
+    pub fn reset(&mut self) -> bool {
+        if self.map.controls.is_empty() {
+            return false;
+        }
+        self.changing();
+        self.map.controls.clear();
+        self.selected = None;
+        self.drag = None;
+        self.recording_step = false;
+        true
+    }
+
+    /// Puts `imported`'s profile into the map being edited and makes it current, as one change
+    /// to undo ([`KeyMap::with_imported`]).
+    pub fn import(&mut self, imported: &KeyMap) -> Result<(), String> {
+        let map = self.map.with_imported(imported)?;
+        self.changing();
+        self.map = map;
+        self.selected = None;
+        self.drag = None;
+        self.recording_step = false;
+        Ok(())
+    }
+
+    /// Moves the control at `index` by `dx` and `dy` of the window, keeping it inside.
+    pub fn nudge(&mut self, index: usize, dx: f32, dy: f32) -> bool {
+        self.change(index, |control| {
+            control.x = (control.x + dx).clamp(0.0, 1.0);
+            control.y = (control.y + dy).clamp(0.0, 1.0);
+        })
+    }
+
     /// Removes the control at `index`.
     pub fn delete(&mut self, index: usize) {
         if index < self.map.controls.len() {
@@ -3283,10 +3367,13 @@ impl KeyMapEditor {
         if command && !held.alt {
             let z = keycode::letter('z');
             let y = keycode::letter('y');
+            let d = keycode::letter('d');
             let done = if Some(key) == z && !held.shift {
                 self.undo()
             } else if (Some(key) == z && held.shift) || Some(key) == y {
                 self.redo()
+            } else if Some(key) == d && !held.shift {
+                self.duplicate()
             } else {
                 return EditorKey::Nothing;
             };
@@ -3307,6 +3394,24 @@ impl KeyMapEditor {
         if key == keycode::FORWARD_DEL || key == keycode::DEL {
             self.delete(index);
             return EditorKey::Changed;
+        }
+        if held.alt && !held.shift {
+            // Alt and an arrow move the selected control by a hundredth of the window; a bare
+            // arrow stays a key the control can take.
+            let step = match key {
+                keycode::DPAD_LEFT => Some((-0.01, 0.0)),
+                keycode::DPAD_RIGHT => Some((0.01, 0.0)),
+                keycode::DPAD_UP => Some((0.0, -0.01)),
+                keycode::DPAD_DOWN => Some((0.0, 0.01)),
+                _ => None,
+            };
+            if let Some((dx, dy)) = step {
+                return if self.nudge(index, dx, dy) {
+                    EditorKey::Changed
+                } else {
+                    EditorKey::Nothing
+                };
+            }
         }
         if self.tab == EditorTab::Gamepad {
             // The gamepad tab takes the controller's buttons, not keys.
@@ -3398,6 +3503,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 tap_at(0.9, 0.8, SPACE),
                 KeyControl {
@@ -4047,6 +4153,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 tap_at(0.9, 0.8, SPACE),
                 KeyControl {
@@ -4319,6 +4426,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 KeyControl {
                     mouse_button: LEFT_BUTTON,
@@ -4771,5 +4879,42 @@ mod tests {
         assert!(map(&control).checked().is_err());
         control.steps.clear();
         assert!(map(&control).checked().is_err());
+    }
+
+    #[test]
+    fn fr44_ctrl_d_duplicates_the_selected_control_and_alt_arrows_move_it() {
+        let mut map = KeyMap::empty("com.example.game");
+        map.controls.push(KeyControl {
+            keys: vec![keycode::SPACE],
+            ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
+        });
+        let mut editor = KeyMapEditor::new(map);
+        editor.selected = Some(0);
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let d = keycode::letter('d').unwrap();
+        assert_eq!(editor.key_held(d, ctrl), EditorKey::Changed);
+        assert_eq!(editor.map.controls.len(), 2);
+        assert_eq!(editor.selected, Some(1));
+        assert!(
+            editor.map.controls[1].keys.is_empty(),
+            "a copy takes no key"
+        );
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        let x = editor.map.controls[1].x;
+        assert_eq!(
+            editor.key_held(keycode::DPAD_RIGHT, alt),
+            EditorKey::Changed
+        );
+        assert!((editor.map.controls[1].x - x - 0.01).abs() < 1e-5);
+        // A bare arrow is still a key the control takes.
+        editor.key_held(keycode::DPAD_LEFT, Modifiers::default());
+        assert_eq!(editor.map.controls[1].keys, vec![keycode::DPAD_LEFT]);
+        assert!(editor.undo());
     }
 }

@@ -135,6 +135,7 @@ class AndroidTaskSource(
             minWidth = smallest?.first ?: 0,
             minHeight = smallest?.second ?: 0,
             statusBarColor = fields.statusBarColor(info),
+            primaryColor = info.taskDescription?.primaryColor ?: 0,
             orientation = orientation,
             // Full screen whichever way an app asks for it: leaving freeform for the fullscreen
             // windowing mode, a full screen theme, which is known before the activity has a

@@ -421,6 +421,10 @@ impl GpuResetWindows {
                 task_id: window(task_id),
                 back,
             },
+            WindowChange::AppColor { task_id, color } => WindowChange::AppColor {
+                task_id: window(task_id),
+                color,
+            },
             // Made here, by window ID already.
             shown @ WindowChange::ShownTask { .. } => shown,
             WindowChange::Overlay {

@@ -17,6 +17,9 @@ use crate::key_map::{
     ControlKind, EditorTab, Mark, Preset, PAD_BUTTONS, PAD_STICK_LEFT, PAD_STICK_NONE,
     PAD_STICK_RIGHT, REPEAT_CHOICES, SENSITIVITY_CHOICES,
 };
+use crate::key_map_theme::{
+    shape, Body as ThemeBody, Face, Held, Knob, PressLook, Ring, Theme, ThemeId, TitleIcon,
+};
 use crate::key_map_windows::Scene;
 use crate::ui_text::key_map::{HudText, KeyMapText};
 
@@ -119,6 +122,19 @@ pub enum Prim {
     },
     Triangle {
         points: [(f32, f32); 3],
+        color: Color,
+    },
+    /// A closed shape through `points` (a hexagon, a slanted or rounded box, a star), filled
+    /// and outlined as given.
+    Polygon {
+        points: Vec<(f32, f32)>,
+        fill: Option<Color>,
+        stroke: Option<(Color, f32)>,
+    },
+    /// One of the title bar's icons in `rect`, drawn as the host's own system icon in `color`.
+    Icon {
+        rect: [f32; 4],
+        icon: TitleIcon,
         color: Color,
     },
     /// Text in a monospace face, `px` high, cut at its rectangle.
@@ -242,6 +258,9 @@ pub trait TextMeasure: std::fmt::Debug {
     fn width(&self, words: &str, px: f32, bold: bool) -> f32;
     /// How high `words` is when wrapped in a line `width` wide, at `px`.
     fn height(&self, words: &str, px: f32, bold: bool, width: f32) -> f32;
+    /// The face the next texts are measured in: the design's of the HUD being laid out. A
+    /// measure of one face keeps it.
+    fn use_face(&self, _face: Face) {}
 }
 
 /// A measure from the HUD's monospace face by rule ([`text_width`], [`text_height`]), for a
@@ -403,6 +422,7 @@ impl Body {
     /// Tells the HUD the body scrolls, when it does, and draws where it is scrolled to along
     /// the panel's right side.
     fn scrolls(&self, hud: &mut Hud, part: FoldPanel, panel: [f32; 4], scale: f32) {
+        let t = hud.theme.theme();
         if self.reach <= 0.0 {
             return;
         }
@@ -419,7 +439,7 @@ impl Body {
                 panel[2] - 2.0 * scale,
                 at + thumb,
             ],
-            fill: Some(colors::ACCENT),
+            fill: Some(t.palette.accent),
             stroke: None,
             dashed: false,
         });
@@ -456,11 +476,23 @@ pub enum HudButton {
     RemoveStep,
     /// Changes the last step's delay by the milliseconds.
     Delay(i32),
+    /// Opens or closes the design selector's list.
+    ThemeMenu,
+    /// Gives the app the design, or makes it follow the default (`None`).
+    PickTheme(Option<ThemeId>),
+    /// Reads a profile from a file the user picks.
+    Import,
+    /// Writes the current profile to a file the user picks.
+    Export,
+    /// Takes every control off the current profile.
+    Reset,
 }
 
 /// A laid out HUD: what to draw, in order, and where its buttons are.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct Hud {
+    /// The design it is drawn in; its face is the one the host writes every text in.
+    pub theme: ThemeId,
     pub prims: Vec<Prim>,
     pub buttons: Vec<(HudButton, [f32; 4])>,
     /// The editor's panels: a press there never reaches the controls under them.
@@ -545,7 +577,139 @@ fn kind_word(text: &KeyMapText, hud: &HudText, kind: ControlKind) -> String {
     .to_uppercase()
 }
 
-/// A control's mark over the game, at `scale`.
+/// A filled and outlined shape: a rectangle's outline in `theme`'s body for a square control,
+/// or a circle for a round one.
+fn body_prims(
+    t: &Theme,
+    kind: ControlKind,
+    rect: [f32; 4],
+    fill: Color,
+    outline: (Color, f32),
+    scale: f32,
+) -> Vec<Prim> {
+    let mut out = Vec::new();
+    let centre = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let half = (rect[2] - rect[0]) / 2.0;
+    let shade = t.palette.body_shade;
+    if t.round(kind) {
+        if shade.3 > 0.0 {
+            out.push(Prim::Circle {
+                centre: (centre.0, centre.1 + 4.0 * scale),
+                radius: half,
+                fill: Some(shade),
+                stroke: None,
+                dashed: false,
+            });
+        }
+        out.push(Prim::Circle {
+            centre,
+            radius: half,
+            fill: Some(fill),
+            stroke: Some(outline),
+            dashed: false,
+        });
+        if t.body == ThemeBody::Glass {
+            out.push(Prim::Wedge {
+                centre,
+                inner: 0.0,
+                outer: half * 0.94,
+                start: std::f32::consts::PI,
+                sweep: std::f32::consts::PI,
+                color: (1.0, 1.0, 1.0, 0.06),
+            });
+        }
+        return out;
+    }
+    let outline_of = |points: Vec<(f32, f32)>, fill: Option<Color>, stroke| Prim::Polygon {
+        points,
+        fill,
+        stroke,
+    };
+    match t.body {
+        ThemeBody::Box => {
+            out.push(Prim::Rect {
+                rect,
+                fill: Some(fill),
+                stroke: Some(outline),
+                dashed: false,
+            });
+        }
+        ThemeBody::Hex => {
+            let shaded = [
+                rect[0],
+                rect[1] + 1.5 * scale,
+                rect[2],
+                rect[3] + 1.5 * scale,
+            ];
+            out.push(outline_of(shape::hexagon(shaded), Some(shade), None));
+            out.push(outline_of(
+                shape::hexagon(rect),
+                Some(fill),
+                Some((rgb(0x222222, 1.0), 1.5 * scale)),
+            ));
+            if outline.0 != t.palette.accent_line {
+                // A selected, lit or troubled control says so with its line.
+                out.push(outline_of(shape::hexagon(rect), None, Some(outline)));
+            }
+        }
+        ThemeBody::Esports => {
+            let points = shape::skewed(
+                shape::rounded(rect, t.radii.button * 2.0 * scale),
+                rect,
+                t.skew,
+            );
+            out.push(outline_of(points, Some(fill), Some(outline)));
+        }
+        ThemeBody::Bubble => {
+            let shaded = [
+                rect[0],
+                rect[1] + 5.0 * scale,
+                rect[2],
+                rect[3] + 5.0 * scale,
+            ];
+            let radius = t.radii.button * 1.6 * scale;
+            out.push(outline_of(
+                shape::rounded(shaded, radius),
+                Some(shade),
+                None,
+            ));
+            out.push(outline_of(
+                shape::rounded(rect, radius),
+                Some(fill),
+                (outline.0 != t.palette.accent_line).then_some(outline),
+            ));
+        }
+        ThemeBody::Glass => {
+            let radius = t.radii.button * scale;
+            out.push(outline_of(
+                shape::rounded(rect, radius),
+                Some(fill),
+                Some(outline),
+            ));
+            let top = [rect[0] + 1.0, rect[1] + 1.0, rect[2] - 1.0, centre.1];
+            out.push(outline_of(
+                shape::rounded(top, radius),
+                Some((1.0, 1.0, 1.0, 0.05)),
+                None,
+            ));
+        }
+    }
+    out
+}
+
+/// `rect` grown or shrunk about its centre by (`sx`, `sy`).
+fn scaled(rect: [f32; 4], (sx, sy): (f32, f32)) -> [f32; 4] {
+    let (cx, cy) = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
+    let (hw, hh) = (
+        (rect[2] - rect[0]) / 2.0 * sx,
+        (rect[3] - rect[1]) / 2.0 * sy,
+    );
+    [cx - hw, cy - hh, cx + hw, cy + hh]
+}
+
+/// A control's mark over the game, at `scale`, in design `t`. `press` is what the design's
+/// press effects make of it now, while they run.
+#[allow(clippy::too_many_arguments)]
 pub fn mark_prims(
     mark: &Mark,
     editing: bool,
@@ -553,28 +717,54 @@ pub fn mark_prims(
     text_of: &KeyMapText,
     hud: &HudText,
     measure: &dyn TextMeasure,
+    t: &Theme,
+    press: Option<&PressLook>,
 ) -> Vec<Prim> {
     let mut out = Vec::new();
+    let p = &t.palette;
     let line = sizes::LINE * scale;
     let lit = mark.lit && !editing;
     let outline = if editing && mark.conflict {
-        colors::WARN
+        p.warn
     } else if lit {
-        colors::WHITE
+        p.lit
     } else if !mark.assigned {
-        colors::BAD
+        p.bad
     } else if mark.selected {
-        colors::ACCENT
+        p.accent
     } else {
-        colors::ACCENT_LINE
+        p.accent_line
     };
-    let bracket = if lit { colors::WHITE } else { colors::ACCENT };
+    let bracket = if lit { p.lit } else { p.accent };
     let (cx, cy) = mark.centre;
+    // What holding and pressing do to the control's size: the held look first, then the
+    // press effect's own motion on top.
+    let mut grow = (1.0, 1.0);
+    let mut fill_now = None;
+    let mut glow = 0.0f32;
+    if lit {
+        match t.held {
+            Held::Fill => fill_now = Some(p.pressed),
+            Held::Depth => {
+                grow = (0.94, 0.94);
+                fill_now = Some(p.pressed);
+            }
+            Held::Glow => glow = 0.6,
+            Held::Squash => grow = (1.08, 0.9),
+        }
+    }
+    if let Some(press) = press {
+        grow = (grow.0 * press.scale.0, grow.1 * press.scale.1);
+        if press.flash {
+            fill_now = Some(p.pressed);
+        }
+        glow = glow.max(press.glow);
+    }
     if let Some(end) = mark.swipe_end {
         out.push(Prim::Line {
             from: mark.centre,
             to: end,
-            color: colors::ACCENT_LINE,
+            color: p.accent_line,
             width: line,
         });
         let (dx, dy) = (end.0 - cx, end.1 - cy);
@@ -593,19 +783,49 @@ pub fn mark_prims(
                     end.1 - uy * head - ux * head * 0.6,
                 ),
             ],
-            color: colors::ACCENT_LIGHT,
+            color: p.accent_light,
         });
     }
     match mark.kind {
         ControlKind::Joystick => {
-            let radius = mark.radius;
+            let joy = &t.joy;
+            let radius = mark.radius * (grow.0 + grow.1) / 2.0;
+            let unit = radius / 50.0;
+            if glow > 0.0 {
+                out.push(Prim::Circle {
+                    centre: mark.centre,
+                    radius: radius + 3.0 * scale,
+                    fill: None,
+                    stroke: Some(((p.glow.0, p.glow.1, p.glow.2, p.glow.3 * glow), 6.0 * scale)),
+                    dashed: false,
+                });
+            }
+            if p.body_shade.3 > 0.0 && t.body == ThemeBody::Bubble {
+                out.push(Prim::Circle {
+                    centre: (cx, cy + 4.0 * scale),
+                    radius,
+                    fill: Some(p.body_shade),
+                    stroke: None,
+                    dashed: false,
+                });
+            }
             out.push(Prim::Circle {
                 centre: mark.centre,
                 radius,
-                fill: Some(colors::CONTROL),
+                fill: Some(fill_now.unwrap_or(p.joy_fill)),
                 stroke: Some((outline, if mark.selected { 2.0 * line } else { line })),
                 dashed: false,
             });
+            match joy.ring {
+                Ring::None => {}
+                Ring::Dash | Ring::Dot => out.push(Prim::Circle {
+                    centre: mark.centre,
+                    radius: 44.0 * unit,
+                    fill: None,
+                    stroke: Some((p.joy_ring, (joy.ring_width * unit).max(line))),
+                    dashed: true,
+                }),
+            }
             // Up, left, down, right: the angles they point to, clockwise from the right.
             let angles = [
                 -std::f32::consts::FRAC_PI_2,
@@ -613,62 +833,123 @@ pub fn mark_prims(
                 std::f32::consts::FRAC_PI_2,
                 0.0,
             ];
+            let knob_r = joy.knob_radius * unit;
             for (side, angle) in angles.iter().enumerate() {
                 let pressed = mark.pressed_sides[side] && !editing;
-                if pressed {
+                if pressed && joy.wedge {
                     out.push(Prim::Wedge {
                         centre: mark.centre,
-                        inner: radius * 0.55,
-                        outer: radius,
+                        inner: knob_r + 3.0 * unit,
+                        outer: 47.0 * unit,
                         start: angle - std::f32::consts::FRAC_PI_4,
                         sweep: std::f32::consts::FRAC_PI_2,
-                        color: colors::WEDGE,
+                        color: p.wedge,
                     });
                 }
                 let (ux, uy) = (angle.cos(), angle.sin());
-                let tip = (cx + ux * radius * 0.94, cy + uy * radius * 0.94);
-                let base = radius * 0.84;
-                let half = radius * 0.07;
-                out.push(Prim::Triangle {
-                    points: [
-                        tip,
-                        (cx + ux * base - uy * half, cy + uy * base + ux * half),
-                        (cx + ux * base + uy * half, cy + uy * base - ux * half),
-                    ],
-                    color: if pressed {
-                        colors::WHITE
-                    } else {
-                        rgb(0xa9c2ff, 0.6)
-                    },
-                });
+                if joy.arrows {
+                    let tip = (cx + ux * radius * 0.94, cy + uy * radius * 0.94);
+                    let base = radius * 0.84;
+                    let half = radius * 0.07;
+                    out.push(Prim::Triangle {
+                        points: [
+                            tip,
+                            (cx + ux * base - uy * half, cy + uy * base + ux * half),
+                            (cx + ux * base + uy * half, cy + uy * base - ux * half),
+                        ],
+                        color: if pressed { p.lit } else { p.joy_arrow },
+                    });
+                }
                 if let Some(letter) = mark.sides.get(side) {
-                    let at = (cx + ux * radius * 0.66, cy + uy * radius * 0.66);
-                    let px = (radius * 0.2).clamp(10.0 * scale, 16.0 * scale);
+                    let at = (
+                        cx + ux * joy.letter_radius * unit,
+                        cy + uy * joy.letter_radius * unit,
+                    );
+                    let px = (joy.letter_px * unit * 2.0).clamp(10.0 * scale, 16.0 * scale);
+                    let rect = [at.0 - px * 1.5, at.1 - px, at.0 + px * 1.5, at.1 + px];
+                    if p.joy_letter_stroke.3 > 0.0 {
+                        for (dx, dy) in [(-1.0, 0.0), (1.0, 0.0), (0.0, -1.0), (0.0, 1.0)] {
+                            out.push(text(
+                                [rect[0] + dx, rect[1] + dy, rect[2] + dx, rect[3] + dy],
+                                letter,
+                                px,
+                                true,
+                                p.joy_letter_stroke,
+                                Align::Center,
+                            ));
+                        }
+                    }
                     out.push(text(
-                        [at.0 - px * 1.5, at.1 - px, at.0 + px * 1.5, at.1 + px],
+                        rect,
                         letter,
                         px,
-                        pressed,
-                        if pressed {
-                            colors::WHITE
-                        } else {
-                            colors::TEXT_2
-                        },
+                        pressed || t.key_bold,
+                        if pressed { p.lit } else { p.joy_letter },
                         Align::Center,
                     ));
                 }
             }
-            let knob = (
-                cx + mark.knob.0 * radius * 0.45,
-                cy + mark.knob.1 * radius * 0.45,
-            );
-            out.push(Prim::Circle {
-                centre: knob,
-                radius: radius * 0.26,
-                fill: Some(colors::ACCENT_FILL),
-                stroke: Some((if lit { colors::WHITE } else { colors::ACCENT }, line)),
-                dashed: false,
-            });
+            let knob = (cx + mark.knob.0 * radius, cy + mark.knob.1 * radius);
+            if joy.shaft {
+                out.push(Prim::Line {
+                    from: mark.centre,
+                    to: (
+                        cx + mark.knob.0 * radius * 0.55,
+                        cy + mark.knob.1 * radius * 0.55,
+                    ),
+                    color: p.joy_shaft,
+                    width: knob_r * 0.55,
+                });
+            }
+            let knob_line = if lit { p.lit } else { p.accent };
+            match joy.knob {
+                Knob::Flat => out.push(Prim::Circle {
+                    centre: knob,
+                    radius: knob_r,
+                    fill: Some(p.accent_fill),
+                    stroke: Some((knob_line, line)),
+                    dashed: false,
+                }),
+                Knob::Hollow => out.push(Prim::Circle {
+                    centre: knob,
+                    radius: knob_r,
+                    fill: Some(p.joy_fill),
+                    stroke: Some((p.joy_ring, 2.0 * scale)),
+                    dashed: false,
+                }),
+                Knob::Soft => {
+                    out.push(Prim::Circle {
+                        centre: (knob.0, knob.1 + 3.0 * scale),
+                        radius: knob_r,
+                        fill: Some(p.body_shade),
+                        stroke: None,
+                        dashed: false,
+                    });
+                    out.push(Prim::Circle {
+                        centre: knob,
+                        radius: knob_r,
+                        fill: Some(p.ink),
+                        stroke: Some((p.accent_line, line)),
+                        dashed: false,
+                    });
+                }
+                Knob::Glass => {
+                    out.push(Prim::Circle {
+                        centre: knob,
+                        radius: knob_r,
+                        fill: Some((1.0, 1.0, 1.0, 0.35)),
+                        stroke: Some(((1.0, 1.0, 1.0, 0.5), line)),
+                        dashed: false,
+                    });
+                    out.push(Prim::Circle {
+                        centre: (knob.0 - knob_r * 0.25, knob.1 - knob_r * 0.3),
+                        radius: knob_r * 0.45,
+                        fill: Some((1.0, 1.0, 1.0, 0.3)),
+                        stroke: None,
+                        dashed: false,
+                    });
+                }
+            }
             if mark.sides.is_empty() {
                 // A joystick a stick works shows the stick on its knob.
                 let px = sizes::SMALL_TEXT * scale;
@@ -677,7 +958,7 @@ pub fn mark_prims(
                     &mark.detail,
                     px,
                     false,
-                    colors::ACCENT_LIGHT,
+                    p.accent_light,
                     Align::Center,
                 ));
             }
@@ -686,11 +967,7 @@ pub fn mark_prims(
             out.push(Prim::Circle {
                 centre: mark.centre,
                 radius: mark.radius,
-                fill: Some(if editing {
-                    colors::CONTROL
-                } else {
-                    rgb(0x7ea6ff, 0.04)
-                }),
+                fill: Some(if editing { p.control } else { p.view_fill }),
                 stroke: Some((outline, if mark.selected { 2.0 * line } else { line })),
                 dashed: true,
             });
@@ -704,7 +981,7 @@ pub fn mark_prims(
                 out.push(Prim::Line {
                     from,
                     to,
-                    color: colors::ACCENT,
+                    color: p.accent,
                     width: line,
                 });
             }
@@ -719,7 +996,7 @@ pub fn mark_prims(
                 &mark.label,
                 px,
                 true,
-                colors::TEXT,
+                p.text,
                 Align::Center,
             ));
             let small = sizes::SMALL_TEXT * scale;
@@ -732,48 +1009,90 @@ pub fn mark_prims(
                 ],
                 &format!("{} {}", kind_word(text_of, hud, mark.kind), mark.detail),
                 small,
-                false,
-                colors::ACCENT_LIGHT,
+                t.caption_bold,
+                p.accent_light,
                 Align::Center,
             ));
         }
         kind => {
             let half = mark.radius.max(sizes::MARK_MIN * scale);
-            let rect = [cx - half, cy - half, cx + half, cy + half];
-            if lit {
-                out.push(Prim::Rect {
-                    rect: [rect[0] - 2.0, rect[1] - 2.0, rect[2] + 2.0, rect[3] + 2.0],
-                    fill: None,
-                    stroke: Some((colors::GLOW, 4.0 * scale)),
-                    dashed: false,
+            let rest = [cx - half, cy - half, cx + half, cy + half];
+            let rect = scaled(rest, grow);
+            if lit || glow > 0.0 {
+                let strength = if lit { 1.0f32.max(glow) } else { glow };
+                let g = (p.glow.0, p.glow.1, p.glow.2, p.glow.3 * strength.min(1.0));
+                let ring = [rect[0] - 2.0, rect[1] - 2.0, rect[2] + 2.0, rect[3] + 2.0];
+                out.push(if t.round(kind) {
+                    Prim::Circle {
+                        centre: mark.centre,
+                        radius: (ring[2] - ring[0]) / 2.0,
+                        fill: None,
+                        stroke: Some((g, 4.0 * scale)),
+                        dashed: false,
+                    }
+                } else {
+                    Prim::Polygon {
+                        points: shape::skewed(
+                            shape::rounded(ring, t.radii.button * scale),
+                            ring,
+                            t.skew,
+                        ),
+                        fill: None,
+                        stroke: Some((g, 4.0 * scale)),
+                    }
                 });
             }
-            out.push(Prim::Rect {
-                rect,
-                fill: Some(if kind == ControlKind::Macro {
-                    rgb(0x7ea6ff, 0.12)
-                } else {
-                    colors::CONTROL
-                }),
-                stroke: Some((outline, if mark.selected { 2.0 * line } else { line })),
-                dashed: false,
+            let fill = fill_now.unwrap_or(if kind == ControlKind::Macro {
+                p.accent_fill
+            } else {
+                p.control
             });
+            out.extend(body_prims(
+                t,
+                kind,
+                rect,
+                fill,
+                (outline, if mark.selected { 2.0 * line } else { line }),
+                scale,
+            ));
             if kind == ControlKind::Hold {
                 // A hold's double line.
                 let inset = 3.0 * scale;
-                out.push(Prim::Rect {
-                    rect: [
-                        rect[0] + inset,
-                        rect[1] + inset,
-                        rect[2] - inset,
-                        rect[3] - inset,
-                    ],
-                    fill: None,
-                    stroke: Some((outline, line)),
-                    dashed: false,
+                let inner = [
+                    rect[0] + inset,
+                    rect[1] + inset,
+                    rect[2] - inset,
+                    rect[3] - inset,
+                ];
+                out.push(if t.round(kind) {
+                    Prim::Circle {
+                        centre: mark.centre,
+                        radius: (inner[2] - inner[0]) / 2.0,
+                        fill: None,
+                        stroke: Some((outline, line)),
+                        dashed: false,
+                    }
+                } else if t.body == ThemeBody::Hex {
+                    Prim::Polygon {
+                        points: shape::hexagon(scaled(rect, (0.72, 0.72))),
+                        fill: None,
+                        stroke: Some((p.ink, 1.5 * scale)),
+                    }
+                } else {
+                    Prim::Polygon {
+                        points: shape::skewed(
+                            shape::rounded(inner, (t.radii.button * scale - inset).max(0.0)),
+                            inner,
+                            t.skew,
+                        ),
+                        fill: None,
+                        stroke: Some((outline, line)),
+                    }
                 });
             }
-            out.extend(brackets(rect, bracket, scale));
+            if t.body == ThemeBody::Box && !t.round(kind) {
+                out.extend(brackets(rect, bracket, scale));
+            }
             let px = (half * 0.55).clamp(10.0 * scale, sizes::KEY_TEXT * 1.5 * scale);
             let small = sizes::SMALL_TEXT * scale;
             out.push(text(
@@ -785,8 +1104,12 @@ pub fn mark_prims(
                 ],
                 &mark.label,
                 px,
-                true,
-                if lit { colors::WHITE } else { colors::TEXT },
+                t.key_bold,
+                if lit && t.body != ThemeBody::Hex {
+                    p.lit
+                } else {
+                    p.key_text
+                },
                 Align::Center,
             ));
             let under = if mark.detail.is_empty() {
@@ -794,45 +1117,27 @@ pub fn mark_prims(
             } else {
                 format!("{} {}", kind_word(text_of, hud, kind), mark.detail)
             };
-            let backing = (drawn_width(measure, &under, small, false) + 8.0 * scale)
-                .min(rect[2] - rect[0] + 2.0 * half);
-            out.push(Prim::Rect {
-                rect: [
-                    cx - backing / 2.0,
-                    cy + px * 0.5,
-                    cx + backing / 2.0,
-                    cy + px * 0.5 + small * LINE_HEIGHT,
-                ],
-                fill: Some(colors::PANEL),
+            // The caption sits below the control, on its own backing.
+            let below = rest[3] + 3.0 * scale;
+            let backing = (drawn_width(measure, &under, small, t.caption_bold) + 8.0 * scale)
+                .min(rest[2] - rest[0] + 2.0 * half);
+            let caption = [
+                cx - backing / 2.0,
+                below,
+                cx + backing / 2.0,
+                below + small * LINE_HEIGHT,
+            ];
+            out.push(Prim::Polygon {
+                points: shape::rounded(caption, t.radii.caption * scale),
+                fill: Some(p.caption_bg),
                 stroke: None,
-                dashed: false,
             });
-            if editing && mark.selected {
-                // The handle that resizes the control, on its corner.
-                let side = 7.0 * scale;
-                out.push(Prim::Rect {
-                    rect: [
-                        rect[2] - side / 2.0,
-                        rect[3] - side / 2.0,
-                        rect[2] + side / 2.0,
-                        rect[3] + side / 2.0,
-                    ],
-                    fill: Some(colors::ACCENT),
-                    stroke: Some((colors::INK, line)),
-                    dashed: false,
-                });
-            }
             out.push(text(
-                [
-                    rect[0] - half,
-                    cy + px * 0.5,
-                    rect[2] + half,
-                    cy + px * 0.5 + small * LINE_HEIGHT,
-                ],
+                [rest[0] - half, caption[1], rest[2] + half, caption[3]],
                 &under,
                 small,
-                false,
-                colors::ACCENT_LIGHT,
+                t.caption_bold,
+                p.caption_text,
                 Align::Center,
             ));
             if editing && mark.conflict {
@@ -843,11 +1148,10 @@ pub fn mark_prims(
                     rect[2] + side / 2.0,
                     rect[1] + side / 2.0,
                 ];
-                out.push(Prim::Rect {
-                    rect: badge,
-                    fill: Some(colors::WARN),
+                out.push(Prim::Polygon {
+                    points: shape::rounded(badge, t.radii.badge * scale),
+                    fill: Some(p.warn),
                     stroke: None,
-                    dashed: false,
                 });
                 out.push(text(
                     badge,
@@ -859,6 +1163,7 @@ pub fn mark_prims(
                 ));
             }
             if editing && mark.selected {
+                // The handle that resizes the control, on its corner.
                 let side = 8.0 * scale;
                 out.push(Prim::Rect {
                     rect: [
@@ -867,8 +1172,8 @@ pub fn mark_prims(
                         rect[2] + side / 2.0,
                         rect[3] + side / 2.0,
                     ],
-                    fill: Some(colors::ACCENT),
-                    stroke: Some((colors::INK, line)),
+                    fill: Some(p.accent),
+                    stroke: Some((p.ink, line)),
                     dashed: false,
                 });
             }
@@ -882,9 +1187,12 @@ pub fn mark_prims(
             centre: mark.centre,
             radius: mark.radius + 3.0 * scale,
             fill: None,
-            stroke: Some((colors::WARN, line)),
+            stroke: Some((p.warn, line)),
             dashed: false,
         });
+    }
+    if let Some(press) = press {
+        out.extend(press.prims.iter().cloned());
     }
     out
 }
@@ -905,6 +1213,32 @@ pub struct EditorView {
     pub folded: Folded,
     /// How far the user scrolled the panels that are taller than the overlay.
     pub scroll: Scroll,
+    /// The design selector's words: the app's own design, or the default's with its mark.
+    pub design: String,
+    /// The design selector's list while it is open: following the default first, then each
+    /// design, and which is chosen.
+    pub menu: Option<Vec<ThemeEntry>>,
+    /// The header's other words.
+    pub bar: BarWords,
+}
+
+/// An entry of the design selector's list: the design (`None` follows the default), its
+/// words, and whether it is chosen.
+pub type ThemeEntry = (Option<ThemeId>, String, bool);
+
+/// The help panel: its title, and its lines as words, keys and whether the line heads a group.
+pub type HelpLines = (String, Vec<(String, String, bool)>);
+
+/// The words of the editor's header beyond [`HudText`]'s.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub struct BarWords {
+    /// Saves the map and closes the editor.
+    pub save: String,
+    /// Closes the editor and leaves the map as it was when the editor opened.
+    pub cancel_edits: String,
+    pub import: String,
+    pub export: String,
+    pub reset: String,
 }
 
 /// The selected control, as the property panel shows it.
@@ -932,21 +1266,32 @@ fn button(
     enabled: bool,
     scale: f32,
 ) {
+    let t = hud.theme.theme();
+    let p = &t.palette;
     let line = sizes::LINE * scale;
     let (fill, stroke, ink) = match (on, enabled) {
-        (_, false) => (None, colors::RULE, colors::TEXT_3),
-        (true, true) => (
-            Some(colors::ACCENT_FILL),
-            colors::ACCENT_LINE,
-            colors::ACCENT_LIGHT,
-        ),
-        (false, true) => (None, colors::RULE, colors::TEXT_2),
+        (_, false) => (p.button_bg, p.button_line, p.text_3),
+        (true, true) => (p.on_bg, p.on_bg, p.on_text),
+        (false, true) => (p.button_bg, p.button_line, p.button_text),
     };
-    hud.prims.push(Prim::Rect {
-        rect,
-        fill,
-        stroke: Some((stroke, line)),
-        dashed: false,
+    let outline = button_outline(t, rect, scale);
+    if p.button_shade.3 > 0.0 {
+        let shade = [
+            rect[0],
+            rect[1] + 3.0 * scale,
+            rect[2],
+            rect[3] + 3.0 * scale,
+        ];
+        hud.prims.push(Prim::Polygon {
+            points: button_outline(t, shade, scale),
+            fill: Some(p.button_shade),
+            stroke: None,
+        });
+    }
+    hud.prims.push(Prim::Polygon {
+        points: outline,
+        fill: Some(fill),
+        stroke: (stroke.3 > 0.0).then_some((stroke, line)),
     });
     hud.prims.push(text(
         [
@@ -957,7 +1302,7 @@ fn button(
         ],
         words,
         sizes::PANEL_TEXT * scale,
-        on,
+        on || t.frame != crate::key_map_theme::Frame::Cut,
         ink,
         Align::Center,
     ));
@@ -966,9 +1311,24 @@ fn button(
     }
 }
 
+/// A panel button's outline in design `t`: rounded by its radius, or, for the esports frame,
+/// cut slanted at both ends.
+fn button_outline(t: &Theme, rect: [f32; 4], scale: f32) -> Vec<(f32, f32)> {
+    if t.frame == crate::key_map_theme::Frame::Esports {
+        let cut = 6.0 * scale;
+        return vec![
+            (rect[0] + cut, rect[1]),
+            (rect[2], rect[1]),
+            (rect[2] - cut, rect[3]),
+            (rect[0], rect[3]),
+        ];
+    }
+    shape::rounded(rect, t.radii.button * scale)
+}
+
 /// How high a panel's title row is for `title` in a panel `width` wide, with room for its fold
 /// button: one row, or as many lines as the title wraps to.
-fn title_height(measure: &dyn TextMeasure, title: &str, width: f32, scale: f32) -> f32 {
+fn title_height(t: &Theme, measure: &dyn TextMeasure, title: &str, width: f32, scale: f32) -> f32 {
     let row = sizes::ROW * scale;
     if title.is_empty() {
         return 0.0;
@@ -976,7 +1336,7 @@ fn title_height(measure: &dyn TextMeasure, title: &str, width: f32, scale: f32) 
     let room = width - 8.0 * scale - row;
     (drawn_height(
         measure,
-        &format!("// {title}"),
+        &t.head.title(title),
         sizes::PANEL_TEXT * scale,
         true,
         room,
@@ -984,7 +1344,8 @@ fn title_height(measure: &dyn TextMeasure, title: &str, width: f32, scale: f32) 
         .max(row)
 }
 
-/// A panel's frame with its brackets and its title, and with `fold` the button in its top
+/// A panel's frame in its design (a cut frame's corner brackets, an esports frame's accent
+/// along the top, a soft frame's shade) with its title, and with `fold` the button in its top
 /// right corner that folds it to its title or opens it again.
 fn panel(
     hud: &mut Hud,
@@ -994,27 +1355,67 @@ fn panel(
     fold: Option<(FoldPanel, bool)>,
     scale: f32,
 ) {
+    use crate::key_map_theme::Frame;
+    let t = hud.theme.theme();
+    let p = &t.palette;
     let row = sizes::ROW * scale;
-    hud.prims.push(Prim::Rect {
-        rect,
-        fill: Some(colors::PANEL),
-        stroke: Some((colors::ACCENT_DIM, sizes::LINE * scale)),
-        dashed: false,
+    let radius = t.radii.panel * scale;
+    if t.frame == Frame::Soft {
+        let shade = [
+            rect[0],
+            rect[1] + 4.0 * scale,
+            rect[2],
+            rect[3] + 4.0 * scale,
+        ];
+        hud.prims.push(Prim::Polygon {
+            points: shape::rounded(shade, radius),
+            fill: Some(p.button_shade),
+            stroke: None,
+        });
+    }
+    hud.prims.push(Prim::Polygon {
+        points: shape::rounded(rect, radius),
+        fill: Some(p.panel),
+        stroke: (t.panel_line > 0.0 && p.panel_line.3 > 0.0)
+            .then_some((p.panel_line, t.panel_line * scale)),
     });
-    hud.prims.extend(brackets(rect, colors::ACCENT, scale));
+    match t.frame {
+        Frame::Cut => hud.prims.extend(brackets(rect, p.accent, scale)),
+        Frame::Esports => hud.prims.push(Prim::Line {
+            from: (rect[0] + radius, rect[1] + scale),
+            to: (rect[2] - radius, rect[1] + scale),
+            color: p.accent_light,
+            width: 2.0 * scale,
+        }),
+        Frame::Quest | Frame::Soft | Frame::Glass => {}
+    }
     if !title.is_empty() {
         let width = rect[2] - rect[0];
+        let height = title_height(t, measure, title, width, scale);
+        if p.head_bg.3 > 0.0 {
+            hud.prims.push(Prim::Rect {
+                rect: [
+                    rect[0] + 1.0,
+                    rect[1] + 1.0,
+                    rect[2] - 1.0,
+                    rect[1] + height,
+                ],
+                fill: Some(p.head_bg),
+                stroke: None,
+                dashed: false,
+            });
+        }
         hud.prims.push(text(
             [
                 rect[0] + 8.0 * scale,
                 rect[1],
                 rect[2] - row,
-                rect[1] + title_height(measure, title, width, scale),
+                rect[1] + height,
             ],
-            &format!("// {title}"),
+            &t.head.title(title),
             sizes::PANEL_TEXT * scale,
             true,
-            colors::ACCENT_LIGHT,
+            p.head_text,
             Align::Left,
         ));
     }
@@ -1022,15 +1423,15 @@ fn panel(
         let button = [rect[2] - row, rect[1], rect[2], rect[1] + row];
         let sign = match (part, folded) {
             (FoldPanel::Help, _) => "\u{00d7}",
-            (_, true) => "\u{25b8}",
-            (_, false) => "\u{25be}",
+            (_, true) => "\u{25be}",
+            (_, false) => "\u{25b4}",
         };
         hud.prims.push(text(
             button,
             sign,
             sizes::PANEL_TEXT * 1.2 * scale,
             true,
-            colors::ACCENT_LIGHT,
+            p.text_3,
             Align::Center,
         ));
         hud.buttons.push((HudButton::Fold(part), button));
@@ -1048,113 +1449,198 @@ pub fn editor_panels(
     hud: &mut Hud,
     measure: &dyn TextMeasure,
 ) -> Vec<[f32; 4]> {
+    let t = hud.theme.theme();
     let m = sizes::MARGIN * scale;
     let row = sizes::ROW * scale;
     let gap = 4.0 * scale;
     let mut covered = Vec::new();
-    // The bar: profile chip, undo, redo, the two tabs, save, discard.
-    let bar = [m, m, size.0 - m, m + sizes::BAR_HEIGHT * scale];
-    panel(hud, measure, bar, "", None, scale);
-    covered.push(bar);
-    let inner_top = bar[1] + 3.0 * scale;
-    let inner_bottom = bar[3] - 3.0 * scale;
-    // A button of the bar is as wide as its words need, at the least its usual width.
-    let fits = |least: f32, label: &str| {
-        least.max(drawn_width(measure, label, sizes::PANEL_TEXT, true) + 14.0)
-    };
-    let mut x = bar[0] + 6.0 * scale;
-    let mut next = |width: f32| {
-        let rect = [x, inner_top, x + width * scale, inner_bottom];
-        x += width * scale + gap;
-        rect
+    // The header: the profile chip, the app's design, the two tabs, undo and redo, save and
+    // cancel edits, then import, export, reset and help. It is as wide as its parts, in
+    // the middle of the top, and wraps onto more rows when the overlay is narrower.
+    let px = sizes::PANEL_TEXT * scale;
+    let fits = |least: f32, label: &str| -> f32 {
+        (least * scale).max(drawn_width(measure, label, px, true) + 18.0 * scale)
     };
     let profile = format!("{} \u{25b8} {}", words.profile, view.profile);
-    button(
-        hud,
-        HudButton::NextProfile,
-        next(170.0),
-        &profile,
-        true,
-        view.profiles > 1,
-        scale,
-    );
-    button(
-        hud,
-        HudButton::Undo,
-        next(fits(64.0, words.undo)),
-        words.undo,
-        false,
-        view.can_undo,
-        scale,
-    );
-    button(
-        hud,
-        HudButton::Redo,
-        next(fits(64.0, words.redo)),
-        words.redo,
-        false,
-        view.can_redo,
-        scale,
-    );
-    button(
-        hud,
-        HudButton::Tab(EditorTab::Keyboard),
-        next(fits(76.0, words.keys_tab)),
-        words.keys_tab,
-        view.tab == EditorTab::Keyboard,
-        true,
-        scale,
-    );
-    button(
-        hud,
-        HudButton::Tab(EditorTab::Gamepad),
-        next(fits(76.0, words.pad_tab)),
-        words.pad_tab,
-        view.tab == EditorTab::Gamepad,
-        true,
-        scale,
-    );
-    // Hides every panel but the bar, and the help, or shows them again.
-    button(
-        hud,
-        HudButton::Fold(FoldPanel::All),
-        next(fits(32.0, "\u{25a4}")),
-        if view.folded.all {
-            "\u{25a1}"
+    let design = format!("{} \u{25be}", view.design);
+    // Each group stays on one row; a group is (button, words, on, enabled) a part, where a
+    // part without a button is a mark only.
+    type Part = (Option<HudButton>, String, bool, bool);
+    let groups: Vec<Vec<Part>> = vec![
+        vec![(
+            Some(HudButton::NextProfile),
+            profile,
+            true,
+            view.profiles > 1,
+        )],
+        vec![(
+            Some(HudButton::ThemeMenu),
+            design,
+            view.menu.is_some(),
+            true,
+        )],
+        vec![
+            (
+                Some(HudButton::Tab(EditorTab::Keyboard)),
+                words.keys_tab.to_string(),
+                view.tab == EditorTab::Keyboard,
+                true,
+            ),
+            (
+                Some(HudButton::Tab(EditorTab::Gamepad)),
+                words.pad_tab.to_string(),
+                view.tab == EditorTab::Gamepad,
+                true,
+            ),
+        ],
+        vec![
+            (
+                Some(HudButton::Undo),
+                words.undo.to_string(),
+                false,
+                view.can_undo,
+            ),
+            (
+                Some(HudButton::Redo),
+                words.redo.to_string(),
+                false,
+                view.can_redo,
+            ),
+        ],
+        vec![
+            (Some(HudButton::Save), view.bar.save.clone(), true, true),
+            (
+                Some(HudButton::Discard),
+                view.bar.cancel_edits.clone(),
+                false,
+                true,
+            ),
+        ],
+        vec![
+            (
+                Some(HudButton::Import),
+                view.bar.import.clone(),
+                false,
+                true,
+            ),
+            (
+                Some(HudButton::Export),
+                view.bar.export.clone(),
+                false,
+                true,
+            ),
+            (Some(HudButton::Reset), view.bar.reset.clone(), false, true),
+            (
+                Some(HudButton::Fold(FoldPanel::Help)),
+                "?".to_string(),
+                !view.folded.help,
+                true,
+            ),
+        ],
+    ];
+    let widths: Vec<Vec<f32>> = groups
+        .iter()
+        .map(|group| {
+            group
+                .iter()
+                .map(|(id, label, _, _)| match id {
+                    Some(HudButton::Fold(_)) => row,
+                    Some(_) => fits(48.0, label),
+                    None => drawn_width(measure, label, px, false) + 8.0 * scale,
+                })
+                .collect()
+        })
+        .collect();
+    let sep = 10.0 * scale;
+    let group_width = |g: &Vec<f32>| g.iter().sum::<f32>() + gap * (g.len() as f32 - 1.0);
+    let pad = 7.0 * scale;
+    let room = size.0 - 2.0 * m - 2.0 * pad;
+    let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut used = 0.0f32;
+    for (index, g) in widths.iter().enumerate() {
+        let w = group_width(g);
+        let last = rows.last_mut().expect("a row");
+        if !last.is_empty() && used + sep + w > room {
+            rows.push(vec![index]);
+            used = w;
         } else {
-            "\u{25a4}"
-        },
-        view.folded.all,
-        true,
-        scale,
-    );
-    let mut right = bar[2] - 6.0 * scale;
-    let mut from_right = |width: f32| {
-        let rect = [right - width * scale, inner_top, right, inner_bottom];
-        right -= width * scale + gap;
-        rect
+            used += if last.is_empty() { w } else { sep + w };
+            last.push(index);
+        }
+    }
+    let row_width = |r: &Vec<usize>| {
+        r.iter().map(|i| group_width(&widths[*i])).sum::<f32>()
+            + sep * (r.len() as f32 - 1.0).max(0.0)
     };
-    button(
-        hud,
-        HudButton::Save,
-        from_right(fits(84.0, words.save)),
-        words.save,
-        true,
-        true,
-        scale,
-    );
-    button(
-        hud,
-        HudButton::Discard,
-        from_right(fits(84.0, words.discard)),
-        words.discard,
-        false,
-        true,
-        scale,
-    );
+    let line_height = (sizes::BAR_HEIGHT - 6.0) * scale;
+    let bar_width = rows.iter().map(row_width).fold(0.0, f32::max) + 2.0 * pad;
+    let bar_height = rows.len() as f32 * (line_height + gap) - gap + 2.0 * 5.0 * scale;
+    let left = (size.0 - bar_width) / 2.0;
+    let bar = [
+        left.max(m),
+        m,
+        (left + bar_width).min(size.0 - m),
+        m + bar_height,
+    ];
+    panel(hud, measure, bar, "", None, scale);
+    covered.push(bar);
+    let mut menu_anchor = None;
+    for (r, members) in rows.iter().enumerate() {
+        let mut x = (size.0 - row_width(members)) / 2.0;
+        let y = bar[1] + 5.0 * scale + r as f32 * (line_height + gap);
+        for (n, index) in members.iter().enumerate() {
+            if n > 0 {
+                // The thin rule between groups.
+                hud.prims.push(Prim::Line {
+                    from: (x + (sep - gap) / 2.0 - gap / 2.0, y + 4.0 * scale),
+                    to: (
+                        x + (sep - gap) / 2.0 - gap / 2.0,
+                        y + line_height - 4.0 * scale,
+                    ),
+                    color: t.palette.accent_dim,
+                    width: sizes::LINE * scale,
+                });
+                x += sep - gap;
+            }
+            for ((id, label, on, enabled), w) in groups[*index].iter().zip(&widths[*index]) {
+                let rect = [x, y, x + w, y + line_height];
+                match id {
+                    Some(id) => {
+                        if *id == HudButton::ThemeMenu {
+                            menu_anchor = Some(rect);
+                        }
+                        button(hud, *id, rect, label, *on, *enabled, scale);
+                    }
+                    None => {
+                        hud.prims
+                            .push(text(rect, label, px, false, t.palette.ok, Align::Center))
+                    }
+                }
+                x += w + gap;
+            }
+        }
+    }
+    // The design selector's list opens under it, over everything else.
+    let deferred_menu = match (&view.menu, menu_anchor) {
+        (Some(entries), Some(anchor)) => {
+            let width = entries
+                .iter()
+                .map(|(_, label, _)| fits(80.0, &format!("\u{2713} {label}")))
+                .fold(anchor[2] - anchor[0], f32::max);
+            let top = anchor[3] + 2.0 * scale;
+            let rect = [
+                anchor[0],
+                top,
+                anchor[0] + width,
+                top + entries.len() as f32 * row + 8.0 * scale,
+            ];
+            Some((rect, entries.clone()))
+        }
+        _ => None,
+    };
 
     if view.folded.all {
-        return covered;
+        return finish_panels(hud, &deferred_menu, covered, scale);
     }
     // The palette: a control of each kind, then a new profile from each preset. Each row is
     // as high as its words need, and the panel as high as its rows.
@@ -1167,7 +1653,7 @@ pub fn editor_panels(
     let fit = |label: &str, cell: f32| -> f32 {
         (drawn_height(measure, label, px, true, cell - 12.0 * scale) + 6.0 * scale).max(row)
     };
-    let header = format!("// {}", words.new_profile);
+    let header = hud.theme.theme().head.title(words.new_profile);
     let header_height =
         (drawn_height(measure, &header, px, true, width - 16.0 * scale) + 6.0 * scale).max(row);
     let mut entries: Vec<(Option<HudButton>, String, f32)> = Vec::new();
@@ -1183,7 +1669,7 @@ pub fn editor_panels(
         entries.push((Some(HudButton::NewProfile(preset)), label, height));
     }
     let folded = view.folded.palette;
-    let palette_title = title_height(measure, words.controls, width, scale);
+    let palette_title = title_height(hud.theme.theme(), measure, words.controls, width, scale);
     let content = if folded {
         0.0
     } else {
@@ -1239,7 +1725,7 @@ pub fn editor_panels(
                     label,
                     px,
                     true,
-                    colors::ACCENT_LIGHT,
+                    t.palette.accent_light,
                     Align::Left,
                 )),
             }
@@ -1247,7 +1733,7 @@ pub fn editor_panels(
     }
     // The property panel.
     let Some(selected) = &view.selected else {
-        return covered;
+        return finish_panels(hud, &deferred_menu, covered, scale);
     };
     let left = size.0 - m - width;
     let mut rows: Vec<Vec<(HudButton, String, bool, bool)>> = Vec::new();
@@ -1261,7 +1747,11 @@ pub fn editor_panels(
                 } else {
                     selected.keys.join(" ")
                 };
-                lines.push((note(&rows), format!("{}: {keys}", words.keys), colors::TEXT));
+                lines.push((
+                    note(&rows),
+                    format!("{}: {keys}", words.keys),
+                    t.palette.text,
+                ));
                 lines.push((
                     note(&rows),
                     if view.recording {
@@ -1270,9 +1760,9 @@ pub fn editor_panels(
                         words.press_key.to_string()
                     },
                     if view.recording {
-                        colors::WARN
+                        t.palette.warn
                     } else {
-                        colors::TEXT_3
+                        t.palette.text_3
                     },
                 ));
                 rows.push(vec![(
@@ -1288,7 +1778,7 @@ pub fn editor_panels(
                 selected.kind,
                 ControlKind::Joystick | ControlKind::MouseView
             ) {
-                lines.push((note(&rows), words.stick.to_string(), colors::TEXT));
+                lines.push((note(&rows), words.stick.to_string(), t.palette.text));
                 rows.push(
                     [
                         (PAD_STICK_NONE, words.none),
@@ -1307,7 +1797,7 @@ pub fn editor_panels(
                     .collect(),
                 );
             } else {
-                lines.push((note(&rows), words.pad_buttons.to_string(), colors::TEXT));
+                lines.push((note(&rows), words.pad_buttons.to_string(), t.palette.text));
                 for chunk in PAD_BUTTONS.chunks(4) {
                     rows.push(
                         chunk
@@ -1328,7 +1818,7 @@ pub fn editor_panels(
     }
     match selected.kind {
         ControlKind::Repeat => {
-            lines.push((note(&rows), words.interval.to_string(), colors::TEXT));
+            lines.push((note(&rows), words.interval.to_string(), t.palette.text));
             rows.push(
                 REPEAT_CHOICES
                     .iter()
@@ -1344,7 +1834,7 @@ pub fn editor_panels(
             );
         }
         ControlKind::MouseView => {
-            lines.push((note(&rows), words.sensitivity.to_string(), colors::TEXT));
+            lines.push((note(&rows), words.sensitivity.to_string(), t.palette.text));
             for chunk in SENSITIVITY_CHOICES.chunks(3) {
                 rows.push(
                     chunk
@@ -1367,7 +1857,7 @@ pub fn editor_panels(
             lines.push((
                 note(&rows),
                 format!("{} ({})", words.steps, selected.steps.len()),
-                colors::TEXT,
+                t.palette.text,
             ));
             let shown = selected.steps.len().min(8);
             for (at, step) in selected.steps[selected.steps.len() - shown..]
@@ -1375,7 +1865,7 @@ pub fn editor_panels(
                 .enumerate()
             {
                 let number = selected.steps.len() - shown + at + 1;
-                lines.push((note(&rows), format!("{number:>2} {step}"), colors::TEXT_2));
+                lines.push((note(&rows), format!("{number:>2} {step}"), t.palette.text_2));
             }
             rows.push(vec![
                 (
@@ -1412,7 +1902,7 @@ pub fn editor_panels(
     )]);
     let folded = view.folded.properties;
     let title = kind_word(text_of, words, selected.kind);
-    let properties_title = title_height(measure, &title, width, scale);
+    let properties_title = title_height(hud.theme.theme(), measure, &title, width, scale);
     let inner = width - 12.0 * scale;
     let line_room = width - 14.0 * scale;
     let line_height = |words_line: &str| {
@@ -1453,7 +1943,7 @@ pub fn editor_panels(
     );
     covered.push(properties);
     if folded {
-        return covered;
+        return finish_panels(hud, &deferred_menu, covered, scale);
     }
     body.scrolls(hud, FoldPanel::Properties, properties, scale);
     let mut y = properties[1] + properties_title;
@@ -1503,7 +1993,252 @@ pub fn editor_panels(
             x += cell + gap;
         }
     }
+    finish_panels(hud, &deferred_menu, covered, scale)
+}
+
+/// The design selector's list, when it is open, drawn over the panels; and the rectangles the
+/// panels cover, with the list's.
+fn finish_panels(
+    hud: &mut Hud,
+    menu: &Option<([f32; 4], Vec<ThemeEntry>)>,
+    mut covered: Vec<[f32; 4]>,
+    scale: f32,
+) -> Vec<[f32; 4]> {
+    let Some((rect, entries)) = menu else {
+        return covered;
+    };
+    let t = hud.theme.theme();
+    let row = sizes::ROW * scale;
+    hud.prims.push(Prim::Polygon {
+        points: shape::rounded(*rect, t.radii.panel * scale),
+        fill: Some(t.palette.field),
+        stroke: Some((t.palette.accent_line, sizes::LINE * scale)),
+    });
+    let mut y = rect[1] + 4.0 * scale;
+    for (id, label, chosen) in entries {
+        let line = [rect[0] + 4.0 * scale, y, rect[2] - 4.0 * scale, y + row];
+        if *chosen {
+            hud.prims.push(Prim::Polygon {
+                points: shape::rounded(line, t.radii.button * scale),
+                fill: Some(t.palette.accent_fill),
+                stroke: None,
+            });
+        }
+        hud.prims.push(text(
+            [
+                line[0] + 6.0 * scale,
+                line[1],
+                line[2] - 6.0 * scale,
+                line[3],
+            ],
+            &if *chosen {
+                format!("\u{2713} {label}")
+            } else {
+                format!("   {label}")
+            },
+            sizes::PANEL_TEXT * scale,
+            *chosen,
+            t.palette.text,
+            Align::Left,
+        ));
+        hud.buttons.push((HudButton::PickTheme(*id), line));
+        y += row;
+    }
+    covered.push(*rect);
     covered
+}
+
+/// The legend along the bottom left: each shortcut as key chips, then what it does. A design
+/// that splits shortcuts draws one chip a key ("Ctrl" "+" "Shift" "+" "K").
+fn legend(
+    hud: &mut Hud,
+    measure: &dyn TextMeasure,
+    items: &[(String, String)],
+    size: (f32, f32),
+    scale: f32,
+) {
+    if items.is_empty() {
+        return;
+    }
+    let t = hud.theme.theme();
+    let p = &t.palette;
+    let m = sizes::MARGIN * scale;
+    let px = sizes::PANEL_TEXT * scale;
+    let chip_pad = 4.0 * scale;
+    let item_gap = 14.0 * scale;
+    let inner = 4.0 * scale;
+    let height = px * LINE_HEIGHT + 4.0 * scale;
+    let chips_of = |keys: &str| -> Vec<String> {
+        if t.legend_split && keys.contains('+') {
+            keys.split('+').map(str::to_string).collect()
+        } else {
+            vec![keys.to_string()]
+        }
+    };
+    let plus = drawn_width(measure, "+", px, true);
+    let item_width = |(keys, what): &(String, String)| {
+        let chips = chips_of(keys);
+        chips
+            .iter()
+            .map(|c| drawn_width(measure, c, px, false) + 2.0 * chip_pad)
+            .sum::<f32>()
+            + (chips.len() as f32 - 1.0) * (plus + 2.0 * inner)
+            + inner
+            + drawn_width(measure, what, px, false)
+    };
+    let room = size.0 - 2.0 * m - 20.0 * scale;
+    let mut lines: Vec<Vec<usize>> = vec![Vec::new()];
+    let mut used = 0.0;
+    for (i, item) in items.iter().enumerate() {
+        let w = item_width(item);
+        let last = lines.last_mut().expect("a line");
+        if !last.is_empty() && used + item_gap + w > room {
+            lines.push(vec![i]);
+            used = w;
+        } else {
+            used += if last.is_empty() { w } else { item_gap + w };
+            last.push(i);
+        }
+    }
+    let width = lines
+        .iter()
+        .map(|l| {
+            l.iter().map(|i| item_width(&items[*i])).sum::<f32>()
+                + item_gap * (l.len() as f32 - 1.0).max(0.0)
+        })
+        .fold(0.0, f32::max)
+        + 20.0 * scale;
+    let total = lines.len() as f32 * (height + 4.0 * scale) + 6.0 * scale;
+    let rect = [m, size.1 - m - total, m + width, size.1 - m];
+    hud.prims.push(Prim::Polygon {
+        points: shape::rounded(rect, t.radii.panel * scale),
+        fill: Some(p.panel),
+        stroke: (t.panel_line > 0.0 && p.panel_line.3 > 0.0)
+            .then_some((p.panel_line, t.panel_line * scale)),
+    });
+    for (n, line) in lines.iter().enumerate() {
+        let mut x = rect[0] + 10.0 * scale;
+        let y = rect[1] + 5.0 * scale + n as f32 * (height + 4.0 * scale);
+        for i in line {
+            let (keys, what) = &items[*i];
+            for (c, chip) in chips_of(keys).iter().enumerate() {
+                if c > 0 {
+                    x += inner;
+                    hud.prims.push(text(
+                        [x, y, x + plus, y + height],
+                        "+",
+                        px,
+                        true,
+                        p.text_2,
+                        Align::Center,
+                    ));
+                    x += plus + inner;
+                }
+                let w = drawn_width(measure, chip, px, false) + 2.0 * chip_pad;
+                let r = [x, y + 1.0, x + w, y + height - 1.0];
+                hud.prims.push(Prim::Polygon {
+                    points: shape::rounded(r, t.radii.button * 0.6 * scale),
+                    fill: (p.kbd_bg.3 > 0.0).then_some(p.kbd_bg),
+                    stroke: Some((p.accent_line, sizes::LINE * scale)),
+                });
+                hud.prims
+                    .push(text(r, chip, px, false, p.text, Align::Center));
+                x += w;
+            }
+            x += inner;
+            let w = drawn_width(measure, what, px, false);
+            hud.prims.push(text(
+                [x, y, x + w + 2.0, y + height],
+                what,
+                px,
+                false,
+                p.text_2,
+                Align::Left,
+            ));
+            x += w + item_gap;
+        }
+    }
+    hud.panels.push(rect);
+}
+
+/// The help panel: what each shortcut does, by group, as rows of words and keys, in the
+/// middle of the overlay, with a button that closes it.
+fn help_panel(
+    hud: &mut Hud,
+    measure: &dyn TextMeasure,
+    title: &str,
+    rows: &[(String, String, bool)],
+    size: (f32, f32),
+    scale: f32,
+) {
+    let t = hud.theme.theme();
+    let p = &t.palette;
+    let px = sizes::PANEL_TEXT * 1.05 * scale;
+    let row = sizes::ROW * scale;
+    let words_width = rows
+        .iter()
+        .map(|(w, _, _)| drawn_width(measure, w, px, false))
+        .fold(0.0, f32::max);
+    let keys_width = rows
+        .iter()
+        .map(|(_, k, _)| drawn_width(measure, k, px, false) + 10.0 * scale)
+        .fold(0.0, f32::max);
+    let width = (words_width + keys_width + 44.0 * scale).min(size.0 - 2.0 * sizes::MARGIN * scale);
+    let head = title_height(t, measure, title, width, scale);
+    let height = head + rows.len() as f32 * row + 10.0 * scale;
+    let left = (size.0 - width) / 2.0;
+    let top = ((size.1 - height) / 2.0).max(sizes::MARGIN * scale);
+    let rect = [left, top, left + width, top + height];
+    panel(
+        hud,
+        measure,
+        rect,
+        title,
+        Some((FoldPanel::Help, false)),
+        scale,
+    );
+    let mut y = top + head + 4.0 * scale;
+    for (words, keys, heading) in rows {
+        if *heading {
+            hud.prims.push(text(
+                [left + 10.0 * scale, y, rect[2] - 10.0 * scale, y + row],
+                words,
+                px,
+                true,
+                p.head_text,
+                Align::Left,
+            ));
+        } else {
+            hud.prims.push(text(
+                [
+                    left + 10.0 * scale,
+                    y,
+                    rect[2] - keys_width - 14.0 * scale,
+                    y + row,
+                ],
+                words,
+                px,
+                false,
+                p.text_2,
+                Align::Left,
+            ));
+            let chip = [
+                rect[2] - keys_width - 10.0 * scale,
+                y + 2.0,
+                rect[2] - 10.0 * scale,
+                y + row - 2.0,
+            ];
+            hud.prims.push(Prim::Polygon {
+                points: shape::rounded(chip, t.radii.button * 0.6 * scale),
+                fill: (p.kbd_bg.3 > 0.0).then_some(p.kbd_bg),
+                stroke: Some((p.accent_line, sizes::LINE * scale)),
+            });
+            hud.prims
+                .push(text(chip, keys, px, false, p.text, Align::Center));
+        }
+        y += row;
+    }
+    hud.panels.push(rect);
 }
 
 fn preset_word(words: &HudText, preset: Preset) -> &'static str {
@@ -1541,6 +2276,7 @@ fn banner(
     scale: f32,
     fold: Option<(FoldPanel, bool)>,
 ) {
+    let t = hud.theme.theme();
     let row = sizes::ROW * scale;
     if let Some((part, true)) = fold {
         let bottom = match place {
@@ -1559,7 +2295,7 @@ fn banner(
             "?",
             sizes::PANEL_TEXT * 1.2 * scale,
             true,
-            colors::ACCENT_LIGHT,
+            t.palette.accent_light,
             Align::Center,
         ));
         hud.buttons.push((HudButton::Fold(part), rect));
@@ -1592,8 +2328,10 @@ fn banner(
         hud.panels.push(rect);
     }
 }
-/// The whole HUD of `scene` over an overlay of `size` at `scale`: the dim and grid while the
-/// editor is open, the marks, the editor's panels, the warning and the note, in drawing order.
+/// The whole HUD of `scene` over an overlay of `size` at `scale`, in the scene's design: the dim
+/// and grid while the editor is open, the marks with their press effects, the editor's panels,
+/// the legend, the help, the warning and the note, in drawing order. Every text is moved by
+/// its face's ink shift ([`Face::ink_shift`]), so it sits on its box's centre.
 pub fn hud(
     scene: &Scene,
     size: (f32, f32),
@@ -1602,12 +2340,16 @@ pub fn hud(
     words: &HudText,
     measure: &dyn TextMeasure,
 ) -> Hud {
-    let mut out = Hud::default();
+    let mut out = Hud {
+        theme: scene.theme,
+        ..Hud::default()
+    };
+    let t = scene.theme.theme();
     let scale = scale.max(0.5);
     if scene.editing {
         out.prims.push(Prim::Rect {
             rect: [0.0, 0.0, size.0, size.1],
-            fill: Some(colors::DIM),
+            fill: Some(t.palette.dim),
             stroke: None,
             dashed: false,
         });
@@ -1617,7 +2359,7 @@ pub fn hud(
             out.prims.push(Prim::Line {
                 from: (x, 0.0),
                 to: (x, size.1),
-                color: colors::GRID,
+                color: t.palette.grid,
                 width: sizes::LINE * scale,
             });
             x += step;
@@ -1627,13 +2369,35 @@ pub fn hud(
             out.prims.push(Prim::Line {
                 from: (0.0, y),
                 to: (size.0, y),
-                color: colors::GRID,
+                color: t.palette.grid,
                 width: sizes::LINE * scale,
             });
             y += step;
         }
     }
     for mark in &scene.marks {
+        let press = scene
+            .presses
+            .iter()
+            .find(|(index, _, _)| *index == mark.index)
+            .map(|(_, elapsed, seed)| {
+                let half = mark.radius.max(sizes::MARK_MIN * scale);
+                let rect = [
+                    mark.centre.0 - half,
+                    mark.centre.1 - half,
+                    mark.centre.0 + half,
+                    mark.centre.1 + half,
+                ];
+                crate::key_map_theme::press_look(
+                    t,
+                    rect,
+                    t.round(mark.kind),
+                    *elapsed,
+                    *seed,
+                    scale,
+                    scene.reduced_motion,
+                )
+            });
         out.prims.extend(mark_prims(
             mark,
             scene.editing,
@@ -1641,11 +2405,17 @@ pub fn hud(
             text_of,
             words,
             measure,
+            t,
+            press.as_ref(),
         ));
     }
     if let Some(view) = &scene.editor {
         let panels = editor_panels(view, size, scale, text_of, words, &mut out, measure);
         out.panels = panels;
+    }
+    legend(&mut out, measure, &scene.legend, size, scale);
+    if let Some((title, rows)) = &scene.help {
+        help_panel(&mut out, measure, title, rows, size, scale);
     }
     let bottom = size.1 - sizes::MARGIN * scale;
     if let Some(warning) = &scene.warning {
@@ -1655,25 +2425,10 @@ pub fn hud(
             warning,
             size.0,
             Place::Bottom(bottom),
-            colors::WARN,
+            t.palette.warn,
             scale,
             None,
         );
-    } else if let Some(instructions) = &scene.instructions {
-        let folded = scene.editor.as_ref().is_some_and(|view| view.folded.help);
-        let hidden = scene.editor.as_ref().is_some_and(|view| view.folded.all);
-        if !hidden {
-            banner(
-                &mut out,
-                measure,
-                instructions,
-                size.0,
-                Place::Bottom(bottom),
-                colors::TEXT_2,
-                scale,
-                Some((FoldPanel::Help, folded)),
-            );
-        }
     }
     if let Some(note) = &scene.note {
         banner(
@@ -1682,12 +2437,28 @@ pub fn hud(
             note,
             size.0,
             Place::Middle(size.1 / 2.0),
-            colors::ACCENT_LIGHT,
+            t.palette.accent_light,
             scale,
             None,
         );
     }
+    let shift = t.face.ink_shift();
+    if shift != 0.0 {
+        for prim in &mut out.prims {
+            if let Prim::Text { rect, px, .. } = prim {
+                rect[1] += shift * *px;
+                rect[3] += shift * *px;
+            }
+        }
+    }
     out
+}
+
+impl Hud {
+    /// The face every text of the HUD is written in.
+    pub fn face(&self) -> Face {
+        self.theme.theme().face
+    }
 }
 
 /// The cells of a title bar's key map buttons, in client pixels.
@@ -1695,12 +2466,12 @@ pub fn hud(
 pub enum KeyMapCell {
     /// Turns the map on or off.
     Switch,
-    /// Shows or hides the key hints.
+    /// Shows or hides the key hints, and the shortcut chips on these buttons.
     Hints,
     /// Opens or closes the editor.
     Edit,
-    /// The current profile: the next becomes current.
-    Profile,
+    /// Shows or hides the help: what each shortcut does.
+    Help,
 }
 
 impl KeyMapCell {
@@ -1709,7 +2480,7 @@ impl KeyMapCell {
         KeyMapCell::Switch,
         KeyMapCell::Hints,
         KeyMapCell::Edit,
-        KeyMapCell::Profile,
+        KeyMapCell::Help,
     ];
 
     /// The cell's place in [`KeyMapCell::ALL`], which a window message can carry.
@@ -1724,65 +2495,218 @@ impl KeyMapCell {
 }
 
 /// What the title bar's key map cells show.
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq)]
 pub struct CaptionKeyMap {
     pub on: bool,
     pub hints: bool,
     pub editing: bool,
+    pub help: bool,
+    /// The current profile's name.
     pub profile: String,
+    /// The words beside the switch, the eye and the pencil, and the help's name.
+    pub labels: [String; 4],
+    /// The shortcut of the switch, the eye and the pencil, as this host writes it; shown as
+    /// chips while the hints are on.
+    pub chips: [String; 3],
+    /// The app's own color (0xAARRGGBB, 0 for none), which the buttons' accent is made from
+    /// ([`crate::key_map_theme::title_accent`]).
+    pub app_color: u32,
 }
 
-/// The title bar's key map cells: where each is, left to right, in client pixels.
-#[derive(Debug, Clone, Default, PartialEq, Eq)]
+/// How a platform's title bar draws the key map buttons: the platform's own button shapes and
+/// sizes at 100%, its title bar's color and its accent. The buttons follow the platform, not the
+/// key map's design.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TitleStyle {
+    /// A button's height and corner radius ([`crate::key_map_theme::PILL`] for a capsule).
+    pub height: f32,
+    pub radius: f32,
+    /// The room inside a button at its sides, between its parts, and between buttons.
+    pub pad: f32,
+    pub inner: f32,
+    pub gap: f32,
+    pub icon: f32,
+    pub text_px: f32,
+    pub chip_px: f32,
+    pub chip_pad: f32,
+    pub chip_radius: f32,
+    /// The switch's track and knob.
+    pub track: (f32, f32),
+    pub knob: f32,
+    /// The help button's side.
+    pub help: f32,
+    /// Whether the eye that is on is marked by a line along its bottom (Windows) rather than
+    /// a filled capsule.
+    pub eye_underline: bool,
+    /// The title bar's color, the system's accent, and the switch's line when off.
+    pub bar: Color,
+    pub accent: Color,
+    pub off: Color,
+}
+
+impl TitleStyle {
+    /// Windows 11: Fluent buttons, 8 pixel corners, a subtle fill.
+    pub const WINDOWS: TitleStyle = TitleStyle {
+        height: 30.0,
+        radius: 8.0,
+        pad: 12.0,
+        inner: 8.0,
+        gap: 8.0,
+        icon: 16.0,
+        text_px: 13.0,
+        chip_px: 12.0,
+        chip_pad: 6.0,
+        chip_radius: 5.0,
+        track: (34.0, 18.0),
+        knob: 12.0,
+        help: 26.0,
+        eye_underline: true,
+        bar: rgb(0x202020, 1.0),
+        accent: rgb(0x4cc2ff, 1.0),
+        off: rgb(0xc5c5c5, 1.0),
+    };
+    /// macOS: capsule controls in a unified title bar.
+    pub const MACOS: TitleStyle = TitleStyle {
+        height: 24.0,
+        radius: crate::key_map_theme::PILL,
+        pad: 10.0,
+        inner: 6.0,
+        gap: 6.0,
+        icon: 15.0,
+        text_px: 12.0,
+        chip_px: 11.0,
+        chip_pad: 5.0,
+        chip_radius: crate::key_map_theme::PILL,
+        track: (26.0, 15.0),
+        knob: 12.0,
+        help: 24.0,
+        eye_underline: false,
+        bar: rgb(0x333337, 1.0),
+        accent: rgb(0x0a84ff, 1.0),
+        off: rgb(0xffffff, 0.18),
+    };
+    /// GNOME: Adwaita pill buttons in a header bar.
+    pub const GNOME: TitleStyle = TitleStyle {
+        height: 34.0,
+        radius: crate::key_map_theme::PILL,
+        pad: 14.0,
+        inner: 8.0,
+        gap: 6.0,
+        icon: 16.0,
+        text_px: 12.5,
+        chip_px: 11.0,
+        chip_pad: 6.0,
+        chip_radius: crate::key_map_theme::PILL,
+        track: (40.0, 22.0),
+        knob: 16.0,
+        help: 34.0,
+        eye_underline: false,
+        bar: rgb(0x303030, 1.0),
+        accent: rgb(0x3584e4, 1.0),
+        off: rgb(0xffffff, 0.18),
+    };
+}
+
+/// What a title bar too narrow for every part of the buttons leaves out, in order: first the
+/// shortcut chips, then the words of the switch and the eye, then the pencil's words. A
+/// button whose words are left out keeps its icon, and its name stays its accessible name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Default)]
+pub enum Fold {
+    #[default]
+    Whole,
+    NoChips,
+    NoLabels,
+    IconsOnly,
+}
+
+/// The title bar's key map cells: where each is, left to right, in client pixels, and what
+/// they leave out to fit.
+#[derive(Debug, Clone, Default, PartialEq)]
 pub struct KeyMapCells {
     pub cells: Vec<(KeyMapCell, ClientRect)>,
+    pub fold: Fold,
+    pub style: Option<TitleStyle>,
 }
 
 impl KeyMapCells {
-    /// The cells of a title bar laid out as `layout`, for a profile named `profile`: they
-    /// stand at the right of the title, ending a gap before the window's buttons. None when the
-    /// band is too narrow to keep [`sizes::NAME_ROOM`] for the window's name, or too low for
-    /// them: the window's own buttons never move for them.
+    /// How wide each cell is at `fold`, at `k` (the scale), for `state`.
+    fn widths(state: &CaptionKeyMap, style: &TitleStyle, fold: Fold, k: f32) -> [f32; 4] {
+        let chips = state.hints && fold == Fold::Whole;
+        let label = |n: usize, shown: bool| {
+            if shown {
+                style.inner * k + text_width(&state.labels[n], style.text_px * k)
+            } else {
+                0.0
+            }
+        };
+        let chip = |n: usize| {
+            if chips {
+                style.inner * k
+                    + text_width(&state.chips[n], style.chip_px * k)
+                    + 2.0 * style.chip_pad * k
+            } else {
+                0.0
+            }
+        };
+        let words = fold < Fold::NoLabels;
+        [
+            2.0 * style.pad * k + style.track.0 * k + label(0, words) + chip(0),
+            2.0 * style.pad * k + style.icon * k + label(1, words) + chip(1),
+            2.0 * style.pad * k + style.icon * k + label(2, fold < Fold::IconsOnly) + chip(2),
+            style.help * k,
+        ]
+    }
+
+    /// The cells of a title bar laid out as `layout` at `dpi`, showing `state` in the
+    /// platform's `style`: they stand at the right of the title, ending a gap before the
+    /// window's buttons, leaving out what does not fit ([`Fold`]). None when even the icons
+    /// alone leave less than [`sizes::NAME_ROOM`] for the window's name, or the band is too
+    /// low for them: the window's own buttons never move for them.
     pub fn of(
         layout: &crate::compositor::caption::CaptionLayout,
         dpi: u32,
-        profile: &str,
+        state: &CaptionKeyMap,
+        style: &TitleStyle,
     ) -> KeyMapCells {
         use crate::compositor::caption::scaled;
-        let height = scaled(sizes::CELL_HEIGHT, dpi);
-        if height + 4 > layout.height {
+        let k = dpi as f32 / 96.0;
+        let height = ((style.height * k).round() as u32).min(layout.height.saturating_sub(4));
+        if height < scaled(16, dpi) {
             return KeyMapCells::default();
         }
-        let gap = scaled(sizes::CELL_GAP, dpi) as i32;
-        let chars = profile.chars().count() as u32;
-        let profile_width = scaled(
-            (24 + 7 * chars).clamp(sizes::PROFILE_MIN, sizes::PROFILE_MAX),
-            dpi,
-        );
-        let widths = [
-            (KeyMapCell::Switch, scaled(sizes::SWITCH_WIDTH, dpi)),
-            (KeyMapCell::Hints, scaled(sizes::TOGGLE_WIDTH, dpi)),
-            (KeyMapCell::Edit, scaled(sizes::TOGGLE_WIDTH, dpi)),
-            (KeyMapCell::Profile, profile_width),
-        ];
-        let total: i32 = widths.iter().map(|(_, w)| *w as i32 + gap).sum();
+        let gap = (style.gap * k).round() as i32;
         let end = layout.buttons_left() - layout.title_end as i32;
-        let start = end - total + gap;
         let name_starts = (2 * layout.padding + layout.icon) as i32;
-        if start < name_starts + scaled(sizes::NAME_ROOM, dpi) as i32 {
-            return KeyMapCells::default();
+        for fold in [Fold::Whole, Fold::NoChips, Fold::NoLabels, Fold::IconsOnly] {
+            let widths = Self::widths(state, style, fold, k).map(|w| w.ceil() as i32);
+            let total: i32 = widths.iter().map(|w| w + gap).sum();
+            let start = end - total + gap;
+            if start < name_starts + scaled(sizes::NAME_ROOM, dpi) as i32 {
+                continue;
+            }
+            let top = ((layout.height - height) / 2) as i32;
+            let mut x = start;
+            let cells = KeyMapCell::ALL
+                .iter()
+                .zip(widths)
+                .map(|(cell, width)| {
+                    let side = if *cell == KeyMapCell::Help {
+                        (width as u32).min(height)
+                    } else {
+                        height
+                    };
+                    let rect = (x, top + (height - side) as i32 / 2, width as u32, side);
+                    x += width + gap;
+                    (*cell, rect)
+                })
+                .collect();
+            return KeyMapCells {
+                cells,
+                fold,
+                style: Some(*style),
+            };
         }
-        let top = ((layout.height - height) / 2) as i32;
-        let mut x = start;
-        let cells = widths
-            .iter()
-            .map(|(cell, width)| {
-                let rect = (x, top, *width, height);
-                x += *width as i32 + gap;
-                (*cell, rect)
-            })
-            .collect();
-        KeyMapCells { cells }
+        KeyMapCells::default()
     }
 
     /// The left edge of the first cell: the window's name ends a gap before it.
@@ -1798,11 +2722,37 @@ impl KeyMapCells {
             .map(|(cell, _)| *cell)
     }
 
-    /// The cells drawn, at `scale`, showing `state`.
-    pub fn prims(&self, state: &CaptionKeyMap, words: &HudText, scale: f32) -> Vec<Prim> {
+    /// The cells drawn, at `scale`, showing `state`, in the platform's look: white words and
+    /// icons, the switch, an eye that is lit while the hints show, the pencil in the app's
+    /// accent, and the help. The icons are the host's own ([`Prim::Icon`]).
+    pub fn prims(&self, state: &CaptionKeyMap) -> Vec<Prim> {
+        use crate::key_map_theme::{title_accent, PILL};
+        let Some(style) = self.style else {
+            return Vec::new();
+        };
         let mut out = Vec::new();
-        let line = sizes::LINE * scale;
-        let px = sizes::CELL_TEXT * scale;
+        let k = self
+            .cells
+            .first()
+            .map_or(1.0, |(_, r)| r.3 as f32 / style.height)
+            .max(0.5);
+        let line = k.max(1.0);
+        let app = (state.app_color >> 24 != 0).then(|| {
+            let c = state.app_color;
+            rgb(c & 0xff_ffff, 1.0)
+        });
+        let accent = title_accent(app, style.accent, style.bar);
+        let white = (1.0, 1.0, 1.0, 1.0);
+        let mix = |c: Color, a: f32| (c.0, c.1, c.2, a);
+        let chips = state.hints && self.fold == Fold::Whole;
+        let words = self.fold < Fold::NoLabels;
+        let radius = |side: f32| {
+            if style.radius >= PILL {
+                side / 2.0
+            } else {
+                style.radius * k
+            }
+        };
         for (cell, (x, y, w, h)) in &self.cells {
             let rect = [
                 *x as f32,
@@ -1810,146 +2760,168 @@ impl KeyMapCells {
                 (*x + *w as i32) as f32,
                 (*y + *h as i32) as f32,
             ];
-            let on = match cell {
-                KeyMapCell::Switch => state.on,
-                KeyMapCell::Hints => state.hints,
-                KeyMapCell::Edit => state.editing,
-                KeyMapCell::Profile => false,
-            };
-            out.push(Prim::Rect {
-                rect,
-                fill: Some(if *cell == KeyMapCell::Edit && on {
-                    colors::ACCENT
-                } else if on {
-                    colors::ACCENT_FILL
-                } else {
-                    colors::GROUND
-                }),
-                stroke: Some((
-                    if on {
-                        colors::ACCENT_LINE
-                    } else {
-                        colors::RULE
-                    },
-                    line,
-                )),
-                dashed: *cell == KeyMapCell::Profile,
-            });
-            match cell {
+            let centre_y = (rect[1] + rect[3]) / 2.0;
+            let mut at = rect[0] + style.pad * k;
+            let (ink, n) = match cell {
                 KeyMapCell::Switch => {
-                    // The switch: its track, its knob, and the map's state beside it.
-                    let track = [
-                        rect[0] + 6.0 * scale,
-                        rect[1] + (rect[3] - rect[1]) / 2.0 - 6.0 * scale,
-                    ];
-                    let track = [
-                        track[0],
-                        track[1],
-                        track[0] + 28.0 * scale,
-                        track[1] + 12.0 * scale,
-                    ];
-                    out.push(Prim::Rect {
-                        rect: track,
-                        fill: None,
-                        stroke: Some((if on { colors::ACCENT } else { colors::RULE }, line)),
-                        dashed: false,
+                    out.push(Prim::Polygon {
+                        points: shape::rounded(rect, radius(rect[3] - rect[1])),
+                        fill: Some(mix(white, 0.06)),
+                        stroke: None,
                     });
-                    let knob_left = if on {
-                        track[0] + 15.0 * scale
-                    } else {
-                        track[0] + 2.0 * scale
-                    };
-                    out.push(Prim::Rect {
-                        rect: [
-                            knob_left,
-                            track[1] + 2.0 * scale,
-                            knob_left + 11.0 * scale,
-                            track[3] - 2.0 * scale,
-                        ],
-                        fill: Some(if on { colors::ACCENT } else { colors::TEXT_3 }),
+                    let (tw, th) = (style.track.0 * k, style.track.1 * k);
+                    let track = [at, centre_y - th / 2.0, at + tw, centre_y + th / 2.0];
+                    out.push(Prim::Polygon {
+                        points: shape::rounded(track, th / 2.0),
+                        fill: Some(if state.on { accent } else { mix(white, 0.0) }),
+                        stroke: Some((if state.on { accent } else { style.off }, line)),
+                    });
+                    let knob = style.knob * k;
+                    let travel = tw - knob - (th - knob);
+                    let kx = track[0] + (th - knob) / 2.0 + if state.on { travel } else { 0.0 };
+                    out.push(Prim::Circle {
+                        centre: (kx + knob / 2.0, centre_y),
+                        radius: knob / 2.0,
+                        fill: Some(if state.on { white } else { style.off }),
                         stroke: None,
                         dashed: false,
                     });
-                    out.push(text(
-                        [
-                            track[2] + 4.0 * scale,
-                            rect[1],
-                            rect[2] - 2.0 * scale,
-                            rect[3],
-                        ],
-                        if on { words.on } else { words.off },
-                        px,
-                        true,
-                        if on { colors::OK } else { colors::TEXT_3 },
-                        Align::Center,
-                    ));
+                    at = track[2];
+                    (white, 0)
                 }
                 KeyMapCell::Hints => {
-                    // An eye: an outline and its pupil.
-                    let centre = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
-                    let ink = if on {
-                        colors::ACCENT_LIGHT
-                    } else {
-                        colors::TEXT_3
-                    };
-                    out.push(Prim::Circle {
-                        centre,
-                        radius: 5.0 * scale,
-                        fill: None,
-                        stroke: Some((ink, line)),
-                        dashed: false,
-                    });
-                    out.push(Prim::Circle {
-                        centre,
-                        radius: 2.0 * scale,
-                        fill: Some(ink),
-                        stroke: None,
-                        dashed: false,
-                    });
-                    if !on {
-                        out.push(Prim::Line {
-                            from: (centre.0 - 7.0 * scale, centre.1 + 7.0 * scale),
-                            to: (centre.0 + 7.0 * scale, centre.1 - 7.0 * scale),
-                            color: ink,
-                            width: line,
-                        });
+                    if state.hints {
+                        if style.eye_underline {
+                            out.push(Prim::Polygon {
+                                points: shape::rounded(rect, radius(rect[3] - rect[1])),
+                                fill: Some(mix(white, 0.09)),
+                                stroke: Some((mix(white, 0.07), line)),
+                            });
+                            out.push(Prim::Line {
+                                from: (rect[0] + radius(rect[3] - rect[1]), rect[3] - line),
+                                to: (rect[2] - radius(rect[3] - rect[1]), rect[3] - line),
+                                color: accent,
+                                width: 2.0 * line,
+                            });
+                        } else {
+                            out.push(Prim::Polygon {
+                                points: shape::rounded(rect, (rect[3] - rect[1]) / 2.0),
+                                fill: Some(mix(white, 0.16)),
+                                stroke: None,
+                            });
+                        }
                     }
+                    let ink = if state.hints { white } else { mix(white, 0.55) };
+                    out.push(Prim::Icon {
+                        rect: [
+                            at,
+                            centre_y - style.icon * k / 2.0,
+                            at + style.icon * k,
+                            centre_y + style.icon * k / 2.0,
+                        ],
+                        icon: TitleIcon::Eye,
+                        color: ink,
+                    });
+                    at += style.icon * k;
+                    (ink, 1)
                 }
                 KeyMapCell::Edit => {
-                    // A pencil: its body and point.
-                    let ink = if on { colors::INK } else { colors::TEXT_2 };
-                    let centre = ((rect[0] + rect[2]) / 2.0, (rect[1] + rect[3]) / 2.0);
-                    let r = 5.5 * scale;
-                    out.push(Prim::Line {
-                        from: (centre.0 - r * 0.6, centre.1 + r * 0.6),
-                        to: (centre.0 + r, centre.1 - r),
-                        color: ink,
-                        width: 2.0 * line,
+                    let (fill, edge) = if state.editing {
+                        (0.18, 1.0)
+                    } else {
+                        (0.10, 0.55)
+                    };
+                    out.push(Prim::Polygon {
+                        points: shape::rounded(rect, radius(rect[3] - rect[1])),
+                        fill: Some(mix(accent, fill)),
+                        stroke: Some((mix(accent, edge), line)),
                     });
-                    out.push(Prim::Triangle {
-                        points: [
-                            (centre.0 - r, centre.1 + r),
-                            (centre.0 - r * 0.85, centre.1 + r * 0.25),
-                            (centre.0 - r * 0.25, centre.1 + r * 0.85),
+                    out.push(Prim::Icon {
+                        rect: [
+                            at,
+                            centre_y - style.icon * k / 2.0,
+                            at + style.icon * k,
+                            centre_y + style.icon * k / 2.0,
                         ],
-                        color: ink,
+                        icon: TitleIcon::Pen,
+                        color: accent,
                     });
+                    at += style.icon * k;
+                    (white, 2)
                 }
-                KeyMapCell::Profile => {
-                    out.push(text(
-                        [
-                            rect[0] + 6.0 * scale,
-                            rect[1],
-                            rect[2] - 6.0 * scale,
-                            rect[3],
+                KeyMapCell::Help => {
+                    if state.help {
+                        out.push(Prim::Circle {
+                            centre: ((rect[0] + rect[2]) / 2.0, centre_y),
+                            radius: (rect[2] - rect[0]) / 2.0,
+                            fill: Some(mix(white, 0.08)),
+                            stroke: None,
+                            dashed: false,
+                        });
+                    }
+                    let side = style.icon * k;
+                    let cx = (rect[0] + rect[2]) / 2.0;
+                    out.push(Prim::Icon {
+                        rect: [
+                            cx - side / 2.0,
+                            centre_y - side / 2.0,
+                            cx + side / 2.0,
+                            centre_y + side / 2.0,
                         ],
-                        &state.profile,
-                        px,
-                        true,
-                        colors::ACCENT_LIGHT,
-                        Align::Center,
-                    ));
+                        icon: TitleIcon::Help,
+                        color: white,
+                    });
+                    continue;
                 }
+            };
+            let shows_words = if n == 2 {
+                self.fold < Fold::IconsOnly
+            } else {
+                words
+            };
+            if shows_words {
+                let px = style.text_px * k;
+                let width = text_width(&state.labels[n], px);
+                at += style.inner * k;
+                out.push(text(
+                    [at, rect[1], at + width + 2.0, rect[3]],
+                    &state.labels[n],
+                    px,
+                    true,
+                    ink,
+                    Align::Left,
+                ));
+                at += width;
+            }
+            if chips {
+                let px = style.chip_px * k;
+                let width = text_width(&state.chips[n], px) + 2.0 * style.chip_pad * k;
+                at += style.inner * k;
+                let chip_h = px * 1.5;
+                let chip = [
+                    at,
+                    centre_y - chip_h / 2.0,
+                    at + width,
+                    centre_y + chip_h / 2.0,
+                ];
+                let r = if style.chip_radius >= PILL {
+                    chip_h / 2.0
+                } else {
+                    style.chip_radius * k
+                };
+                out.push(Prim::Polygon {
+                    points: shape::rounded(chip, r),
+                    fill: None,
+                    stroke: Some((mix(white, 0.22), line)),
+                });
+                out.push(text(
+                    chip,
+                    &state.chips[n],
+                    px,
+                    false,
+                    mix(white, 0.62),
+                    Align::Center,
+                ));
             }
         }
         out
@@ -2026,6 +2998,24 @@ pub fn shifted(prims: Vec<Prim>, (dx, dy): (f32, f32)) -> Vec<Prim> {
             },
             Prim::Triangle { points, color } => Prim::Triangle {
                 points: points.map(at),
+                color,
+            },
+            Prim::Polygon {
+                points,
+                fill,
+                stroke,
+            } => Prim::Polygon {
+                points: points.into_iter().map(at).collect(),
+                fill,
+                stroke,
+            },
+            Prim::Icon {
+                rect: r,
+                icon,
+                color,
+            } => Prim::Icon {
+                rect: rect(r),
+                icon,
                 color,
             },
             Prim::Text {
@@ -2136,6 +3126,11 @@ mod tests {
             instructions: None,
             editor,
             warning: None,
+            theme: ThemeId::Sf,
+            presses: Vec::new(),
+            reduced_motion: false,
+            legend: Vec::new(),
+            help: None,
         }
     }
 
@@ -2145,6 +3140,9 @@ mod tests {
         let words = hud_text(UiLanguage::Korean);
         let view = EditorView {
             tab: EditorTab::Keyboard,
+            design: String::new(),
+            menu: None,
+            bar: BarWords::default(),
             can_undo: true,
             can_redo: true,
             profile: "기본".into(),
@@ -2211,6 +3209,9 @@ mod tests {
         let words = hud_text(UiLanguage::English);
         let view = |folded: Folded| EditorView {
             tab: EditorTab::Keyboard,
+            design: String::new(),
+            menu: None,
+            bar: BarWords::default(),
             can_undo: false,
             can_redo: false,
             profile: "Default".into(),
@@ -2281,6 +3282,9 @@ mod tests {
         let words = hud_text(UiLanguage::Korean);
         let view = |scroll: Scroll| EditorView {
             tab: EditorTab::Keyboard,
+            design: String::new(),
+            menu: None,
+            bar: BarWords::default(),
             can_undo: false,
             can_redo: false,
             profile: "기본".into(),
@@ -2398,7 +3402,16 @@ mod tests {
         let text = key_map_text(UiLanguage::English);
         let words = hud_text(UiLanguage::English);
         let marks = marks(&game(), (0.0, 0.0), (1000.0, 500.0), None);
-        let tap = mark_prims(&marks[0], false, 1.0, &text, &words, &MonospaceEstimate);
+        let tap = mark_prims(
+            &marks[0],
+            false,
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+            ThemeId::Sf.theme(),
+            None,
+        );
         let bracket_lines = tap
             .iter()
             .filter(|prim| matches!(prim, Prim::Line { color, width, .. } if *color == colors::ACCENT && *width == sizes::BRACKET))
@@ -2412,9 +3425,27 @@ mod tests {
         let text = key_map_text(UiLanguage::English);
         let words = hud_text(UiLanguage::English);
         let mut marks = marks(&game(), (0.0, 0.0), (1000.0, 500.0), None);
-        let quiet = mark_prims(&marks[0], false, 1.0, &text, &words, &MonospaceEstimate);
+        let quiet = mark_prims(
+            &marks[0],
+            false,
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+            ThemeId::Sf.theme(),
+            None,
+        );
         marks[0].lit = true;
-        let lit = mark_prims(&marks[0], false, 1.0, &text, &words, &MonospaceEstimate);
+        let lit = mark_prims(
+            &marks[0],
+            false,
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+            ThemeId::Sf.theme(),
+            None,
+        );
         assert!(!quiet.iter().any(|prim| matches!(prim, Prim::Rect { stroke: Some((color, _)), .. } if *color == colors::GLOW)));
         assert!(lit.iter().any(|prim| matches!(prim, Prim::Rect { stroke: Some((color, _)), .. } if *color == colors::GLOW)));
     }
@@ -2430,7 +3461,16 @@ mod tests {
         joystick.lit = true;
         joystick.pressed_sides = [false, false, false, true];
         joystick.knob = (1.0, 0.0);
-        let drawn = mark_prims(joystick, false, 1.0, &text, &words, &MonospaceEstimate);
+        let drawn = mark_prims(
+            joystick,
+            false,
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+            ThemeId::Sf.theme(),
+            None,
+        );
         // One wedge, toward the right.
         let wedges: Vec<f32> = drawn
             .iter()
@@ -2465,6 +3505,9 @@ mod tests {
         let words = hud_text(UiLanguage::English);
         let view = EditorView {
             tab: EditorTab::Keyboard,
+            design: String::new(),
+            menu: None,
+            bar: BarWords::default(),
             can_undo: true,
             can_redo: false,
             profile: "Default".into(),
@@ -2519,7 +3562,8 @@ mod tests {
     #[test]
     fn fr44_the_title_bar_has_the_key_map_cells_left_of_the_buttons() {
         let layout = CaptionLayout::new(1200, 32, 96, 4);
-        let cells = KeyMapCells::of(&layout, 96, "Default");
+        let state = caption_state();
+        let cells = KeyMapCells::of(&layout, 96, &state, &TitleStyle::WINDOWS);
         let kinds: Vec<KeyMapCell> = cells.cells.iter().map(|(cell, _)| *cell).collect();
         assert_eq!(
             kinds,
@@ -2527,35 +3571,85 @@ mod tests {
                 KeyMapCell::Switch,
                 KeyMapCell::Hints,
                 KeyMapCell::Edit,
-                KeyMapCell::Profile
+                KeyMapCell::Help
             ]
         );
         let (x, y, w, h) = cells.cells[3].1;
         assert!(x + w as i32 <= layout.buttons_left());
         assert_eq!(
             cells.at(f64::from(x) + 2.0, f64::from(y + h as i32 / 2)),
-            Some(KeyMapCell::Profile)
+            Some(KeyMapCell::Help)
         );
         let (x, y, _, h) = cells.cells[0].1;
         assert_eq!(
             cells.at(f64::from(x) + 2.0, f64::from(y + h as i32 / 2)),
             Some(KeyMapCell::Switch)
         );
-        // The window's own buttons are where they were.
-        let words = hud_text(UiLanguage::English);
-        let state = CaptionKeyMap {
+        assert!(!cells.prims(&state).is_empty());
+    }
+
+    fn caption_state() -> CaptionKeyMap {
+        CaptionKeyMap {
             on: true,
             hints: true,
             editing: false,
+            help: false,
             profile: "Default".into(),
+            labels: [
+                "Key mapping".into(),
+                "Hints".into(),
+                "Edit key mapping".into(),
+                "Help".into(),
+            ],
+            chips: [
+                "Ctrl+Shift+K".into(),
+                "Ctrl+Shift+H".into(),
+                "Ctrl+Shift+E".into(),
+            ],
+            app_color: 0,
+        }
+    }
+
+    #[test]
+    fn fr44_the_title_bar_folds_chips_then_words_before_it_drops_the_buttons() {
+        let state = caption_state();
+        let wide = KeyMapCells::of(
+            &CaptionLayout::new(1600, 32, 96, 4),
+            96,
+            &state,
+            &TitleStyle::WINDOWS,
+        );
+        assert_eq!(wide.fold, Fold::Whole);
+        let narrower = KeyMapCells::of(
+            &CaptionLayout::new(620, 32, 96, 4),
+            96,
+            &state,
+            &TitleStyle::WINDOWS,
+        );
+        assert!(narrower.fold > Fold::Whole, "{:?}", narrower.fold);
+        assert_eq!(narrower.cells.len(), 4);
+        // With the hints off no chip shows, so the words fit sooner.
+        let quiet = CaptionKeyMap {
+            hints: false,
+            ..state
         };
-        assert!(!cells.prims(&state, &words, 1.0).is_empty());
+        let quiet = KeyMapCells::of(
+            &CaptionLayout::new(1600, 32, 96, 4),
+            96,
+            &quiet,
+            &TitleStyle::WINDOWS,
+        );
+        assert!(quiet.cells[0].1 .2 < wide.cells[0].1 .2);
     }
 
     #[test]
     fn fr44_a_narrow_title_bar_drops_the_key_map_cells() {
         let layout = CaptionLayout::new(360, 32, 96, 4);
-        assert!(KeyMapCells::of(&layout, 96, "Default").cells.is_empty());
+        assert!(
+            KeyMapCells::of(&layout, 96, &caption_state(), &TitleStyle::WINDOWS)
+                .cells
+                .is_empty()
+        );
         let wide = CaptionLayout::new(1200, 32, 96, 4);
         assert_eq!(
             wide.button_rect(crate::compositor::caption::CaptionButton::Close),
@@ -2567,7 +3661,7 @@ mod tests {
     #[test]
     fn fr44_the_title_bar_cells_cover_the_name_and_keep_the_buttons() {
         let layout = crate::compositor::caption::CaptionLayout::new(1200, 31, 96, 0);
-        let cells = KeyMapCells::of(&layout, 96, "Default");
+        let cells = KeyMapCells::of(&layout, 96, &caption_state(), &TitleStyle::WINDOWS);
         let (left, right) = cells.cover(96).unwrap();
         assert!(right <= layout.buttons_left());
         let (width, height) = (1201u32, layout.height);

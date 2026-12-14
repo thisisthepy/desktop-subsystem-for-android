@@ -142,7 +142,7 @@ impl CaptionKindUia for CaptionKind {
             CaptionKind::KeyMapSwitch => 0x4b4d_5357,
             CaptionKind::KeyMapHints => 0x4b4d_4849,
             CaptionKind::KeyMapEdit => 0x4b4d_4544,
-            CaptionKind::KeyMapProfile => 0x4b4d_5052,
+            CaptionKind::KeyMapHelp => 0x4b4d_4850,
             CaptionKind::Minimize => 0x4d49_4e49,
             CaptionKind::Maximize => 0x4d41_5849,
             CaptionKind::Close => 0x434c_4f53,
@@ -158,7 +158,7 @@ impl CaptionKindUia for CaptionKind {
             CaptionKind::KeyMapSwitch => "KeyMapSwitch",
             CaptionKind::KeyMapHints => "KeyMapHints",
             CaptionKind::KeyMapEdit => "KeyMapEdit",
-            CaptionKind::KeyMapProfile => "KeyMapProfile",
+            CaptionKind::KeyMapHelp => "KeyMapHelp",
             CaptionKind::Minimize => "Minimize",
             CaptionKind::Maximize => "Maximize",
             CaptionKind::Close => "Close",
@@ -192,7 +192,7 @@ fn caption_command(kind: CaptionKind, cells: &CaptionCells) -> Option<(u32, isiz
         | CaptionKind::KeyMapSwitch
         | CaptionKind::KeyMapHints
         | CaptionKind::KeyMapEdit
-        | CaptionKind::KeyMapProfile => None,
+        | CaptionKind::KeyMapHelp => None,
         // Alt+Space: the window menu, under the icon's cell, on its first item.
         CaptionKind::SystemMenu => Some((SC_KEYMENU, isize::from(b' '))),
         CaptionKind::Minimize => Some((SC_MINIMIZE, 0)),
@@ -2697,13 +2697,28 @@ mod tests {
         use dsa_host_core::key_map_hud::KeyMapCells;
         use dsa_host_core::ui_text::key_map::hud_text;
         let layout = CaptionLayout::new(1200, 32, 96, 4);
-        let map = KeyMapCells::of(&layout, 96, "Default");
+        let state = dsa_host_core::key_map_hud::CaptionKeyMap {
+            on: true,
+            hints: false,
+            editing: false,
+            help: false,
+            profile: "Default".into(),
+            labels: Default::default(),
+            chips: Default::default(),
+            app_color: 0,
+        };
+        let map = KeyMapCells::of(
+            &layout,
+            96,
+            &state,
+            &dsa_host_core::key_map_hud::TitleStyle::WINDOWS,
+        );
         let cells = CaptionCells::of(&layout, false, false, true, false).with_key_map(&map);
         let kinds = [
             CaptionKind::KeyMapSwitch,
             CaptionKind::KeyMapHints,
             CaptionKind::KeyMapEdit,
-            CaptionKind::KeyMapProfile,
+            CaptionKind::KeyMapHelp,
         ];
         for language in [EN, KO] {
             let words = hud_text(language);

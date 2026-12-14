@@ -2133,3 +2133,21 @@ msgstr "로그인할 때 Android 시작"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "로그인하면 Android를 백그라운드에서 시작해 앱이 기다리지 않고 열립니다. 끄면 앱을 열거나 [시작]을 누를 때 Android가 시작됩니다. 알림과 위젯은 Android가 시작된 뒤에만 동작합니다."
+
+msgid "Key map design"
+msgstr "키 매핑 디자인"
+
+msgid "Default design"
+msgstr "기본 디자인"
+
+msgid "Games without their own design use this one."
+msgstr "자체 디자인이 없는 게임은 이 디자인을 씁니다."
+
+msgid "Key hints"
+msgstr "힌트 표시"
+
+msgid "Press effects"
+msgstr "누를 때 효과"
+
+msgid "Design"
+msgstr "이 앱의 디자인"

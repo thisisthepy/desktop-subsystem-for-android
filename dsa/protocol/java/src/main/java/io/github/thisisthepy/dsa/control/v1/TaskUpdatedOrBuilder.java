@@ -387,6 +387,18 @@ public interface TaskUpdatedOrBuilder extends
 
   /**
    * <pre>
+   * The colour the app gives its task as its own: its task description's primary colour, which
+   * comes from the theme's colorPrimary unless the app set one, as 0xAARRGGBB. The title bar's
+   * key map buttons take their accent from it. 0 when the app has none.
+   * </pre>
+   *
+   * <code>fixed32 primary_color = 30;</code>
+   * @return The primaryColor.
+   */
+  int getPrimaryColor();
+
+  /**
+   * <pre>
    * Whether the task's app has the title bar contract forced on it (CaptionCompat's
    * `title_bar_contract`), settled when the task starts: it is reported with
    * `transparent_caption` set although it never asked. Such an app is given no top inset, so it

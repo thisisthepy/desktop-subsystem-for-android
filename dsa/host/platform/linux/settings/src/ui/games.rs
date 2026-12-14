@@ -21,8 +21,9 @@ use gtk::{gio, glib};
 use super::common::*;
 use crate::api::Failure;
 use crate::i18n::tr;
-use crate::model::{GameApp, Gamepad, GamepadList, KeyMapEntry};
+use crate::model::{GameApp, Gamepad, GamepadList, KeyMapEntry, KeyMapLook};
 use crate::view;
+use dsa_host_core::key_map_theme::ThemeId;
 
 /// One controller's row. It stays while the controller stays connected, so its values change
 /// in place and the row the user is looking at, opened or not, is not built again.
@@ -77,9 +78,82 @@ struct GamesPage {
     maps: Rc<Rows>,
     rows: Rc<Rows>,
     busy: Cell<bool>,
+    look: LookRows,
+}
+
+/// The rows of the maps' look, and the look they show once it was read.
+struct LookRows {
+    design: Combo,
+    preview: gtk::DrawingArea,
+    hints: Switch,
+    effects: Switch,
+    current: Cell<Option<KeyMapLook>>,
 }
 
 type Shown = Rc<GamesPage>;
+
+/// Runs one request that gives the maps' look, then shows it.
+fn run_look(
+    shown: &Shown,
+    work: impl FnOnce(crate::model::Client) -> Result<KeyMapLook, Failure> + Send + 'static,
+) {
+    let shown2 = shown.clone();
+    request(&shown.ctx, work, move |result| {
+        shown2
+            .page
+            .show_failure(&failed_title(), result.as_ref().err());
+        let Ok(look) = result else { return };
+        let rows = &shown2.look;
+        let names: Vec<String> = ThemeId::ALL
+            .iter()
+            .map(|id| view::key_map_design_name(*id).to_string())
+            .collect();
+        let index = ThemeId::ALL
+            .iter()
+            .position(|id| *id == look.design)
+            .unwrap_or(0);
+        rows.design.set(&names, index as u32);
+        rows.hints.set(look.hints);
+        rows.effects.set(look.press_effects);
+        let changed = rows.current.get().map(|l| l.design) != Some(look.design);
+        rows.current.set(Some(look));
+        rows.preview.queue_draw();
+        // Each game's list names the default first, so a new default renames it.
+        if changed {
+            run_maps(&shown2, |c| c.key_maps());
+        }
+    });
+}
+
+/// The live preview of design `id`: a joystick and a key in its colours, as a game shows them.
+fn draw_preview(cr: &gtk::cairo::Context, width: i32, height: i32, id: ThemeId) {
+    let palette = &id.theme().palette;
+    let set = |(r, g, b, a): (f32, f32, f32, f32)| {
+        cr.set_source_rgba(f64::from(r), f64::from(g), f64::from(b), f64::from(a));
+    };
+    // The game behind the controls.
+    set((0.106, 0.125, 0.188, 1.0));
+    cr.rectangle(0.0, 0.0, f64::from(width), f64::from(height));
+    let _ = cr.fill();
+    let h = f64::from(height);
+    let r = h * 0.38;
+    cr.arc(h * 0.6, h / 2.0, r, 0.0, std::f64::consts::TAU);
+    set(palette.panel);
+    let _ = cr.fill_preserve();
+    set(palette.accent);
+    cr.set_line_width(2.0);
+    let _ = cr.stroke();
+    let side = h * 0.5;
+    cr.rectangle(h * 1.3, (h - side) / 2.0, side, side);
+    set(palette.panel);
+    let _ = cr.fill_preserve();
+    set(palette.accent);
+    let _ = cr.stroke();
+    set(palette.text);
+    cr.set_font_size(h * 0.16);
+    cr.move_to(h * 2.1, h / 2.0 + h * 0.06);
+    let _ = cr.show_text(view::key_map_design_name(id));
+}
 
 pub fn games(ctx: &Shared) -> gtk::Widget {
     let page = Page::new();
@@ -104,6 +178,55 @@ pub fn games(ctx: &Shared) -> gtk::Widget {
     let import = button(&tr("Import"));
     maps_card.add_suffix(&import);
     maps_group.add(&maps_card);
+
+    // The look of every map: the default design, with a preview of it, the key hints and the
+    // press effects.
+    // The rows act on the page, which is made after them.
+    let hub: Rc<RefCell<std::rc::Weak<GamesPage>>> = Rc::new(RefCell::new(std::rc::Weak::new()));
+    let design = {
+        let hub = hub.clone();
+        Combo::new(
+            &tr("Default design"),
+            &tr("Games without their own design use this one."),
+            move |index| {
+                let (Some(shown), Some(&id)) =
+                    (hub.borrow().upgrade(), ThemeId::ALL.get(index as usize))
+                else {
+                    return;
+                };
+                run_look(&shown, move |c| c.key_map_default_design(id));
+            },
+        )
+    };
+    let preview = gtk::DrawingArea::builder()
+        .content_height(96)
+        .hexpand(true)
+        .build();
+    let hints = {
+        let hub = hub.clone();
+        Switch::new(&tr("Key hints"), "", move |on| {
+            if let Some(shown) = hub.borrow().upgrade() {
+                run_look(&shown, move |c| c.key_map_hints(on));
+            }
+        })
+    };
+    let effects = {
+        let hub = hub.clone();
+        Switch::new(&tr("Press effects"), "", move |on| {
+            if let Some(shown) = hub.borrow().upgrade() {
+                run_look(&shown, move |c| c.key_map_press_effects(on));
+            }
+        })
+    };
+    let look_group = group(&tr("Key map design"), None);
+    look_group.add(&design.row);
+    let preview_row = adw::PreferencesRow::new();
+    preview_row.set_child(Some(&preview));
+    preview_row.set_activatable(false);
+    look_group.add(&preview_row);
+    look_group.add(&hints.row);
+    look_group.add(&effects.row);
+    page.add(&look_group);
     page.add(&maps_group);
 
     let list = group(&tr("Game convenience"), None);
@@ -129,11 +252,32 @@ pub fn games(ctx: &Shared) -> gtk::Widget {
         rows: Rows::new(list),
         page,
         busy: Cell::new(false),
+        look: LookRows {
+            design,
+            preview,
+            hints,
+            effects,
+            current: Cell::new(None),
+        },
     });
+    *hub.borrow_mut() = Rc::downgrade(&shown);
+    {
+        let shown2 = Rc::downgrade(&shown);
+        shown
+            .look
+            .preview
+            .set_draw_func(move |_, cr, width, height| {
+                if let Some(shown) = shown2.upgrade() {
+                    let id = shown.look.current.get().map_or(ThemeId::Sf, |l| l.design);
+                    draw_preview(cr, width, height, id);
+                }
+            });
+    }
     {
         let shown = shown.clone();
         refresh.connect_clicked(move |_| {
             read_pads(&shown);
+            run_look(&shown, |c| c.key_map_look());
             run_maps(&shown, |c| c.key_maps());
             run(&shown, |c| c.games());
         });
@@ -142,6 +286,7 @@ pub fn games(ctx: &Shared) -> gtk::Widget {
         let shown = shown.clone();
         import.connect_clicked(move |_| import_map(&shown));
     }
+    run_look(&shown, |c| c.key_map_look());
     {
         let shown = shown.clone();
         select_all.connect_clicked(move |_| run(&shown, |c| c.games_select_all()));
@@ -360,6 +505,28 @@ fn show_maps(shown: &Shown, result: Result<Vec<KeyMapEntry>, Failure>) {
                 run_maps(&shown, move |c| c.key_map_delete(&package));
             });
         }
+        // The game's design: the default's first, then each design.
+        let default = shown.look.current.get().map_or(ThemeId::Sf, |l| l.design);
+        let names = view::key_map_design_names(default);
+        let chosen = ThemeId::from_key(&map.design)
+            .and_then(|id| ThemeId::ALL.iter().position(|d| *d == id))
+            .map_or(0, |i| i + 1);
+        let refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let pick = gtk::DropDown::from_strings(&refs);
+        pick.set_selected(chosen as u32);
+        pick.set_valign(gtk::Align::Center);
+        accessible_name(&pick, &format!("{} {label}", tr("Design")));
+        {
+            let (shown, package) = (shown.clone(), map.package.clone());
+            pick.connect_selected_notify(move |pick| {
+                let design = (pick.selected() as usize)
+                    .checked_sub(1)
+                    .and_then(|i| ThemeId::ALL.get(i).copied());
+                let package = package.clone();
+                run_maps(&shown, move |c| c.key_map_design(&package, design));
+            });
+        }
+        switch.row.add_suffix(&pick);
         switch.row.add_suffix(&export);
         switch.row.add_suffix(&delete);
         shown.maps.add(&switch.row);

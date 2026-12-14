@@ -2129,3 +2129,21 @@ msgstr "Oturum açılınca Android'i başlat"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır."
+
+msgid "Key map design"
+msgstr "Tuş eşleme tasarımı"
+
+msgid "Default design"
+msgstr "Varsayılan tasarım"
+
+msgid "Games without their own design use this one."
+msgstr "Kendi tasarımı olmayan oyunlar bunu kullanır."
+
+msgid "Key hints"
+msgstr "İpuçlarını göster"
+
+msgid "Press effects"
+msgstr "Basma efektleri"
+
+msgid "Design"
+msgstr "Bu uygulamanın tasarımı"

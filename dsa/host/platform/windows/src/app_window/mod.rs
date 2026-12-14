@@ -23,6 +23,7 @@ pub mod apk_install;
 pub mod caption;
 pub mod drag_source;
 pub mod drop_target;
+pub mod file_dialog;
 pub mod host_file;
 pub mod ime;
 pub mod key_mapping;

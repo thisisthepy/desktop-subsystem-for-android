@@ -688,6 +688,23 @@ pub fn key_map_detail(map: &KeyMapEntry) -> String {
     )
 }
 
+/// A key map design's name in the session's language.
+pub fn key_map_design_name(id: dsa_host_core::key_map_theme::ThemeId) -> &'static str {
+    dsa_host_core::ui_text::key_map_theme::theme_text(session_language()).name(id)
+}
+
+/// A game's design choices: following `default` first ("SF (default)"), then the six designs.
+pub fn key_map_design_names(default: dsa_host_core::key_map_theme::ThemeId) -> Vec<String> {
+    let words = dsa_host_core::ui_text::key_map_theme::theme_text(session_language());
+    std::iter::once(words.follows(default))
+        .chain(
+            dsa_host_core::key_map_theme::ThemeId::ALL
+                .iter()
+                .map(|id| words.name(*id).to_string()),
+        )
+        .collect()
+}
+
 /// What the page says after an import that left out `left_out` controls with no key or mouse
 /// button; nothing when it left out none.
 pub fn key_map_left_out(left_out: u64) -> Option<String> {

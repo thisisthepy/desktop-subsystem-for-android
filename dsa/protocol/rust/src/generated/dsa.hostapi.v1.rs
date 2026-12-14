@@ -1918,6 +1918,10 @@ pub struct Task {
     /// appearance is unspecified.
     #[prost(fixed32, tag = "12")]
     pub status_bar_color: u32,
+    /// The colour the app gives its task as its own (its task description's primary colour), as
+    /// 0xAARRGGBB, which the title bar's key map accent follows. 0 when the app has none.
+    #[prost(fixed32, tag = "30")]
+    pub primary_color: u32,
     /// The orientation the task's top activity is locked to, if any.
     #[prost(enumeration = "TaskOrientation", tag = "20")]
     pub orientation: i32,
@@ -4138,6 +4142,11 @@ pub struct KeyControl {
     /// A macro's steps, 64 at most.
     #[prost(message, repeated, tag = "13")]
     pub steps: ::prost::alloc::vec::Vec<MacroStep>,
+    /// Whether the user placed the control themselves (moved or sized it, or added it where it
+    /// is). A design that arranges the controls its own way (fantasy's honeycomb) leaves such a
+    /// control where the user put it.
+    #[prost(bool, tag = "14")]
+    pub placed: bool,
 }
 /// A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
 /// current one.
@@ -4167,6 +4176,10 @@ pub struct KeyMap {
     /// The app's other profiles, in the order the user made them.
     #[prost(message, repeated, tag = "5")]
     pub profiles: ::prost::alloc::vec::Vec<KeyProfile>,
+    /// The design the app's key map is drawn in: "sf", "tactical", "fantasy", "neon", "casual" or
+    /// "arcade". Empty while the app follows the default design (KeyMapLook.theme).
+    #[prost(string, tag = "6")]
+    pub theme: ::prost::alloc::string::String,
 }
 /// Lists the caller's key maps. The service answers KeyMaps.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4184,6 +4197,30 @@ pub struct SetKeyMap {
 pub struct KeyMaps {
     #[prost(message, repeated, tag = "1")]
     pub maps: ::prost::alloc::vec::Vec<KeyMap>,
+    /// How every map is drawn unless an app chose otherwise.
+    #[prost(message, optional, tag = "2")]
+    pub look: ::core::option::Option<KeyMapLook>,
+}
+/// How the caller's key maps are drawn: the default design, whether the key hints show over
+/// a game, and whether a press shows its design's effect. Every field is off by default, so
+/// the default is SF with the hints and the effects on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeyMapLook {
+    /// The default design ("sf" when empty), which every app without its own follows.
+    #[prost(string, tag = "1")]
+    pub theme: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub hide_hints: bool,
+    #[prost(bool, tag = "3")]
+    pub no_press_effects: bool,
+}
+/// Replaces how the caller's key maps are drawn. The service answers KeyMaps with every map
+/// and the look as they are then, or ERROR_CODE_INVALID_SETTING for a design it does not
+/// know; the watches of the maps hear the change.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetKeyMapLook {
+    #[prost(message, optional, tag = "1")]
+    pub look: ::core::option::Option<KeyMapLook>,
 }
 /// Watches the caller's key maps. The service answers KeyMaps with every map as it is now, and
 /// the connection then carries a Response with id 0 and KeyMaps each time one of them changes,
@@ -4364,7 +4401,7 @@ pub struct Request {
     pub id: u64,
     #[prost(
         oneof = "request::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 800, 810, 820, 821, 840, 841, 842, 843, 844"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 800, 810, 820, 821, 840, 841, 842, 843, 844"
     )]
     pub body: ::core::option::Option<request::Body>,
 }
@@ -4608,6 +4645,8 @@ pub mod request {
         PressKeys(super::PressKeys),
         #[prost(message, tag = "768")]
         AnswerWindowKeys(super::AnswerWindowKeys),
+        #[prost(message, tag = "769")]
+        SetKeyMapLook(super::SetKeyMapLook),
         #[prost(message, tag = "800")]
         ServeBluetooth(super::ServeBluetooth),
         #[prost(message, tag = "810")]

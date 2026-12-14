@@ -3533,6 +3533,7 @@ class TaskUpdated final :
     kTransparentCaptionFieldNumber = 23,
     kOrientationFieldNumber = 20,
     kFullscreenRequestFieldNumber = 27,
+    kPrimaryColorFieldNumber = 30,
     kCanGoBackFieldNumber = 25,
     kHandlesDensityChangeFieldNumber = 26,
     kForcedDensityAvailableFieldNumber = 29,
@@ -3747,6 +3748,15 @@ class TaskUpdated final :
   void _internal_set_fullscreen_request(::dsa::control::v1::FullScreenRequest value);
   public:
 
+  // fixed32 primary_color = 30;
+  void clear_primary_color();
+  uint32_t primary_color() const;
+  void set_primary_color(uint32_t value);
+  private:
+  uint32_t _internal_primary_color() const;
+  void _internal_set_primary_color(uint32_t value);
+  public:
+
   // bool can_go_back = 25;
   void clear_can_go_back();
   bool can_go_back() const;
@@ -3819,6 +3829,7 @@ class TaskUpdated final :
     bool transparent_caption_;
     int orientation_;
     int fullscreen_request_;
+    uint32_t primary_color_;
     bool can_go_back_;
     bool handles_density_change_;
     bool forced_density_available_;
@@ -59644,6 +59655,26 @@ inline void TaskUpdated::_internal_set_below_title_bar(bool value) {
 inline void TaskUpdated::set_below_title_bar(bool value) {
   _internal_set_below_title_bar(value);
   // @@protoc_insertion_point(field_set:dsa.control.v1.TaskUpdated.below_title_bar)
+}
+
+// fixed32 primary_color = 30;
+inline void TaskUpdated::clear_primary_color() {
+  _impl_.primary_color_ = 0u;
+}
+inline uint32_t TaskUpdated::_internal_primary_color() const {
+  return _impl_.primary_color_;
+}
+inline uint32_t TaskUpdated::primary_color() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.TaskUpdated.primary_color)
+  return _internal_primary_color();
+}
+inline void TaskUpdated::_internal_set_primary_color(uint32_t value) {
+  
+  _impl_.primary_color_ = value;
+}
+inline void TaskUpdated::set_primary_color(uint32_t value) {
+  _internal_set_primary_color(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.TaskUpdated.primary_color)
 }
 
 // bool title_bar_contract_forced = 41;

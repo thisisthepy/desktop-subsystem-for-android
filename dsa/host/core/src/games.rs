@@ -30,6 +30,9 @@ pub struct GameSettings {
     /// The key maps, by package name.
     #[serde(default)]
     pub key_maps: Vec<KeyMap>,
+    /// How the key maps are drawn: the default design, the hints, the press effects.
+    #[serde(default)]
+    pub key_map_look: crate::key_map_theme::KeyMapLook,
 }
 
 /// The most controllers a user keeps away from Android; past it the oldest choice goes.

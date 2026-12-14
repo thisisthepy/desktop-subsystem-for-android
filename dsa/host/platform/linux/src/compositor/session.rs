@@ -192,7 +192,12 @@ enum Message {
         accent: u32,
     },
     /// The user's key maps, as the watch brings them.
-    KeyMaps(Vec<dsa_host_core::key_map::KeyMap>),
+    KeyMaps(
+        Vec<dsa_host_core::key_map::KeyMap>,
+        dsa_host_core::key_map_theme::KeyMapLook,
+    ),
+    /// The text of a profile file the user picked in task `.0`'s key map editor to import.
+    KeyMapImported(i32, String),
     /// A game controller changed (`true`) or went away: the key map of the window with the
     /// keyboard focus works the controls bound to it.
     Pad(dsa_host_core::key_map::PadInput, bool),
@@ -813,9 +818,12 @@ fn follow_key_maps(to_main: ToMain) -> dsa_host_core::key_map_follow::KeyMapSave
     use dsa_host_core::key_map_follow::{self, Connect, KeyMapSaver, Log};
     let connect: Connect = Arc::new(|| -> Box<dyn Connector> { Box::new(connector()) });
     let lines: Log = Arc::new(|line: &str| log(line));
-    let on_maps = Box::new(move |maps: Vec<dsa_host_core::key_map::KeyMap>| {
-        to_main.send(Message::KeyMaps(maps));
-    });
+    let on_maps = Box::new(
+        move |maps: Vec<dsa_host_core::key_map::KeyMap>,
+              look: dsa_host_core::key_map_theme::KeyMapLook| {
+            to_main.send(Message::KeyMaps(maps, look));
+        },
+    );
     let saver = KeyMapSaver::new(Arc::clone(&connect), KEY_MAP_BUILD, Arc::clone(&lines));
     if let Err(why) = key_map_follow::follow(
         connect,
@@ -1189,7 +1197,10 @@ impl Main {
                 .title_bar_action(command.task_id, command.action),
             Message::Widget(command) => self.desktop.state.widget_command(command),
             Message::WidgetLook { dark, accent } => self.desktop.state.widget_look(dark, accent),
-            Message::KeyMaps(maps) => self.desktop.state.key_map_set_maps(&maps),
+            Message::KeyMaps(maps, look) => self.desktop.state.key_map_set_maps(&maps, &look),
+            Message::KeyMapImported(task_id, text) => {
+                self.desktop.state.key_map_imported(task_id, &text)
+            }
             Message::Pad(pad, connected) => self.desktop.state.key_map_pad(pad, connected),
         }
     }
@@ -1536,11 +1547,8 @@ impl Main {
             open
         });
         for (task_id, window) in windows {
-            let profile = window
-                .key_map_caption
-                .as_ref()
-                .map(|(shown, _)| shown.profile.as_str());
-            let facts = window_facts(&window.model, &window.title_bar, profile);
+            let shown = window.key_map_caption.as_ref().map(|(shown, _)| shown);
+            let facts = window_facts(&window.model, &window.title_bar, shown);
             if self.accessible.get(task_id) != Some(&facts) {
                 accessibility.sync(*task_id, facts.clone());
                 self.accessible.insert(*task_id, facts);
@@ -1618,6 +1626,7 @@ pub fn run() -> Result<(), String> {
     show_widgets(to_main.clone(), widget_report_receiver);
 
     let key_map_saver = follow_key_maps(to_main.clone());
+    let key_map_imported = to_main.clone();
     let mut main = Main {
         desktop,
         windows: TaskWindows::new(),
@@ -1648,6 +1657,14 @@ pub fn run() -> Result<(), String> {
         drawn,
     };
     main.desktop.state.set_key_map_saver(key_map_saver);
+    {
+        let to_main = key_map_imported;
+        main.desktop
+            .state
+            .set_key_map_imported(Arc::new(move |task_id, text| {
+                to_main.send(Message::KeyMapImported(task_id, text));
+            }));
+    }
     // A window that opens with no frame asks the guest for its task's frame until one arrives.
     main.windows.watch_frames(main.drawn.clone());
     // The user's window settings for apps come as a message (`start_renderer`).

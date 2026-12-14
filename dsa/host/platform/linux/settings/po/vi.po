@@ -2129,3 +2129,21 @@ msgstr "Khởi động Android khi đăng nhập"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Khởi động Android ở chế độ nền khi bạn đăng nhập để ứng dụng mở ngay. Khi tắt, Android khởi động lúc bạn mở ứng dụng hoặc nhấn Khởi động. Thông báo và tiện ích chỉ chạy sau khi Android khởi động."
+
+msgid "Key map design"
+msgstr "Thiết kế ánh xạ phím"
+
+msgid "Default design"
+msgstr "Thiết kế mặc định"
+
+msgid "Games without their own design use this one."
+msgstr "Trò chơi không có thiết kế riêng sẽ dùng thiết kế này."
+
+msgid "Key hints"
+msgstr "Hiện gợi ý"
+
+msgid "Press effects"
+msgstr "Hiệu ứng khi nhấn"
+
+msgid "Design"
+msgstr "Thiết kế của ứng dụng này"

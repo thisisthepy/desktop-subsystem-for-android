@@ -50,6 +50,12 @@ data class TaskSnapshot(
     val statusBar: StatusBarAppearance = StatusBarAppearance.UNKNOWN,
     /** The status bar color the app set, as ARGB; 0 when it set none. */
     val statusBarColor: Int = 0,
+    /**
+     * The colour the app gives the task as its own, as ARGB: its task description's primary
+     * colour, which is the theme's colorPrimary unless the app set one; 0 when none. The host's
+     * title bar key map buttons take their accent from it.
+     */
+    val primaryColor: Int = 0,
     /** The orientation the task's top activity is locked to, which the host's window keeps. */
     val orientation: TaskOrientation = TaskOrientation.UNSPECIFIED,
     /** Which kind of full screen the task's app asks for, if any ([fullScreenRequest]). */

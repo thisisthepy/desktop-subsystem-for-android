@@ -1254,6 +1254,29 @@ pub struct KeyMapEntry {
     pub icon_png: Vec<u8>,
     pub on: bool,
     pub controls: Vec<KeyMapControl>,
+    /// The app's own design (`sf`, `tactical`, ...), or empty when it follows the default.
+    pub design: String,
+}
+
+/// How every key map is drawn, as `dsa keymap look` prints it: the default design, whether
+/// the key hints show over a game, and whether a press shows its design's effect.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyMapLook {
+    pub design: dsa_host_core::key_map_theme::ThemeId,
+    pub hints: bool,
+    pub press_effects: bool,
+}
+
+impl KeyMapLook {
+    /// The look of what `dsa keymap look --json` printed; a design it does not know is SF.
+    pub fn read(json: &Value) -> KeyMapLook {
+        KeyMapLook {
+            design: dsa_host_core::key_map_theme::ThemeId::from_key(&text(json, "design"))
+                .unwrap_or_default(),
+            hints: flag(json, "hints", true),
+            press_effects: flag(json, "press_effects", true),
+        }
+    }
 }
 
 impl KeyMapEntry {
@@ -1280,6 +1303,7 @@ impl KeyMapEntry {
                             .unwrap_or(0),
                     })
                     .collect(),
+                design: text(m, "design"),
             })
             .filter(|m| !m.package.is_empty())
             .collect()
@@ -3072,6 +3096,53 @@ impl Client {
     /// Writes `package`'s key map to `file`.
     pub fn key_map_export(&self, package: &str, file: &str) -> Result<(), Failure> {
         self.json(&["keymap", "export", package, file]).map(|_| ())
+    }
+
+    /// How every key map is drawn now.
+    pub fn key_map_look(&self) -> Result<KeyMapLook, Failure> {
+        Ok(KeyMapLook::read(&self.json(&["keymap", "look"])?))
+    }
+
+    /// Makes `design` the design of every game without its own.
+    pub fn key_map_default_design(
+        &self,
+        design: dsa_host_core::key_map_theme::ThemeId,
+    ) -> Result<KeyMapLook, Failure> {
+        Ok(KeyMapLook::read(&self.json(&[
+            "keymap",
+            "design",
+            design.key(),
+        ])?))
+    }
+
+    /// Shows or hides the key hints over games.
+    pub fn key_map_hints(&self, on: bool) -> Result<KeyMapLook, Failure> {
+        Ok(KeyMapLook::read(&self.json(&[
+            "keymap",
+            "hints",
+            if on { "on" } else { "off" },
+        ])?))
+    }
+
+    /// Turns the press effects on or off.
+    pub fn key_map_press_effects(&self, on: bool) -> Result<KeyMapLook, Failure> {
+        Ok(KeyMapLook::read(&self.json(&[
+            "keymap",
+            "effects",
+            if on { "on" } else { "off" },
+        ])?))
+    }
+
+    /// Gives `package` its own design, or makes it follow the default (`None`).
+    pub fn key_map_design(
+        &self,
+        package: &str,
+        design: Option<dsa_host_core::key_map_theme::ThemeId>,
+    ) -> Result<Vec<KeyMapEntry>, Failure> {
+        let design = design.map_or("default", |id| id.key());
+        Ok(KeyMapEntry::read_list(
+            &self.json(&["keymap", "design", package, design])?,
+        ))
     }
 
     /// Reads a key map from `file` for the app it names, and gives the maps then, with how

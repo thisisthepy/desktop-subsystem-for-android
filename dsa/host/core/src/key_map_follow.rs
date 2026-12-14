@@ -17,6 +17,7 @@ use dsa_transport::{Connector, Stop};
 use crate::follower::{Reconnect, ServiceStarts};
 use crate::host_api::{ClientError, HostApiClient};
 use crate::key_map::KeyMap;
+use crate::key_map_theme::KeyMapLook;
 
 /// Makes a connection to the service's local API.
 pub type Connect = Arc<dyn Fn() -> Box<dyn Connector> + Send + Sync>;
@@ -27,8 +28,8 @@ pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 /// How long reading or saving the maps waits for the service.
 const API_TIMEOUT: Duration = Duration::from_secs(5);
 
-/// Watches the user's key maps on a thread named `thread`, as `build`: `on_maps` gets every map
-/// once the watch begins (and again after the service comes back) and each time one changes.
+/// Watches the user's key maps on a thread named `thread`, as `build`: `on_maps` gets every map,
+/// with how the maps are drawn, once the watch begins (and again after the service comes back) and each time one changes.
 /// The watch is made again as [`Reconnect`] says: at once after a watch that ended, and after
 /// a try that could not reach the service only once `starts` says the service listens, so a
 /// service that is away wakes nothing. Each watch that begins, and each change it brings,
@@ -39,7 +40,7 @@ pub fn follow(
     mut starts: Box<dyn ServiceStarts>,
     build: &'static str,
     thread: &str,
-    on_maps: Box<dyn Fn(Vec<KeyMap>) + Send>,
+    on_maps: Box<dyn Fn(Vec<KeyMap>, KeyMapLook) + Send>,
     saver: KeyMapSaver,
     log: Log,
 ) -> std::io::Result<()> {
@@ -53,8 +54,8 @@ pub fn follow(
             while reach.next(&never) {
                 let mut connector = connect();
                 let watch = HostApiClient::connect(&mut *connector, build, API_TIMEOUT)
-                    .and_then(|client| client.watch_key_maps());
-                let (maps, mut changes) = match watch {
+                    .and_then(|client| client.watch_key_maps_and_look());
+                let ((maps, look), mut changes) = match watch {
                     Ok(watch) => watch,
                     Err(why) => {
                         if !warned {
@@ -65,12 +66,12 @@ pub fn follow(
                     }
                 };
                 warned = false;
-                on_maps(maps);
+                on_maps(maps, look);
                 saver.resume();
                 loop {
-                    match changes.changed() {
-                        Ok(maps) => {
-                            on_maps(maps);
+                    match changes.changed_with_look() {
+                        Ok((maps, look)) => {
+                            on_maps(maps, look);
                             saver.resume();
                         }
                         Err(why) => {
