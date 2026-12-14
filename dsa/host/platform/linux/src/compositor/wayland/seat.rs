@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use dsa_host_core::compositor::caption::{CaptionButton, CaptionHit};
 use dsa_host_core::compositor::window_hosts::FromHost;
+use dsa_host_core::compositor::window_mode::SwipeStep;
 use dsa_host_core::input::{buttons, ContactPhase, PointerTool, WindowInput};
 use dsa_host_core::key_map::MapEnd;
 use dsa_host_core::keys::{keycode, KeyInput};
@@ -90,6 +91,9 @@ pub struct SeatState {
     shape: Option<Shape>,
     pub(crate) enter_serial: u32,
     touches: HashMap<i32, (i32, (f64, f64))>,
+    /// A touch on a caption button of a full screen window's revealed title bar: its id, its
+    /// window, the button it pressed and where it landed, in pixels of the window.
+    band_touch: Option<(i32, i32, CaptionButton, (f64, f64))>,
     pen: Pen,
     /// The locks on, as the guest names them.
     locks: u32,
@@ -127,6 +131,7 @@ impl Default for SeatState {
             shape: None,
             enter_serial: 0,
             touches: HashMap::new(),
+            band_touch: None,
             pen: Pen::default(),
             locks: 0,
             repeat_rate: 0,
@@ -349,6 +354,13 @@ impl State {
         }
         match hit {
             WindowHit::Caption(CaptionHit::Client) => {
+                // A press in the app takes away a title bar a touch brought out.
+                if down && window.model.press_in_app() {
+                    self.redraw(task_id);
+                }
+                let Some(window) = self.windows.get_mut(&task_id) else {
+                    return;
+                };
                 if left {
                     self.data_state.leave.pressed(down);
                     if down {
@@ -404,18 +416,7 @@ impl State {
                 } else {
                     window.caption.pressed = None;
                     if self.seat_state.pressed_button.take() == Some(button) {
-                        match button {
-                            // In full screen the middle button leaves it, as F11 does.
-                            CaptionButton::Maximize if window.model.is_full_screen() => {
-                                self.toggle_fullscreen(task_id)
-                            }
-                            CaptionButton::Minimize => window.toplevel.set_minimized(),
-                            CaptionButton::Maximize if window.model.states.maximized => {
-                                window.toplevel.unset_maximized()
-                            }
-                            CaptionButton::Maximize => window.toplevel.set_maximized(),
-                            CaptionButton::Close => self.report(FromHost::Closed { task_id }),
-                        }
+                        self.caption_button_clicked(task_id, button);
                     }
                 }
                 self.redraw(task_id);
@@ -461,6 +462,64 @@ impl State {
                     self.seat_state.pressed_button = None;
                 }
             }
+        }
+    }
+
+    /// Does what a click on a caption button of the window does.
+    fn caption_button_clicked(&mut self, task_id: i32, button: CaptionButton) {
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
+        match button {
+            // In full screen the middle button leaves it, as F11 does.
+            CaptionButton::Maximize if window.model.is_full_screen() => {
+                self.toggle_fullscreen(task_id)
+            }
+            CaptionButton::Minimize => window.toplevel.set_minimized(),
+            CaptionButton::Maximize if window.model.states.maximized => {
+                window.toplevel.unset_maximized()
+            }
+            CaptionButton::Maximize => window.toplevel.set_maximized(),
+            CaptionButton::Close => self.report(FromHost::Closed { task_id }),
+        }
+    }
+
+    /// The caption button under a touch at `position` (pixels of the window) on a full screen
+    /// window whose title bar shows, so a computer without a keyboard reaches minimize and
+    /// close once a swipe from the top brought the bar out.
+    fn full_screen_button_at(&self, task_id: i32, (x, y): (f64, f64)) -> Option<CaptionButton> {
+        let window = self.windows.get(&task_id)?;
+        if !window.model.is_full_screen() || !window.model.has_caption() {
+            return None;
+        }
+        let layout = window.model.caption_layout();
+        match window_hit(
+            &layout,
+            window.model.shown,
+            0,
+            x as i32,
+            y as i32,
+            &window.title_bar,
+        ) {
+            WindowHit::Caption(CaptionHit::Button(button)) => Some(button),
+            _ => None,
+        }
+    }
+
+    /// A touch on a task window, at `time` milliseconds. In a full screen window with the
+    /// title bar hidden, a touch dragged down from the top edge brings it out as Alt does on
+    /// the other hosts, and is cancelled in the app; every other touch goes to the app.
+    fn task_touch(&mut self, task_id: i32, input: WindowInput, time: u32) {
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
+        let (step, revealed) = window.model.touch(input, time);
+        if revealed {
+            self.redraw(task_id);
+        }
+        match step {
+            SwipeStep::Deliver(input) | SwipeStep::Reveal(input) => self.contact(task_id, input),
+            SwipeStep::Drop => {}
         }
     }
 
@@ -1253,6 +1312,7 @@ impl Dispatch<WlTouch, ()> for State {
                 id,
                 x,
                 y,
+                time,
                 ..
             } => {
                 state.serial = serial;
@@ -1274,10 +1334,25 @@ impl Dispatch<WlTouch, ()> for State {
                     return;
                 };
                 let position = window.model.point_to_pixels((x, y));
+                // A caption button of a full screen window's revealed title bar.
+                if let Some(button) = state.full_screen_button_at(task_id, position) {
+                    if let Some(window) = state.windows.get_mut(&task_id) {
+                        window.caption.pressed = Some(button);
+                    }
+                    state.seat_state.band_touch = Some((id, task_id, button, position));
+                    state.redraw(task_id);
+                    return;
+                }
+                // A touch in the app takes away a title bar a touch brought out.
+                if let Some(window) = state.windows.get_mut(&task_id) {
+                    if window.model.press_in_app() {
+                        state.redraw(task_id);
+                    }
+                }
                 state.seat_state.touches.insert(id, (task_id, position));
-                state.contact(task_id, touch(id, ContactPhase::Down, position));
+                state.task_touch(task_id, touch(id, ContactPhase::Down, position), time);
             }
-            wl_touch::Event::Motion { id, x, y, .. } => {
+            wl_touch::Event::Motion { id, x, y, time, .. } => {
                 if state.widget_touch_motion(id, (x, y)) {
                     return;
                 }
@@ -1289,21 +1364,42 @@ impl Dispatch<WlTouch, ()> for State {
                 };
                 let position = window.model.point_to_pixels((x, y));
                 state.seat_state.touches.insert(id, (task_id, position));
-                state.contact(task_id, touch(id, ContactPhase::Move, position));
+                state.task_touch(task_id, touch(id, ContactPhase::Move, position), time);
             }
-            wl_touch::Event::Up { id, .. } => {
+            wl_touch::Event::Up { id, time, .. } => {
                 if state.widget_touch_up(id) {
                     return;
                 }
+                // A touch on a revealed caption button presses it when it lifts.
+                if let Some((touch_id, task_id, button, position)) = state.seat_state.band_touch {
+                    if touch_id == id {
+                        state.seat_state.band_touch = None;
+                        if let Some(window) = state.windows.get_mut(&task_id) {
+                            window.caption.pressed = None;
+                        }
+                        state.redraw(task_id);
+                        if state.full_screen_button_at(task_id, position) == Some(button) {
+                            state.caption_button_clicked(task_id, button);
+                        }
+                        return;
+                    }
+                }
                 if let Some((task_id, position)) = state.seat_state.touches.remove(&id) {
-                    state.contact(task_id, touch(id, ContactPhase::Up, position));
+                    state.task_touch(task_id, touch(id, ContactPhase::Up, position), time);
                 }
             }
             wl_touch::Event::Cancel => {
                 state.widget_touch_cancel();
+                if let Some((_, task_id, _, _)) = state.seat_state.band_touch.take() {
+                    if let Some(window) = state.windows.get_mut(&task_id) {
+                        window.caption.pressed = None;
+                    }
+                    state.redraw(task_id);
+                }
                 let touches: Vec<_> = state.seat_state.touches.drain().collect();
                 for (id, (task_id, position)) in touches {
-                    state.contact(task_id, touch(id, ContactPhase::Cancel, position));
+                    // A cancel ends the contact whatever the time.
+                    state.task_touch(task_id, touch(id, ContactPhase::Cancel, position), 0);
                 }
             }
             _ => {}

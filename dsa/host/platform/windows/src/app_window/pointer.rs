@@ -27,6 +27,7 @@ use std::sync::mpsc::Sender;
 
 use crate::compositor::log::{input_trace, input_trace_on};
 use dsa_host_core::compositor::overlay_windows::InputRemap;
+use dsa_host_core::compositor::window_mode::{EdgeSwipe, SwipeStep};
 use dsa_host_core::compositor::window_sizing::{frame_placement, FramePlacement};
 use dsa_host_core::drag::{DragOut, LeaveWatch};
 use dsa_host_core::input::{
@@ -37,6 +38,7 @@ use dsa_host_core::pointer_lock::{LockStep, PointerLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
@@ -328,6 +330,13 @@ pub struct PointerWindow {
     raw: Cell<RawDecoder>,
     /// Where the pointer was on the screen when the lock began, to put it back there.
     locked_at: Cell<Option<(i32, i32)>>,
+    /// Whether the window fills its monitor with its title bar hidden, where a touch or pen
+    /// dragged down from the top edge brings the bar out ([`EdgeSwipe`]).
+    swipe_armed: Cell<bool>,
+    edge_swipe: Cell<EdgeSwipe>,
+    /// Whether a touch or pen made an edge swipe since the window last asked
+    /// ([`Self::take_edge_swipe`]).
+    swiped: Cell<bool>,
 }
 
 impl PointerWindow {
@@ -352,7 +361,23 @@ impl PointerWindow {
             lock: RefCell::new(PointerLock::new(task_id, false)),
             raw: Cell::new(RawDecoder::default()),
             locked_at: Cell::new(None),
+            swipe_armed: Cell::new(false),
+            edge_swipe: Cell::new(EdgeSwipe::new()),
+            swiped: Cell::new(false),
         }
+    }
+
+    /// Whether a touch or pen dragged down from the top edge brings the title bar out: while
+    /// the window fills its monitor and its title bar is hidden. Off, a swipe under way is
+    /// forgotten and every contact goes to the app.
+    pub fn set_edge_swipe(&self, armed: bool) {
+        self.swipe_armed.set(armed);
+    }
+
+    /// Whether a touch or pen made an edge swipe since the last call: the window then brings
+    /// its title bar out as Alt does. The app's contact is already cancelled.
+    pub fn take_edge_swipe(&self) -> bool {
+        self.swiped.replace(false)
     }
 
     /// Whether a view of the task's app holds pointer capture now, as the guest says.
@@ -755,7 +780,7 @@ impl PointerWindow {
             return None;
         }
         let origin = client_origin(hwnd);
-        let (input, stamp) = match kind {
+        let (input, stamp, time) = match kind {
             PT_TOUCH => {
                 let mut touch: POINTER_TOUCH_INFO = std::mem::zeroed();
                 if GetPointerTouchInfo(pointer_id, &mut touch) == 0 {
@@ -764,6 +789,7 @@ impl PointerWindow {
                 (
                     touch_input(message, &touch, origin),
                     touch.pointerInfo.PerformanceCount,
+                    touch.pointerInfo.dwTime,
                 )
             }
             PT_PEN => {
@@ -774,6 +800,7 @@ impl PointerWindow {
                 (
                     pen_input(message, &pen, origin),
                     pen.pointerInfo.PerformanceCount,
+                    pen.pointerInfo.dwTime,
                 )
             }
             _ => return None,
@@ -794,7 +821,22 @@ impl PointerWindow {
                 );
             }
         }
-        self.deliver(hwnd, input);
+        // In a window that fills its monitor, a contact dragged down from the top edge brings
+        // the title bar out; until it is recognised it is the app's, and then the app's
+        // contact is cancelled. Windows stamps each message, so nothing waits on a timer.
+        // The rest of a recognised contact stays away from the app after the bar came out.
+        let mut swipe = self.edge_swipe.get();
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let step = swipe.input(input, dpi, time, self.swipe_armed.get());
+        self.edge_swipe.set(swipe);
+        match step {
+            SwipeStep::Deliver(input) => self.deliver(hwnd, input),
+            SwipeStep::Reveal(cancel) => {
+                self.deliver(hwnd, cancel);
+                self.swiped.set(true);
+            }
+            SwipeStep::Drop => {}
+        }
         Some(0)
     }
 

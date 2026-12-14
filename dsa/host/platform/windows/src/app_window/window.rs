@@ -567,8 +567,9 @@ struct WindowData {
     /// Whether a window that fills its monitor shows its title bar now: the pointer came to
     /// the top edge, or Alt brought it out.
     revealed: Cell<bool>,
-    /// Whether the keyboard brought the title bar out (Alt alone), which keeps it out until
-    /// Alt again, Esc or a press in the app, wherever the pointer goes.
+    /// Whether the keyboard brought the title bar out (Alt alone), or a touch or pen dragged
+    /// down from the top edge did as Alt does, which keeps it out until Alt again, Esc or a
+    /// press in the app, wherever the pointer goes.
     revealed_by_keys: Cell<bool>,
     /// Whether Alt is being pressed alone, which brings a full screen window's title bar out.
     alt_tap: Cell<AltTap>,
@@ -1065,6 +1066,12 @@ unsafe extern "system" fn task_window_proc(
             }
         }
         if let Some(result) = data.pointer.handle(hwnd, message, wparam, lparam) {
+            // A touch or pen dragged down from the top edge of a window that fills its monitor
+            // does what Alt does, for a computer without a keyboard. The pointer has already
+            // cancelled the app's contact.
+            if data.pointer.take_edge_swipe() {
+                edge_swipe_reveal(hwnd, data);
+            }
             return result;
         }
         if let Some(result) = data.keys.handle(hwnd, message, wparam, lparam) {
@@ -2114,6 +2121,7 @@ unsafe fn show_revealed(
     if data.revealed.replace(revealed) == revealed {
         return;
     }
+    arm_edge_swipe(data);
     data.caption
         .set_on_screen(caption_on_screen(data.shown_mode.get(), revealed));
     if revealed {
@@ -2133,6 +2141,9 @@ enum RevealInput {
     Escape,
     /// The pointer pressed the app, below the title bar.
     PressInApp,
+    /// A touch or pen was dragged down from the top edge, which does what Alt does on a
+    /// computer without a keyboard ([`dsa_host_core::compositor::window_mode::EdgeSwipe`]).
+    EdgeSwipe,
 }
 
 /// The title bar of a full screen window after `input`, as (whether it shows, whether the
@@ -2146,6 +2157,9 @@ fn keyboard_reveal(revealed: bool, by_keys: bool, input: RevealInput) -> Option<
     match input {
         RevealInput::AltTapped if held => Some((false, false)),
         RevealInput::AltTapped => Some((true, true)),
+        // Brings it out as Alt does; taking it away is the keyboard's and a press's, since the
+        // swipe can only start while the title bar is hidden.
+        RevealInput::EdgeSwipe => Some((true, true)),
         RevealInput::Escape | RevealInput::PressInApp if held => Some((false, false)),
         RevealInput::Escape | RevealInput::PressInApp => None,
     }
@@ -2202,6 +2216,36 @@ unsafe fn reveal_message(
     let presenter = data.presenter.borrow().clone();
     show_revealed(hwnd, data, revealed, presenter.as_deref());
     (input == RevealInput::Escape).then_some(0)
+}
+
+/// Brings a full screen window's title bar out after a touch or pen was dragged down from its
+/// top edge, as Alt alone does, so it goes again as Alt's does.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of the calling thread, and `data` its data.
+unsafe fn edge_swipe_reveal(hwnd: HWND, data: &WindowData) {
+    if titled(data) {
+        return;
+    }
+    let Some((revealed, by_keys)) = keyboard_reveal(
+        data.revealed.get(),
+        data.revealed_by_keys.get(),
+        RevealInput::EdgeSwipe,
+    ) else {
+        return;
+    };
+    data.revealed_by_keys.set(by_keys);
+    let presenter = data.presenter.borrow().clone();
+    show_revealed(hwnd, data, revealed, presenter.as_deref());
+}
+
+/// Lets a touch or pen dragged down from the top edge bring the title bar out while the
+/// window fills its monitor with the bar hidden, and nowhere else: in an ordinary window, or
+/// with the bar out, a drag from the top is the app's or the bar's.
+fn arm_edge_swipe(data: &WindowData) {
+    data.pointer
+        .set_edge_swipe(data.shown_mode.get() == WindowMode::Fullscreen && !data.revealed.get());
 }
 
 /// What a point of a full screen window's revealed band is: the band's buttons and its icon as
@@ -2586,6 +2630,7 @@ unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode) {
     // A window that fills its monitor starts with its title bar hidden.
     data.revealed.set(false);
     data.revealed_by_keys.set(false);
+    arm_edge_swipe(data);
     data.caption.set_full_screen(mode == WindowMode::Fullscreen);
     // Hidden, nothing that comes after (the first frame's band colour, a new tone or title,
     // the window's activation) draws the bar again, however the window came to fill its
@@ -3698,6 +3743,24 @@ mod tests {
             assert_eq!(keyboard_reveal(false, false, input), None);
             // The pointer's reveal follows the pointer; Esc and presses are the app's.
             assert_eq!(keyboard_reveal(true, false, input), None);
+        }
+    }
+
+    #[test]
+    fn fr30_the_edge_swipe_reveal_hides_like_alt() {
+        // A touch dragged down from the top edge brings the hidden title bar out, held as
+        // Alt holds it.
+        assert_eq!(
+            keyboard_reveal(false, false, RevealInput::EdgeSwipe),
+            Some((true, true))
+        );
+        // Then Alt, Esc and a press in the app take it away, as they take Alt's.
+        for input in [
+            RevealInput::AltTapped,
+            RevealInput::Escape,
+            RevealInput::PressInApp,
+        ] {
+            assert_eq!(keyboard_reveal(true, true, input), Some((false, false)));
         }
     }
 

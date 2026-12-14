@@ -10,9 +10,12 @@
 use dsa_host_core::compositor::caption::{
     scaled, window_band, AppTitleBar, CaptionBand, CaptionLayout,
 };
-use dsa_host_core::compositor::window_mode::{caption_revealed, ModeState, WindowMode};
+use dsa_host_core::compositor::window_mode::{
+    caption_revealed, EdgeSwipe, ModeState, SwipeStep, WindowMode,
+};
 use dsa_host_core::compositor::window_sizing::{to_task_length, window_size_of, BASE_DPI};
 use dsa_host_core::input::WindowGeometry;
+use dsa_host_core::input::WindowInput;
 
 /// The title bar's height at 100%, in pixels: the height of a caption with its top border
 /// on Windows 11, so the apps lay out the same on both hosts.
@@ -72,8 +75,15 @@ pub struct Toplevel {
     proposed: Option<(u32, u32)>,
     /// The title bar height last told to the guest.
     caption_told: Option<CaptionBand>,
-    /// Whether a full screen window shows its title bar now: the pointer came to the top edge.
+    /// Whether a full screen window shows its title bar now: the pointer came to the top edge,
+    /// or a touch was dragged down from it.
     revealed: bool,
+    /// Whether a touch dragged down from the top edge brought the title bar out, which keeps
+    /// it out wherever the pointer goes until a press in the app, as Alt holds it on the
+    /// other hosts.
+    held: bool,
+    /// Recognises a touch or pen dragged down from the top edge of the full screen window.
+    edge_swipe: EdgeSwipe,
     /// What the app does with the band: whether it draws its own title bar, which sets the
     /// band's height, and whether it has the title bar contract forced, which leaves out the
     /// icon's cell ([`CaptionLayout::for_app`]).
@@ -98,6 +108,8 @@ impl Toplevel {
             proposed: None,
             caption_told: None,
             revealed: false,
+            held: false,
+            edge_swipe: EdgeSwipe::new(),
             app: AppTitleBar::default(),
         }
     }
@@ -149,6 +161,7 @@ impl Toplevel {
     /// The window changed mode: a full screen title bar starts hidden again.
     pub fn mode_changed(&mut self) {
         self.revealed = false;
+        self.held = false;
     }
 
     /// Whether the window fills its monitor now.
@@ -160,6 +173,10 @@ impl Toplevel {
     /// whether a full screen window's title bar came out or went away, so the window draws
     /// again.
     pub fn pointer_at(&mut self, y: Option<f64>) -> bool {
+        // A title bar a touch brought out stays until a press in the app.
+        if self.held {
+            return false;
+        }
         let now = self.is_full_screen()
             && caption_revealed(
                 self.revealed,
@@ -170,6 +187,32 @@ impl Toplevel {
         let changed = self.revealed != now;
         self.revealed = now;
         changed
+    }
+
+    /// A touch or pen input of the window at `time` milliseconds (the compositor's clock).
+    /// Returns what to do with it ([`EdgeSwipe`]) and whether the title bar came out, so the
+    /// window draws again: in a full screen window with the bar hidden, a contact dragged
+    /// down from the top edge brings it out and is cancelled in the app.
+    pub fn touch(&mut self, input: WindowInput, time: u32) -> (SwipeStep, bool) {
+        let armed = self.is_full_screen() && !self.revealed;
+        let step = self.edge_swipe.input(input, self.dpi(), time, armed);
+        let revealed = matches!(step, SwipeStep::Reveal(_));
+        if revealed {
+            self.revealed = true;
+            self.held = true;
+        }
+        (step, revealed)
+    }
+
+    /// The pointer or a touch pressed the app, below the title bar: a title bar a touch
+    /// brought out goes. Returns whether it did, so the window draws again.
+    pub fn press_in_app(&mut self) -> bool {
+        if !self.held {
+            return false;
+        }
+        self.held = false;
+        self.revealed = false;
+        true
     }
 
     /// The app starts or stops drawing its own title bar, or has the contract forced on it.
@@ -476,6 +519,45 @@ mod tests {
         assert!(!window.has_caption());
         window.pointer_at(Some(0.0));
         assert!(window.pointer_at(None));
+    }
+
+    #[test]
+    fn fr30_a_touch_dragged_down_from_the_top_edge_reveals_the_caption_like_alt() {
+        use dsa_host_core::input::{ContactPhase, PointerTool};
+        let finger = |phase, y| WindowInput::Contact {
+            tool: PointerTool::Touch,
+            pointer_id: 3,
+            phase,
+            position: (100.0, y),
+            pressure: None,
+            buttons: 0,
+            tilt: (0.0, 0.0),
+        };
+        let mut window = window();
+        // An ordinary window gives the drag to the app.
+        let landed = finger(ContactPhase::Down, 0.0);
+        assert_eq!(window.touch(landed, 0), (SwipeStep::Deliver(landed), false));
+        let moved = finger(ContactPhase::Move, 80.0);
+        assert_eq!(window.touch(moved, 10), (SwipeStep::Deliver(moved), false));
+        window.touch(finger(ContactPhase::Up, 80.0), 20);
+        window.mode.toggle_fullscreen();
+        window.mode_changed();
+        // Full screen: the drag brings the title bar out and is cancelled in the app.
+        window.touch(landed, 100);
+        let (step, revealed) = window.touch(moved, 150);
+        assert_eq!(step, SwipeStep::Reveal(finger(ContactPhase::Cancel, 80.0)));
+        assert!(revealed);
+        assert!(window.has_caption());
+        assert_eq!(
+            window.touch(finger(ContactPhase::Up, 80.0), 200).0,
+            SwipeStep::Drop
+        );
+        // The pointer going below the band does not take it away; a press in the app does.
+        assert!(!window.pointer_at(Some(300.0)));
+        assert!(window.has_caption());
+        assert!(window.press_in_app());
+        assert!(!window.has_caption());
+        assert!(!window.press_in_app());
     }
 
     #[test]
