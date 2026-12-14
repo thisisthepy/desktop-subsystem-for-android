@@ -165,7 +165,7 @@ function Get-RunArtifacts([long]$id) {
 # has an artifact. The list comes newest first.
 function Find-Run {
     $branches = if ($Branch) { @($Branch) } else { @("preview", "develop") }
-    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --status success --limit 40 --json databaseId,headBranch --jq '.[] | "\(.databaseId) \(.headBranch)"'
+    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --status success --limit 40 --json 'databaseId,headBranch' --jq '.[] | "\(.databaseId) \(.headBranch)"'
     foreach ($line in $runs) {
         $id, $head = $line -split ' ', 2
         if ($head -notin $branches) { continue }
