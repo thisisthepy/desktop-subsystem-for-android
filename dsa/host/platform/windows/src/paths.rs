@@ -778,6 +778,12 @@ pub fn default_local_app_data(profile: &Path) -> PathBuf {
     join(profile, &["AppData", "Local"])
 }
 
+/// The roaming application data folder of the profile at `profile`, where Windows puts it unless
+/// the user moved it: `<profile>\AppData\Roaming`.
+pub fn default_roaming_app_data(profile: &Path) -> PathBuf {
+    join(profile, &["AppData", "Roaming"])
+}
+
 /// The Start menu `Programs` folder of the profile at `profile`, as the uninstaller finds it.
 pub fn start_menu_programs_in_profile(profile: &Path) -> PathBuf {
     join(

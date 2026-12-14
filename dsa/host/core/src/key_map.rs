@@ -3777,7 +3777,10 @@ mod tests {
         assert_eq!(import(&text).unwrap(), (map.clone(), 0));
         assert!(import("{}").is_err());
         assert!(import(&text.replace("dsa-key-map", "something-else")).is_err());
-        assert!(import(&text.replace("\"version\": 1", "\"version\": 9")).is_err());
+        assert!(
+            import(&text.replace(&format!("\"version\": {EXPORT_VERSION}"), "\"version\": 9"))
+                .is_err()
+        );
         // It survives the local API as well.
         assert_eq!(KeyMap::from_wire(&map.to_wire()), map);
     }

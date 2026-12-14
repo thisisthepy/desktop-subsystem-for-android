@@ -956,23 +956,23 @@ namespace Dsa.Setup
             "UserDataFolder=<資料夾>\n" +
             "    設定每位使用者的 Android 資料存放位置。",
             "UserDataFolder=<carpeta>\n" +
-            "    establece dónde se guardan los datos de Android de cada usuario.",
+            "    fija la carpeta de datos Android de cada usuario.",
             "UserDataFolder=<dossier>\n" +
-            "    définit où sont conservées les données Android de chaque utilisateur.",
+            "    définit le dossier Android de chaque utilisateur.",
             "UserDataFolder=<Ordner>\n" +
-            "    legt fest, wo die Android-Daten jedes Benutzers liegen.",
+            "    legt den Android-Datenordner jedes Benutzers fest.",
             "UserDataFolder=<pasta>\n" +
-            "    define onde ficam os dados do Android de cada usuário.",
+            "    define a pasta de dados Android de cada usuário.",
             "UserDataFolder=<папка>\n" +
-            "    задает, где хранятся данные Android каждого пользователя.",
+            "    задает папку данных Android каждого пользователя.",
             "UserDataFolder=<cartella>\n" +
-            "    imposta dove sono conservati i dati di Android di ogni utente.",
+            "    imposta la cartella dati Android di ogni utente.",
             "UserDataFolder=<thư mục>\n" +
             "    đặt nơi lưu dữ liệu Android của từng người dùng.",
             "UserDataFolder=<folder>\n" +
-            "    menetapkan tempat data Android setiap pengguna disimpan.",
+            "    mengatur folder data Android setiap pengguna.",
             "UserDataFolder=<klasör>\n" +
-            "    her kullanıcının Android verilerinin tutulacağı yeri belirler.");
+            "    her kullanıcının Android veri klasörünü belirler.");
         public static string OptionsUserLabel => Pick(
             "Folder for each user's Android data",
             "사용자마다 Android 데이터를 둘 폴더",

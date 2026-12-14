@@ -831,10 +831,15 @@ mod system {
                     .map_err(|e| e.to_string())?;
                 sample.AddBuffer(&buffer).map_err(|e| e.to_string())?;
                 // The packet's id rides through the decoder as the sample's time, which comes
-                // out on the picture it becomes, in presentation order.
-                sample
-                    .SetSampleTime(packet.id as i64)
-                    .map_err(|e| e.to_string())?;
+                // out on the picture it becomes, in presentation order. Codec configuration
+                // (SPS/PPS) has no picture of its own; setting a sample time on it makes the
+                // H.264 decoder carry that id onto the first picture instead of the picture's
+                // own id.
+                if !packet.codec_config {
+                    sample
+                        .SetSampleTime(packet.id as i64)
+                        .map_err(|e| e.to_string())?;
+                }
                 Ok(sample)
             }
         }

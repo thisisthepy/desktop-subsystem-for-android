@@ -38,6 +38,9 @@ fn is_test_kit(path: &Path) -> bool {
 fn is_paths_module(path: &Path) -> bool {
     let text = path.to_string_lossy().replace('\\', "/");
     text.ends_with("platform/windows/src/paths.rs")
+        // `profile.rs` reads each user's Windows `User Shell Folders` registry values
+        // ("AppData", "Local AppData") solely for `paths.rs`.
+        || text.ends_with("platform/windows/src/profile.rs")
         || text.ends_with("settings/DsaSettings.Core/StoragePaths.cs")
 }
 

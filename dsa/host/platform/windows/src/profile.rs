@@ -114,10 +114,9 @@ pub fn roaming_app_data(sid: &str) -> Result<PathBuf, String> {
             return Ok(PathBuf::from(expanded));
         }
     }
-    Ok(PathBuf::from(format!(
-        "{}\\AppData\\Roaming",
-        profile.trim_end_matches('\\')
-    )))
+    Ok(crate::paths::default_roaming_app_data(
+        std::path::Path::new(&profile),
+    ))
 }
 
 /// The profile folder (home folder, `C:\Users\<name>`) of the user with SID `sid`.
