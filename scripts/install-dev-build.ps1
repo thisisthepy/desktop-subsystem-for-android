@@ -33,7 +33,8 @@ not changed: the image is only taken through the same checks.
 
 Installing needs an administrator. Run from a PowerShell started as administrator; otherwise
 the script downloads and checks first, then starts itself again as administrator (Windows
-asks for consent) for the installation, and shows what it printed.
+asks for consent) to check the setup file against its signed program list and install, and
+shows what it printed.
 
 The image's version is the next pre-release revision with -dev.<run number> after it
 (17.0.0-16373615-15.1-dev.<run number>) and the installer's version is
@@ -188,13 +189,32 @@ function Get-Sha256([string]$path) {
     (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
 }
 
-function Install-Downloaded([string]$dir) {
-    $installerDir = Join-Path $dir "development-installer"
+# Checks the setup file against its signed program list, as the service checks an update it
+# downloaded. Runs as administrator, from Install-Downloaded: dsa-hostd check-setup reads the
+# release keys from the service's configuration in its data folder, whose access list lets
+# only SYSTEM and Administrators in, so a normal user's shell is refused there.
+function Test-SignedSetup([string]$installerDir) {
+    $hostd = Get-InstalledService
+    if ($hostd) {
+        $said = & $hostd check-setup $installerDir 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Setup file checked against its signed program list: $($said.Trim())"
+            return
+        }
+        if ($said -notmatch "usage: dsa-hostd") {
+            throw "the setup file does not pass the service's check: $($said.Trim())"
+        }
+    }
+    Write-Warning "the installed DSA cannot check a program list (it is older than the Development build, or not installed), so the setup file was checked against SHA256SUMS.txt from the same run only; later Development builds are checked against the signed program list"
+}
+
+function Install-Downloaded([string]$dir) {    $installerDir = Join-Path $dir "development-installer"
     $imageDir = Join-Path $dir "development-image"
     $installed = @()
 
     if (Test-Path $installerDir) {
         $setup = Get-ChildItem $installerDir -Filter "DSA-v*-win-x64-setup.exe" | Select-Object -First 1
+        Test-SignedSetup $installerDir
         $log = Join-Path $dir "setup.log"
         Write-Host "Installing $($setup.Name) (every user's Android stops while setup runs)"
         $process = Start-Process -FilePath $setup.FullName -ArgumentList "/quiet", "/norestart", "/log", "`"$log`"" -Wait -PassThru
@@ -288,20 +308,9 @@ if (Test-Path $installerDir) {
     $line = $sums | Where-Object { $_ -match $pattern } | Select-Object -First 1
     if (-not ($line -and $line -match $pattern)) { throw "SHA256SUMS.txt does not name $($setup.Name)" }
     if ((Get-Sha256 $setup.FullName) -ne $Matches[1]) { throw "$($setup.Name) does not match SHA256SUMS.txt" }
-    $hostd = Get-InstalledService
-    $checked = $false
-    if ($hostd) {
-        $said = & $hostd check-setup $installerDir 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "Setup file checked against its signed program list: $($said.Trim())"
-            $checked = $true
-        } elseif ($said -notmatch "usage: dsa-hostd") {
-            throw "the setup file does not pass the service's check: $($said.Trim())"
-        }
-    }
-    if (-not $checked) {
-        Write-Warning "the installed DSA cannot check a program list (it is older than the Development build, or not installed), so the setup file was checked against SHA256SUMS.txt from the same run only; later Development builds are checked against the signed program list"
-    }
+    # The signed program list is checked as administrator, right before setup runs
+    # (Test-SignedSetup): the keys it trusts are in the service's configuration, which only
+    # SYSTEM and Administrators may read.
 }
 
 # The image: every file it names, at the size and SHA-256 its list gives. The service checks
