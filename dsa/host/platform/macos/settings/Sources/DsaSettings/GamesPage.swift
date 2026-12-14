@@ -109,14 +109,13 @@ struct GamesPage: View {
                 ForEach(KeyMapLook.designs, id: \.self) { key in
                     let colors = DesignColors.of(key)
                     Button { Task { await vm.setDefaultDesign(key) } } label: {
-                        VStack(alignment: .leading, spacing: 8) {
+                        VStack(spacing: 8) {
                             Text(vm.designName(key)).fontWeight(.semibold).foregroundColor(colors.text)
                             Circle().strokeBorder(colors.accent, lineWidth: 2)
                                 .frame(width: 30, height: 30)
                                 .overlay(Text("W").bold().foregroundColor(colors.accent))
                         }
-                        .padding(10)
-                        .frame(maxWidth: .infinity, minHeight: 76, alignment: .topLeading)
+                        .frame(maxWidth: .infinity, minHeight: 84)
                         .background(RoundedRectangle(cornerRadius: 6).fill(colors.panel))
                         .overlay(RoundedRectangle(cornerRadius: 6)
                             .strokeBorder(vm.look.design == key ? Color.accentColor : .clear, lineWidth: 2))
@@ -322,10 +321,8 @@ struct DesignPreview: View {
                 .overlay(Text("Space").font(.caption).foregroundColor(colors.text))
                 .frame(width: 48, height: 48)
             Text(name).font(.headline).foregroundColor(colors.text)
-            Spacer()
         }
-        .padding(16)
-        .frame(height: 120)
+        .frame(maxWidth: .infinity, minHeight: 120)
         .background(RoundedRectangle(cornerRadius: 6).fill(Color(red: 0.106, green: 0.125, blue: 0.188)))
         .accessibilityElement(children: .combine)
     }

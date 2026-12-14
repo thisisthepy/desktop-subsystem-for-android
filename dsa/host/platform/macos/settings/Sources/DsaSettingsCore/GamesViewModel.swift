@@ -119,7 +119,16 @@ public final class GamesViewModel: ObservableObject {
     @Published public private(set) var look = KeyMapLook(design: "sf", hints: true, pressEffects: true)
 
     /// A design's name in the page's language.
-    public func designName(_ key: String) -> String { text.get("GamesDesign_" + key) }
+    public func designName(_ key: String) -> String {
+        switch key {
+        case "tactical": return text.get("GamesDesign_tactical")
+        case "fantasy": return text.get("GamesDesign_fantasy")
+        case "neon": return text.get("GamesDesign_neon")
+        case "casual": return text.get("GamesDesign_casual")
+        case "arcade": return text.get("GamesDesign_arcade")
+        default: return text.get("GamesDesign_sf")
+        }
+    }
 
     /// A game's design choices: following the default first ("SF (default)"), then each design.
     public var designChoices: [DesignChoice] {

@@ -291,25 +291,28 @@ fn speakers_of_layout(bytes: &[u8]) -> SpeakerLayout {
     SpeakerLayout::from_mask(mask)
 }
 
+/// `AudioObjectPropertyAddress`. The one declaration of Core Audio's property calls in the host:
+/// the Mac's volume ([`super::system_volume`]) uses these too, since two declarations of one C
+/// function must agree.
 #[repr(C)]
-struct PropertyAddress {
-    selector: u32,
-    scope: u32,
-    element: u32,
+pub(crate) struct PropertyAddress {
+    pub(crate) selector: u32,
+    pub(crate) scope: u32,
+    pub(crate) element: u32,
 }
 
 /// `AudioObjectPropertyListenerProc`.
-type ListenerProc = extern "C" fn(u32, u32, *const PropertyAddress, *mut c_void) -> i32;
+pub(crate) type ListenerProc = extern "C" fn(u32, u32, *const PropertyAddress, *mut c_void) -> i32;
 
 #[link(name = "CoreAudio", kind = "framework")]
 extern "C" {
-    fn AudioObjectAddPropertyListener(
+    pub(crate) fn AudioObjectAddPropertyListener(
         object: u32,
         address: *const PropertyAddress,
         listener: ListenerProc,
         client: *mut c_void,
     ) -> i32;
-    fn AudioObjectRemovePropertyListener(
+    pub(crate) fn AudioObjectRemovePropertyListener(
         object: u32,
         address: *const PropertyAddress,
         listener: ListenerProc,

@@ -234,14 +234,16 @@ impl Rsvg {
     }
 }
 
+/// Each icon's coverage at each size it was drawn at; `None` where no theme has it.
+type Drawn = HashMap<(TitleIcon, u32), Option<std::rc::Rc<Vec<u8>>>>;
+
 thread_local! {
     static RSVG: Option<Rsvg> = Rsvg::load()
         .map_err(|why| crate::compositor::session::log(&format!("title bar icons: {why}")))
         .ok();
     /// Each icon's file, looked up once, and its coverage at each size it was drawn at.
     static FOUND: RefCell<HashMap<TitleIcon, Option<PathBuf>>> = RefCell::new(HashMap::new());
-    static DRAWN: RefCell<HashMap<(TitleIcon, u32), Option<std::rc::Rc<Vec<u8>>>>> =
-        RefCell::new(HashMap::new());
+    static DRAWN: RefCell<Drawn> = RefCell::new(HashMap::new());
 }
 
 /// `icon` from the desktop's icon theme as `side` x `side` coverage, drawn once per size;

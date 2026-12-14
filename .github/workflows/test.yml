@@ -248,11 +248,16 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev erofs-utils
 
-      # Without `--all`: every crate is a workspace member, so this checks them all, and
-      # `--all` adds path dependencies to one command line that Windows refuses as too long
-      # (os error 206).
+      # One crate at a time: rustfmt takes every file of what it checks on one command line,
+      # and the whole workspace's files are more than Windows allows (os error 206).
       - name: Check formatting
-        run: cargo fmt --check
+        shell: bash
+        run: |
+          failed=0
+          for package in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+            cargo fmt --check -p "$package" || failed=1
+          done
+          exit "$failed"
 
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings

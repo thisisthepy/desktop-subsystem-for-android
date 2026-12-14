@@ -118,3 +118,5 @@ TEST(fr54_only_a_different_layout_restarts_the_module) {
     EXPECT_EQ(changes.size(), 1u);
     EXPECT_EQ(changes.empty() ? 0u : changes[0], kStereoMask);
 }
+
+int main() { return dsa::test::runAll(); }

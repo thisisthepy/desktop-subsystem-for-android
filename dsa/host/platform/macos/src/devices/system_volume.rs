@@ -96,31 +96,14 @@ pub fn set(volume: f32, muted: bool) {
 mod device {
     use std::ffi::c_void;
 
-    #[repr(C)]
-    struct PropertyAddress {
-        selector: u32,
-        scope: u32,
-        element: u32,
-    }
-
-    /// `AudioObjectPropertyListenerProc`.
-    type ListenerProc = extern "C" fn(u32, u32, *const PropertyAddress, *mut c_void) -> i32;
+    use crate::devices::audio::{
+        AudioObjectAddPropertyListener, AudioObjectRemovePropertyListener, ListenerProc,
+        PropertyAddress,
+    };
 
     #[link(name = "CoreAudio", kind = "framework")]
     extern "C" {
         fn AudioObjectHasProperty(object: u32, address: *const PropertyAddress) -> u8;
-        fn AudioObjectAddPropertyListener(
-            object: u32,
-            address: *const PropertyAddress,
-            listener: ListenerProc,
-            client: *mut c_void,
-        ) -> i32;
-        fn AudioObjectRemovePropertyListener(
-            object: u32,
-            address: *const PropertyAddress,
-            listener: ListenerProc,
-            client: *mut c_void,
-        ) -> i32;
         fn AudioObjectGetPropertyData(
             object: u32,
             address: *const PropertyAddress,

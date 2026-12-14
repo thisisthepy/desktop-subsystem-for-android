@@ -83,7 +83,7 @@ pub(super) struct ChannelMap {
 /// fills it; only the volume and the mute are read.
 #[repr(C)]
 #[allow(dead_code)]
-struct SinkInputInfo {
+pub(super) struct SinkInputInfo {
     index: u32,
     name: *const c_char,
     owner_module: u32,
@@ -542,6 +542,7 @@ impl Connection {
     /// Opens a stream of `app` on the user's default device at the app's volume. Its channels
     /// are the speakers of `layout`, which the server places on the device's. With
     /// `wait_for_server`, a server that is not there is waited for until it comes or `stop`.
+    #[allow(clippy::too_many_arguments)]
     fn open(
         name: &str,
         app: &AppStream,

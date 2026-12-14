@@ -1816,7 +1816,7 @@ mod tests {
             words.switch_name,
             words.hints_name,
             words.edit_name,
-            words.profile_name,
+            dsa_host_core::ui_text::key_map_theme::theme_text(language).help,
         ];
         for ((object, name), cell) in cells.iter().zip(names).zip(KeyMapCell::ALL) {
             assert_eq!(Object::from_path(&object.path()), Some(*object));

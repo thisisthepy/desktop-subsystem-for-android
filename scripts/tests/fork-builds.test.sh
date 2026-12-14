@@ -31,8 +31,12 @@ fi
 
 # Every literal official name in the workflows is the one the script prints, so a rename
 # cannot leave one guard behind.
+# Core sync names the other repository that shares the core (DSX) too: it reads that
+# repository's develop and publishes nothing under its name.
+sibling=thisisthepy/desktop-subsystem-for-everything
 while IFS= read -r line; do
-    [[ "$line" == *"$official"* ]] || fail "a workflow names another official repository: $line"
+    [[ "$line" == *"$official"* || "$line" == "$sibling" ]] \
+        || fail "a workflow names another official repository: $line"
 done < <(grep -rhoE "thisisthepy/[A-Za-z0-9_.-]+" "$workflows" | sort -u)
 
 # The signing secrets: each missing one is named before anything is built.

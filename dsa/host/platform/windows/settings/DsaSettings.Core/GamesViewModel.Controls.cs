@@ -216,7 +216,15 @@ public sealed partial class GamesViewModel
     {
         Apply(await _service.GamepadsAsync().ConfigureAwait(true));
         _keyMaps = await _service.KeyMapsAsync().ConfigureAwait(true);
-        _look = await _service.KeyMapLookAsync().ConfigureAwait(true);
+        // A service from before the designs has no look to read: the page shows the default
+        // look then, and the maps and controllers it read stay.
+        try
+        {
+            _look = await _service.KeyMapLookAsync().ConfigureAwait(true);
+        }
+        catch (DsaException)
+        {
+        }
     });
 
     /// <summary>Makes <paramref name="design"/> the default design.</summary>
