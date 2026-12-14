@@ -69,11 +69,11 @@ class LogMessage {
         return (severity);                        \
     }())
 
-// The stream is not even formatted for a line that is not written.
-#define LOG(severity)                                                             \
-    if (!::android::base::shouldLog(DSA_LOG_SEVERITY(severity), LOG_TAG))         \
-        ;                                                                         \
-    else                                                                          \
+// The stream is not even formatted for a line that is not written. An expression, as in
+// libbase, because the platform uses it inside one: C2_LOG is `cond && LOG(level)`. `<<` binds
+// tighter than `&&`, so the whole line is skipped when shouldLog is false.
+#define LOG(severity)                                                  \
+    ::android::base::shouldLog(DSA_LOG_SEVERITY(severity), LOG_TAG) && \
         ::android::base::LogMessage(DSA_LOG_SEVERITY(severity), LOG_TAG).stream()
 
 #define CHECK(condition) \

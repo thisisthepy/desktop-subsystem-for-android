@@ -328,6 +328,13 @@ TEST(fr26_the_platforms_verbose_lines_are_not_written_unless_their_tag_asks) {
     LOG(VERBOSE) << counted();
     EXPECT_EQ(gLogLinesWritten, before + 3);
     gLoggablePriority = ANDROID_LOG_INFO;
+    // The platform's C2_LOG uses LOG inside an expression, so LOG must be one.
+    const bool wanted = true;
+    wanted && LOG(INFO) << "inside an expression";
+    EXPECT_EQ(gLogLinesWritten, before + 4);
+    !wanted && LOG(INFO) << counted();
+    EXPECT_EQ(gLogLinesWritten, before + 4);
+    EXPECT_EQ(formatted, 1);
 }
 
 // A minigbm handle's words after its native_handle header, as cros_gralloc_handle packs them.
