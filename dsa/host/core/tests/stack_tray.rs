@@ -321,3 +321,25 @@ fn fr2_tray_toggles_start_at_sign_in() {
     assert_eq!(toggle_start_at_sign_in(&mut stack), Ok(true));
     assert_eq!(stack.done, ["sign-in off", "sign-in on"]);
 }
+
+#[test]
+fn fr2_the_tray_badge_follows_the_state() {
+    use dsa_host_core::stack_tray::{badge, TrayBadge};
+    assert_eq!(badge(Some(SessionState::Stopped)), TrayBadge::Stopped);
+    assert_eq!(badge(Some(SessionState::Stalled)), TrayBadge::Attention);
+    // A service that cannot be reached needs a look too.
+    assert_eq!(badge(None), TrayBadge::Attention);
+    for state in [
+        SessionState::Starting,
+        SessionState::Active,
+        SessionState::Dozing,
+        SessionState::Frozen,
+        SessionState::Stopping,
+    ] {
+        assert_eq!(badge(Some(state)), TrayBadge::None, "{state:?}");
+    }
+    assert_eq!(
+        TrayBadge::ALL.map(TrayBadge::suffix),
+        ["", "-stopped", "-attention"]
+    );
+}

@@ -19,7 +19,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dsa_host_core::host_api::{HostApiClient, StatusNews};
-use dsa_host_core::stack_tray::{self, MenuFacts, Stack, StatusBoard};
+use dsa_host_core::stack_tray::{self, MenuFacts, Stack, StatusBoard, TrayBadge};
 use dsa_host_core::ui_text::stack_tray::{stack_tray_words, StackTrayWords};
 use dsa_transport::Stop;
 use windows_sys::core::GUID;
@@ -179,6 +179,8 @@ struct State {
     icon: HICON,
     /// Whether `icon` was made here and must be destroyed, rather than the system's.
     own_icon: bool,
+    /// The state badge `icon` carries.
+    badge: TrayBadge,
     by_guid: bool,
     added: bool,
     words: StackTrayWords,
@@ -278,12 +280,14 @@ pub fn run(log_line: LogLine) -> Result<(), String> {
         ));
     }
     let words = stack_tray_words(crate::ui_language::user_language());
-    let (icon, own_icon) = dsa_icon(window);
+    let badge = stack_tray::badge(board().get());
+    let (icon, own_icon) = dsa_icon(window, badge);
     STATE.with(|state| {
         *state.borrow_mut() = Some(State {
             window,
             icon,
             own_icon,
+            badge,
             by_guid: true,
             added: false,
             words,
@@ -424,11 +428,11 @@ fn remove_icon() {
     });
 }
 
-/// Draws the icon again for the taskbar's theme.
+/// Draws the icon again for the taskbar's theme and the state's badge.
 fn redraw_icon() {
     STATE.with(|state| {
         if let Some(state) = state.borrow_mut().as_mut() {
-            let (icon, own) = dsa_icon(state.window);
+            let (icon, own) = dsa_icon(state.window, state.badge);
             let old = std::mem::replace(&mut state.icon, icon);
             if std::mem::replace(&mut state.own_icon, own) {
                 // SAFETY: the icon this thread made before, replaced above.
@@ -453,7 +457,20 @@ unsafe extern "system" fn window_proc(
             0
         }
         WM_STATE => {
-            update_icon();
+            // The watch posts this when the state changed; the icon is drawn again only when
+            // the state's badge changed too.
+            let badge = stack_tray::badge(board().get());
+            let changed = STATE.with(|state| {
+                state
+                    .borrow_mut()
+                    .as_mut()
+                    .is_some_and(|state| std::mem::replace(&mut state.badge, badge) != badge)
+            });
+            if changed {
+                redraw_icon();
+            } else {
+                update_icon();
+            }
             0
         }
         WM_TRAY => {

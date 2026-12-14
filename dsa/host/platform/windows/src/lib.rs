@@ -183,6 +183,7 @@ pub mod stack_tray;
 pub mod start_menu;
 #[cfg(windows)]
 pub(crate) mod stop_event;
+pub mod tray_icon;
 pub mod ui_automation;
 pub mod ui_language;
 pub mod uninstall;

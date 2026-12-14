@@ -163,6 +163,9 @@ jobs:
               /usr/share/metainfo/io.github.thisisthepy.DSA.Settings.metainfo.xml \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.svg \
               /usr/share/icons/hicolor/symbolic/apps/io.github.thisisthepy.DSA-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-stopped-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-attention-symbolic.svg \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.Settings.svg \
               /usr/share/icons/hicolor/symbolic/apps/io.github.thisisthepy.DSA.Settings-symbolic.svg \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.ApkInstaller.svg \

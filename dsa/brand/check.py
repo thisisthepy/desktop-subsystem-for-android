@@ -45,6 +45,55 @@ def ico_sizes(data):
     return sizes
 
 
+def png_pixels(data):
+    """The RGBA pixels of an 8-bit RGBA PNG as rows of (r, g, b, a), or None for another
+    kind of PNG."""
+    import zlib
+
+    width, height = png_size(data)
+    if data[24:26] != b"\x08\x06":
+        return None
+    at, idat = 8, b""
+    while at < len(data):
+        length = struct.unpack(">I", data[at:at + 4])[0]
+        if data[at + 4:at + 8] == b"IDAT":
+            idat += data[at + 8:at + 8 + length]
+        at += 12 + length
+    raw, stride, rows, previous = zlib.decompress(idat), width * 4, [], bytearray(width * 4)
+    for y in range(height):
+        kind = raw[y * (stride + 1)]
+        line = bytearray(raw[y * (stride + 1) + 1:(y + 1) * (stride + 1)])
+        for x in range(stride):
+            left = line[x - 4] if x >= 4 else 0
+            up = previous[x]
+            corner = previous[x - 4] if x >= 4 else 0
+            if kind == 1:
+                line[x] = (line[x] + left) & 255
+            elif kind == 2:
+                line[x] = (line[x] + up) & 255
+            elif kind == 3:
+                line[x] = (line[x] + (left + up) // 2) & 255
+            elif kind == 4:
+                guess = left + up - corner
+                near = min((abs(guess - left), 0), (abs(guess - up), 1), (abs(guess - corner), 2))[1]
+                line[x] = (line[x] + (left, up, corner)[near]) & 255
+        rows.append([tuple(line[i:i + 4]) for i in range(0, stride, 4)])
+        previous = line
+    return rows
+
+
+def ico_images(data):
+    images = {}
+    for index in range(struct.unpack("<H", data[4:6])[0]):
+        entry = 6 + 16 * index
+        length, offset = struct.unpack("<II", data[entry + 8:entry + 16])
+        image = data[offset:offset + length]
+        size = png_size(image)
+        if size:
+            images[size[0]] = image
+    return images
+
+
 def icns_chunks(data):
     if data[:4] != b"icns":
         return None
@@ -66,7 +115,6 @@ def read(out, path):
 
 def fr17_every_windows_icon_holds_every_size(out):
     files = [path.with_suffix(".ico") for path, _ in icons.WINDOWS_ICONS]
-    files += list(icons.WINDOWS_TRAY.values())
     for path in files:
         data = read(out, path)
         if data is None:
@@ -82,6 +130,97 @@ def fr17_every_windows_icon_holds_every_size(out):
         data = read(out, path.with_suffix(".png"))
         if data is not None and png_size(data) != (256, 256):
             fail(f"{path.with_suffix('.png').name} is not a 256 px PNG image")
+
+
+def fr17_the_notification_area_icons_are_one_colour_line_glyphs(out):
+    """Each notification area .ico holds every size from 100 % to 300 % scale and the eight
+    every .ico holds, and every pixel of it is the taskbar's one colour: near black for a
+    light taskbar, white for a dark one, like the system's own glyphs."""
+    for (theme, badge), path in icons.WINDOWS_TRAY.items():
+        data = read(out, path)
+        if data is None:
+            continue
+        images = ico_images(data)
+        missing = [s for s in icons.TRAY_SIZES if s not in images]
+        if missing:
+            fail(f"{path.name} lacks the sizes {missing} (it holds {sorted(images)})")
+        colour = tuple(int(icons.TRAY_COLOURS[theme][i:i + 2], 16) for i in (1, 3, 5))
+        for size in icons.TRAY_SIZES:
+            rows = png_pixels(images[size]) if size in images else None
+            if rows is None:
+                continue
+            inked = [p for row in rows for p in row if p[3]]
+            # Faint edge pixels carry rounding from unpremultiplying; the visible ones do not.
+            if any(max(abs(a - b) for a, b in zip(p, colour)) > 6 for p in inked if p[3] >= 64):
+                fail(f"the {size} px image of {path.name} is not only {icons.TRAY_COLOURS[theme]}")
+            # A line glyph, not a filled silhouette: most of the box stays clear.
+            if not badge and len(inked) > size * size // 2:
+                fail(f"the {size} px image of {path.name} is a filled shape, not a line glyph")
+            # The antennae show at every size: each row between their tips and the body's
+            # top edge holds at least 1.5 px of ink.
+            for y in range(-(-size * 2 // 16), size * 4 // 16):
+                if sum(p[3] for p in rows[y]) < 255 * 3 // 2:
+                    fail(f"the {size} px image of {path.name} loses its antennae (row {y})")
+            # The line is about 1 px at 100 %: the outline's corner pixels are fully inked.
+            if size == 16 and not badge and sum(1 for p in inked if p[3] == 255) < 30:
+                fail(f"the 16 px image of {path.name} has no sharp 1 px line")
+    for grid in {icons.TRAY_GRID_DEFAULT, *icons.TRAY_GRIDS.values()}:
+        svg = (icons.BRAND / f"{grid}.svg").read_text(encoding="utf-8")
+        if 'stroke-width="1"' not in svg or icons.TRAY_INK not in svg or "<mask" in svg:
+            fail(f"{grid}.svg is not a 1 px line glyph in {icons.TRAY_INK}")
+    tray_badges_differ(out, lambda badge: [p for (_, b), p in icons.WINDOWS_TRAY.items() if b == badge])
+
+
+def tray_badges_differ(out, files_of):
+    """Each badge's files are drawings of their own, not copies of the plain icon."""
+    plain = [read(out, path) for path in files_of("")]
+    for badge in icons.TRAY_BADGES:
+        if badge:
+            for ours, base in zip((read(out, path) for path in files_of(badge)), plain):
+                if ours is not None and ours == base:
+                    fail(f"the {badge} tray icon is the plain one")
+
+
+def fr17_the_menu_bar_icon_is_a_template_image(out):
+    """The menu bar image is black with transparency only, the form of a template image the
+    system colours, and a filled glyph like the menu bar's own (more ink than a 1 px
+    outline)."""
+    for path, pixels, badge in icons.MACOS_MENU_BAR:
+        image = read(out, path)
+        rows = png_pixels(image) if image is not None else None
+        if rows is None:
+            continue
+        if any(p[:3] != (0, 0, 0) for row in rows for p in row if p[3]):
+            fail(f"{path.name} is not black on a clear background")
+        solid = sum(1 for row in rows for p in row if p[3] == 255)
+        if solid < pixels * pixels // 5:
+            fail(f"{path.name} is not a filled glyph")
+    tray_badges_differ(out, lambda badge: [p for p, _, b in icons.MACOS_MENU_BAR if b == badge])
+
+
+def fr17_the_panel_icon_is_a_symbolic_status_icon(out):
+    """The panel indicator's icon is a symbolic icon in hicolor/scalable/status: its name
+    ends in -symbolic and it is filled shapes of one colour, no strokes, so the panel can
+    recolour it."""
+    import re
+
+    for badge, name in icons.LINUX_TRAY_NAMES.items():
+        path = icons.LINUX_TRAY[badge]
+        if not name.endswith("-symbolic") or path.stem != name:
+            fail(f"{name} is not a symbolic icon name")
+        if path.parent.as_posix().split("/")[-2:] != ["scalable", "status"]:
+            fail(f"{path} is not in hicolor/scalable/status")
+        data = read(out, path)
+        if data is None:
+            continue
+        colours = set(re.findall(rb"#[0-9a-fA-F]{6}", data))
+        # The desktop recolours a symbolic icon by its fills and may drop a clip or a mask,
+        # so the knockouts are plain paths.
+        if any(mark in data for mark in (b"clipPath", b"clip-path", b"<mask", b"mask=")):
+            fail(f"{path.name} relies on a clip or a mask")
+        if colours != {b"#bebebe"} or b"stroke" in data or b'viewBox="0 0 16 16"' not in data:
+            fail(f"{path.name} is not one #bebebe fill on the 16 px grid")
+    tray_badges_differ(out, lambda badge: [icons.LINUX_TRAY[badge]])
 
 
 def fr17_every_linux_app_has_a_colour_and_a_symbolic_icon(out):
@@ -119,7 +258,7 @@ def fr17_the_macos_icon_holds_every_size_and_its_layers(out):
             size = icons.MACOS_LAYER_SIZE
             if layer is not None and png_size(layer) != (size, size):
                 fail(f"the layer {name}.png is not {size} px")
-    for path, pixels in icons.MACOS_MENU_BAR:
+    for path, pixels, _ in icons.MACOS_MENU_BAR:
         image = read(out, path)
         if image is not None and png_size(image) != (pixels, pixels):
             fail(f"{path.name} is not {pixels} px")
@@ -196,6 +335,16 @@ def plain_symbol(out, app):
 BADGE_MARKS = [b"badge", b'cx="51" cy="51"']
 
 
+# The tray masters, which carry the tray's state badges.
+TRAY_MASTERS = {
+    "tray-16.svg",
+    "tray-20.svg",
+    "tray-symbolic.svg",
+    "menubar-template.svg",
+    "menubar-template-18.svg",
+}
+
+
 def lf(text):
     """A text file with the line ends a checkout on Windows may have given it undone."""
     return text.replace(b"\r\n", b"\n")
@@ -225,7 +374,9 @@ def fr29_the_files_icon_has_no_badge(out):
 
 
 def fr17_no_icon_has_a_badge(out):
-    """Every companion app is checked, and the generator can no longer draw a badge."""
+    """Every companion app is checked, and the generator can no longer draw a badge on an
+    app icon. The tray icons are not app icons: their state badges say whether Android runs,
+    and `tray.py` draws them from the tray masters, which this check leaves out."""
     checked = {"settings", "files", *icons.OWN_MASTERS}
     if set(icons.COMPANION_APPS) != checked:
         fail(f"the companion apps {sorted(set(icons.COMPANION_APPS) - checked)} are not checked")
@@ -236,6 +387,8 @@ def fr17_no_icon_has_a_badge(out):
         if drawing in generator:
             fail(f"generate.py draws a badge ({drawing})")
     for svg in sorted(icons.BRAND.glob("*.svg")):
+        if svg.name in TRAY_MASTERS:
+            continue
         if any(mark in svg.read_bytes() for mark in BADGE_MARKS):
             fail(f"the master {svg.name} draws a badge")
 
@@ -274,6 +427,9 @@ def main(argv):
     out = Path(argv[1]).resolve() if argv[:1] == ["--out"] and len(argv) == 2 else None
     checks = [
         fr17_every_windows_icon_holds_every_size,
+        fr17_the_notification_area_icons_are_one_colour_line_glyphs,
+        fr17_the_menu_bar_icon_is_a_template_image,
+        fr17_the_panel_icon_is_a_symbolic_status_icon,
         fr17_every_linux_app_has_a_colour_and_a_symbolic_icon,
         fr17_the_macos_icon_holds_every_size_and_its_layers,
         fr17_the_readme_logo_is_there,

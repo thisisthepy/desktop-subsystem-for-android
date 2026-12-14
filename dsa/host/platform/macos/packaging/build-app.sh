@@ -120,6 +120,8 @@ tray_helper=""
 if [[ -f "$programs/dsa-tray" ]]; then
     tray_helper="$(make_helper "DSA Tray.app" dsa-tray dsa-tray-Info.plist)"
     cp "$here/icon/MenuBarTemplate.png" "$here/icon/MenuBarTemplate@2x.png" \
+        "$here/icon/MenuBarTemplate-stopped.png" "$here/icon/MenuBarTemplate-stopped@2x.png" \
+        "$here/icon/MenuBarTemplate-attention.png" "$here/icon/MenuBarTemplate-attention@2x.png" \
         "$tray_helper/Contents/Resources/"
 fi
 # The agents DSA.app registers through SMAppService (dsa-hostd install-agent), so macOS names

@@ -312,6 +312,10 @@ for kind in scalable symbolic; do
     install -m 0644 "$settings_dir/data/icons/hicolor/$kind/apps/"*.svg \
         "$stage/usr/share/icons/hicolor/$kind/apps/"
 done
+# The panel indicator's symbolic status icon, a line glyph the panel recolours.
+install -d "$stage/usr/share/icons/hicolor/scalable/status"
+install -m 0644 "$settings_dir/data/icons/hicolor/scalable/status/"*.svg \
+    "$stage/usr/share/icons/hicolor/scalable/status/"
 
 # DSA Settings: its desktop entry, its AppStream entry and its translations.
 if has_program dsa-settings; then

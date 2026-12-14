@@ -130,6 +130,8 @@ mod mac {
         menu: Retained<AnyObject>,
         /// The menu's delegate and its items' target, which AppKit holds weakly.
         _target: Retained<AnyObject>,
+        /// The state badge the item's image shows.
+        shown: std::cell::Cell<stack_tray::TrayBadge>,
     }
 
     thread_local! {
@@ -168,6 +170,11 @@ mod mac {
             let button: *mut AnyObject = msg_send![&*item.item, button];
             if !button.is_null() {
                 let _: () = msg_send![button, setToolTip: &*ns_string(&tooltip)];
+                let badge = stack_tray::badge(tray.board.get());
+                if item.shown.get() != badge {
+                    set_image(button, badge);
+                    item.shown.set(badge);
+                }
             }
             let entries = stack_tray::menu(
                 MenuFacts {
@@ -310,6 +317,20 @@ mod mac {
             .clone()
     }
 
+    /// Shows the menu bar image for `badge` on the item's button, marked as a template so the
+    /// system colours it. Main thread only.
+    unsafe fn set_image(button: *mut AnyObject, badge: stack_tray::TrayBadge) {
+        let Ok(images) = class(c"NSImage") else {
+            return;
+        };
+        let name = dsa_host_macos::menu_bar::image_name(badge);
+        let image: *mut AnyObject = msg_send![images, imageNamed: &*ns_string(name)];
+        if !image.is_null() {
+            let _: () = msg_send![image, setTemplate: true];
+            let _: () = msg_send![button, setImage: image];
+        }
+    }
+
     /// Makes the status item and its menu. Main thread only.
     unsafe fn make_item(words: &StackTrayWords) -> Result<Item, String> {
         let target: Retained<AnyObject> = msg_send![target_class()?, new];
@@ -350,6 +371,7 @@ mod mac {
             item,
             menu,
             _target: target,
+            shown: std::cell::Cell::new(stack_tray::TrayBadge::None),
         })
     }
 

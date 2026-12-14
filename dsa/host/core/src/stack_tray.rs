@@ -122,6 +122,47 @@ pub fn menu(facts: MenuFacts, words: &StackTrayWords) -> [TrayMenuItem; 5] {
     ]
 }
 
+/// The small mark the icon carries for the state Android is in, which each host draws in its
+/// own way. Most states carry none, so the icon only changes when something needs a look.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TrayBadge {
+    /// The plain icon.
+    None,
+    /// Android is not running: a small stop mark.
+    Stopped,
+    /// Android is stuck or the service cannot be reached: a small "!" mark.
+    Attention,
+}
+
+impl TrayBadge {
+    /// Every badge, in the order the hosts' resources list them.
+    pub const ALL: [TrayBadge; 3] = [TrayBadge::None, TrayBadge::Stopped, TrayBadge::Attention];
+
+    /// The suffix the hosts' icon resources carry for the badge: empty for the plain icon.
+    pub fn suffix(self) -> &'static str {
+        match self {
+            TrayBadge::None => "",
+            TrayBadge::Stopped => "-stopped",
+            TrayBadge::Attention => "-attention",
+        }
+    }
+}
+
+/// The badge for `state`; `None` is a service that cannot be reached.
+pub fn badge(state: Option<SessionState>) -> TrayBadge {
+    match state {
+        None | Some(SessionState::Stalled) => TrayBadge::Attention,
+        Some(SessionState::Stopped) => TrayBadge::Stopped,
+        Some(
+            SessionState::Starting
+            | SessionState::Active
+            | SessionState::Dozing
+            | SessionState::Frozen
+            | SessionState::Stopping,
+        ) => TrayBadge::None,
+    }
+}
+
 /// The words for `state`; `None` is a service that cannot be reached.
 pub fn state_words(state: Option<SessionState>, words: &StackTrayWords) -> &'static str {
     match state {
