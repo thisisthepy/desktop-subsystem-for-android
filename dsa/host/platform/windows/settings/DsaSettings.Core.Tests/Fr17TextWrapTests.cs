@@ -63,7 +63,11 @@ public class Fr17TextWrapTests
         // It is a sentence ("Android 17 only: its security and image updates, ..."), which a
         // right-aligned 320 px value broke into ragged right-aligned lines.
         var text = Xaml(Path.Combine("Pages", "UpdatesPage.xaml")).Descendants(Wpf + "TextBlock")
-            .Single(t => (string?)t.Attribute("Text") == "{Binding ChannelText, Mode=OneWay}");
+            .Single(t => t.Attributes().Any(a => a.Name.LocalName is "Text" or "Words.Text"
+                && a.Value == "{Binding ChannelText, Mode=OneWay}"));
+        // Drawn through Words, so its Korean words stay whole when it wraps.
+        Assert.Equal("{Binding ChannelText, Mode=OneWay}",
+            text.Attributes().Single(a => a.Name.LocalName == "Words.Text").Value);
         Assert.Equal("{StaticResource CardDescription}", (string?)text.Attribute("Style"));
     }
 

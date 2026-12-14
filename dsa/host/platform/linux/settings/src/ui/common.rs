@@ -152,14 +152,18 @@ fn heading_label(text: &str, level: i32) -> gtk::Label {
 /// group's title as a plain label. The role of a GTK widget is fixed when it is made, so the
 /// title is drawn by a heading label in the same place, with the same style, and libadwaita's
 /// own label is hidden. A libadwaita whose title is a heading already only gets the level.
-fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) -> Option<gtk::Label> {
-    let title = find_label(group.upcast_ref(), text)?;
+fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) {
+    let Some(title) = find_label(group.upcast_ref(), text) else {
+        return;
+    };
     if title.accessible_role() == gtk::AccessibleRole::Heading {
         title.update_property(&[gtk::accessible::Property::Level(2)]);
-        return Some(title);
+        set_label_words(&title, text);
+        return;
     }
     let Some(parent) = title.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) else {
-        return Some(title);
+        set_label_words(&title, text);
+        return;
     };
     let heading = heading_label(text, 2);
     heading.set_wrap(title.wraps());
@@ -171,7 +175,8 @@ fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) -> Option<gtk::
     heading.set_css_classes(&classes);
     parent.insert_child_after(&heading, title.prev_sibling().as_ref());
     title.set_visible(false);
-    Some(heading)
+    // Korean words in the title stay whole when it wraps.
+    set_label_words(&heading, text);
 }
 
 /// The title of a page in its header bar, which a screen reader lists as the page's first
@@ -380,9 +385,7 @@ pub fn group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     if !title.is_empty() {
         group.set_title(title);
-        if let Some(heading) = mark_group_heading(&group, title) {
-            set_label_words(&heading, title);
-        }
+        mark_group_heading(&group, title);
     }
     if let Some(description) = description {
         set_group_description(&group, Some(description));

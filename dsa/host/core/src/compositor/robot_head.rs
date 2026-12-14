@@ -20,9 +20,10 @@ pub const GREEN: u32 = 0xFF2E_9E62;
 pub const GREEN_RGB: [u8; 3] = [0x2E, 0x9E, 0x62];
 
 /// The attribution the robot's licence asks for, which the README and every open source
-/// notice DSA shows carry, in two lines so no paragraph of a settings page runs too wide.
+/// notice DSA shows carry, word for word. It is one paragraph: a settings page wraps it by its
+/// width.
 pub const ATTRIBUTION: &str = "The Android robot is reproduced or modified from work created \
-     and shared by Google\nand used according to terms described in the Creative Commons 3.0 \
+     and shared by Google and used according to terms described in the Creative Commons 3.0 \
      Attribution License.";
 
 /// The side of the square grid the geometry is given on.

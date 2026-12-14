@@ -170,15 +170,15 @@ class RealManifest(unittest.TestCase):
         for readme in ("README.md", "docs/locales/README_ko.md"):
             text = " ".join((REPO / readme).read_text(encoding="utf-8").split())
             self.assertIn(attribution, text, readme)
-        # The settings apps' About pages show it, from core's text or their string tables.
-        two_lines = attribution.replace("by Google and", "by Google\nand")
+        # The settings apps' About pages show it word for word, from core's text or their
+        # string tables, as one paragraph that the page wraps by its width.
         settings = REPO / "dsa/host/platform/windows/settings/DsaSettings"
         tables = sorted(settings.glob("Strings*.resx"))
         self.assertEqual(len(tables), 14)
         for table in tables:
             # A checkout with Windows line endings keeps the text the same.
             text = table.read_text(encoding="utf-8").replace("\r\n", "\n")
-            self.assertIn(f"<value>{two_lines}</value>", text, table.name)
+            self.assertIn(f"<value>{attribution}</value>", text, table.name)
         self.assertIn("AboutRobotAttribution.Text",
                       (settings / "Pages/AboutPage.xaml").read_text(encoding="utf-8"))
         mac = REPO / "dsa/host/platform/macos/settings"
@@ -187,11 +187,11 @@ class RealManifest(unittest.TestCase):
         catalog = json.loads((mac / "Resources/Localizable.xcstrings").read_text(encoding="utf-8"))
         texts = catalog["strings"]["AboutRobotAttribution.Text"]["localizations"]
         self.assertEqual(len(texts), 14)
-        self.assertTrue(all(t["stringUnit"]["value"] == two_lines for t in texts.values()))
+        self.assertTrue(all(t["stringUnit"]["value"] == attribution for t in texts.values()))
         self.assertIn("robot_head::ATTRIBUTION", (REPO / "dsa/host/platform/linux/settings/src/ui/status.rs")
                       .read_text(encoding="utf-8"))
         core = (REPO / "dsa/host/core/src/compositor/robot_head.rs").read_text(encoding="utf-8")
-        self.assertIn("shared by Google\\nand used", core)
+        self.assertIn("shared by Google and used", core)
 
     def test_nfr7_every_shipped_component_follows_the_licence_rule(self):
         self.assertEqual(gl.check_components(REPO / "dsa"), [])
