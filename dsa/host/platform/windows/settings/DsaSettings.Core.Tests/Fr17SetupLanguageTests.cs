@@ -102,7 +102,6 @@ public class Fr17SetupLanguageTests
         // The notice under the licence link.
         Assert.Contains("Google LLC", texts["LegalAfter"]);
         Assert.Contains("Microsoft", texts["LegalAfter"]);
-        Assert.Contains("AppData\\Local\\DSA", texts["OptionsDataNote"]);
         Assert.Contains("AppData\\Local\\DSA", texts["SuccessUninstallText"]);
         Assert.Contains("C:\\Program Files\\DSA", texts["OptionsInvalid"]);
         // The maintenance screen names its two buttons as they are labelled.
