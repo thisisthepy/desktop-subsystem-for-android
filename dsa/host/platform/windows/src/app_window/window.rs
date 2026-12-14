@@ -1681,6 +1681,9 @@ unsafe extern "system" fn task_window_proc(
                 }
             }
             super::pointer::forget_contacts(hwnd);
+            // The screen's edges go back to Windows before the window goes, as the shell asks
+            // of the properties it keeps for a window.
+            let _ = super::pointer::take_edge_touches(hwnd, false);
             let data = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut WindowData;
             if !data.is_null() {
                 drop(Box::from_raw(data));
@@ -2246,6 +2249,18 @@ unsafe fn edge_swipe_reveal(hwnd: HWND, data: &WindowData) {
 fn arm_edge_swipe(data: &WindowData) {
     data.pointer
         .set_edge_swipe(data.shown_mode.get() == WindowMode::Fullscreen && !data.revealed.get());
+}
+
+/// Readies a new task window for touch and pen: contacts come at once, and while the window
+/// fills its monitor a contact from the screen's edge is the window's, not Windows' own edge
+/// gesture, so the edge swipe can bring the hidden title bar out.
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+unsafe fn take_contacts(hwnd: HWND) -> Result<(), String> {
+    super::pointer::deliver_contacts_at_once(hwnd);
+    super::pointer::take_edge_touches(hwnd, true)
 }
 
 /// What a point of a full screen window's revealed band is: the band's buttons and its icon as
@@ -3338,7 +3353,9 @@ impl Ui {
             ));
             return;
         }
-        super::pointer::deliver_contacts_at_once(hwnd);
+        if let Err(why) = take_contacts(hwnd) {
+            self.log(&format!("task {task_id}'s window: {why}"));
+        }
         // The input method composes in the window's own document, made once the guest reports
         // an editor that takes text.
         if let Some(data) = window_data(hwnd) {
@@ -3743,6 +3760,37 @@ mod tests {
             assert_eq!(keyboard_reveal(false, false, input), None);
             // The pointer's reveal follows the pointer; Esc and presses are the app's.
             assert_eq!(keyboard_reveal(true, false, input), None);
+        }
+    }
+
+    #[test]
+    fn fr30_a_task_window_takes_touches_from_the_screen_edge_while_full_screen() {
+        // Without the property Windows keeps every contact that starts at the screen's edge
+        // for its own gestures, and the edge swipe never reaches the window.
+        unsafe {
+            let class = wide("STATIC");
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            );
+            assert!(!hwnd.is_null(), "a hidden window to test with");
+            assert!(!super::super::pointer::takes_edge_touches(hwnd));
+            take_contacts(hwnd).expect("the window takes edge contacts");
+            assert!(super::super::pointer::takes_edge_touches(hwnd));
+            super::super::pointer::take_edge_touches(hwnd, false).expect("edges given back");
+            assert!(!super::super::pointer::takes_edge_touches(hwnd));
+            super::super::pointer::forget_contacts(hwnd);
+            DestroyWindow(hwnd);
         }
     }
 

@@ -114,6 +114,88 @@ pub unsafe fn forget_contacts(hwnd: HWND) {
     RemovePropW(hwnd, tablet_service_property().as_ptr());
 }
 
+/// `System.EdgeGesture.DisableTouchWhenFullscreen`: whether Windows keeps its own edge
+/// gestures away from a window that fills its monitor.
+const DISABLE_EDGE_TOUCH: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY {
+        fmtid: windows::core::GUID::from_u128(0x32ce38b2_2c9a_41b1_9bc5_b3784394aa44),
+        pid: 2,
+    };
+
+/// Lets a finger or a pen that comes in from the edge of the screen reach the window while it
+/// fills its monitor (`on`), or gives the edges back to Windows (`!on`, done before the window
+/// goes). Without it Windows takes every contact that starts at the screen's edge for its own
+/// edge gestures and the window never hears it, so a swipe down from the top edge could never
+/// bring a full screen window's title bar out. Windows applies it only while the window covers
+/// its monitor: an ordinary window leaves the edges to Windows as before.
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+pub unsafe fn take_edge_touches(hwnd: HWND, on: bool) -> Result<(), String> {
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Foundation::VARIANT_BOOL;
+    use windows::Win32::System::Com::StructuredStorage::{
+        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+    };
+    use windows::Win32::System::Variant::VT_BOOL;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let store: IPropertyStore =
+            SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(hwnd))
+                .map_err(|e| format!("the window's properties: {e}"))?;
+        // A plain boolean holds nothing to free; cleared, the property goes.
+        let value = if on {
+            ManuallyDrop::new(PROPVARIANT {
+                Anonymous: PROPVARIANT_0 {
+                    Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                        vt: VT_BOOL,
+                        wReserved1: 0,
+                        wReserved2: 0,
+                        wReserved3: 0,
+                        Anonymous: PROPVARIANT_0_0_0 {
+                            boolVal: VARIANT_BOOL(-1),
+                        },
+                    }),
+                },
+            })
+        } else {
+            ManuallyDrop::new(PROPVARIANT::default())
+        };
+        store
+            .SetValue(&DISABLE_EDGE_TOUCH, &*value)
+            .map_err(|e| format!("the window's edge gestures: {e}"))
+    })
+}
+
+/// Whether the window takes contacts from the screen's edge while it fills its monitor
+/// ([`take_edge_touches`]).
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+#[cfg(test)]
+pub unsafe fn takes_edge_touches(hwnd: HWND) -> bool {
+    use windows::Win32::System::Variant::VT_BOOL;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let Ok(store) =
+            SHGetPropertyStoreForWindow::<IPropertyStore>(windows::Win32::Foundation::HWND(hwnd))
+        else {
+            return false;
+        };
+        let Ok(value) = store.GetValue(&DISABLE_EDGE_TOUCH) else {
+            return false;
+        };
+        let inner = &value.Anonymous.Anonymous;
+        inner.vt == VT_BOOL && inner.Anonymous.boolVal.0 != 0
+    })
+}
+
 /// How long ago, in milliseconds, Windows stamped a pointer message with `stamp`. 0 when the
 /// device gives no stamp.
 fn pointer_age_millis(stamp: u64) -> f64 {
