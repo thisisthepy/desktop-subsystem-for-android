@@ -2894,11 +2894,11 @@ class ImageLayoutTests(unittest.TestCase):
                 self.assertIn("<fqname>ISharedSecret/fingerprint</fqname>", fingerprint)
                 self.assertIn('<feature name="android.hardware.fingerprint" />',
                               archive.read("VENDOR/etc/permissions/dsa-fingerprint.xml").decode())
-                self.assertIn("/vendor/bin/hw/dsa-fingerprint u:object_r:hal_fingerprint_default_exec:s0", contexts)
+                self.assertIn("/vendor/bin/hw/dsa-fingerprint u:object_r:dsa_fingerprint_exec:s0", contexts)
                 self.assertIn("/data/vendor/dsa_fingerprint(/.*)? u:object_r:dsa_fingerprint_data_file:s0", contexts)
                 self.assertIn(make_image.FINGERPRINT_SECRET_CONTEXT,
                               archive.read("VENDOR/etc/selinux/vendor_service_contexts").decode())
-                self.assertIn("(typeattributeset hal_sharedsecret_server (hal_fingerprint_default))", policy)
+                self.assertIn("(typeattributeset hal_sharedsecret_server (dsa_fingerprint))", policy)
                 self.assertNotIn('<unavailable-feature name="android.hardware.fingerprint" />',
                                  archive.read("VENDOR/etc/permissions/dsa-unavailable-features.xml").decode())
 

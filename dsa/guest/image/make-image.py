@@ -3983,7 +3983,7 @@ POWER_CONTEXTS = [
     (r"/vendor/bin/hw/dsa-power", "/vendor/bin/hw/dsa-power u:object_r:hal_power_default_exec:s0"),
     (r"/vendor/bin/hw/dsa-health", "/vendor/bin/hw/dsa-health u:object_r:hal_health_default_exec:s0"),
     (r"/vendor/bin/hw/dsa-fingerprint",
-     "/vendor/bin/hw/dsa-fingerprint u:object_r:hal_fingerprint_default_exec:s0"),
+     "/vendor/bin/hw/dsa-fingerprint u:object_r:dsa_fingerprint_exec:s0"),
     ("/data/vendor/dsa_fingerprint(",
      "/data/vendor/dsa_fingerprint(/.*)? u:object_r:dsa_fingerprint_data_file:s0"),
 ]

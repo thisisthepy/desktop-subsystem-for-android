@@ -68,7 +68,7 @@ answers with an error until the next boot.
 - `dsa/guest/channel_link/test.sh` tests how they reach `dsa-channeld`, against fake daemons.
 
 `make-image.py --power-hal <out>` installs them, with their init scripts, VINTF fragments and
-labels (`hal_power_default`, `hal_health_default`, `hal_fingerprint_default`), declares the
+labels (`hal_power_default`, `hal_health_default`, `dsa_fingerprint`), declares the
 fingerprint feature the image otherwise withdraws, labels `ISharedSecret/fingerprint` a shared
 secret service, and removes Cuttlefish's power and health APEXes. `sepolicy/power.cil` lets the
 three reach the daemon, lets the service manager tell them it is registered, makes the

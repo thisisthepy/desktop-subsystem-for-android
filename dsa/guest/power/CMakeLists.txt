@@ -5,7 +5,7 @@
 # the pinned sources into SCRATCH_DIR and generates the binder code into AIDL_GEN_DIR first.
 #
 # They are three programs because each HAL runs in its own SELinux domain (hal_power_default,
-# hal_health_default, hal_fingerprint_default). Each links nothing but the platform's C
+# hal_health_default, dsa_fingerprint). Each links nothing but the platform's C
 # libraries (libc, libbinder_ndk, liblog, and for the fingerprint HAL libcrypto): C++ is the
 # NDK's, linked in statically, as for the hwcomposer.
 

@@ -946,33 +946,47 @@ namespace Dsa.Setup
         public static string HelpText => HelpTextFolders + "\n" + HelpUserFolder;
         private static string HelpUserFolder => Pick(
             "UserDataFolder=<folder>\n" +
-            "    sets where each user's Android data is kept.",
+            "    sets the folder where each user's\n" +
+            "    Android data is kept.",
             "UserDataFolder=<폴더>\n" +
-            "    사용자마다 Android 데이터를 둘 곳을 정합니다.",
+            "    사용자마다 Android 데이터를\n" +
+            "    둘 곳을 정합니다.",
             "UserDataFolder=<フォルダー>\n" +
-            "    各ユーザーの Android データを置く場所を設定します。",
+            "    各ユーザーの Android データを\n" +
+            "    置く場所を設定します。",
             "UserDataFolder=<文件夹>\n" +
-            "    设置每个用户的 Android 数据的存放位置。",
+            "    设置每个用户的 Android 数据的\n" +
+            "    存放位置。",
             "UserDataFolder=<資料夾>\n" +
-            "    設定每位使用者的 Android 資料存放位置。",
+            "    設定每位使用者的 Android 資料的\n" +
+            "    存放位置。",
             "UserDataFolder=<carpeta>\n" +
-            "    establece dónde se guardan los datos de Android de cada usuario.",
+            "    establece dónde se guardan los datos\n" +
+            "    de Android de cada usuario.",
             "UserDataFolder=<dossier>\n" +
-            "    définit où sont conservées les données Android de chaque utilisateur.",
+            "    définit où sont conservées les données\n" +
+            "    Android de chaque utilisateur.",
             "UserDataFolder=<Ordner>\n" +
-            "    legt fest, wo die Android-Daten jedes Benutzers liegen.",
+            "    legt fest, wo die Android-Daten\n" +
+            "    jedes Benutzers liegen.",
             "UserDataFolder=<pasta>\n" +
-            "    define onde ficam os dados do Android de cada usuário.",
+            "    define onde ficam os dados do Android\n" +
+            "    de cada usuário.",
             "UserDataFolder=<папка>\n" +
-            "    задает, где хранятся данные Android каждого пользователя.",
+            "    задает, где хранятся данные Android\n" +
+            "    каждого пользователя.",
             "UserDataFolder=<cartella>\n" +
-            "    imposta dove sono conservati i dati di Android di ogni utente.",
+            "    imposta dove sono conservati i dati\n" +
+            "    di Android di ogni utente.",
             "UserDataFolder=<thư mục>\n" +
-            "    đặt nơi lưu dữ liệu Android của từng người dùng.",
+            "    đặt nơi lưu dữ liệu Android của\n" +
+            "    từng người dùng.",
             "UserDataFolder=<folder>\n" +
-            "    menetapkan tempat data Android setiap pengguna disimpan.",
+            "    menetapkan tempat data Android\n" +
+            "    setiap pengguna disimpan.",
             "UserDataFolder=<klasör>\n" +
-            "    her kullanıcının Android verilerinin tutulacağı yeri belirler.");
+            "    her kullanıcının Android verilerinin\n" +
+            "    tutulacağı yeri belirler.");
         public static string OptionsUserLabel => Pick(
             "Folder for each user's Android data",
             "사용자마다 Android 데이터를 둘 폴더",
