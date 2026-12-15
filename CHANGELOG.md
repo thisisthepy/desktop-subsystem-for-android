@@ -1,5 +1,21 @@
 # Changelog
 
+## v1.1.2 (2026-12-16)
+
+A pre-release that lets Android 17 start on ARM64 PCs again.
+
+### ARM64 PCs
+- Fixed Android 17 never finishing its start on ARM64 PCs with 1.1.1. Its image carried a
+  Bluetooth app with a library for x64 processors only, so Android's system process ended
+  again and again. Android 16 images and x64 PCs were not affected.
+- Making an Android image now fails when any app, program or library in it is built for
+  another processor.
+
+### Games and windows
+- The key map editor's panels, buttons and lists line up, words are no longer split inside
+  buttons, and its panel stays above the shortcut line at 200% scaling.
+- Minimize, maximize, close and the back arrow can be seen in a window that is not active.
+
 ## v1.1.1 (2026-12-15)
 
 A pre-release that prepares the next feature release. It adds controllers and key mapping
