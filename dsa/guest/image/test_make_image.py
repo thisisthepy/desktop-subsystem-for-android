@@ -1874,13 +1874,16 @@ class ImageLayoutTests(unittest.TestCase):
                 if line.startswith("debug.angle.feature_overrides_"):
                     self.assertNotIn(" ", line)
 
-    def test_fr4_angle_offers_no_native_fence_sync_the_guest_driver_cannot_back(self):
-        # Issue #387: the guest Vulkan driver has no sync device, so a sync fd it exports is -1,
-        # and SurfaceFlinger logged "failed to dup EGL native fence sync: 0x3000" for every
-        # frame it composed. ANGLE does not offer EGL_ANDROID_native_fence_sync on it.
+    def test_fr22_pr3_angle_offers_the_native_fence_sync_chrome_uses_for_its_tab_strip(self):
+        # Chrome's own ANGLE calls eglCreateSyncKHR for a native fence whether or not the system's
+        # offers it. With the feature off each call failed ("Failed to create android native fence
+        # sync object") and Chrome presented the buffer of its tab strip with no fence for the
+        # GPU's work, while the tab strip in the title bar was black. The guest driver makes the
+        # sync files at /dev/dsa_sync, so nothing turns the feature off.
         for vendor in (False, True):
             props = make_image.edit_props("ro.debuggable=1\n", vendor=vendor)
-            self.assertIn("supportsAndroidNativeFenceSync", disabled_angle_features(props))
+            self.assertNotIn("supportsAndroidNativeFenceSync", props)
+            self.assertEqual(disabled_angle_features(props), ["preferDeviceLocalMemoryHostVisible"])
             self.assertEqual(props.count("debug.angle.feature_overrides_disabled="), 1)
 
     def test_fr32_pr3_android_reports_opengles_3_2_to_app_stores(self):
@@ -12704,7 +12707,8 @@ class AppGraphicsMemoryAccessTests(unittest.TestCase):
     FILE_CONTEXTS = make_image.update_vendor_file_contexts("")
     PROPERTY_CONTEXTS = make_image.update_vendor_property_contexts("")
     DRIVER = (b"\0host-visible memory\0" + make_image.VULKAN_DRIVER_PAGEMAP_TEXT + b"\0" +
-              make_image.VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT + b", errno 19)\0")
+              make_image.VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT + b", errno 19)\0" +
+              make_image.VULKAN_DRIVER_SYNC_DEVICE_TEXT + b" (%s): a fence cannot be exported\0")
 
     def problems(self, policy=None, file_contexts=None, property_contexts=None, driver=DRIVER):
         return make_image.graphics_memory_access_problems(
@@ -12751,6 +12755,15 @@ class AppGraphicsMemoryAccessTests(unittest.TestCase):
         problems = self.problems(file_contexts=self.FILE_CONTEXTS.replace(make_image.SYNC_DEVICE_CONTEXT, ""))
         self.assertEqual(len(problems), 1)
         self.assertIn("/dev/dsa_sync", problems[0])
+
+    def test_fr22_pr3_an_image_whose_driver_exports_no_sync_file_is_refused(self):
+        # ANGLE offers native fences on every image, so the driver must be able to make them.
+        problems = self.problems(driver=self.DRIVER.replace(make_image.VULKAN_DRIVER_SYNC_DEVICE_TEXT, b""))
+        self.assertEqual(len(problems), 1)
+        self.assertIn("/dev/dsa_sync", problems[0])
+        patch, = (self.HERE.parent.parent / "graphics/patches/guest/mesa").glob("0022-export-a-fence-*.patch")
+        self.assertIn('"' + make_image.VULKAN_DRIVER_SYNC_DEVICE_TEXT.decode() + " (%s)",
+                      patch.read_text(encoding="utf-8"))
 
 
 class SyncDeviceImageTests(unittest.TestCase):

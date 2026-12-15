@@ -809,20 +809,14 @@ OPENGLES_VERSION = 0x30002
 # Buffers the app streams to the device (DYNAMIC_DRAW, STREAM_DRAW) and glReadPixels' staging
 # still prefer coherence, and ANGLE has no switch for them.
 #
-# One more switch is not about memory: supportsAndroidNativeFenceSync off. Without a virtio-gpu
-# device or a goldfish sync device, the guest Vulkan driver has no way to make a sync fd the
-# host signals, so vkGetFenceFdKHR and vkGetSemaphoreFdKHR succeed and give back -1. ANGLE
-# offered EGL_ANDROID_native_fence_sync on top of that, and every eglDupNativeFenceFDANDROID
-# returned EGL_NO_NATIVE_FENCE_FD_ANDROID with no error: SurfaceFlinger logged "failed to dup
-# EGL native fence sync: 0x3000" for each frame it composed itself (thousands an hour), and
-# GLConsumer's release fence failed outright. With no fd, RenderEngine waits for the GPU on the
-# CPU before handing the frame on, which is what it does without the extension too, so turning
-# it off changes nothing but the noise; GLConsumer moves to EGL_KHR_fence_sync. Upstream ANGLE
-# turns it off on Lavapipe for the same reason.
+# supportsAndroidNativeFenceSync stays on: the guest driver exports each fence as a sync file that
+# /dev/dsa_sync makes and the host's work signals. Turned off, ANGLE leaves
+# EGL_ANDROID_native_fence_sync out, but an app may use it all the same: the ANGLE Chrome brings
+# along assumes it on every Android from 7.0 on, since Android's libEGL does not list it. Each
+# eglCreateSyncKHR then failed, and Chrome handed SurfaceFlinger its buffers with no fence, before
+# the GPU had drawn them.
 ANGLE_MEMORY_PROPS = {
-    "debug.angle.feature_overrides_disabled": (
-        "preferDeviceLocalMemoryHostVisible:supportsAndroidNativeFenceSync"
-    ),
+    "debug.angle.feature_overrides_disabled": "preferDeviceLocalMemoryHostVisible",
     "debug.angle.feature_overrides_enabled": "preferCachedNoncoherentForDynamicStreamBufferUsage",
 }
 
@@ -5695,6 +5689,9 @@ SYNC_DEVICE_CONTEXT = "/dev/dsa_sync u:object_r:gpu_device:s0"
 # why /dev/dsa_graphics_memory could not be opened (dsa_graphics_memory_device.h).
 VULKAN_DRIVER_PAGEMAP_TEXT = b"process made dumpable for the open"
 VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT = b"/dev/dsa_graphics_memory could not be opened (No such device"
+# Text the driver carries only when it makes the sync files of exported fences at /dev/dsa_sync. One
+# without it answers -1 for each, which ANGLE passes on as EGL_ANDROID_native_fence_sync's fence.
+VULKAN_DRIVER_SYNC_DEVICE_TEXT = b"cannot open /dev/dsa_sync"
 
 
 def graphics_memory_access_problems(plat_sepolicy, vendor_file_contexts, vendor_property_contexts,
@@ -5731,6 +5728,9 @@ def graphics_memory_access_problems(plat_sepolicy, vendor_file_contexts, vendor_
         if VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT not in vulkan_driver:
             problems.append("the Vulkan driver predates the graphics memory fixes for apps (it does not "
                             "say why /dev/dsa_graphics_memory could not be opened)")
+        if VULKAN_DRIVER_SYNC_DEVICE_TEXT not in vulkan_driver:
+            problems.append("the Vulkan driver makes no sync file at /dev/dsa_sync for a fence an app "
+                            "exports, so apps show buffers the GPU has not drawn yet")
     return problems
 
 
