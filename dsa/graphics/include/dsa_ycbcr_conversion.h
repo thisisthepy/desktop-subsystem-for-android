@@ -10,9 +10,8 @@
 // guest takes from the host GPU's features for optimal tiling. The host's YUV ColorBuffers are
 // linear (so no driver keeps them compressed), and the app's image is bound to that memory, and
 // a driver may offer fewer YCbCr features for linear images. A conversion that asks for one the
-// format lacks is not valid, and Intel's Windows driver refuses the pipeline made with it:
-// Firefox's GPU process got VK_ERROR_INITIALIZATION_FAILED for its video pipeline and its
-// video never started.
+// format lacks is not valid. (It is not why Firefox's video pipeline was refused on Intel: see
+// dsa_texel_fetch.h.)
 //
 // So each choice the format does not offer for both tilings is replaced by one it does:
 //

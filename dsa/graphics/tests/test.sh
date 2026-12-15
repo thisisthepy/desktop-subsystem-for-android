@@ -174,6 +174,12 @@ mkdir -p "$out"
     "$here/ycbcr_conversion_test.cpp" -o "$out/ycbcr_conversion_test"
 "$out/ycbcr_conversion_test"
 
+# The shaders of a guest app that Intel's Windows driver refuses beside a video sampler, changed
+# to fetch texels without a sampler.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/texel_fetch_test.cpp" -o "$out/texel_fetch_test"
+"$out/texel_fetch_test"
+
 # The upstream headers are not ours to warn about.
 upstream=(
     -isystem "$scratch/gfxstream/guest/OpenglSystemCommon"

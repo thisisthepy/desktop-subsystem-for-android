@@ -45,6 +45,7 @@
 #include "dsa_graphics_memory.h"
 #include "dsa_pipeline_failure.h"
 #include "dsa_stencil_format.h"
+#include "dsa_texel_fetch.h"
 #include "dsa_trim_wake.h"
 #include "dsa_ycbcr_conversion.h"
 
@@ -124,6 +125,8 @@ struct DeviceEntries {
     PFN_vkDestroySamplerYcbcrConversion destroy_conversion = nullptr;
     PFN_vkDestroySamplerYcbcrConversion destroy_conversion_khr = nullptr;
     PFN_vkCreateSampler create_sampler = nullptr;
+    /* A guest app's shaders, changed for a driver that refuses them (dsa_texel_fetch.h). */
+    PFN_vkCreateShaderModule create_shader = nullptr;
 };
 
 /* What a guest process's Vulkan device costs the renderer beside its allocations: the GPU
@@ -154,6 +157,9 @@ std::map<VkDevice, DeviceEntries> s_devices;
 DeviceEntries s_fallback;
 VkPhysicalDeviceMemoryProperties s_types = {};
 bool s_counting = false;
+/* Whether the GPU's driver refuses a texel fetch beside a video sampler. Set at install, before
+ * a guest's device is made. */
+bool s_fetch_without_samplers = false;
 std::atomic<int32_t> s_processes{0};
 /* The guest process each guest device serves: the process of the render thread that made its
  * first allocation. Under s_mutex. */
@@ -656,6 +662,32 @@ VKAPI_ATTR VkResult VKAPI_CALL fitted_create_sampler(VkDevice device,
 }
 
 /* A device is destroyed: what it still held goes with it. */
+/* An app's shader for a driver that refuses a texel fetch through a combined image sampler beside
+ * a YCbCr sampler. The app's own shader when there is nothing to change, or when the driver does
+ * not take the changed one. */
+VKAPI_ATTR VkResult VKAPI_CALL fetching_create_shader(VkDevice device,
+                                                      const VkShaderModuleCreateInfo* info,
+                                                      const VkAllocationCallbacks* callbacks,
+                                                      VkShaderModule* shader) {
+    const PFN_vkCreateShaderModule create = entries_of(device).create_shader;
+    if (!create) {
+        return VK_ERROR_INITIALIZATION_FAILED;
+    }
+    if (info) {
+        const std::vector<uint32_t> code =
+            dsa::texel_fetch::withoutSamplers(info->pCode, info->codeSize / sizeof(uint32_t));
+        if (!code.empty()) {
+            VkShaderModuleCreateInfo changed = *info;
+            changed.pCode = code.data();
+            changed.codeSize = code.size() * sizeof(uint32_t);
+            if (create(device, &changed, callbacks, shader) == VK_SUCCESS) {
+                return VK_SUCCESS;
+            }
+        }
+    }
+    return create(device, info, callbacks, shader);
+}
+
 void forget_device(VkDevice device) {
     std::lock_guard<std::mutex> lock(s_mutex);
     for (auto it = s_live.lower_bound({device, VkDeviceMemory{}});
@@ -722,6 +754,7 @@ void wrap_device_table(VkDevice device, VulkanDispatch* dispatch) {
         entries.destroy_conversion = dispatch->vkDestroySamplerYcbcrConversion;
         entries.destroy_conversion_khr = dispatch->vkDestroySamplerYcbcrConversionKHR;
         entries.create_sampler = dispatch->vkCreateSampler;
+        entries.create_shader = dispatch->vkCreateShaderModule;
         s_devices[device] = entries;
         if (!s_fallback.allocate) {
             s_fallback = entries;
@@ -762,6 +795,9 @@ void wrap_device_table(VkDevice device, VulkanDispatch* dispatch) {
     }
     if (dispatch->vkCreateSampler) {
         dispatch->vkCreateSampler = fitted_create_sampler;
+    }
+    if (s_fetch_without_samplers && dispatch->vkCreateShaderModule) {
+        dispatch->vkCreateShaderModule = fetching_create_shader;
     }
 }
 
@@ -899,6 +935,24 @@ void stop_trim() {
 /* Says once which depth-stencil buffer an app's window surface gets on this GPU
  * (dsa_stencil_format.h): the guest's ANGLE takes a stencil-only one where the GPU renders to
  * VK_FORMAT_S8_UINT, which the guest sees as the renderer's device reports it. */
+bool refuses_fetch_beside_video(VulkanDispatch* ivk, VkPhysicalDevice physical) {
+    if (!ivk || !ivk->vkGetPhysicalDeviceProperties || !ivk->vkGetPhysicalDeviceProperties2 ||
+        physical == VK_NULL_HANDLE) {
+        return false;
+    }
+    VkPhysicalDeviceProperties properties = {};
+    ivk->vkGetPhysicalDeviceProperties(physical, &properties);
+    if (properties.apiVersion < VK_API_VERSION_1_2) {
+        return false;
+    }
+    VkPhysicalDeviceDriverProperties driver = {
+        VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DRIVER_PROPERTIES};
+    VkPhysicalDeviceProperties2 asked = {VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_PROPERTIES_2, &driver,
+                                         {}};
+    ivk->vkGetPhysicalDeviceProperties2(physical, &asked);
+    return dsa::texel_fetch::driverNeedsIt(static_cast<uint32_t>(driver.driverID));
+}
+
 void say_window_stencil(VulkanDispatch* ivk, VkPhysicalDevice physical) {
     if (!ivk || !ivk->vkGetPhysicalDeviceFormatProperties || physical == VK_NULL_HANDLE) {
         return;
@@ -953,6 +1007,7 @@ void dsa_gfx_memory_install(void) {
         ivk->vkGetPhysicalDeviceMemoryProperties(emu->getPhysicalDevice(), &s_types);
     }
     s_memory_budget = reports_memory_budget(ivk, emu->getPhysicalDevice());
+    s_fetch_without_samplers = refuses_fetch_beside_video(ivk, emu->getPhysicalDevice());
     say_window_stencil(ivk, emu->getPhysicalDevice());
     wrap_destroy(gfxstream::vk::vkDispatch(), counted_destroy_through_decoder, &s_decoder_destroy);
     wrap_destroy(ivk, counted_destroy_through_instance, &s_instance_destroy);
