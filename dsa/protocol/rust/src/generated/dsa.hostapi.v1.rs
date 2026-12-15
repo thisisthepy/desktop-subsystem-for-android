@@ -4147,6 +4147,20 @@ pub struct KeyControl {
     /// control where the user put it.
     #[prost(bool, tag = "14")]
     pub placed: bool,
+    /// How a JOYSTICK works: 0 fixed at (x, y), 1 floating (it starts where the pointer is when
+    /// that is inside its circle), 2 in eight directions only. How a SCROLL works: 0 a pinch,
+    /// 1 a drag. 0 for the other kinds.
+    #[prost(uint32, tag = "15")]
+    pub mode: u32,
+    /// The name the user gave the control, shown in its caption and the editor; empty for none.
+    #[prost(string, tag = "16")]
+    pub name: ::prost::alloc::string::String,
+    /// How opaque the control is drawn while playing, in percent (20 to 100); 0 for fully.
+    #[prost(uint32, tag = "17")]
+    pub opacity: u32,
+    /// True when the control's hint is not drawn while playing; it still works.
+    #[prost(bool, tag = "18")]
+    pub hint_hidden: bool,
 }
 /// A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
 /// current one.
@@ -6403,6 +6417,24 @@ pub enum KeyControlKind {
     /// The key plays `steps` in order, each after its delay: a key step sends the key to the app
     /// as a key press and release, a touch step taps its point.
     Macro = 7,
+    /// A mouse view that fires too: while the view is on, the mouse's motion drags its area as
+    /// MOUSE_VIEW does, and its keys or mouse button tap the fire button at (x + dx, y + dy). A
+    /// map holds one MOUSE_VIEW or FIRE at most.
+    Fire = 8,
+    /// The key puts a touch on the skill button at (x, y); while it is down the touch moves from
+    /// the button toward the pointer, as far as the radius, and the release lifts it there.
+    Skill = 9,
+    /// The wheel turned up, or the first key, pinches out at (x, y) with two touches; the wheel
+    /// turned down, or the second key, pinches in. With mode 1 one touch drags up or down
+    /// instead.
+    Scroll = 10,
+    /// The first key tilts the device to the left, the second to the right: the accelerometer's
+    /// reading turns while the key is down when the app reads the accelerometer, and otherwise
+    /// a touch at (x, y) drags that way as far as the radius.
+    Tilt = 11,
+    /// Holding the key opens a wheel of four options around (x, y), radius away (up, left, down,
+    /// right); the pointer's direction from (x, y) picks one, and the release taps it.
+    Wheel = 12,
 }
 impl KeyControlKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -6419,6 +6451,11 @@ impl KeyControlKind {
             Self::Repeat => "KEY_CONTROL_KIND_REPEAT",
             Self::MouseView => "KEY_CONTROL_KIND_MOUSE_VIEW",
             Self::Macro => "KEY_CONTROL_KIND_MACRO",
+            Self::Fire => "KEY_CONTROL_KIND_FIRE",
+            Self::Skill => "KEY_CONTROL_KIND_SKILL",
+            Self::Scroll => "KEY_CONTROL_KIND_SCROLL",
+            Self::Tilt => "KEY_CONTROL_KIND_TILT",
+            Self::Wheel => "KEY_CONTROL_KIND_WHEEL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6432,6 +6469,11 @@ impl KeyControlKind {
             "KEY_CONTROL_KIND_REPEAT" => Some(Self::Repeat),
             "KEY_CONTROL_KIND_MOUSE_VIEW" => Some(Self::MouseView),
             "KEY_CONTROL_KIND_MACRO" => Some(Self::Macro),
+            "KEY_CONTROL_KIND_FIRE" => Some(Self::Fire),
+            "KEY_CONTROL_KIND_SKILL" => Some(Self::Skill),
+            "KEY_CONTROL_KIND_SCROLL" => Some(Self::Scroll),
+            "KEY_CONTROL_KIND_TILT" => Some(Self::Tilt),
+            "KEY_CONTROL_KIND_WHEEL" => Some(Self::Wheel),
             _ => None,
         }
     }

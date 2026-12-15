@@ -240,6 +240,13 @@ impl TextInputV3 {
         self.sent.clone()
     }
 
+    /// The surrounding text of `editor` (the key map's name field, say) to send the input
+    /// method now, remembered so its deletions are counted in it.
+    pub fn surrounding_of(&mut self, editor: &ImeEditor) -> Option<Surrounding> {
+        self.sent = surrounding(editor);
+        self.sent.clone()
+    }
+
     /// `delete_surrounding_text`: `before` and `after` UTF-8 bytes around the cursor go. The
     /// guest counts UTF-16 code units: the bytes are counted in the surrounding text sent
     /// last, from the selection's ends. Without it, the bytes before the cursor are counted

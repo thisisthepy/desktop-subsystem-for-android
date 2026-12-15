@@ -761,6 +761,110 @@ pub fn serve_connection(
     end
 }
 
+/// How far a key map's tilt control tilts the device now, and whether an app of the guest
+/// reads the accelerometer, so the key map knows whether a tilt reaches it. One for the whole
+/// host: the key map sets the angle when a tilt key goes down or up, and every accelerometer
+/// reading that arrives after that is turned by it. Reading it is one atomic load.
+#[derive(Debug, Default)]
+pub struct TiltCell {
+    /// How many accelerometers run for the guest now.
+    readers: AtomicUsize,
+    /// The tilt to the right, in radians, as the bits of an `f32`.
+    angle: AtomicU32,
+}
+
+impl TiltCell {
+    const fn new() -> TiltCell {
+        TiltCell {
+            readers: AtomicUsize::new(0),
+            angle: AtomicU32::new(0),
+        }
+    }
+
+    /// Whether an app of the guest reads the accelerometer now.
+    pub fn read(&self) -> bool {
+        self.readers.load(Ordering::Acquire) > 0
+    }
+
+    /// Tilts the device by `angle` radians to the right (negative to the left), 0 to stand it
+    /// up again.
+    pub fn set(&self, angle: f32) {
+        self.angle.store(angle.to_bits(), Ordering::Release);
+    }
+
+    /// The tilt to the right now, in radians.
+    pub fn angle(&self) -> f32 {
+        f32::from_bits(self.angle.load(Ordering::Acquire))
+    }
+}
+
+static TILT: TiltCell = TiltCell::new();
+
+/// The host's one [`TiltCell`].
+pub fn tilt() -> &'static TiltCell {
+    &TILT
+}
+
+/// `reading` tilted by `angle` radians to the right about the device's y axis: an
+/// acceleration's x and z turn; every other reading stays as it is.
+pub fn tilted(reading: HostReading, angle: f32) -> HostReading {
+    match reading {
+        HostReading::Acceleration { x, y, z } if angle != 0.0 => {
+            let (sin, cos) = f64::from(angle).sin_cos();
+            HostReading::Acceleration {
+                x: x * cos + z * sin,
+                y,
+                z: z * cos - x * sin,
+            }
+        }
+        reading => reading,
+    }
+}
+
+/// The host's sensors with the key map's tilt on the accelerometer's readings
+/// ([`tilt`]), and the cell told while an accelerometer runs.
+struct Tilted(Arc<dyn HostSensors>);
+
+/// A running accelerometer that the tilt cell counts.
+struct CountedSensor(Box<dyn RunningSensor>);
+
+impl RunningSensor for CountedSensor {
+    fn set_interval(&mut self, interval: Duration) -> Result<(), String> {
+        self.0.set_interval(interval)
+    }
+}
+
+impl Drop for CountedSensor {
+    fn drop(&mut self) {
+        TILT.readers.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+impl HostSensors for Tilted {
+    fn available(&self) -> Vec<HostSensorInfo> {
+        self.0.available()
+    }
+
+    fn start(
+        &self,
+        kind: SensorKind,
+        interval: Duration,
+        sink: ReadingSink,
+    ) -> Result<Box<dyn RunningSensor>, String> {
+        if kind != SensorKind::Accelerometer {
+            return self.0.start(kind, interval, sink);
+        }
+        let turned: ReadingSink = Arc::new(move |reading| sink(tilted(reading, TILT.angle())));
+        let running = self.0.start(kind, interval, turned)?;
+        TILT.readers.fetch_add(1, Ordering::AcqRel);
+        Ok(Box::new(CountedSensor(running)))
+    }
+
+    fn follow_screen(&self, screen: ScreenOrientationCell) {
+        self.0.follow_screen(screen)
+    }
+}
+
 /// Accepts connections on `listener` until `stop` is set, and runs each on a thread of its
 /// own, at most [`MAX_CONNECTIONS`] at once. The platform is asked once, first, to follow the
 /// screen's orientation ([`HostSensors::follow_screen`]); every connection shares what it
@@ -774,6 +878,7 @@ pub fn serve(
     stop: Stop,
     log: Arc<dyn Fn(&str) + Send + Sync>,
 ) {
+    let sensors: Arc<dyn HostSensors> = Arc::new(Tilted(sensors));
     let screen = ScreenOrientationCell::default();
     sensors.follow_screen(screen.clone());
     let running = Arc::new(AtomicUsize::new(0));

@@ -35,6 +35,7 @@ use std::sync::mpsc::Sender;
 use std::sync::{Arc, OnceLock};
 use std::time::Instant;
 
+use dsa_host_core::ime::{ImeEditor, ImeEvent};
 use dsa_host_core::input::InputEvent;
 use dsa_host_core::key_map::{EditorPart, KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::{self, Connect, KeyMapSaver, Log};
@@ -514,6 +515,12 @@ pub fn view_motion(task_id: i32, dx: f32, dy: f32) {
     call(|host, frame| host.view_motion(task_id, dx, dy, frame));
 }
 
+/// The pointer moved to `point` (client pixels) of task `task_id`'s window, or left it
+/// (`None`): a held skill, a floating joystick and an open skill wheel follow it.
+pub fn pointer_at(task_id: i32, point: Option<(f32, f32)>) {
+    call(|host, frame| host.pointer_at(task_id, point, frame));
+}
+
 /// The window's pointer lock took the mouse's motion from the mouse view (an app took pointer
 /// capture): the view's touch lifts, and the view stays on.
 pub fn view_lost(task_id: i32) {
@@ -572,6 +579,27 @@ pub fn toggle_editor(task_id: i32) {
 /// Whether the editor is open over the window, which then takes its pointer.
 pub fn editing(task_id: i32) -> bool {
     with_state(|state| state.host.editing(task_id)).unwrap_or(false)
+}
+
+/// Whether the editor over task `task_id`'s window is typing a control's name.
+pub fn naming(task_id: i32) -> bool {
+    with_state(|state| state.host.naming(task_id)).unwrap_or(false)
+}
+
+/// The control's name typed in the editor over task `task_id`'s window, as the editor the
+/// input method types into.
+pub fn name_editor(task_id: i32) -> Option<ImeEditor> {
+    with_state(|state| state.host.name_editor(task_id)).flatten()
+}
+
+/// Where the name's caret was drawn, in client pixels.
+pub fn name_caret(task_id: i32) -> Option<[f32; 4]> {
+    with_state(|state| state.host.name_caret(task_id)).flatten()
+}
+
+/// What the input method did, for the name typed over task `task_id`'s window.
+pub fn name_ime(task_id: i32, event: &ImeEvent) {
+    call(|host, _| host.name_ime(task_id, event).1);
 }
 
 /// The modifiers `flags` (an event's `modifierFlags`) hold.

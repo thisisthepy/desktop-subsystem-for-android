@@ -6,6 +6,7 @@ use std::time::{Duration, Instant};
 use dsa_host_core::compositor::caption::{CaptionButton, CaptionHit};
 use dsa_host_core::compositor::window_hosts::FromHost;
 use dsa_host_core::compositor::window_mode::SwipeStep;
+use dsa_host_core::ime::ImeCursor;
 use dsa_host_core::input::{buttons, ContactPhase, PointerTool, WindowInput};
 use dsa_host_core::key_map::MapEnd;
 use dsa_host_core::keys::{keycode, KeyInput};
@@ -666,6 +667,12 @@ impl State {
         }
         // A key the app's key map takes (or a shortcut of the map, or any key while its editor
         // is open) never types or reaches the app, and is not repeated.
+        // While the key map's editor types a control's name, the key's text goes into it.
+        if down && self.key_map_naming(task_id) {
+            if let Some(Typed::Text(text)) = self.xkb.as_mut().map(|xkb| xkb.press(code)) {
+                self.key_map_typed(task_id, &text);
+            }
+        }
         if let Some(key_code) = guest_key(code) {
             if self.key_map_key(task_id, key_code, down) {
                 if repeated == Some(code) {
@@ -790,10 +797,16 @@ impl State {
         let Some(text_input) = self.text_input.clone() else {
             return;
         };
+        // A control's name typed in the key map editor takes the input method from the app's.
+        let name = self.key_map_name_editor(task_id).map(|(editor, _)| editor);
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
         };
-        let Some(kind) = window.ime.editor().map(|editor| editor.kind) else {
+        let Some(kind) = name
+            .as_ref()
+            .or(window.ime.editor())
+            .map(|editor| editor.kind)
+        else {
             return;
         };
         if !kind.takes_text() {
@@ -810,13 +823,17 @@ impl State {
             text_input.enable();
             self.text_input_enabled = true;
         }
-        if let Some(surrounding) = window.ime.surrounding() {
+        let surrounding = match &name {
+            Some(name) => window.ime.surrounding_of(name),
+            None => window.ime.surrounding(),
+        };
+        if let Some(surrounding) = surrounding {
             text_input.set_surrounding_text(
                 surrounding.text,
                 surrounding.cursor,
                 surrounding.anchor,
             );
-            text_input.set_text_change_cause(if window.ime.is_composing() {
+            text_input.set_text_change_cause(if name.is_some() || window.ime.is_composing() {
                 ChangeCause::InputMethod
             } else {
                 ChangeCause::Other
@@ -835,11 +852,22 @@ impl State {
 
     /// Puts the input method's windows beside the cursor of the guest's focused editor.
     pub(crate) fn place_input_method(&mut self, task_id: i32) {
+        let caret = self
+            .key_map_name_editor(task_id)
+            .map(|(_, caret)| caret)
+            .map(|caret| {
+                caret.map(|r| ImeCursor {
+                    left: r[0].floor() as i32,
+                    top: r[1].floor() as i32,
+                    right: r[2].ceil() as i32,
+                    bottom: r[3].ceil() as i32,
+                })
+            });
         let (Some(text_input), Some(window)) = (&self.text_input, self.windows.get(&task_id))
         else {
             return;
         };
-        let Some(cursor) = window.ime_cursor else {
+        let Some(cursor) = caret.unwrap_or(window.ime_cursor) else {
             return;
         };
         let scale = window.model.scale.max(1) as i32;
@@ -1079,6 +1107,7 @@ impl Dispatch<WlPointer, ()> for State {
                     if state.key_map_holds_mouse(task_id) {
                         state.key_map_ended(task_id, MapEnd::MouseLost);
                     }
+                    state.key_map_pointer_at(task_id, None);
                     if let Some(window) = state.windows.get_mut(&task_id) {
                         let caption = window.hover(None);
                         let back = window.title_bar.hover_back(false);
@@ -1115,6 +1144,8 @@ impl Dispatch<WlPointer, ()> for State {
                 let offset = state.seat_state.offset;
                 state.seat_state.position = (surface_x + offset.0, surface_y + offset.1);
                 if let Some(task_id) = state.seat_state.pointer_focus {
+                    let position = state.seat_state.position;
+                    state.key_map_pointer_at(task_id, Some(position));
                     state.pointer_moved(task_id);
                 }
             }
@@ -1475,14 +1506,18 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 }
             }
             zwp_text_input_v3::Event::Done { .. } => {
-                let events = match state
-                    .seat_state
-                    .keyboard_focus
-                    .and_then(|task_id| state.windows.get_mut(&task_id))
-                {
+                let task_id = state.seat_state.keyboard_focus;
+                let events = match task_id.and_then(|task_id| state.windows.get_mut(&task_id)) {
                     Some(window) => window.ime.done(),
                     None => Vec::new(),
                 };
+                // While a control's name is typed in the key map editor, it is the name's.
+                if let Some(task_id) = task_id.filter(|task_id| state.key_map_naming(*task_id)) {
+                    for event in events {
+                        state.key_map_name_ime(task_id, &event);
+                    }
+                    return;
+                }
                 for event in events {
                     state.input(event);
                 }

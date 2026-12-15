@@ -3,6 +3,7 @@
 //! the map on or off or the editor left out a control, in each of the languages the interface
 //! is shown in.
 
+use super::key_map_kinds::{kind_text, KindText};
 use crate::ui_language::UiLanguage;
 
 /// The key map's words in one language.
@@ -399,6 +400,8 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
 /// map cells and the conflict warning.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct HudText {
+    /// The further control kinds' words and the property panel's key cells.
+    pub kinds: KindText,
     /// A macro control: a key that plays a sequence.
     pub macro_kind: &'static str,
     /// The profile chip's word, before the current profile's name.
@@ -481,6 +484,7 @@ pub struct HudText {
 pub fn hud_text(language: UiLanguage) -> HudText {
     match language {
         UiLanguage::English => HudText {
+            kinds: kind_text(UiLanguage::English),
             macro_kind: "Macro",
             profile: "PROFILE",
             undo: "Undo",
@@ -521,6 +525,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "tap",
         },
         UiLanguage::Korean => HudText {
+            kinds: kind_text(UiLanguage::Korean),
             macro_kind: "매크로",
             profile: "프로필",
             undo: "되돌리기",
@@ -561,6 +566,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "탭",
         },
         UiLanguage::Japanese => HudText {
+            kinds: kind_text(UiLanguage::Japanese),
             macro_kind: "マクロ",
             profile: "プロファイル",
             undo: "元に戻す",
@@ -601,6 +607,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "タップ",
         },
         UiLanguage::ChineseSimplified => HudText {
+            kinds: kind_text(UiLanguage::ChineseSimplified),
             macro_kind: "宏",
             profile: "配置",
             undo: "撤销",
@@ -641,6 +648,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "点按",
         },
         UiLanguage::ChineseTraditional => HudText {
+            kinds: kind_text(UiLanguage::ChineseTraditional),
             macro_kind: "巨集",
             profile: "設定檔",
             undo: "復原",
@@ -681,6 +689,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "點按",
         },
         UiLanguage::Spanish => HudText {
+            kinds: kind_text(UiLanguage::Spanish),
             macro_kind: "Macro",
             profile: "PERFIL",
             undo: "Deshacer",
@@ -721,6 +730,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "toque",
         },
         UiLanguage::French => HudText {
+            kinds: kind_text(UiLanguage::French),
             macro_kind: "Macro",
             profile: "PROFIL",
             undo: "Annuler",
@@ -761,6 +771,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "appui",
         },
         UiLanguage::German => HudText {
+            kinds: kind_text(UiLanguage::German),
             macro_kind: "Makro",
             profile: "PROFIL",
             undo: "Rückgängig",
@@ -801,6 +812,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "tippen",
         },
         UiLanguage::PortugueseBrazil => HudText {
+            kinds: kind_text(UiLanguage::PortugueseBrazil),
             macro_kind: "Macro",
             profile: "PERFIL",
             undo: "Desfazer",
@@ -841,6 +853,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "toque",
         },
         UiLanguage::Russian => HudText {
+            kinds: kind_text(UiLanguage::Russian),
             macro_kind: "Макрос",
             profile: "ПРОФИЛЬ",
             undo: "Отменить",
@@ -881,6 +894,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "касание",
         },
         UiLanguage::Italian => HudText {
+            kinds: kind_text(UiLanguage::Italian),
             macro_kind: "Macro",
             profile: "PROFILO",
             undo: "Annulla",
@@ -921,6 +935,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "tocco",
         },
         UiLanguage::Vietnamese => HudText {
+            kinds: kind_text(UiLanguage::Vietnamese),
             macro_kind: "Macro",
             profile: "HỒ SƠ",
             undo: "Hoàn tác",
@@ -961,6 +976,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "chạm",
         },
         UiLanguage::Indonesian => HudText {
+            kinds: kind_text(UiLanguage::Indonesian),
             macro_kind: "Makro",
             profile: "PROFIL",
             undo: "Urungkan",
@@ -1001,6 +1017,7 @@ pub fn hud_text(language: UiLanguage) -> HudText {
             tap_step: "ketuk",
         },
         UiLanguage::Turkish => HudText {
+            kinds: kind_text(UiLanguage::Turkish),
             macro_kind: "Makro",
             profile: "PROFİL",
             undo: "Geri al",

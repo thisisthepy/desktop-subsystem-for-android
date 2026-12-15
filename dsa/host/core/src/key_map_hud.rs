@@ -149,6 +149,100 @@ pub enum Prim {
     },
 }
 
+/// `prim` with every colour's alpha times `opacity`.
+fn faded(prim: Prim, opacity: f32) -> Prim {
+    if opacity >= 1.0 {
+        return prim;
+    }
+    let fade = |c: Color| (c.0, c.1, c.2, c.3 * opacity);
+    let fade_stroke = |s: Option<(Color, f32)>| s.map(|(c, w)| (fade(c), w));
+    match prim {
+        Prim::Rect {
+            rect,
+            fill,
+            stroke,
+            dashed,
+        } => Prim::Rect {
+            rect,
+            fill: fill.map(fade),
+            stroke: fade_stroke(stroke),
+            dashed,
+        },
+        Prim::Circle {
+            centre,
+            radius,
+            fill,
+            stroke,
+            dashed,
+        } => Prim::Circle {
+            centre,
+            radius,
+            fill: fill.map(fade),
+            stroke: fade_stroke(stroke),
+            dashed,
+        },
+        Prim::Line {
+            from,
+            to,
+            color,
+            width,
+        } => Prim::Line {
+            from,
+            to,
+            color: fade(color),
+            width,
+        },
+        Prim::Wedge {
+            centre,
+            inner,
+            outer,
+            start,
+            sweep,
+            color,
+        } => Prim::Wedge {
+            centre,
+            inner,
+            outer,
+            start,
+            sweep,
+            color: fade(color),
+        },
+        Prim::Triangle { points, color } => Prim::Triangle {
+            points,
+            color: fade(color),
+        },
+        Prim::Polygon {
+            points,
+            fill,
+            stroke,
+        } => Prim::Polygon {
+            points,
+            fill: fill.map(fade),
+            stroke: fade_stroke(stroke),
+        },
+        Prim::Icon { rect, icon, color } => Prim::Icon {
+            rect,
+            icon,
+            color: fade(color),
+        },
+        Prim::Text {
+            rect,
+            text,
+            px,
+            bold,
+            color,
+            align,
+        } => Prim::Text {
+            rect,
+            text,
+            px,
+            bold,
+            color: fade(color),
+            align,
+        },
+    }
+}
+
 /// The HUD's sizes at 100%.
 pub mod sizes {
     /// A line.
@@ -481,6 +575,24 @@ pub enum HudButton {
     /// Takes every key and button from the selected control.
     ClearKeys,
     Delete,
+    /// A key cell of the selected control: it waits for a key, or stops waiting.
+    Capture(usize),
+    /// How the selected control works.
+    Mode(u32),
+    /// Makes the selected control larger (above 0) or smaller by a tenth for each step.
+    Resize(i32),
+    /// Starts or stops typing the selected control's name.
+    Name,
+    /// Turns the selected control into the next kind (above 0) or the one before.
+    Kind(i32),
+    /// Makes the selected control more (above 0) or less opaque by a tenth for each step.
+    Opacity(i32),
+    /// Shows or hides the selected control's hint while playing.
+    Hint,
+    /// A copy of the selected control.
+    Duplicate,
+    /// Stops editing the selected control.
+    Done,
     Interval(u32),
     Sensitivity(u32),
     /// Gives the selected control the controller button, or takes it away.
@@ -516,6 +628,9 @@ pub struct Hud {
     /// The panels whose body scrolls, where the body shows and how far it can scroll, in
     /// pixels.
     pub scrolls: Vec<(FoldPanel, [f32; 4], f32)>,
+    /// The caret of the control's name being typed, where the input method's candidate list
+    /// goes beside it.
+    pub caret: Option<[f32; 4]>,
 }
 
 impl Hud {
@@ -581,16 +696,7 @@ fn text(rect: [f32; 4], words: &str, px: f32, bold: bool, color: Color, align: A
 }
 
 fn kind_word(text: &KeyMapText, hud: &HudText, kind: ControlKind) -> String {
-    match kind {
-        ControlKind::Tap => text.tap,
-        ControlKind::Hold => text.hold,
-        ControlKind::Joystick => text.joystick,
-        ControlKind::Swipe => text.swipe,
-        ControlKind::Repeat => text.repeat,
-        ControlKind::MouseView => text.mouse_view,
-        ControlKind::Macro => hud.macro_kind,
-    }
-    .to_uppercase()
+    crate::key_map_windows::kind_label(text, hud, kind).to_uppercase()
 }
 
 /// A filled and outlined shape: a rectangle's outline in `theme`'s body for a square control,
@@ -776,7 +882,7 @@ pub fn mark_prims(
         }
         glow = glow.max(press.glow);
     }
-    if let Some(end) = mark.swipe_end {
+    if let (ControlKind::Swipe, Some(end)) = (mark.kind, mark.swipe_end) {
         out.push(Prim::Line {
             from: mark.centre,
             to: end,
@@ -983,7 +1089,11 @@ pub fn mark_prims(
                 let small = sizes::SMALL_TEXT * scale;
                 let under = format!(
                     "{} \u{b7} {}",
-                    kind_word(text_of, hud, ControlKind::Joystick),
+                    if mark.name.is_empty() {
+                        kind_word(text_of, hud, ControlKind::Joystick)
+                    } else {
+                        mark.name.clone()
+                    },
                     mark.mode
                 );
                 let below = cy + radius + 4.0 * scale;
@@ -1009,7 +1119,26 @@ pub fn mark_prims(
                 ));
             }
         }
-        ControlKind::MouseView => {
+        ControlKind::MouseView | ControlKind::Fire => {
+            if let (ControlKind::Fire, Some(fire)) = (mark.kind, mark.swipe_end) {
+                // The fire button, with its glyph, where the fire key presses.
+                let r = 18.0 * scale;
+                out.push(Prim::Circle {
+                    centre: fire,
+                    radius: r,
+                    fill: Some(if mark.lit { p.pressed } else { p.control }),
+                    stroke: Some((if mark.lit { p.lit } else { outline }, line)),
+                    dashed: false,
+                });
+                out.push(text(
+                    [fire.0 - r, fire.1 - r, fire.0 + r, fire.1 + r],
+                    "\u{2295}",
+                    sizes::KEY_TEXT * 1.4 * scale,
+                    true,
+                    p.key_text,
+                    Align::Center,
+                ));
+            }
             out.push(Prim::Circle {
                 centre: mark.centre,
                 radius: mark.radius,
@@ -1053,7 +1182,17 @@ pub fn mark_prims(
                     cx + mark.radius,
                     cy + arm + 2.0 + px * LINE_HEIGHT + small * LINE_HEIGHT,
                 ],
-                &format!("{} {}", kind_word(text_of, hud, mark.kind), mark.detail),
+                &if !mark.name.is_empty() {
+                    mark.name.clone()
+                } else if mark.detail.is_empty() {
+                    kind_word(text_of, hud, mark.kind)
+                } else {
+                    format!(
+                        "{} \u{b7} {}",
+                        kind_word(text_of, hud, mark.kind),
+                        mark.detail
+                    )
+                },
                 small,
                 t.caption_bold,
                 p.accent_light,
@@ -1061,7 +1200,38 @@ pub fn mark_prims(
             ));
         }
         kind => {
-            let half = mark.radius.max(sizes::MARK_MIN * scale);
+            // A skill's reach and a skill wheel's options lie around its button.
+            let reaches = matches!(kind, ControlKind::Skill | ControlKind::Wheel);
+            if reaches {
+                out.push(Prim::Circle {
+                    centre: mark.centre,
+                    radius: mark.radius,
+                    fill: None,
+                    stroke: Some((p.accent_dim, line)),
+                    dashed: true,
+                });
+            }
+            if kind == ControlKind::Wheel && (mark.wheel_open || editing) {
+                for (slot, (ux, uy)) in [(0.0, -1.0), (-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let picked = mark.wheel_pick == Some(slot) && mark.wheel_open;
+                    out.push(Prim::Circle {
+                        centre: (cx + ux * mark.radius, cy + uy * mark.radius),
+                        radius: 12.0 * scale,
+                        fill: Some(if picked { p.pressed } else { p.control }),
+                        stroke: Some((if picked { p.lit } else { outline }, line)),
+                        dashed: false,
+                    });
+                }
+            }
+            let half = if reaches {
+                mark.radius * 0.35
+            } else {
+                mark.radius
+            }
+            .max(sizes::MARK_MIN * scale);
             let rest = [cx - half, cy - half, cx + half, cy + half];
             let rect = scaled(rest, grow);
             // A design whose held look is a glow (or a press effect that glows) rings the
@@ -1160,7 +1330,9 @@ pub fn mark_prims(
                 },
                 Align::Center,
             ));
-            let under = if mark.detail.is_empty() {
+            let under = if !mark.name.is_empty() {
+                mark.name.clone()
+            } else if mark.detail.is_empty() {
                 kind_word(text_of, hud, kind)
             } else {
                 format!("{} \u{b7} {}", kind_word(text_of, hud, kind), mark.detail)
@@ -1299,6 +1471,9 @@ pub struct BarWords {
     pub basic: String,
     pub move_and_view: String,
     pub actions: String,
+    /// A joystick's fixed mode, and the foot's duplicate.
+    pub fixed: &'static str,
+    pub duplicate: String,
 }
 
 /// The selected control, as the property panel shows it.
@@ -1314,6 +1489,24 @@ pub struct SelectedView {
     pub sensitivity: u32,
     /// A macro's steps, as the panel writes them.
     pub steps: Vec<String>,
+    /// Its key cells: each cell's name (empty when the control has one cell), its key as
+    /// written on a key cap (empty when it has none), and whether another control shares it.
+    pub cells: Vec<(String, String, bool)>,
+    /// The cell that waits for a key, if one does.
+    pub capturing: Option<usize>,
+    /// How it works ([`crate::key_map::KeyControl::mode`]).
+    pub mode: u32,
+    /// Its size, in percent of a new control's.
+    pub size: u32,
+    /// The name the user gave it, and whether it is being typed.
+    pub name: String,
+    pub naming: bool,
+    /// What the input method is composing into the name, drawn underlined at its end.
+    pub composing: String,
+    /// How opaque it is drawn while playing, in percent.
+    pub opacity: u32,
+    /// Whether its hint is hidden while playing.
+    pub hint_hidden: bool,
 }
 
 /// One row-wide button of a panel, as drawn: its frame, its words, and whether it is on.
@@ -1369,6 +1562,49 @@ fn button(
     if enabled {
         hud.buttons.push((id, rect));
     }
+}
+
+/// The caret at the end of the name being typed in its button `rect`, and the underline under
+/// what the input method composes there, as a text field shows them.
+fn name_caret(
+    hud: &mut Hud,
+    measure: &dyn TextMeasure,
+    rect: [f32; 4],
+    selected: &SelectedView,
+    scale: f32,
+) {
+    let t = hud.theme.theme();
+    let px = sizes::PANEL_TEXT * scale;
+    let typed = drawn_width(measure, &selected.name, px, true);
+    let composed = drawn_width(
+        measure,
+        &format!("{}{}", selected.name, selected.composing),
+        px,
+        true,
+    );
+    // The label is centred in the button, inside its 6 px sides.
+    let inner = (rect[0] + 6.0 * scale, rect[2] - 6.0 * scale);
+    let left = ((inner.0 + inner.1) / 2.0 - composed / 2.0).max(inner.0);
+    let mid = (rect[1] + rect[3]) / 2.0;
+    let (top, bottom) = (mid - px * 0.6, mid + px * 0.6);
+    let ink = t.palette.on_text;
+    let line = sizes::LINE * scale;
+    if !selected.composing.is_empty() {
+        hud.prims.push(Prim::Line {
+            from: ((left + typed).min(inner.1), bottom),
+            to: ((left + composed).min(inner.1), bottom),
+            color: ink,
+            width: line,
+        });
+    }
+    let at = (left + composed + line).min(inner.1);
+    hud.prims.push(Prim::Line {
+        from: (at, top),
+        to: (at, bottom),
+        color: ink,
+        width: line,
+    });
+    hud.caret = Some([at, top, at + line, bottom]);
 }
 
 /// A panel button's outline in design `t`: rounded by its radius, or, for the esports frame,
@@ -1680,16 +1916,7 @@ fn header_part(
 
 /// A kind of control's name in the editor's palette.
 fn kind_name(text: &KeyMapText, hud: &HudText, kind: ControlKind) -> String {
-    match kind {
-        ControlKind::Tap => text.tap,
-        ControlKind::Hold => text.hold,
-        ControlKind::Joystick => text.joystick,
-        ControlKind::Swipe => text.swipe,
-        ControlKind::Repeat => text.repeat,
-        ControlKind::MouseView => text.mouse_view,
-        ControlKind::Macro => hud.macro_kind,
-    }
-    .to_string()
+    crate::key_map_windows::kind_label(text, hud, kind).to_string()
 }
 
 /// A kind of control's glyph in the editor's palette.
@@ -1702,6 +1929,11 @@ fn kind_glyph(kind: ControlKind) -> &'static str {
         ControlKind::MouseView => "\u{2316}",
         ControlKind::Swipe => "\u{2192}",
         ControlKind::Macro => "\u{25b6}",
+        ControlKind::Fire => "\u{2295}",
+        ControlKind::Skill => "\u{2197}",
+        ControlKind::Scroll => "\u{21d5}",
+        ControlKind::Tilt => "\u{27f2}",
+        ControlKind::Wheel => "\u{2726}",
     }
 }
 
@@ -1969,9 +2201,23 @@ pub fn editor_panels(
         ),
         (
             &view.bar.move_and_view,
-            &[ControlKind::Joystick, ControlKind::MouseView],
+            &[
+                ControlKind::Joystick,
+                ControlKind::MouseView,
+                ControlKind::Fire,
+            ],
         ),
-        (&view.bar.actions, &[ControlKind::Swipe, ControlKind::Macro]),
+        (
+            &view.bar.actions,
+            &[
+                ControlKind::Skill,
+                ControlKind::Swipe,
+                ControlKind::Scroll,
+                ControlKind::Tilt,
+                ControlKind::Wheel,
+                ControlKind::Macro,
+            ],
+        ),
     ];
     let small = sizes::GROUP_TEXT * scale;
     let item = sizes::PALETTE_ROW * scale;
@@ -2091,6 +2337,52 @@ pub fn editor_panels(
             }
         }
     }
+    // While a key cell waits, a bar along the bottom says what it takes and how to leave it.
+    if view
+        .selected
+        .as_ref()
+        .is_some_and(|selected| selected.capturing.is_some())
+    {
+        let parts = [
+            words.kinds.press_a_key.to_string(),
+            words.kinds.mouse_too.to_string(),
+            words.kinds.esc_cancels.to_string(),
+            words.kinds.backspace_clears.to_string(),
+        ];
+        let gap = 14.0 * scale;
+        let widths: Vec<f32> = parts
+            .iter()
+            .enumerate()
+            .map(|(at, words)| drawn_width(measure, words, px, at == 0))
+            .collect();
+        let width = widths.iter().sum::<f32>() + gap * (parts.len() as f32 + 1.0);
+        let height = row + 8.0 * scale;
+        let left = ((size.0 - width) / 2.0).max(m);
+        let bar = [
+            left,
+            size.1 - m - height,
+            (left + width).min(size.0 - m),
+            size.1 - m,
+        ];
+        panel(hud, measure, bar, "", None, scale);
+        covered.push(bar);
+        let mut x = bar[0] + gap;
+        for (at, (part, w)) in parts.iter().zip(&widths).enumerate() {
+            hud.prims.push(text(
+                [x, bar[1], x + w + 1.0, bar[3]],
+                part,
+                px,
+                at == 0,
+                if at == 0 {
+                    t.palette.accent_light
+                } else {
+                    t.palette.text_2
+                },
+                Align::Left,
+            ));
+            x += w + gap;
+        }
+    }
     // The property panel.
     let Some(selected) = &view.selected else {
         return finish_panels(hud, &deferred_menu, covered, scale);
@@ -2107,37 +2399,109 @@ pub fn editor_panels(
     let note = |rows: &Vec<Vec<(HudButton, String, bool, bool)>>| rows.len();
     match view.tab {
         EditorTab::Keyboard => {
-            if selected.kind != ControlKind::MouseView {
-                let keys = if selected.keys.is_empty() {
-                    "-".to_string()
-                } else {
-                    selected.keys.join(" ")
-                };
+            // What the control does, then its key cells: each waits for a key once clicked.
+            lines.push((
+                note(&rows),
+                words.kinds.description(selected.kind).to_string(),
+                t.palette.text_2,
+            ));
+            if !selected.cells.is_empty() {
                 lines.push((
                     note(&rows),
-                    format!("{}: {keys}", words.keys),
-                    t.palette.text,
+                    format!(
+                        "{}  \u{b7}  {}",
+                        words.kinds.assign_key, words.kinds.cell_hint
+                    ),
+                    t.palette.text_3,
                 ));
-                lines.push((
-                    note(&rows),
-                    if view.recording {
-                        words.press_step.to_string()
-                    } else {
-                        words.press_key.to_string()
-                    },
-                    if view.recording {
-                        t.palette.warn
-                    } else {
-                        t.palette.text_3
-                    },
-                ));
-                rows.push(vec![(
-                    HudButton::ClearKeys,
-                    words.clear.to_string(),
-                    false,
-                    true,
-                )]);
+                for chunk in selected.cells.chunks(2).enumerate() {
+                    let (row_at, cells) = chunk;
+                    rows.push(
+                        cells
+                            .iter()
+                            .enumerate()
+                            .map(|(at, (name, key, _))| {
+                                let slot = row_at * 2 + at;
+                                let waiting = selected.capturing == Some(slot);
+                                let key = if waiting {
+                                    words.kinds.press_a_key.to_string()
+                                } else if key.is_empty() {
+                                    "-".to_string()
+                                } else {
+                                    key.clone()
+                                };
+                                let label = if name.is_empty() {
+                                    key
+                                } else {
+                                    format!("{name}  {key}")
+                                };
+                                (HudButton::Capture(slot), label, waiting, true)
+                            })
+                            .collect(),
+                    );
+                }
             }
+            if view.recording {
+                lines.push((note(&rows), words.press_step.to_string(), t.palette.warn));
+            }
+            // Its name, typed in place once clicked, and its kind, turned either way.
+            lines.push((note(&rows), words.kinds.name.to_string(), t.palette.text));
+            let name = if selected.naming {
+                format!("{}{}", selected.name, selected.composing)
+            } else if selected.name.is_empty() {
+                kind_name(text_of, words, selected.kind)
+            } else {
+                selected.name.clone()
+            };
+            rows.push(vec![(HudButton::Name, name, selected.naming, true)]);
+            lines.push((note(&rows), words.kinds.kind.to_string(), t.palette.text));
+            rows.push(vec![
+                (HudButton::Kind(-1), "\u{2039}".to_string(), false, true),
+                (
+                    HudButton::Kind(0),
+                    kind_name(text_of, words, selected.kind),
+                    false,
+                    false,
+                ),
+                (HudButton::Kind(1), "\u{203a}".to_string(), false, true),
+            ]);
+            // How it works, for a kind that works more than one way.
+            let modes = words.kinds.modes(selected.kind, view.bar.fixed);
+            if !modes.is_empty() {
+                lines.push((note(&rows), words.kinds.mode.to_string(), t.palette.text));
+                rows.push(
+                    modes
+                        .iter()
+                        .enumerate()
+                        .map(|(mode, name)| {
+                            (
+                                HudButton::Mode(mode as u32),
+                                name.to_string(),
+                                selected.mode == mode as u32,
+                                true,
+                            )
+                        })
+                        .collect(),
+                );
+            }
+            lines.push((
+                note(&rows),
+                format!("{} {}%", words.kinds.size, selected.size),
+                t.palette.text,
+            ));
+            rows.push(vec![
+                (HudButton::Resize(-1), "\u{2212}".to_string(), false, true),
+                (HudButton::Resize(1), "+".to_string(), false, true),
+            ]);
+            lines.push((
+                note(&rows),
+                format!("{} {}%", words.kinds.opacity, selected.opacity),
+                t.palette.text,
+            ));
+            rows.push(vec![
+                (HudButton::Opacity(-1), "\u{2212}".to_string(), false, true),
+                (HudButton::Opacity(1), "+".to_string(), false, true),
+            ]);
         }
         EditorTab::Gamepad => {
             if matches!(
@@ -2260,12 +2624,24 @@ pub fn editor_panels(
         }
         _ => {}
     }
+    // Whether its hint shows while playing.
     rows.push(vec![(
-        HudButton::Delete,
-        words.delete.to_string(),
-        false,
+        HudButton::Hint,
+        words.kinds.show_hint.to_string(),
+        !selected.hint_hidden,
         true,
     )]);
+    // The foot: duplicate, delete, and done.
+    rows.push(vec![
+        (
+            HudButton::Duplicate,
+            view.bar.duplicate.clone(),
+            false,
+            !selected.kind.is_view(),
+        ),
+        (HudButton::Delete, words.delete.to_string(), false, true),
+        (HudButton::Done, words.kinds.done.to_string(), true, true),
+    ]);
     let folded = view.folded.properties;
     let title = kind_word(text_of, words, selected.kind);
     let properties_title = title_height(hud.theme.theme(), measure, &title, width, scale);
@@ -2347,15 +2723,11 @@ pub fn editor_panels(
         let cell = (inner - gap * (cells.len() as f32 - 1.0)) / cells.len() as f32;
         let mut x = properties[0] + 6.0 * scale;
         for (id, label, on, enabled) in cells {
-            button(
-                hud,
-                *id,
-                [x, y + 2.0, x + cell, y + height - 2.0],
-                label,
-                *on,
-                *enabled,
-                scale,
-            );
+            let rect = [x, y + 2.0, x + cell, y + height - 2.0];
+            button(hud, *id, rect, label, *on, *enabled, scale);
+            if *id == HudButton::Name && selected.naming {
+                name_caret(hud, measure, rect, selected, scale);
+            }
             x += cell + gap;
         }
     }
@@ -2745,6 +3117,10 @@ pub fn hud(
         }
     }
     for mark in &scene.marks {
+        // A control whose hint the user hid still works while playing, undrawn.
+        if mark.hint_hidden && !scene.editing {
+            continue;
+        }
         let press = scene
             .presses
             .iter()
@@ -2767,7 +3143,7 @@ pub fn hud(
                     scene.reduced_motion,
                 )
             });
-        out.prims.extend(mark_prims(
+        let drawn = mark_prims(
             mark,
             scene.editing,
             scale,
@@ -2776,7 +3152,15 @@ pub fn hud(
             measure,
             t,
             press.as_ref(),
-        ));
+        );
+        // While playing, a control is as opaque as the user set it.
+        let opacity = if scene.editing || mark.opacity == 0 {
+            1.0
+        } else {
+            mark.opacity as f32 / 100.0
+        };
+        out.prims
+            .extend(drawn.into_iter().map(|prim| faded(prim, opacity)));
     }
     // The panels, the legend and the banners are laid out in the area below the title bar,
     // then moved down onto it.
@@ -2823,6 +3207,7 @@ pub fn hud(
     out.buttons
         .extend(chrome.buttons.into_iter().map(|(b, r)| (b, down(r))));
     out.panels.extend(chrome.panels.into_iter().map(down));
+    out.caret = chrome.caret.map(down);
     out.scrolls.extend(
         chrome
             .scrolls
@@ -3655,6 +4040,45 @@ mod tests {
     }
 
     #[test]
+    fn fr44_a_control_draws_as_opaque_as_set_and_not_at_all_with_its_hint_hidden() {
+        let text = key_map_text(UiLanguage::Korean);
+        let words = hud_text(UiLanguage::Korean);
+        let size = (1000.0, 500.0);
+        let alphas = |shown: &Scene| -> Vec<f32> {
+            hud(shown, size, 1.0, &text, &words, &FakeMeasure)
+                .prims
+                .iter()
+                .filter_map(|prim| match prim {
+                    Prim::Text { color, .. } => Some(color.3),
+                    _ => None,
+                })
+                .collect()
+        };
+        let mut map = KeyMap {
+            controls: vec![KeyControl {
+                keys: vec![crate::keys::keycode::SPACE],
+                ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
+            }],
+            ..KeyMap::default()
+        };
+        let full = alphas(&scene(marks(&map, (0.0, 0.0), size, None), None));
+        assert!(!full.is_empty());
+        map.controls[0].opacity = 50;
+        let half = alphas(&scene(marks(&map, (0.0, 0.0), size, None), None));
+        assert_eq!(full.len(), half.len());
+        for (full, half) in full.iter().zip(&half) {
+            assert!((full * 0.5 - half).abs() < 1e-5);
+        }
+        map.controls[0].hint_hidden = true;
+        let shown = scene(marks(&map, (0.0, 0.0), size, None), None);
+        let empty = scene(Vec::new(), None);
+        assert_eq!(
+            hud(&shown, size, 1.0, &text, &words, &FakeMeasure).prims,
+            hud(&empty, size, 1.0, &text, &words, &FakeMeasure).prims
+        );
+    }
+
+    #[test]
     fn fr44_the_hud_never_draws_over_the_title_bar() {
         let text = key_map_text(UiLanguage::Korean);
         let words = hud_text(UiLanguage::Korean);
@@ -3723,6 +4147,15 @@ mod tests {
             folded: Folded::default(),
             scroll: Scroll::default(),
             selected: Some(SelectedView {
+                cells: Vec::new(),
+                capturing: None,
+                mode: 0,
+                size: 100,
+                name: String::new(),
+                naming: false,
+                composing: String::new(),
+                opacity: 100,
+                hint_hidden: false,
                 kind: ControlKind::Joystick,
                 keys: vec!["W".into(), "A".into(), "S".into(), "D".into()],
                 pad_buttons: Vec::new(),
@@ -3887,6 +4320,15 @@ mod tests {
             folded,
             scroll: Scroll::default(),
             selected: Some(SelectedView {
+                cells: Vec::new(),
+                capturing: None,
+                mode: 0,
+                size: 100,
+                name: String::new(),
+                naming: false,
+                composing: String::new(),
+                opacity: 100,
+                hint_hidden: false,
                 kind: ControlKind::Tap,
                 keys: vec!["Q".into()],
                 pad_buttons: Vec::new(),
@@ -3959,6 +4401,15 @@ mod tests {
             profiles: 1,
             recording: false,
             selected: Some(SelectedView {
+                cells: Vec::new(),
+                capturing: None,
+                mode: 0,
+                size: 100,
+                name: String::new(),
+                naming: false,
+                composing: String::new(),
+                opacity: 100,
+                hint_hidden: false,
                 kind: ControlKind::Macro,
                 keys: vec!["Q".into()],
                 pad_buttons: Vec::new(),
@@ -4227,6 +4678,15 @@ mod tests {
             folded: Folded::default(),
             scroll: Scroll::default(),
             selected: Some(SelectedView {
+                cells: Vec::new(),
+                capturing: None,
+                mode: 0,
+                size: 100,
+                name: String::new(),
+                naming: false,
+                composing: String::new(),
+                opacity: 100,
+                hint_hidden: false,
                 kind: ControlKind::Macro,
                 keys: vec!["Q".into()],
                 pad_buttons: Vec::new(),

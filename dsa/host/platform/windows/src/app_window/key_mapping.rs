@@ -30,6 +30,8 @@
 
 use std::cell::RefCell;
 use std::collections::HashMap;
+
+use dsa_host_core::ime::{ImeCursor, ImeEditor};
 use std::sync::mpsc::Sender;
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
@@ -65,9 +67,9 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, GetClientRect, GetWindowLongPtrW, IsIconic,
     IsWindowVisible, KillTimer, LoadCursorW, PostMessageW, RegisterClassExW,
-    RegisterWindowMessageW, SetCursor, SetTimer, SetWindowLongPtrW, ShowWindow,
+    RegisterWindowMessageW, SetCursor, SetTimer, SetWindowLongPtrW, ShowWindow, TranslateMessage,
     UpdateLayeredWindow, GWL_EXSTYLE, HTCLIENT, IDC_ARROW, IDC_CROSS, IDC_SIZEALL, IDC_SIZENWSE,
-    MA_NOACTIVATE, MSG, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_KEYDOWN, WM_KEYUP,
+    MA_NOACTIVATE, MSG, SW_HIDE, SW_SHOWNOACTIVATE, ULW_ALPHA, WM_CHAR, WM_KEYDOWN, WM_KEYUP,
     WM_LBUTTONDBLCLK, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDBLCLK, WM_MBUTTONDOWN, WM_MBUTTONUP,
     WM_MOUSEACTIVATE, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_RBUTTONDBLCLK, WM_RBUTTONDOWN,
     WM_RBUTTONUP, WM_SETCURSOR, WM_SYSKEYDOWN, WM_SYSKEYUP, WM_TIMER, WM_XBUTTONDBLCLK,
@@ -107,6 +109,8 @@ type Arrived = Arc<Mutex<Option<(Vec<KeyMap>, KeyMapLook)>>>;
 
 /// The windows' maps on the UI thread.
 struct State {
+    /// Each window's name field as its input method was last told of it.
+    named: HashMap<isize, (Option<ImeEditor>, Option<ImeCursor>)>,
     package: String,
     host: KeyMapWindows<isize>,
     /// Where the maps the watch brings, and how they are drawn, wait for the UI thread.
@@ -237,6 +241,7 @@ pub fn start(
             overlays: HashMap::new(),
             painter: None,
             logger,
+            named: HashMap::new(),
         });
     });
 }
@@ -253,6 +258,17 @@ fn with_state<T>(f: impl FnOnce(&mut State) -> T) -> Option<T> {
         }),
         Err(_) => None,
     });
+    // The windows whose name field changed tell their input method now that the state is
+    // free: the input method may answer at once, through `name_ime`.
+    let named = NAME_SYNC.with(|named| std::mem::take(&mut *named.borrow_mut()));
+    for (window, editor, caret) in named {
+        // SAFETY: the windows named are live windows of this thread.
+        unsafe { super::window::name_input(window as HWND, editor, caret) };
+    }
+    let waiting = NAME_EVENTS.with(|events| std::mem::take(&mut *events.borrow_mut()));
+    for (window, event) in waiting {
+        name_ime(window, &event);
+    }
     // The title bars the call changed are drawn now that the state is free to read.
     let captions = CAPTIONS.with(|captions| std::mem::take(&mut *captions.borrow_mut()));
     if let Some(repaint) = CAPTION_REPAINT.with(|repaint| repaint.get()) {
@@ -568,6 +584,44 @@ pub fn toggle_editor(window: isize) {
     });
 }
 
+/// What the input method of task window `window` did while the key map editor over it types a
+/// control's name: the name takes it. False when no name is being typed there, so the event is
+/// the app's.
+pub fn name_ime(window: isize, event: &dsa_host_core::ime::ImeEvent) -> bool {
+    let naming = read_state(|state| state.host.naming(window));
+    match naming {
+        Some(true) => {}
+        Some(false) => return false,
+        // The state is in use by a call this event came from inside: it is taken once that
+        // call is done.
+        None => {
+            NAME_EVENTS.with(|events| events.borrow_mut().push((window, event.clone())));
+            return true;
+        }
+    }
+    with_state(|state| {
+        let (_, out) = state.host.name_ime(window, event);
+        // SAFETY: on the windows' thread.
+        unsafe { state.apply(out) };
+    });
+    true
+}
+
+/// A window, the name being typed there as an editor, and its caret.
+type NameField = (isize, Option<ImeEditor>, Option<ImeCursor>);
+
+thread_local! {
+    /// The windows whose name field changed, with the name as an editor and its caret, for
+    /// their input methods once the state is free.
+    static NAME_SYNC: RefCell<Vec<NameField>> =
+        const { RefCell::new(Vec::new()) };
+    /// Input method events that came while the state was in use.
+    static NAME_EVENTS: RefCell<Vec<(isize, dsa_host_core::ime::ImeEvent)>> =
+        const { RefCell::new(Vec::new()) };
+    /// The first half of a character a name's WM_CHAR pair carries.
+    static HIGH_SURROGATE: std::cell::Cell<u16> = const { std::cell::Cell::new(0) };
+}
+
 /// Takes a key or mouse button message of a task window before it is translated or
 /// dispatched, when the map is the window's: true when the message is taken, and must go no
 /// further.
@@ -589,6 +643,12 @@ pub unsafe fn intercept(message: &MSG) -> bool {
     match message.message {
         WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP => {
             let down = matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN);
+            // While the editor types a control's name, the key also makes its character,
+            // which comes back as WM_CHAR.
+            if down && with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false) {
+                // SAFETY: `message` is this thread's, as the caller says.
+                unsafe { TranslateMessage(message) };
+            }
             key_message(hwnd, message.wParam, message.lParam, down)
         }
         // The left button works a control only while the mouse view has the mouse; the map
@@ -609,6 +669,38 @@ pub unsafe fn intercept(message: &MSG) -> bool {
                 8
             };
             mouse_message(hwnd, button, message.message != WM_XBUTTONUP)
+        }
+        // The characters of a control's name being typed in the editor.
+        WM_CHAR if with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false) => {
+            let unit = message.wParam as u16;
+            let text = HIGH_SURROGATE.with(|high| {
+                if (0xd800..0xdc00).contains(&unit) {
+                    high.set(unit);
+                    return String::new();
+                }
+                let units = match high.replace(0) {
+                    0 => vec![unit],
+                    first => vec![first, unit],
+                };
+                String::from_utf16_lossy(&units)
+            });
+            with_state(|state| {
+                let out = state.host.editor_text(hwnd as isize, &text);
+                state.apply(out);
+            });
+            true
+        }
+        // A held skill, a floating joystick and an open skill wheel follow the pointer; the
+        // move still goes on to the app.
+        WM_MOUSEMOVE => {
+            let point = point_of(message.lParam);
+            with_state(|state| {
+                let frame_of = state.frame_of;
+                let frame = |hwnd: isize| frame_of(hwnd as HWND);
+                let out = state.host.pointer_at(hwnd as isize, Some(point), &frame);
+                state.apply(out);
+            });
+            false
         }
         // The wheel works a control bound to it; in the editor it is the selected control's.
         WM_MOUSEWHEEL => {
@@ -785,6 +877,20 @@ impl State {
         }
         for window in out.redraw {
             self.redraw(window as HWND);
+            // The name field as drawn now: the input method composes into it, its
+            // candidates beside its caret, or goes back to the app's editor.
+            let editor = self.host.name_editor(window);
+            let caret = self.host.name_caret(window).map(|r| ImeCursor {
+                left: r[0].floor() as i32,
+                top: r[1].floor() as i32,
+                right: r[2].ceil() as i32,
+                bottom: r[3].ceil() as i32,
+            });
+            let sync = (window, editor, caret);
+            if self.named.get(&window) != Some(&(sync.1.clone(), sync.2)) {
+                self.named.insert(window, (sync.1.clone(), sync.2));
+                NAME_SYNC.with(|named| named.borrow_mut().push(sync));
+            }
         }
         CAPTIONS.with(|captions| {
             let mut captions = captions.borrow_mut();

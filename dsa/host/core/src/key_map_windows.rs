@@ -34,6 +34,7 @@ use std::hash::Hash;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use crate::ime::{ImeEditor, ImeEvent, InputKind};
 use crate::input::{PointerAction, PointerEvent, PointerTool};
 use crate::key_map::{
     self, editor_hit, key_label, marks, sensitivity_hundredths, sensitivity_label, shortcut_in,
@@ -452,6 +453,11 @@ pub fn kind_label(text: &KeyMapText, words: &HudText, kind: ControlKind) -> &'st
         ControlKind::Repeat => text.repeat,
         ControlKind::MouseView => text.mouse_view,
         ControlKind::Macro => words.macro_kind,
+        ControlKind::Fire => words.kinds.fire,
+        ControlKind::Skill => words.kinds.skill,
+        ControlKind::Scroll => words.kinds.scroll,
+        ControlKind::Tilt => words.kinds.tilt,
+        ControlKind::Wheel => words.kinds.wheel,
     }
 }
 
@@ -477,6 +483,8 @@ struct MappedWindow {
     warning: Option<String>,
     /// The scale the overlay was last drawn at, which the editor's marks are hit at.
     drawn_scale: f32,
+    /// Where the name's caret was last drawn, in client pixels.
+    caret: Option<[f32; 4]>,
     /// The marks lit when the overlay was last drawn, so a mark that lights starts its press.
     lit: Vec<usize>,
     /// The presses whose effect shows: which mark, when, and its seed.
@@ -794,6 +802,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 pressed: Vec::new(),
                 warning: None,
                 drawn_scale: 1.0,
+                caret: None,
                 lit: Vec::new(),
                 presses: Vec::new(),
                 springs: HashMap::new(),
@@ -900,6 +909,52 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 task_size(frame, window),
                 &touches,
             ));
+        }
+        out
+    }
+
+    /// The pointer moved to `point` of the window's client area, or left it (`None`): a held
+    /// skill follows it, a floating joystick starts where it is, and an open skill wheel picks
+    /// the option it points at. Every host calls it for each move over a window with a map;
+    /// the move still goes to the app as before.
+    pub fn pointer_at(
+        &mut self,
+        window: W,
+        point: Option<(f32, f32)>,
+        frame: FrameOf<'_, W>,
+    ) -> Effects<W> {
+        let mut out = Effects::default();
+        let Some(task) = frame(window) else {
+            return out;
+        };
+        let Some(mapped) = self.windows.get_mut(&window) else {
+            return out;
+        };
+        if mapped.editor.is_some() {
+            return out;
+        }
+        let (width, height) = (task.task_size.0 as f32, task.task_size.1 as f32);
+        mapped.mapper.set_size(width, height);
+        // The task's own pixels, as the mapper's touches are.
+        let at = point.map(|(x, y)| {
+            let (left, top, shown_width, shown_height) = task.in_client;
+            (
+                (x - left) * width / shown_width.max(1.0),
+                (y - top) * height / shown_height.max(1.0),
+            )
+        });
+        let wheels: Vec<Option<usize>> = (0..mapped.mapper.map().controls.len())
+            .map(|index| mapped.mapper.wheel_pick(index))
+            .collect();
+        let touches = mapped.mapper.pointer_at(at);
+        let open = (0..wheels.len()).any(|index| mapped.mapper.wheel_open(index));
+        let picks_moved =
+            (0..wheels.len()).any(|index| mapped.mapper.wheel_pick(index) != wheels[index]);
+        let task_id = mapped.task_id;
+        out.input
+            .extend(pointer_events(task_id, task.task_size, &touches));
+        if open && picks_moved {
+            out.redraw(window);
         }
         out
     }
@@ -1717,6 +1772,8 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             basic: self.theme_text.basic.to_string(),
             move_and_view: self.theme_text.move_and_view.to_string(),
             actions: self.theme_text.actions.to_string(),
+            fixed: self.theme_text.fixed,
+            duplicate: self.theme_text.duplicate.to_string(),
         };
         let mapped = self.windows.get_mut(&window)?;
         if mapped.note.as_ref().is_some_and(|(_, until)| now >= *until) {
@@ -1750,6 +1807,8 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                     }
                     let (sides, push) = mapped.mapper.joystick_state(mark.index);
                     mark.pressed_sides = sides;
+                    mark.wheel_open = mapped.mapper.wheel_open(mark.index);
+                    mark.wheel_pick = mapped.mapper.wheel_pick(mark.index);
                     if mark.kind == ControlKind::Joystick {
                         // The knob springs toward where the keys push it, frame by frame,
                         // and rests once it is there.
@@ -1781,10 +1840,14 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 Vec::new()
             }
         };
-        // A joystick's caption says how it works: every joystick stays where it is put.
+        // A joystick's caption says how it works: fixed, floating or in eight directions.
         for mark in &mut marks {
             if mark.kind == ControlKind::Joystick {
-                mark.mode = fixed.to_string();
+                let modes = self.words.kinds.modes(ControlKind::Joystick, fixed);
+                mark.mode = modes
+                    .get(mark.control_mode as usize)
+                    .unwrap_or(&fixed)
+                    .to_string();
             }
         }
         let length = key_map_theme::press_length(theme.theme(), reduced);
@@ -1879,14 +1942,18 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         }
         let scene = self.scene(window, frame, now)?;
         self.measure.use_face(scene.theme.theme().face);
-        Some(key_map_hud::hud(
+        let drawn = key_map_hud::hud(
             &scene,
             client,
             scale,
             &self.text,
             &self.words,
             &*self.measure,
-        ))
+        );
+        if let Some(mapped) = self.windows.get_mut(&window) {
+            mapped.caret = drawn.caret;
+        }
+        Some(drawn)
     }
 
     /// The editor's left button went down at `point` (client pixels) of a client area of
@@ -2042,6 +2109,35 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
                 editor.new_profile(preset, key_map_hud::preset_name(&words, preset))
             }
             HudButton::ClearKeys => editor.clear_keys(),
+            HudButton::Capture(slot) => editor.capture(slot),
+            HudButton::Mode(mode) => editor
+                .selected
+                .is_some_and(|index| editor.set_mode(index, mode)),
+            HudButton::Resize(steps) => editor
+                .selected
+                .is_some_and(|index| editor.resize_by(index, steps)),
+            HudButton::Name => editor.name(),
+            HudButton::Kind(step) => editor.selected.is_some_and(|index| {
+                let kinds = ControlKind::ALL;
+                let at = kinds
+                    .iter()
+                    .position(|kind| *kind == editor.map.controls[index].kind)
+                    .unwrap_or(0) as i32;
+                // The next kind that way the control can turn into (a view only when the map
+                // has none).
+                (1..kinds.len() as i32).any(|turn| {
+                    let to = (at + step.signum() * turn).rem_euclid(kinds.len() as i32);
+                    editor.set_kind(index, kinds[to as usize])
+                })
+            }),
+            HudButton::Opacity(steps) => editor
+                .selected
+                .is_some_and(|index| editor.opacity_by(index, steps)),
+            HudButton::Hint => editor
+                .selected
+                .is_some_and(|index| editor.toggle_hint(index)),
+            HudButton::Duplicate => editor.duplicate(),
+            HudButton::Done => editor.deselect(),
             HudButton::Delete => match editor.selected {
                 Some(index) => {
                     editor.delete(index);
@@ -2087,6 +2183,85 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         if changed {
             mapped.warning = None;
             out.redraw(window);
+        }
+        out
+    }
+
+    /// Whether the window's editor is typing a control's name: the host then also gives it
+    /// the text its keys make ([`KeyMapWindows::editor_text`]).
+    pub fn naming(&self, window: W) -> bool {
+        self.windows
+            .get(&window)
+            .and_then(|mapped| mapped.editor.as_ref())
+            .is_some_and(|editor| editor.naming())
+    }
+
+    /// The name being typed as the editor the host's input method types into: its text with
+    /// the cursor at the end, and what is being composed as the composition there. `None`
+    /// while no name is being typed, when the host goes back to the app's own editor.
+    pub fn name_editor(&self, window: W) -> Option<ImeEditor> {
+        let editor = self.windows.get(&window)?.editor.as_ref()?;
+        if !editor.naming() {
+            return None;
+        }
+        let name = &editor.map.controls[editor.selected?].name;
+        let composing = editor.composing();
+        let start = name.encode_utf16().count() as u32;
+        let end = start + composing.encode_utf16().count() as u32;
+        Some(ImeEditor {
+            kind: InputKind::Text,
+            text: format!("{name}{composing}"),
+            text_start: 0,
+            selection: (end, end),
+            composition: (end > start).then_some((start, end)),
+        })
+    }
+
+    /// Where the name's caret was last drawn, in client pixels, for the input method's
+    /// candidate list; `None` while no name is being typed.
+    pub fn name_caret(&self, window: W) -> Option<[f32; 4]> {
+        self.windows
+            .get(&window)
+            .filter(|mapped| mapped.editor.as_ref().is_some_and(|editor| editor.naming()))
+            .and_then(|mapped| mapped.caret)
+    }
+
+    /// What the host's input method did while the window's editor types a control's name:
+    /// its composition shows in the name, underlined, and its commit goes into it. True when
+    /// the name took it; false when no name is being typed, and the event is the app's.
+    pub fn name_ime(&mut self, window: W, event: &ImeEvent) -> (bool, Effects<W>) {
+        let mut out = Effects::default();
+        let Some(editor) = self
+            .windows
+            .get_mut(&window)
+            .and_then(|mapped| mapped.editor.as_mut())
+            .filter(|editor| editor.naming())
+        else {
+            return (false, out);
+        };
+        let changed = match event {
+            ImeEvent::Composition { text, .. } => editor.compose(text),
+            ImeEvent::Commit { text, .. } => editor.typed(text),
+            ImeEvent::DeleteSurrounding { before, .. } => editor.delete_before(*before as usize),
+            _ => false,
+        };
+        if changed {
+            out.redraw(window);
+        }
+        (true, out)
+    }
+
+    /// `text` the keys made while the window's editor types a control's name.
+    pub fn editor_text(&mut self, window: W, text: &str) -> Effects<W> {
+        let mut out = Effects::default();
+        if let Some(editor) = self
+            .windows
+            .get_mut(&window)
+            .and_then(|mapped| mapped.editor.as_mut())
+        {
+            if editor.typed(text) {
+                out.redraw(window);
+            }
         }
         out
     }
@@ -2273,7 +2448,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             .windows
             .get_mut(&window)
             .and_then(|mapped| mapped.editor.as_mut())
-            .is_some_and(|editor| editor.assign(Trigger::Mouse(button)));
+            .is_some_and(|editor| editor.captured(Trigger::Mouse(button)));
         if assigned {
             out.redraw(window);
         }
@@ -2359,10 +2534,76 @@ fn editor_view(
     folded: Folded,
     scroll: Scroll,
 ) -> EditorView {
+    let cells_of = |index: usize, control: &key_map::KeyControl| -> Vec<(String, String, bool)> {
+        // A trigger another control has too.
+        let shared = |trigger: Trigger| {
+            editor
+                .map
+                .controls
+                .iter()
+                .enumerate()
+                .any(|(other, known)| other != index && known.takes(trigger))
+        };
+        let slots = key_map::key_slots(control.kind);
+        if slots == 1 {
+            let triggers: Vec<Trigger> = control
+                .triggers()
+                .into_iter()
+                .filter(|trigger| !matches!(trigger, Trigger::Pad(_)))
+                .collect();
+            let name = words.kinds.slot(control.kind, 0).unwrap_or("").to_string();
+            let label = triggers
+                .iter()
+                .map(|trigger| key_map::trigger_label(*trigger))
+                .collect::<Vec<_>>()
+                .join(" / ");
+            return vec![(name, label, triggers.into_iter().any(shared))];
+        }
+        (0..slots)
+            .map(|slot| {
+                let trigger = match control.keys.get(slot) {
+                    Some(key) => Some(Trigger::Key(*key)),
+                    None if slot == 0 && control.mouse_button != 0 => {
+                        Some(Trigger::Mouse(control.mouse_button))
+                    }
+                    None => None,
+                };
+                (
+                    words
+                        .kinds
+                        .slot(control.kind, slot)
+                        .unwrap_or("")
+                        .to_string(),
+                    trigger.map(key_map::trigger_label).unwrap_or_default(),
+                    trigger.is_some_and(shared),
+                )
+            })
+            .collect()
+    };
     let selected = editor
         .selected
-        .and_then(|index| editor.map.controls.get(index))
-        .map(|control| SelectedView {
+        .and_then(|index| {
+            editor
+                .map
+                .controls
+                .get(index)
+                .map(|control| (index, control))
+        })
+        .map(|(index, control)| SelectedView {
+            cells: cells_of(index, control),
+            capturing: editor.capturing(),
+            mode: control.mode,
+            name: control.name.clone(),
+            naming: editor.naming(),
+            composing: editor.composing().to_string(),
+            opacity: if control.opacity == 0 {
+                100
+            } else {
+                control.opacity
+            },
+            hint_hidden: control.hint_hidden,
+            size: (control.radius / key_map::KeyControl::new(control.kind, 0.0, 0.0).radius * 100.0)
+                .round() as u32,
             kind: control.kind,
             keys: control
                 .triggers()
@@ -2659,6 +2900,61 @@ mod tests {
     }
 
     #[test]
+    fn fr44_a_name_takes_the_input_methods_composition_and_commit() {
+        let mut windows = host();
+        windows.window_opened(1, GAME, 7);
+        let now = Instant::now();
+        let e = keycode::letter('e').unwrap();
+        windows.key(1, e, true, ctrl_shift(), &frame, now);
+        let menu = windows.editor_menu(1, (100.0, 100.0), &frame).unwrap();
+        windows.editor_command(1, &menu, EditorCommand::Add(ControlKind::Tap), &frame, now);
+        let composing = |text: &str| ImeEvent::Composition {
+            task_id: 7,
+            text: text.into(),
+            cursor: text.encode_utf16().count() as u32,
+        };
+        // No name is typed: the input method's events are the app's.
+        assert!(!windows.name_ime(1, &composing("ㅈ")).0);
+        assert_eq!(windows.name_editor(1), None);
+        windows.hud_button(1, HudButton::Name, &frame, now);
+        assert!(windows.naming(1));
+        // Composing shows at the name's end as its composition, and a caret is drawn there.
+        let (taken, out) = windows.name_ime(1, &composing("ㅈ"));
+        assert!(taken && !out.redraw.is_empty());
+        windows.name_ime(1, &composing("점"));
+        let editor = windows.name_editor(1).unwrap();
+        assert_eq!(editor.text, "점");
+        assert_eq!(
+            (editor.composition, editor.selection),
+            (Some((0, 1)), (1, 1))
+        );
+        let hud = windows.hud(1, &frame, (1920.0, 1080.0), 1.0, now).unwrap();
+        assert!(hud.caret.is_some());
+        assert_eq!(windows.name_caret(1), hud.caret);
+        // The commit replaces the composition; the next composes after it.
+        windows.name_ime(
+            1,
+            &ImeEvent::Commit {
+                task_id: 7,
+                text: "점".into(),
+            },
+        );
+        windows.name_ime(1, &composing("ㅍ"));
+        let editor = windows.name_editor(1).unwrap();
+        assert_eq!(
+            (editor.text.as_str(), editor.composition),
+            ("점ㅍ", Some((1, 2)))
+        );
+        // Ending the name keeps what was being composed, as an input method commits on blur.
+        windows.key(1, keycode::ENTER, true, Modifiers::default(), &frame, now);
+        assert!(!windows.naming(1));
+        assert_eq!(windows.name_editor(1), None);
+        assert_eq!(windows.name_caret(1), None);
+        let (_, out) = windows.key(1, save_key(), true, ctrl(), &frame, now);
+        assert_eq!(out.save.expect("the map is kept").controls[0].name, "점ㅍ");
+    }
+
+    #[test]
     fn fr44_the_editor_opens_takes_every_key_and_saves_what_it_made_on_ctrl_s() {
         let mut windows = host();
         windows.window_opened(1, GAME, 7);
@@ -2676,6 +2972,7 @@ mod tests {
             }
         )));
         windows.editor_command(1, &menu, EditorCommand::Add(ControlKind::Tap), &frame, now);
+        windows.hud_button(1, HudButton::Capture(0), &frame, now);
         let (taken, _) = windows.key(1, keycode::SPACE, true, Modifiers::default(), &frame, now);
         assert!(taken, "the key is the editor's");
         let scene = windows.scene(1, &frame, now).unwrap();
@@ -2699,6 +2996,7 @@ mod tests {
         windows.key(1, e, true, ctrl_shift(), &frame, now);
         let menu = windows.editor_menu(1, (100.0, 100.0), &frame).unwrap();
         windows.editor_command(1, &menu, EditorCommand::Add(ControlKind::Tap), &frame, now);
+        windows.hud_button(1, HudButton::Capture(0), &frame, now);
         windows.key(1, keycode::ENTER, true, Modifiers::default(), &frame, now);
         assert_eq!(windows.scene(1, &frame, now).unwrap().marks.len(), 2);
         let (taken, out) = windows.key(1, keycode::ESCAPE, true, Modifiers::default(), &frame, now);
@@ -3311,6 +3609,7 @@ mod tests {
         // A second control takes Space too.
         let menu = windows.editor_menu(1, (100.0, 100.0), &frame).unwrap();
         windows.editor_command(1, &menu, EditorCommand::Add(ControlKind::Hold), &frame, now);
+        windows.hud_button(1, HudButton::Capture(0), &frame, now);
         windows.key(1, keycode::SPACE, true, Modifiers::default(), &frame, now);
         // The first try to save warns and keeps the editor open.
         let (_, out) = windows.key(1, save_key(), true, ctrl(), &frame, now);

@@ -20,7 +20,7 @@ use std::rc::Rc;
 use std::sync::OnceLock;
 
 use dsa_host_core::drag::LeaveWatch;
-use dsa_host_core::ime::ImeCursor;
+use dsa_host_core::ime::{ImeCursor, ImeEvent};
 use dsa_host_core::input::{
     ContactPhase, InputEvent, MouseButton, PointerMapper, PointerTool, WindowGeometry, WindowInput,
 };
@@ -74,6 +74,8 @@ const TRACKING: usize = 0x01 | 0x02 | 0x80 | 0x200;
 struct ViewState {
     /// The task the window was opened for, which names the window to its key map.
     task_id: i32,
+    /// Whether the input method types into the key map editor's name field now.
+    naming: bool,
     sink: Box<dyn InputSink>,
     pointer: PointerMapper,
     keys: KeyMapper,
@@ -133,6 +135,16 @@ fn with_state<R>(view: &AnyObject, f: impl FnOnce(&mut ViewState) -> R) -> Optio
     }))
     .ok()
     .flatten()
+}
+
+/// What the input method did: the key map editor's name takes it while a control's name is
+/// typed there, and the app otherwise.
+fn send_ime(state: &mut ViewState, event: ImeEvent) {
+    if key_map::naming(state.task_id) {
+        key_map::name_ime(state.task_id, &event);
+        return;
+    }
+    send(state, event);
 }
 
 fn send(state: &mut ViewState, event: impl Into<InputEvent>) {
@@ -577,6 +589,11 @@ unsafe extern "C-unwind" fn mouse_moved(this: &AnyObject, _: Sel, event: *mut An
         key_map::editor_pointer(task_id, EditorPointer::Moved, point, this, event);
         return;
     }
+    // A held skill, a floating joystick and an open skill wheel follow the pointer; the move
+    // still goes on to the app.
+    if let Some(task_id) = task_of(this) {
+        key_map::pointer_at(task_id, Some((position.0 as f32, position.1 as f32)));
+    }
     if is_pen(event) {
         let pressure: f32 = msg_send![event, pressure];
         let pressed: usize = {
@@ -641,6 +658,9 @@ unsafe extern "C-unwind" fn mouse_exited(this: &AnyObject, _: Sel, _event: *mut 
     if locked(this) {
         return;
     }
+    if let Some(task_id) = task_of(this) {
+        key_map::pointer_at(task_id, None);
+    }
     pointer(this, WindowInput::MouseLeave);
 }
 
@@ -699,6 +719,25 @@ unsafe extern "C-unwind" fn key_down(this: &AnyObject, _: Sel, event: *mut AnyOb
     let code: u16 = msg_send![event, keyCode];
     let flags = modifier_flags(event);
     let time = event_time_ms(event);
+    // While the key map's editor types a control's name, the input method types into it
+    // (`send_ime`); Escape, Return and Delete with nothing composed are the editor's.
+    if task_of(this).is_some_and(key_map::naming) {
+        let composing = with_state(this, |state| state.text.has_marked_text()).unwrap_or(false);
+        let editors = matches!(code, 53 | 36 | 76 | 51) && !composing;
+        if editors || flags & FLAG_COMMAND != 0 {
+            if let Some(key_code) = guest_key(code) {
+                mapped_key(this, key_code, true, flags);
+            }
+            return;
+        }
+        refresh_editor(this);
+        with_state(this, |state| state.text.begin_key());
+        let array_class = class(c"NSArray").expect("Foundation has NSArray");
+        let events: *mut AnyObject = msg_send![array_class, arrayWithObject: event];
+        let _: () = msg_send![this, interpretKeyEvents: events];
+        with_state(this, |state| state.text.end_key());
+        return;
+    }
     // The app's key map comes before the input method: a key it takes never makes text.
     if guest_key(code).is_some_and(|key_code| mapped_key(this, key_code, true, flags)) {
         return;
@@ -802,11 +841,36 @@ fn range_of(range: NSRange) -> Option<(usize, usize)> {
 /// Takes the agent's latest description of the editor into the client. Whether the document
 /// changed.
 fn sync_editor(view: &AnyObject) -> bool {
-    with_state(view, |state| match state.sink.ime_editor() {
-        Some(editor) => state.text.describe(editor),
-        None => false,
+    // A control's name typed in the key map editor is the editor the input method types into
+    // meanwhile; the app's comes back once the name is done.
+    let name = task_of(view).and_then(key_map::name_editor);
+    let switched = with_state(view, |state| {
+        let switched = state.naming != name.is_some();
+        if switched {
+            state.naming = name.is_some();
+            // What was composed belonged to the other editor, which never saw it end here.
+            drop(state.text.focus_lost());
+        }
+        switched
+    })
+    .unwrap_or(false);
+    if switched {
+        // SAFETY: AppKit's input context of the view, on the main thread.
+        unsafe {
+            let context: *mut AnyObject = msg_send![view, inputContext];
+            if !context.is_null() {
+                let _: () = msg_send![context, discardMarkedText];
+            }
+        }
+    }
+    with_state(view, |state| {
+        match name.or_else(|| state.sink.ime_editor()) {
+            Some(editor) => state.text.describe(editor),
+            None => false,
+        }
     })
     .unwrap_or(false)
+        || switched
 }
 
 /// Takes the latest description, and tells the input method that what it knows of where
@@ -857,7 +921,7 @@ unsafe extern "C-unwind" fn set_marked_text(
             range_of(replacement),
         );
         for event in events {
-            send(state, event);
+            send_ime(state, event);
         }
     });
 }
@@ -865,7 +929,7 @@ unsafe extern "C-unwind" fn set_marked_text(
 unsafe extern "C-unwind" fn unmark_text(this: &AnyObject, _: Sel) {
     with_state(this, |state| {
         if let Some(event) = state.text.unmark_text() {
-            send(state, event);
+            send_ime(state, event);
         }
     });
 }
@@ -911,7 +975,7 @@ unsafe extern "C-unwind" fn insert_text(
     let text = string_of(text);
     with_state(this, |state| {
         for event in state.text.insert_text_in(&text, range_of(replacement)) {
-            send(state, event);
+            send_ime(state, event);
         }
     });
 }
@@ -927,9 +991,18 @@ unsafe extern "C-unwind" fn first_rect(
     actual: *mut NSRange,
 ) -> CGRect {
     // Every range is placed at the guest's cursor, which follows the composition.
+    // The key map editor's name field puts the candidates beside its own caret.
+    let caret = task_of(this)
+        .and_then(key_map::name_caret)
+        .map(|r| ImeCursor {
+            left: r[0].floor() as i32,
+            top: r[1].floor() as i32,
+            right: r[2].ceil() as i32,
+            bottom: r[3].ceil() as i32,
+        });
     let (cursor, covered) = with_state(this, |state| {
         (
-            state.sink.ime_cursor(),
+            caret.or(state.sink.ime_cursor()),
             state.text.rect_range((range.location, range.length)),
         )
     })
@@ -1201,6 +1274,7 @@ pub fn make(
 
         let state = ViewState {
             task_id,
+            naming: false,
             sink,
             pointer: PointerMapper::new(task_id),
             keys: KeyMapper::new(task_id),

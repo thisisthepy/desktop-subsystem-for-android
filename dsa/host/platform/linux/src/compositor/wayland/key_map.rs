@@ -23,6 +23,7 @@
 use std::collections::HashMap;
 use std::time::Instant;
 
+use dsa_host_core::ime::{ImeEditor, ImeEvent};
 use dsa_host_core::input::InputEvent;
 use dsa_host_core::key_map::{KeyMap, MapEnd, Modifiers, PadInput, ShortcutStyle};
 use dsa_host_core::key_map_follow::KeyMapSaver;
@@ -139,6 +140,8 @@ pub struct KeyMaps {
     language: UiLanguage,
     /// The overlay the pointer is on while its editor is open, and where, in logical units.
     pointer_on: Option<(i32, (f64, f64))>,
+    /// The windows whose editor types a control's name, which the input method types into.
+    naming: std::collections::HashSet<i32>,
 }
 
 impl KeyMaps {
@@ -164,6 +167,7 @@ impl KeyMaps {
             imported: None,
             language,
             pointer_on: None,
+            naming: std::collections::HashSet::new(),
         }
     }
 }
@@ -247,6 +251,7 @@ impl State {
         // the mouse is never taken here.
         for task_id in out.redraw {
             self.key_map_redraw(task_id);
+            self.key_map_name_sync(task_id);
         }
         // The title bars whose key map cells changed are drawn again.
         for task_id in out.captions {
@@ -280,6 +285,26 @@ impl State {
         let windows = &self.windows;
         let frame = |task_id: i32| frame_of(windows, task_id);
         let out = self.key_maps.host.view_motion(task_id, dx, dy, &frame);
+        self.key_map_apply(out);
+    }
+
+    /// The pointer moved on task `task_id`'s window to `position` (the window's logical
+    /// units), or left it (`None`): a held skill, a floating joystick and an open skill wheel
+    /// follow it.
+    pub(crate) fn key_map_pointer_at(&mut self, task_id: i32, position: Option<(f64, f64)>) {
+        let point = match position {
+            Some(position) => match self.windows.get(&task_id) {
+                Some(window) => {
+                    let (x, y) = window.model.point_to_pixels(position);
+                    Some((x as f32, y as f32))
+                }
+                None => return,
+            },
+            None => None,
+        };
+        let windows = &self.windows;
+        let frame = |task_id: i32| frame_of(windows, task_id);
+        let out = self.key_maps.host.pointer_at(task_id, point, &frame);
         self.key_map_apply(out);
     }
 
@@ -442,6 +467,55 @@ impl State {
 
     /// A key of task `task_id`'s window (the guest's key code) went down or up: whether the
     /// map took it.
+    /// The input method follows task `task_id`'s name field as drawn now: it types into the
+    /// name, its candidates beside the name's caret, or goes back to the app's editor once the
+    /// name is done. A composition the name had is not the guest's, so none ends there.
+    fn key_map_name_sync(&mut self, task_id: i32) {
+        let naming = self.key_maps.host.naming(task_id);
+        let was = if naming {
+            !self.key_maps.naming.insert(task_id)
+        } else {
+            self.key_maps.naming.remove(&task_id)
+        };
+        if !naming && !was {
+            return;
+        }
+        if !naming {
+            if let Some(window) = self.windows.get_mut(&task_id) {
+                drop(window.ime.leave());
+            }
+        }
+        self.describe_editor(task_id);
+        self.place_input_method(task_id);
+    }
+
+    /// The control's name being typed over task `task_id`'s window, as the editor the input
+    /// method types into, and its caret in the window's pixels.
+    pub(crate) fn key_map_name_editor(
+        &self,
+        task_id: i32,
+    ) -> Option<(ImeEditor, Option<[f32; 4]>)> {
+        let editor = self.key_maps.host.name_editor(task_id)?;
+        Some((editor, self.key_maps.host.name_caret(task_id)))
+    }
+
+    /// What the input method did, for the name typed over task `task_id`'s window.
+    pub(crate) fn key_map_name_ime(&mut self, task_id: i32, event: &ImeEvent) {
+        let (_, out) = self.key_maps.host.name_ime(task_id, event);
+        self.key_map_apply(out);
+    }
+
+    /// Whether task `task_id`'s key map editor is typing a control's name.
+    pub(crate) fn key_map_naming(&self, task_id: i32) -> bool {
+        self.key_maps.host.naming(task_id)
+    }
+
+    /// `text` a key made while task `task_id`'s editor types a control's name.
+    pub(crate) fn key_map_typed(&mut self, task_id: i32, text: &str) {
+        let out = self.key_maps.host.editor_text(task_id, text);
+        self.key_map_apply(out);
+    }
+
     pub(crate) fn key_map_key(&mut self, task_id: i32, code: u32, down: bool) -> bool {
         let held = match self.xkb.as_ref() {
             Some(xkb) => Modifiers {

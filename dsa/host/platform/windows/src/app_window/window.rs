@@ -72,7 +72,7 @@ use dsa_host_core::compositor::window_sizing::{
     SizeProposal,
 };
 use dsa_host_core::compositor::window_tasks::WindowTasks;
-use dsa_host_core::ime::ImeCursor;
+use dsa_host_core::ime::{ImeCursor, ImeEditor};
 use dsa_host_core::input::InputEvent;
 use dsa_host_core::key_map::MapEnd;
 use windows_sys::Win32::Foundation::{
@@ -1897,6 +1897,19 @@ unsafe fn report_held(hwnd: HWND, data: &WindowData) {
 /// Gives the input method the editor's cursor where the window shows it. The window manager
 /// sends it in the window's pixels at the window's scale; a window that holds its size shows
 /// its frame in its middle, at the scale that fits it there.
+/// The key map editor over the window types a control's name (`editor`, its caret at
+/// `caret` in client pixels), or stopped (`None`): the input method composes there instead of
+/// in the app's editor, and goes back to the app's after.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of this thread.
+pub(super) unsafe fn name_input(hwnd: HWND, editor: Option<ImeEditor>, caret: Option<ImeCursor>) {
+    if let Some(data) = window_data(hwnd) {
+        data.ime.name_input(editor, caret);
+    }
+}
+
 unsafe fn place_ime_cursor(hwnd: HWND, data: &WindowData) {
     let Some(cursor) = data.ime_cursor.get() else {
         return;
