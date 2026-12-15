@@ -884,6 +884,24 @@ impl TaskWindows {
     }
 
     /// The package of the task's root activity, while the task is known.
+    /// Why `task_id`'s window is told the mode it has now, in words for the log: the guest's
+    /// full screen request for the task, picture in picture, and where the user's settings put
+    /// that request. `None` for a task not known.
+    pub fn mode_reason(&self, task_id: i32) -> Option<String> {
+        let task = self.tasks.get(&task_id)?;
+        let own = self.app_windows.get(&task.package_name);
+        Some(format!(
+            "the guest reports full screen request {:?} and picture in picture {}; the app's own \
+             setting is {:?} (immersive {:?}), the defaults are {:?}, so the request goes to {:?}",
+            task.fullscreen_request,
+            task.picture_in_picture,
+            own.map(|app| app.fullscreen),
+            own.map(|app| app.immersive),
+            self.fullscreen_defaults,
+            self.full_screen_place_of(task),
+        ))
+    }
+
     pub fn package_of(&self, task_id: i32) -> Option<&str> {
         self.tasks
             .get(&task_id)

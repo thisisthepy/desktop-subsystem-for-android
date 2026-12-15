@@ -1832,15 +1832,40 @@ impl Manager {
     /// The task rules' changes the guest did not cause by ending a task: to the window hosts,
     /// with the IDs of the windows the tasks show.
     fn change(&mut self, changes: Vec<WindowChange>, now: Instant) {
+        self.log_modes(&changes);
         self.closing(&changes);
         let changes = self.resets.changes(changes);
         self.send_to_hosts(changes, now);
+    }
+
+    /// Logs every mode a task window is told, with why the task rules chose it. A mode
+    /// changes rarely, so the line costs nothing between changes.
+    fn log_modes(&self, changes: &[WindowChange]) {
+        for change in changes {
+            if let WindowChange::Mode {
+                task_id,
+                mode,
+                resizable,
+                top_edge_reveal,
+            } = change
+            {
+                let why = self
+                    .windows
+                    .mode_reason(*task_id)
+                    .unwrap_or_else(|| "the task is not known".to_string());
+                self.log(&format!(
+                    "task {task_id}: its window is told mode {mode:?} (resizable {resizable}, \
+                     top edge reveal {top_edge_reveal}): {why}"
+                ));
+            }
+        }
     }
 
     /// The task rules' changes after the guest's tasks changed. A task that ended soon after a
     /// GPU reset keeps its window and its app is started again; the app's new task takes the
     /// window over.
     fn guest_change(&mut self, changes: Vec<WindowChange>, now: Instant) {
+        self.log_modes(&changes);
         self.closing(&changes);
         let outcome = self.resets.guest_changes(changes, now);
         for window in &outcome.kept {

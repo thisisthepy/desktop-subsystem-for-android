@@ -1415,6 +1415,7 @@ unsafe extern "system" fn task_window_proc(
             // Sends WM_SIZE, where the window takes a new size with its frame. A size it chose
             // and did not get no longer holds frames back.
             let result = DefWindowProcW(hwnd, message, wparam, lparam);
+            note_full_screen_off_monitor(hwnd, &*(lparam as *const WINDOWPOS));
             // The key map's hints and editor follow the window.
             super::key_mapping::window_moved(hwnd as isize);
             // A pointer held for a pointer capture stays inside the client area where it is now.
@@ -1720,7 +1721,7 @@ unsafe fn open_window_menu(hwnd: HWND, data: &WindowData, opening: window_menu::
 /// manager carries out the rest.
 unsafe fn menu_chosen(hwnd: HWND, data: &WindowData, item: SystemMenuItem) {
     if item == SystemMenuItem::FullScreen {
-        toggle_full_screen(hwnd, data);
+        toggle_full_screen(hwnd, data, "the window menu's Full screen");
         return;
     }
     if item == SystemMenuItem::Screenshot {
@@ -2282,11 +2283,11 @@ fn full_screen_hit(code: LRESULT) -> LRESULT {
 /// # Safety
 ///
 /// `hwnd` is a live task window of the calling thread, and `data` its data.
-unsafe fn toggle_full_screen(hwnd: HWND, data: &WindowData) {
+unsafe fn toggle_full_screen(hwnd: HWND, data: &WindowData, caller: &str) {
     let mut mode = data.mode.get();
     let shown = mode.toggle_fullscreen();
     data.mode.set(mode);
-    apply_mode(hwnd, data, shown);
+    apply_mode(hwnd, data, shown, caller);
     sync_caption_buttons(hwnd, data);
 }
 
@@ -2587,7 +2588,7 @@ unsafe fn mode_message(
             // Held down, the key repeats; only the press counts.
             let repeat = (lparam >> 30) & 1 != 0;
             if !repeat {
-                toggle_full_screen(hwnd, data);
+                toggle_full_screen(hwnd, data, "the F11 key");
             }
             Some(0)
         }
@@ -2597,7 +2598,7 @@ unsafe fn mode_message(
             if data.shown_mode.get() == WindowMode::Fullscreen
                 && matches!((wparam & 0xfff0) as u32, SC_MAXIMIZE | SC_RESTORE) =>
         {
-            toggle_full_screen(hwnd, data);
+            toggle_full_screen(hwnd, data, "SC_MAXIMIZE or SC_RESTORE (the revealed title bar's middle button, or Restore or Maximize from its menu)");
             Some(0)
         }
         WM_KEYUP | WM_SYSKEYUP if wparam as u16 == VK_F11 => Some(0),
@@ -2626,13 +2627,69 @@ unsafe fn mode_message(
     }
 }
 
+/// Logs a window that fills its monitor taking a size that is not its monitor's, with the
+/// flags of the change and whether DSA's own SetWindowPos made it. Only such a change is
+/// logged, so the line costs nothing otherwise.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of this thread.
+unsafe fn note_full_screen_off_monitor(hwnd: HWND, pos: &WINDOWPOS) {
+    let Some(data) = window_data(hwnd) else {
+        return;
+    };
+    if data.shown_mode.get() != WindowMode::Fullscreen || pos.flags & SWP_NOSIZE != 0 {
+        return;
+    }
+    let Some(monitor) = monitor_rect(hwnd) else {
+        return;
+    };
+    let size = (monitor.right - monitor.left, monitor.bottom - monitor.top);
+    if (pos.cx, pos.cy) == size {
+        return;
+    }
+    note(
+        data.logger.as_deref(),
+        &format!(
+            "task {}: the full screen window took {},{} {}x{}, not its monitor's {}x{}: flags \
+             {:#x} ({}), {} (held={}, zoomed={}, arranged={})",
+            data.task_id,
+            pos.x,
+            pos.y,
+            pos.cx,
+            pos.cy,
+            size.0,
+            size.1,
+            pos.flags,
+            swp_words(pos.flags),
+            if data.self_sizing.get() {
+                "inside DSA's own SetWindowPos"
+            } else {
+                "not from DSA's own SetWindowPos (Windows or another program)"
+            },
+            data.held.get(),
+            IsZoomed(hwnd) != 0,
+            IsWindowArranged(hwnd) != 0,
+        ),
+    );
+}
+
 /// Shows `hwnd` in `mode`. The size each mode needs is proposed like any other, so the window
 /// takes it together with a frame of that size.
-unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode) {
+unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode, caller: &str) {
     let previous = data.shown_mode.get();
     if previous == mode {
         return;
     }
+    // Every change of mode is logged with what asked for it: a window that loses its title
+    // bar without the user is the first thing a report asks about.
+    note(
+        data.logger.as_deref(),
+        &format!(
+            "task {}: the window's mode goes from {previous:?} to {mode:?}, asked by {caller}",
+            data.task_id
+        ),
+    );
     if previous == WindowMode::Normal {
         let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
         placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
@@ -3026,7 +3083,12 @@ impl Ui {
                                 let mut state = data.mode.get();
                                 let shown = state.app_asks(mode);
                                 data.mode.set(state);
-                                apply_mode(*hwnd, data, shown);
+                                apply_mode(
+                                    *hwnd,
+                                    data,
+                                    shown,
+                                    "the window manager's mode for the task",
+                                );
                                 sync_caption_buttons(*hwnd, data);
                             }
                         }
