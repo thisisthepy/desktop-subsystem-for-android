@@ -2696,6 +2696,7 @@ mod tests {
     fn fr44_the_key_map_cells_are_invokable_buttons_named_in_the_ui_language() {
         use dsa_host_core::key_map_hud::KeyMapCells;
         use dsa_host_core::ui_text::key_map::hud_text;
+        use dsa_host_core::ui_text::key_map_theme::theme_text;
         let layout = CaptionLayout::new(1200, 32, 96, 4);
         let state = dsa_host_core::key_map_hud::CaptionKeyMap {
             on: true,
@@ -2726,7 +2727,7 @@ mod tests {
                 words.switch_name,
                 words.hints_name,
                 words.edit_name,
-                words.profile_name,
+                theme_text(language).help,
             ];
             for (kind, name) in kinds.into_iter().zip(names) {
                 assert_eq!(name_of(kind, &cells, language), name);

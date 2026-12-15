@@ -4364,12 +4364,17 @@ mod tests {
             &words,
             &MonospaceEstimate,
         );
+        // The list is drawn over everything else, so its entry is the last of a name: the
+        // header's selector shows the chosen design's name too. Words are drawn with their
+        // Hangul kept whole.
         let left_of = |name: &str| {
+            let name = kept_words(name);
             drawn
                 .prims
                 .iter()
+                .rev()
                 .find_map(|prim| match prim {
-                    Prim::Text { rect, text, .. } if text == name => Some(rect[0]),
+                    Prim::Text { rect, text, .. } if *text == name => Some(rect[0]),
                     _ => None,
                 })
                 .unwrap_or_else(|| panic!("{name}"))

@@ -178,7 +178,6 @@ pub unsafe fn take_edge_touches(hwnd: HWND, on: bool) -> Result<(), String> {
 /// `hwnd` is a live top-level window of this thread.
 #[cfg(test)]
 pub unsafe fn takes_edge_touches(hwnd: HWND) -> bool {
-    use windows::Win32::System::Variant::VT_BOOL;
     use windows::Win32::UI::Shell::PropertiesSystem::{
         IPropertyStore, SHGetPropertyStoreForWindow,
     };
@@ -191,8 +190,10 @@ pub unsafe fn takes_edge_touches(hwnd: HWND) -> bool {
         let Ok(value) = store.GetValue(&DISABLE_EDGE_TOUCH) else {
             return false;
         };
-        let inner = &value.Anonymous.Anonymous;
-        inner.vt == VT_BOOL && inner.Anonymous.boolVal.0 != 0
+        // A window keeps each property as a string, and gives it back as the property's own
+        // type only when Windows' property schema describes it. It does not describe this one,
+        // so the true set on the window reads back as the string "-1".
+        bool::try_from(&value).unwrap_or(false)
     })
 }
 
