@@ -2175,7 +2175,7 @@ pub fn editor_panels(
         let width = entries
             .iter()
             .map(|(_, label, _)| {
-                drawn_width(measure, &format!("\u{2713} {label}"), px, true) + 24.0 * scale
+                drawn_width(measure, label, px, true) + (MENU_CHECK + 14.0) * scale
             })
             .fold((anchor[2] - anchor[0]).max(80.0 * scale), f32::max);
         let top = anchor[3] + 2.0 * scale;
@@ -2768,18 +2768,27 @@ fn finish_panels(
                 stroke: None,
             });
         }
+        // The check stands in a column of its own, and every name starts at the same place
+        // after it, chosen or not: the default's entry lines up with the designs under it.
+        let check = [
+            line[0] + 6.0 * scale,
+            line[1],
+            line[0] + MENU_CHECK * scale,
+            line[3],
+        ];
+        if *chosen {
+            hud.prims.push(text(
+                check,
+                "\u{2713}",
+                sizes::PANEL_TEXT * scale,
+                true,
+                t.palette.text,
+                Align::Left,
+            ));
+        }
         hud.prims.push(text(
-            [
-                line[0] + 6.0 * scale,
-                line[1],
-                line[2] - 6.0 * scale,
-                line[3],
-            ],
-            &if *chosen {
-                format!("\u{2713} {label}")
-            } else {
-                format!("   {label}")
-            },
+            [check[2], line[1], line[2] - 6.0 * scale, line[3]],
+            label,
             sizes::PANEL_TEXT * scale,
             *chosen,
             t.palette.text,
@@ -2791,6 +2800,9 @@ fn finish_panels(
     covered.push(*rect);
     covered
 }
+
+/// How far a list's names start from its left edge at 100%: the check's column.
+const MENU_CHECK: f32 = 22.0;
 
 /// The legend along the bottom left: each shortcut as key chips, then what it does. A design
 /// that splits shortcuts draws one chip a key ("Ctrl" "+" "Shift" "+" "K").
@@ -4233,7 +4245,7 @@ mod tests {
         };
         let view = EditorView {
             tab: EditorTab::Keyboard,
-            design: "SF".into(),
+            design: "Picked".into(),
             menu: None,
             list: Some((
                 HudButton::ProfileList,
@@ -4306,6 +4318,58 @@ mod tests {
             .buttons
             .iter()
             .all(|(button, _)| !matches!(button, HudButton::NewProfile(_))));
+    }
+
+    #[test]
+    fn fr44_the_design_list_starts_every_name_in_one_column_and_checks_only_the_choice() {
+        let text = key_map_text(UiLanguage::Korean);
+        let words = hud_text(UiLanguage::Korean);
+        let view = EditorView {
+            tab: EditorTab::Keyboard,
+            design: "SF".into(),
+            menu: Some(vec![
+                (None, "SF(\u{ae30}\u{bcf8})".into(), false),
+                (Some(ThemeId::Sf), "SF".into(), true),
+                (Some(ThemeId::Neon), "\u{b124}\u{c628}".into(), false),
+            ]),
+            list: None,
+            bar: BarWords::default(),
+            can_undo: false,
+            can_redo: false,
+            profile: "Default".into(),
+            profiles: 1,
+            recording: false,
+            folded: Folded::default(),
+            scroll: Scroll::default(),
+            selected: None,
+        };
+        let drawn = hud(
+            &scene(Vec::new(), Some(view)),
+            (1280.0, 720.0),
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+        );
+        let left_of = |name: &str| {
+            drawn
+                .prims
+                .iter()
+                .find_map(|prim| match prim {
+                    Prim::Text { rect, text, .. } if text == name => Some(rect[0]),
+                    _ => None,
+                })
+                .unwrap_or_else(|| panic!("{name}"))
+        };
+        let default = left_of("SF(\u{ae30}\u{bcf8})");
+        assert_eq!(default, left_of("SF"));
+        assert_eq!(default, left_of("\u{b124}\u{c628}"));
+        let checks = drawn
+            .prims
+            .iter()
+            .filter(|prim| matches!(prim, Prim::Text { text, .. } if text == "\u{2713}"))
+            .count();
+        assert_eq!(checks, 1);
     }
 
     #[test]
