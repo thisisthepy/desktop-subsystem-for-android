@@ -13,7 +13,7 @@
 //! is decided by [`dsa_host_core::video_layout`], which every host shares and which is tested
 //! on every platform; the rest is Windows only.
 
-use dsa_host_core::video::Picture;
+use dsa_host_core::video::{Picture, MAX_PENDING};
 use dsa_host_core::video_layout::{picture_from_surface, SurfaceFormat};
 
 /// Copies the visible `width` by `height` of an NV12 picture whose rows are `pitch` bytes
@@ -75,6 +75,59 @@ pub use system::{probe_here, MediaFoundationDecoders};
 /// it a candidate, the next, with an unload delay of 0, frees it.
 pub const UNLOAD_CALLS: usize = 2;
 
+/// The id of a picture whose time is no packet's: no packet has it.
+#[cfg(windows)]
+const NO_PACKET: u64 = u64::MAX;
+
+/// The packets a decoder holds, by the time each was given with.
+///
+/// Media Foundation's sample time is when the picture is presented, and a decoder that puts
+/// pictures in presentation order may put the times in order by themselves: Windows' HEVC
+/// decoder does. Given anything else, such as a number that counts the packets, it hands out
+/// the right pictures with each other's numbers. So a packet goes in with its presentation
+/// time, and the time on a picture says which packet it came from.
+#[derive(Debug, Default)]
+pub struct PacketTimes {
+    packets: std::collections::BTreeMap<i64, u64>,
+}
+
+impl PacketTimes {
+    /// The sample time for packet `id`, presented at `timestamp_us`: that time in Media
+    /// Foundation's 100 ns units, or the next one free when another packet in the decoder has
+    /// it (codec configuration, or an app that gives its packets no times).
+    pub fn add(&mut self, id: u64, timestamp_us: i64) -> i64 {
+        // A packet that gave no picture leaves its time behind; the oldest has had its chance.
+        if self.packets.len() >= MAX_PENDING {
+            if let Some(time) = self
+                .packets
+                .iter()
+                .min_by_key(|(_, &id)| id)
+                .map(|(&time, _)| time)
+            {
+                self.packets.remove(&time);
+            }
+        }
+        let mut time = timestamp_us
+            .saturating_mul(10)
+            .min(i64::MAX - MAX_PENDING as i64);
+        while self.packets.contains_key(&time) {
+            time += 1;
+        }
+        self.packets.insert(time, id);
+        time
+    }
+
+    /// The packet of the picture that came out with `time`, which has then been answered.
+    pub fn take(&mut self, time: i64) -> Option<u64> {
+        self.packets.remove(&time)
+    }
+
+    /// Forgets every packet: the decoder was flushed.
+    pub fn clear(&mut self) {
+        self.packets.clear();
+    }
+}
+
 /// Calls `free` (COM's `CoFreeUnusedLibrariesEx` with no unload delay) as often as a library
 /// needs to go, one call right after the other: nothing is waited for between them.
 pub fn free_unused_libraries(mut free: impl FnMut()) {
@@ -85,6 +138,7 @@ pub fn free_unused_libraries(mut free: impl FnMut()) {
 
 #[cfg(windows)]
 mod system {
+    use super::{PacketTimes, NO_PACKET};
     use std::sync::atomic::{AtomicBool, Ordering};
     use std::sync::{Arc, Mutex, OnceLock, Weak};
     use std::time::Instant;
@@ -691,6 +745,8 @@ mod system {
         /// gave (VP9, AV1), by packet, for decoders that report no display area.
         opened: Size,
         stream: StreamSizes,
+        /// The packets in the decoder, by the time each was given with.
+        times: PacketTimes,
         provides_samples: bool,
         sample_size: u32,
         /// The texture pictures are read back through, once one was needed.
@@ -768,6 +824,7 @@ mod system {
                 output,
                 opened: (width, height),
                 stream: StreamSizes::default(),
+                times: PacketTimes::default(),
                 provides_samples: info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0,
                 sample_size: info.cbSize,
                 staging: None,
@@ -814,7 +871,7 @@ mod system {
             picture_from_surface_area(id, bytes, format, pitch, chroma, area)
         }
 
-        fn input_sample(&self, packet: &Packet) -> Result<IMFSample, String> {
+        fn input_sample(&self, packet: &Packet, time: i64) -> Result<IMFSample, String> {
             // SAFETY: a new sample and buffer, written within their length.
             unsafe {
                 let sample = MFCreateSample().map_err(|e| e.to_string())?;
@@ -830,11 +887,7 @@ mod system {
                     .SetCurrentLength(packet.data.len() as u32)
                     .map_err(|e| e.to_string())?;
                 sample.AddBuffer(&buffer).map_err(|e| e.to_string())?;
-                // The packet's id rides through the decoder as the sample's time, which comes
-                // out on the picture it becomes, in presentation order.
-                sample
-                    .SetSampleTime(packet.id as i64)
-                    .map_err(|e| e.to_string())?;
+                sample.SetSampleTime(time).map_err(|e| e.to_string())?;
                 Ok(sample)
             }
         }
@@ -1066,7 +1119,9 @@ mod system {
         fn read_unclocked(&mut self, sample: &IMFSample) -> Result<Option<Picture>, String> {
             let format = self.output.format;
             // SAFETY: a plain Media Foundation call.
-            let id = unsafe { sample.GetSampleTime() }.map_err(|e| e.to_string())? as u64;
+            let time = unsafe { sample.GetSampleTime() }.map_err(|e| e.to_string())?;
+            // The core drops a picture of no packet it waits for, and counts it.
+            let id = self.times.take(time).unwrap_or(NO_PACKET);
             let area = self.shown(id);
             if let Some(picture) = self.read_staged(sample, id, area) {
                 return Ok(Some(picture));
@@ -1139,7 +1194,8 @@ mod system {
                 return Ok(Vec::new());
             }
             let decoder = self.mft()?;
-            let sample = self.input_sample(&packet)?;
+            let time = self.times.add(packet.id, packet.timestamp_us);
+            let sample = self.input_sample(&packet, time)?;
             let mut out = Vec::new();
             loop {
                 // SAFETY: a sample for the decoder's one input stream.
@@ -1182,6 +1238,7 @@ mod system {
         }
 
         fn flush(&mut self) {
+            self.times.clear();
             if let Ok(decoder) = self.mft() {
                 // SAFETY: a plain Media Foundation call.
                 unsafe {

@@ -1,8 +1,8 @@
 //! The copy of a decoded picture out of the decoder's padded surface.
 
-use dsa_host_core::video::Codec;
+use dsa_host_core::video::{Codec, MAX_PENDING};
 use dsa_host_windows::video_decoder::{
-    free_unused_libraries, parse_probe, picture_from_planes, probe_line, UNLOAD_CALLS,
+    free_unused_libraries, parse_probe, picture_from_planes, probe_line, PacketTimes, UNLOAD_CALLS,
 };
 
 #[test]
@@ -322,5 +322,118 @@ fn pr4_a_short_h264_stream_gives_its_pictures_before_its_picture_buffer_fills() 
             "picture {} is grey (luma {luma}, chroma {chroma})",
             picture.id
         );
+    }
+}
+
+#[test]
+fn pr4_a_packet_goes_to_the_decoder_with_its_presentation_time() {
+    let mut times = PacketTimes::default();
+    // In the order they are decoded: the last of them is presented between the others.
+    assert_eq!(times.add(7, 0), 0);
+    assert_eq!(times.add(8, 66_666), 666_660);
+    assert_eq!(times.add(9, 33_333), 333_330);
+    assert_eq!(times.take(0), Some(7));
+    assert_eq!(times.take(333_330), Some(9));
+    assert_eq!(times.take(666_660), Some(8));
+    assert_eq!(times.take(666_660), None, "a packet gives one picture");
+}
+
+#[test]
+fn pr4_packets_with_the_same_presentation_time_are_told_apart() {
+    let mut times = PacketTimes::default();
+    let given: Vec<i64> = (0..30).map(|id| times.add(id, 0)).collect();
+    for (id, time) in given.into_iter().enumerate() {
+        assert_eq!(times.take(time), Some(id as u64));
+    }
+    // Times at the ends of what an app can give stay apart too.
+    for edge in [i64::MIN, i64::MAX] {
+        let (a, b) = (times.add(100, edge), times.add(101, edge));
+        assert_eq!((times.take(a), times.take(b)), (Some(100), Some(101)));
+    }
+}
+
+#[test]
+fn pr4_packets_that_gave_no_picture_do_not_pile_up() {
+    let mut times = PacketTimes::default();
+    let first = times.add(0, 0);
+    for id in 1..=MAX_PENDING as u64 {
+        times.add(id, id as i64 * 33_333);
+    }
+    assert_eq!(times.take(first), None, "the oldest made room");
+    times.clear();
+    assert_eq!(times.take(333_330), None, "a flush forgets them");
+}
+
+/// The access units of an HEVC stream that starts each with an access unit delimiter.
+#[cfg(windows)]
+fn hevc_access_units(stream: &[u8]) -> Vec<Vec<u8>> {
+    const DELIMITER: u8 = 35;
+    let starts: Vec<usize> = (0..stream.len().saturating_sub(4))
+        .filter(|&at| stream[at..].starts_with(&[0, 0, 0, 1]) && stream[at + 4] >> 1 == DELIMITER)
+        .collect();
+    starts
+        .iter()
+        .enumerate()
+        .map(|(n, &at)| stream[at..starts.get(n + 1).copied().unwrap_or(stream.len())].to_vec())
+        .collect()
+}
+
+/// 24 grey pictures of 320x240, each 8 lighter than the one shown before it (from 32), with 4
+/// B pictures between two others, so they are decoded in another order than they are shown.
+#[cfg(windows)]
+const B_FRAMES: &[u8] = include_bytes!("data/hevc_b_frames.hevc");
+
+/// When each packet of [`B_FRAMES`] is shown, in pictures from the start.
+#[cfg(windows)]
+const B_FRAMES_SHOWN: [u64; 24] = [
+    0, 5, 3, 1, 2, 4, 10, 8, 6, 7, 9, 15, 13, 11, 12, 14, 20, 18, 16, 17, 19, 23, 22, 21,
+];
+
+#[cfg(windows)]
+#[test]
+fn pr4_an_hevc_stream_with_b_frames_gives_each_packet_its_own_picture() {
+    use dsa_host_core::video::{Packet, VideoDecoders};
+    use dsa_host_windows::video_decoder::MediaFoundationDecoders;
+
+    let decoders = MediaFoundationDecoders::lazy(Box::new(|_: &str| {}), Box::new(|| {}));
+    let mut decoder = match decoders.open(Codec::Hevc, 320, 240) {
+        Ok(decoder) => decoder,
+        Err(why) => {
+            eprintln!("skipped: this machine decodes no HEVC on a GPU ({why})");
+            return;
+        }
+    };
+    let packets = hevc_access_units(B_FRAMES);
+    assert_eq!(packets.len(), B_FRAMES_SHOWN.len());
+    // Twice, with a flush between: a seek back to the start gives the same times again.
+    for round in 0..2u64 {
+        let first = round * 100;
+        let mut pictures = Vec::new();
+        for (n, data) in packets.iter().enumerate() {
+            pictures.extend(
+                decoder
+                    .decode(Packet {
+                        id: first + n as u64,
+                        data: data.clone(),
+                        codec_config: false,
+                        timestamp_us: B_FRAMES_SHOWN[n] as i64 * 33_333,
+                    })
+                    .expect("the decoder takes each picture"),
+            );
+        }
+        pictures.extend(decoder.drain().expect("the decoder drains"));
+        decoder.flush();
+        let shown: Vec<u64> = pictures
+            .iter()
+            .map(|picture| B_FRAMES_SHOWN[(picture.id - first) as usize])
+            .collect();
+        assert_eq!(shown, (0..24).collect::<Vec<u64>>(), "in order, none lost");
+        for (picture, shown) in pictures.iter().zip(shown) {
+            let luma = i64::from(picture.nv12[0]);
+            assert!(
+                (luma - (32 + 8 * shown as i64)).abs() <= 3,
+                "the picture shown at {shown} is another one (luma {luma})"
+            );
+        }
     }
 }
