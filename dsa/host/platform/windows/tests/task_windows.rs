@@ -42,7 +42,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_CONTROL, VK_MENU, VK_OEM_1, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB,
+    MapVirtualKeyW, MAPVK_VK_TO_CHAR, VK_A, VK_BACK, VK_CONTROL, VK_MENU, VK_OEM_1, VK_OEM_102,
+    VK_Q, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClientRect, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
@@ -1848,7 +1849,8 @@ fn nfr5_every_input_of_a_window_taken_over_after_a_gpu_reset_reaches_the_new_tas
         ]
     );
 
-    // A key, and a letter typed as text.
+    // A key, and a letter typed as text into the new task's editor.
+    report_editor(&running, 14, ImeEditor::default());
     send_key(window, WM_KEYDOWN, VK_RETURN, 0x1c, false);
     send_key(window, WM_KEYUP, VK_RETURN, 0x1c, false);
     unsafe {
@@ -2354,10 +2356,155 @@ fn commit(text: &str) -> ImeEvent {
     }
 }
 
+/// The guest reports `editor` in `task_id`, and the one window open reads it.
+fn report_editor(running: &Running, task_id: i32, editor: ImeEditor) {
+    running.android.publish(TaskEvent::ImeEditor {
+        task_id,
+        editor: editor.clone(),
+    });
+    running.wait_for("the window to read the editor", || {
+        (running.windows().first()?.ime_editor.as_ref() == Some(&editor)).then_some(())
+    });
+}
+
+/// Posts a key message to the window, whose own message loop then takes it as it takes a real
+/// key's, and makes its character.
+fn post_key(hwnd: HWND, message: u32, vk: u16, scan: u32, extended: bool) {
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    unsafe { PostMessageW(hwnd, message, vk as usize, key_lparam(scan, extended, down)) };
+}
+
+/// Each key event's action, key code and repeat count.
+fn presses(keys: &[KeyEvent]) -> Vec<(KeyAction, u32, u32)> {
+    keys.iter()
+        .map(|event| (event.action, event.key_code, event.repeat_count))
+        .collect()
+}
+
+/// The character the key beside the left Shift types on the layout the test runs with. The
+/// guest has no key code for that key.
+fn key_beside_shift_types() -> String {
+    let unit = unsafe { MapVirtualKeyW(u32::from(VK_OEM_102), MAPVK_VK_TO_CHAR) } & 0xffff;
+    String::from(char::from_u32(unit).expect("a character"))
+}
+
+#[test]
+fn fr44_a_letter_where_no_editor_takes_text_is_held_as_its_key_and_is_not_typed() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    // Held, so it repeats.
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 3)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Down, keycode::A, 1),
+            (KeyAction::Down, keycode::A, 2),
+        ]
+    );
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 4)[3..]),
+        vec![(KeyAction::Up, keycode::A, 0)]
+    );
+    // Ctrl+A, then AltGr (Ctrl and the right Alt) with Q, are the keys themselves.
+    post_key(hwnd, WM_KEYDOWN, VK_CONTROL, 0x1d, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_MENU, 0x38, true);
+    post_key(hwnd, WM_KEYDOWN, VK_Q, 0x10, false);
+    post_key(hwnd, WM_KEYUP, VK_Q, 0x10, false);
+    post_key(hwnd, WM_KEYUP, VK_CONTROL, 0x1d, false);
+    post_key(hwnd, WM_KEYUP, VK_MENU, 0x38, true);
+    assert_eq!(
+        presses(&keys(&running, 12)[4..]),
+        vec![
+            (KeyAction::Down, keycode::CTRL_LEFT, 0),
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0),
+            (KeyAction::Down, keycode::ALT_RIGHT, 0),
+            (KeyAction::Down, keycode::A + 16, 0),
+            (KeyAction::Up, keycode::A + 16, 0),
+            (KeyAction::Up, keycode::CTRL_LEFT, 0),
+            (KeyAction::Up, keycode::ALT_RIGHT, 0),
+        ]
+    );
+    // A character of those keys would lie in the window's queue before this one.
+    unsafe { PostMessageW(hwnd, WM_CHAR, usize::from(b'z'), 1) };
+    assert_eq!(text(&running, 1), vec![commit("z")]);
+}
+
+#[test]
+fn fr6_a_character_whose_key_did_not_go_as_a_key_event_is_typed_once_where_no_editor_is() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    let typed = key_beside_shift_types();
+    // Held, so it types twice, with a letter the guest has a key for pressed before either
+    // character is handled; then the window loses the keyboard before the last character.
+    post_key(hwnd, WM_KEYDOWN, VK_OEM_102, 0x56, false);
+    post_key(hwnd, WM_KEYDOWN, VK_OEM_102, 0x56, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_OEM_102, 0x56, false);
+    unsafe { PostMessageW(hwnd, WM_KILLFOCUS, 0, 0) };
+    assert_eq!(text(&running, 2), vec![commit(&typed), commit(&typed)]);
+    assert_eq!(
+        presses(&keys(&running, 2)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0)
+        ]
+    );
+    // A character with a letter key's scan code whose press never went as a key event, as when
+    // the editor the key was pressed in has gone since.
+    unsafe {
+        PostMessageW(
+            hwnd,
+            WM_CHAR,
+            usize::from(b'e'),
+            key_lparam(0x12, false, true),
+        )
+    };
+    assert_eq!(text(&running, 3)[2..], [commit("e")]);
+    assert_eq!(keys(&running, 2).len(), 2);
+}
+
+#[test]
+fn fr6_an_editor_that_appears_while_a_key_is_held_neither_loses_nor_doubles_it() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    keys(&running, 1);
+    // The game opens its chat field while the key is down: the key still comes up.
+    report_editor(&running, 7, ImeEditor::default());
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 2)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0)
+        ]
+    );
+    // The next press types, and is no key event.
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(text(&running, 1), vec![commit("a")]);
+    // A second character of that key would lie in the window's queue before this one.
+    unsafe { PostMessageW(hwnd, WM_CHAR, usize::from(b'z'), 1) };
+    assert_eq!(text(&running, 2), vec![commit("a"), commit("z")]);
+    assert_eq!(keys(&running, 2).len(), 2);
+}
+
 #[test]
 fn fr6_a_key_that_types_a_letter_reaches_the_task_as_text_and_never_as_a_key() {
     let running = start(None);
     let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::default());
     // Through the window's own message loop, which turns the key into its character as it
     // does for a real key; then Enter, which types no text and goes as a key.
     unsafe {

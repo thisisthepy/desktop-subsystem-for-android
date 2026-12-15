@@ -458,6 +458,7 @@ unsafe fn open(setup: &UiSetup, beside: Option<HWND>, task_id: i32, title: &str,
     };
     // Its document is made once the guest reports an editor that takes text in it.
     data.ime.attach(hwnd);
+    data.keys.attach(hwnd);
     // Its frames are shown in it as they come, at its scale, see-through where the app drew
     // nothing; the window itself takes the size the window manager says.
     data.pointer.set_held(true);
@@ -859,6 +860,7 @@ unsafe extern "system" fn overlay_proc(
                     .retain(|_, open| *open != hwnd as isize)
             });
             data.ime.detach();
+            data.keys.detach(hwnd);
             super::pointer::forget_contacts(hwnd);
             let data = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut OverlayData;
             if !data.is_null() {

@@ -559,6 +559,33 @@ pub fn typed_key_goes_as_text(editor_takes_text: bool) -> bool {
     editor_takes_text
 }
 
+/// One press of a key (or one repeat of a held key), as far as it decides whether the press
+/// makes a character.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct KeyPress {
+    /// Whether the guest has a key code for the key, so the press can go as a key event.
+    pub has_key_code: bool,
+    /// Whether the guest reports an editor that takes text in the task.
+    pub editor_takes_text: bool,
+    /// Whether the press completes a character that a dead key before it began, and that dead
+    /// key did not go as a key event itself.
+    pub completes_dead_key: bool,
+}
+
+/// Whether the window may make a character from `press`. A press goes to the guest one way
+/// only: as a key event, or as the character it types. So a press that goes as a key event
+/// makes no character at all, and every character that does arrive in the window belongs to no
+/// key event and goes as text, whatever happened to the focus or the editor in between.
+///
+/// Where no editor takes text, a press goes as a key event ([`typed_key_goes_as_text`]), except
+/// one of a key the guest has no code for, which only its character can carry, and one that
+/// completes a dead key's character, whose accent the key alone would lose.
+pub fn press_makes_character(press: KeyPress) -> bool {
+    !press.has_key_code
+        || typed_key_goes_as_text(press.editor_takes_text)
+        || press.completes_dead_key
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -569,6 +596,29 @@ mod tests {
         assert!(!typed_key_goes_as_text(false));
         // In an editor it is still typed as text.
         assert!(typed_key_goes_as_text(true));
+    }
+
+    #[test]
+    fn fr6_a_press_makes_a_character_only_when_it_does_not_go_as_a_key_event() {
+        let press = |has_key_code, editor_takes_text, completes_dead_key| {
+            press_makes_character(KeyPress {
+                has_key_code,
+                editor_takes_text,
+                completes_dead_key,
+            })
+        };
+        // In a game a letter goes as its key, and its character is never made.
+        assert!(!press(true, false, false));
+        // A key the guest has no code for can only go as its character.
+        assert!(press(false, false, false));
+        // The letter after a dead key that went as text completes that character.
+        assert!(press(true, false, true));
+        // In an editor every press types, as the layout says.
+        for has_key_code in [false, true] {
+            for completes_dead_key in [false, true] {
+                assert!(press(has_key_code, true, completes_dead_key));
+            }
+        }
     }
 
     #[test]

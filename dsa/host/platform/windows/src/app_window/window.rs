@@ -92,9 +92,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, GetWindowRect, IsIconic, IsZoomed, KillTimer, LoadCursorW, LoadIconW,
     PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TranslateMessage, CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA,
-    HWND_MESSAGE, IDC_ARROW, MINMAXINFO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WA_INACTIVE, WINDOWPOS,
+    SetWindowTextW, ShowWindow, CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA, HWND_MESSAGE,
+    IDC_ARROW, MINMAXINFO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WA_INACTIVE, WINDOWPOS,
     WINDOW_EX_STYLE, WINDOW_STYLE, WMSZ_BOTTOMLEFT, WMSZ_LEFT, WMSZ_TOP, WMSZ_TOPLEFT,
     WMSZ_TOPRIGHT, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
     WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_GETOBJECT, WM_MOVING, WM_NCCREATE, WM_NCDESTROY,
@@ -773,10 +773,12 @@ fn run(mut setup: UiSetup, commands: Receiver<ToHost>, ready: Sender<Result<isiz
         while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
             // A key or button the app's key map takes is neither translated into a
             // character nor seen by the window.
+            super::keys::follow_character(&message);
             if super::key_mapping::intercept(&message) {
                 continue;
             }
-            TranslateMessage(&message);
+            // A key that goes to the app as a key event makes no character either.
+            super::keys::translate(&message);
             DispatchMessageW(&message);
         }
 
@@ -1680,6 +1682,7 @@ unsafe extern "system" fn task_window_proc(
                 // The window is really gone: it never holds the pointer again.
                 data.pointer.closed(hwnd);
                 data.ime.detach();
+                data.keys.detach(hwnd);
                 if let Ok(mut tree) = data.accessibility.try_borrow_mut() {
                     tree.close(hwnd as isize);
                 }
@@ -3442,6 +3445,7 @@ impl Ui {
         // an editor that takes text.
         if let Some(data) = window_data(hwnd) {
             data.ime.attach(hwnd);
+            data.keys.attach(hwnd);
         }
         window_marks::mark_task(hwnd as isize, task_id);
         super::key_mapping::window_opened(hwnd as isize, task_id);

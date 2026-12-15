@@ -644,12 +644,16 @@ pub unsafe fn intercept(message: &MSG) -> bool {
         WM_KEYDOWN | WM_SYSKEYDOWN | WM_KEYUP | WM_SYSKEYUP => {
             let down = matches!(message.message, WM_KEYDOWN | WM_SYSKEYDOWN);
             // While the editor types a control's name, the key also makes its character,
-            // which comes back as WM_CHAR.
-            if down && with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false) {
+            // which comes back as WM_CHAR. A key the map does not take is translated by the
+            // window's loop, as any other.
+            let naming =
+                down && with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false);
+            let taken = key_message(hwnd, message.wParam, message.lParam, down);
+            if naming && taken {
                 // SAFETY: `message` is this thread's, as the caller says.
                 unsafe { TranslateMessage(message) };
             }
-            key_message(hwnd, message.wParam, message.lParam, down)
+            taken
         }
         // The left button works a control only while the mouse view has the mouse; the map
         // says no otherwise, and the click goes on to the window as before.
@@ -690,6 +694,9 @@ pub unsafe fn intercept(message: &MSG) -> bool {
             });
             true
         }
+        // While the editor is open every key is its own, also one the guest has no code for:
+        // what such a key types never reaches the app.
+        WM_CHAR if with_state(|state| state.host.editing(hwnd as isize)).unwrap_or(false) => true,
         // A held skill, a floating joystick and an open skill wheel follow the pointer; the
         // move still goes on to the app.
         WM_MOUSEMOVE => {
