@@ -1894,14 +1894,20 @@ fn header_part(
                 x += icon;
             }
             if !part.words.is_empty() {
+                let size = if part.look == Look::Square {
+                    px * 1.2
+                } else {
+                    px
+                };
+                // The words' box is as high as the face says they need, about the button's
+                // middle, even where that is more than the button: a square button's glyph is
+                // written larger than the button's own text.
+                let need = measure.height(&part.words, size, on, words + 2.0);
+                let half = (rect[3] - rect[1]).max(need) / 2.0;
                 hud.prims.push(text(
-                    [x - 1.0, rect[1], x + words + 1.0, rect[3]],
+                    [x - 1.0, centre_y - half, x + words + 1.0, centre_y + half],
                     &part.words,
-                    if part.look == Look::Square {
-                        px * 1.2
-                    } else {
-                        px
-                    },
+                    size,
                     on,
                     ink,
                     Align::Center,
@@ -4450,17 +4456,15 @@ mod tests {
             .iter()
             .any(|(part, _, _)| *part == FoldPanel::Properties));
         assert!(top.at_button(HudButton::Add(ControlKind::Tap)).is_some());
-        assert!(top
-            .at_button(HudButton::NewProfile(Preset::Empty))
-            .is_none());
+        // The presets are in the profiles' menu now, as the approved design has them; the
+        // palette ends with its last kind.
+        assert!(top.at_button(HudButton::Add(ControlKind::Macro)).is_none());
         // Scrolled to the end, the last row shows and the first does not.
         let end = drawn(Scroll {
             palette: palette.2,
             properties: 0.0,
         });
-        assert!(end
-            .at_button(HudButton::NewProfile(Preset::Empty))
-            .is_some());
+        assert!(end.at_button(HudButton::Add(ControlKind::Macro)).is_some());
         assert!(end.at_button(HudButton::Add(ControlKind::Tap)).is_none());
         // Scrolling past the end stays at the end.
         assert_eq!(
@@ -4603,7 +4607,7 @@ mod tests {
             ThemeId::Sf.theme(),
             None,
         );
-        let caption = format!("{} \u{b7} Fixed", text.joystick);
+        let caption = format!("{} \u{b7} Fixed", text.joystick.to_uppercase());
         let under = drawn.iter().find_map(|prim| match prim {
             Prim::Text { rect, text, .. } if *text == caption => Some(*rect),
             _ => None,
@@ -4712,12 +4716,14 @@ mod tests {
                 .map(|(_, r)| *r)
         };
         for id in [
-            HudButton::NextProfile,
+            // The approved header has the profile selector and the profiles' menu in place of
+            // the next-profile button and the preset buttons.
+            HudButton::ProfileList,
+            HudButton::ProfileMenu,
             HudButton::Undo,
             HudButton::Save,
             HudButton::Discard,
             HudButton::Add(ControlKind::Macro),
-            HudButton::NewProfile(Preset::Shooter),
             HudButton::RecordKeyStep,
             HudButton::AddTapStep,
             HudButton::Delete,

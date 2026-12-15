@@ -720,11 +720,15 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     let volumes = AppVolumes::new();
     let guest_changes: Arc<Mutex<Vec<AppStream>>> = Arc::default();
     let stop = dsa_transport::Stop::new();
+    // Rings for each change of the volumes the platform hears, each change of the guest's
+    // the follower tells of, and each volume the fake Android was told.
+    let changed = dsa_host_core::queue::Bell::new();
     let follower = {
-        let (volumes, stop, guest_changes) = (
+        let (volumes, stop, guest_changes, heard) = (
             Arc::clone(&volumes),
             stop.clone(),
             Arc::clone(&guest_changes),
+            changed.clone(),
         );
         let mut connector = connector.clone();
         thread::spawn(move || {
@@ -735,7 +739,10 @@ fn fr26_volume_is_controlled_on_the_host_only() {
                 &volumes,
                 &stop,
                 &|_: &str| {},
-                &|changed: &[AppStream]| guest_changes.lock().unwrap().extend_from_slice(changed),
+                &|changed: &[AppStream]| {
+                    guest_changes.lock().unwrap().extend_from_slice(changed);
+                    heard.ring();
+                },
             )
         })
     };
@@ -747,7 +754,6 @@ fn fr26_volume_is_controlled_on_the_host_only() {
     let android = androids.of("test").expect("the caller's Android");
     // The platform's player hears each change of the volumes, and the test with it; the fake
     // Android says when it was told an app's volume.
-    let changed = dsa_host_core::queue::Bell::new();
     let _hearing = {
         let changed = changed.clone();
         volumes.listen(move || changed.ring())
@@ -851,10 +857,15 @@ fn fr26_volume_is_controlled_on_the_host_only() {
         sample_app_stream(app_audio::PRIMARY_STREAM, "", 1.0),
         sample_app_stream("app 0", "com.example.music", 0.7),
     ]);
+    // The platform's volume listener rings before the follower tells of the guest's change,
+    // so the wait is for both.
     wait_until(
         &changed,
         "the app's session took Android's new volume",
-        || (volumes.app_of("app 0").0.volume - 0.7).abs() < 1e-6,
+        || {
+            (volumes.app_of("app 0").0.volume - 0.7).abs() < 1e-6
+                && !guest_changes.lock().unwrap().is_empty()
+        },
     );
     {
         let changed = guest_changes.lock().unwrap();
