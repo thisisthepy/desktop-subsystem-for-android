@@ -1,5 +1,177 @@
 # Changelog
 
+## v1.1.1 (2026-12-15)
+
+A pre-release that prepares the next feature release. It adds controllers and key mapping
+for games, Bluetooth, a portable mode and rules for managed PCs, and it fixes input, video,
+windows and disk use.
+
+### Games
+- Play touch-only games with the keyboard, the mouse or a controller. Press `Ctrl+Shift+E` in
+  a game, or choose Key mapping in its window menu, and place controls over the game. A key
+  map belongs to one app and is off until you turn it on.
+- Twelve kinds of control: tap, hold, repeat, joystick (fixed, floating or 8-way), mouse view,
+  aim and fire, skill cast, swipe, scroll or zoom, tilt, skill wheel and macro. A control can
+  have several keys, mouse buttons, the wheel or controller buttons, and its own size,
+  opacity and name.
+- Edits are kept only when you save them (`Ctrl+S`). Esc cancels them and closes the editor,
+  undo and redo work until it closes, and a key used by two controls is marked.
+- Each app can have several profiles, started from a shooter, MOBA, action RPG or empty
+  preset, and each profile can be exported to a file and imported.
+- Six designs draw the controls: SF, Tactical, Fantasy, Neon, Casual and Arcade. Choose one
+  for every app or one for each app.
+- The title bar of an app with a key map has buttons for the map, its hints, the editor and
+  help. `Ctrl+Shift+K` turns the map on or off, `Ctrl+Shift+H` shows or hides the hints, and
+  `Ctrl+Shift+M` turns the mouse view on or off.
+- The Games page lists the connected controllers with their connection and battery, tests
+  their buttons and vibration, and can keep a controller away from Android.
+- The Keep game focus list shows only games and the apps you add.
+- `dsa keymap` and `dsa gamepads` cover this from the command line, and `dsa key` presses
+  keys in an app without moving the focus to it.
+
+### Mouse, keyboard and touch
+- The mouse reaches Android as a real mouse. The wheel scrolls in parts of a notch, and
+  games that capture the pointer get its movement.
+- Clicks no longer do nothing where an app's hidden scroll bar lies, as in WhatsApp.
+- On Windows, a key held in a game reaches it as a held key, so Space jumps in Minecraft.
+  Before, letters and Space came as an instant press when no text field had the focus.
+- The settings app scrolls by touch and smoothly with a touchpad, and its text wraps with the
+  window.
+
+### Windows and title bars
+- Chrome, Chromium and Firefox show their tabs in the title bar, like a desktop browser.
+  "Draw in the title bar" turns this on or off for each app.
+- In full screen, the pointer at the top edge no longer brings out the title bar, so it does
+  not cover a game. Alt shows it. "Title bar at the top edge" brings the old behaviour back,
+  for every app or for one.
+- A touch or pen swipe down from the top edge also shows the title bar in full screen.
+- An app that opens in full screen no longer keeps its title bar on the screen.
+- An app opened from the settings app, the APK installer, File Explorer, a notification or
+  the command line opens in front.
+- Android's system dialogs, such as "App isn't responding", open as windows of their app and
+  no longer block the input of every other app.
+- The minimize, maximize and close buttons move together with the window's edge while it is
+  resized, and a maximized window no longer stays on its old frame.
+- A window that turns or fills the screen for one screen of an app returns to its size when
+  that screen closes, without restarting the app's other screens.
+- Web pages in Chrome are drawn at the right size on a monitor of another scale.
+- An app's icon in the title bar is drawn whole. It gets a pale plate only when it would
+  vanish against the bar and has no background of its own.
+- Games whose picture froze until the window was resized keep drawing.
+- Context menus on Windows follow the Windows 11 look.
+
+### Start, stop and the tray
+- DSA has its own icon in the notification area. It shows Android's state, opens the settings
+  app, and has Stop all and Start. Stop all ends the window manager and the renderer too.
+- "Start Android at sign-in" is a setting of each user, on by default. When it is off,
+  Android starts with the first app you open.
+- Stopping Android lets it shut itself down first, so its last writes are not lost.
+- The Apps and Widgets pages no longer start a stopped Android. The Apps page shows the apps
+  Android last listed.
+- The window shown while Android starts is sharp on high-DPI monitors, fills its whole area
+  with the animation, and shows an Android robot as its icon. The About page can play the
+  animation.
+
+### Notifications and widgets
+- On Windows, notifications show the app's own icon, a progress bar that moves in place,
+  large pictures, conversations with their senders, groups and the time. Manage
+  notifications opens the app's notification settings.
+- Notifications that ask to alert only once do so, and Android's Do Not Disturb is followed.
+- Widget stacks hold several widgets in one place. Make one from a widget's menu or by
+  dropping one widget on another, and switch with the wheel, a swipe or the arrow keys.
+- A widget is edited in place, inside a frame with corner handles and a small card of
+  actions.
+
+### Devices, sound and printing
+- Bluetooth (Windows only): Android apps find, pair with and use the PC's Bluetooth devices,
+  also in the background, and can act as a Bluetooth LE device themselves. Windows keeps the
+  adapter, and headphone sound stays with Windows. Bluetooth runs only while an app uses it.
+- Android plays sound on the speakers the output device has, up to 7.1, and follows a change
+  of device.
+- Printing opens one dialog, the computer's own. On Windows, pages reach the printer as text
+  and shapes instead of pictures.
+- Android apps can use the PC's magnetometer, barometer, proximity and hinge sensors, where
+  the PC has them.
+- Apps no longer show upside down when a 2-in-1 PC is turned, and sensor axes follow the
+  screen.
+- The mouse pointer no longer shows the busy circle every few seconds while DSA runs.
+
+### Graphics and video
+- Firefox videos show moving pictures instead of only playing their sound, and game intro
+  videos that stopped on a black screen play.
+- Playing video takes less work for each picture, and Chrome's video no longer turns black
+  when a picture is late.
+- Vulkan apps see all of the GPU's memory instead of at most 2 GiB, and the path from Android
+  to the GPU makes fewer copies and wakeups.
+
+### Memory, disk and idle use
+- Graphics memory shared with Android grows when apps need it and goes back to Windows when
+  they do not. On a PC that refuses this, DSA uses a fixed size as before.
+- DSA no longer compiles the apps you open ahead of time in full. It was meant to save memory
+  and cost memory instead. Apps compiled that way go back to Android's own way while idle.
+- DSA waits for events instead of looking again on timers, so an idle Android and its widgets
+  wake the PC less. Idle memory goes back when Android has freed some, not every minute.
+- On Windows, Android shows the size and free space of the PC's drive as its own. Its disk
+  file grows with use, and space Android no longer uses goes back to the drive.
+- The rows of the settings app's memory page add up to its total.
+
+### Security and managed PCs
+- Your PC sign-in is Android's screen lock. Apps that ask for a fingerprint or the device
+  credential are answered by Windows Hello or your Windows password. With a local account
+  that has no Windows Hello or PIN, Android has no lock. A lock set inside Android before is
+  not moved over: the troubleshooting guide says what to do.
+- DSA checks the signatures of the Android image and its kernel before every start, and
+  refuses one that was changed.
+- Apps that ask for an attested key get one instead of an error.
+- Root requests check that it is you: when another account approved the request, Windows Hello
+  asks you as well. You can also choose that only you approve, after an administrator allows
+  it once.
+- App installs can be limited to stores or to a list of signers, under Advanced, Management
+  or with `dsa settings set install-policy open|no-sideload|allowlist`.
+- Organizations can set this and lock root access, developer mode, the stores and Google Play
+  through Group Policy. The templates come with DSA.
+- The program folder is protected wherever you install DSA. Before, in a folder outside
+  Program Files, other users of the PC could replace the DSA service's program.
+
+### Install, updates and portable mode
+- Portable mode (Windows only): `dsa-portable-<version>.zip` keeps the Android image, settings
+  and every user's data in one folder that you can move to another drive or PC. The drive
+  must be NTFS, and installing DSA on each PC needs an administrator. Keep the recovery key
+  it shows: another PC asks for it.
+- Setup can choose where each user's DSA folder is (`UserDataFolder` on the command line).
+- Every cancel in setup stops it, and the question about virtualization has three answers:
+  turn it on and install, install without it, or cancel.
+- The settings app and the APK installer run on the .NET Framework that Windows has, so DSA
+  ships no .NET of its own. On ARM64 this needs .NET Framework 4.8.1, and setup says so
+  before it changes anything.
+- A fault of the PC no longer marks an Android image as failed, an image that cannot start no
+  longer blocks newer ones, and a failed first update goes back to the installer's image.
+
+### Apps and stores
+- microG is a new choice among the alternative stores, for apps that need Google Play
+  services without Google Play: `dsa stores install microg`. It cannot be installed beside
+  Google Play.
+- Google Play sign-in works on Android 16: its Play services now come from the Android 17
+  package. An existing install is renewed by itself and then asks for a restart.
+- One APK may be up to 8 GiB instead of 2 GiB.
+- An app opened right after it is installed gets its window.
+- ARM apps on x64 PCs: fixed an endless loop that kept PUBG Mobile at "Starting...", apps
+  with an encrypted SQLCipher database open it, and games that wait on graphics sync objects
+  do less work for each frame.
+
+### ARM64 PCs
+- Fixed two faults that stopped Android from starting on ARM64 PCs, reported on a Snapdragon X
+  laptop.
+- On Adreno X1 GPUs, apps no longer fail for want of graphics memory, and the renderer no
+  longer restarts again and again.
+
+### Linux and macOS
+- Both hosts have controllers, key mapping, the notification area or menu bar icon, sound up
+  to 7.1 and the new print path. Linux also lends the new sensors.
+- Releases carry preview packages: `.pkg` and `.dmg` for macOS on Apple silicon, `.deb` and
+  `.rpm` for Linux on x64 and ARM64. The macOS files are not notarized.
+- Both hosts are still in development.
+
 ## v1.1.0 (2026-11-30)
 
 The first feature release after 1.0, focused on memory, windows across monitors, and the
