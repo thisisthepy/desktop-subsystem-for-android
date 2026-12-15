@@ -76,12 +76,18 @@ pub struct Anchor {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct OverlayPlane {
     anchor: Option<Anchor>,
+    /// The scale the anchor was first worked out at, while neither a drag nor anything
+    /// remembered has put it anywhere.
+    first_at: Option<Scale>,
 }
 
 impl OverlayPlane {
     /// A plane that starts from what was remembered for the app, if anything.
     pub fn new(remembered: Option<Anchor>) -> OverlayPlane {
-        OverlayPlane { anchor: remembered }
+        OverlayPlane {
+            anchor: remembered,
+            first_at: None,
+        }
     }
 
     /// The plane's anchor, once an overlay has been placed or something was remembered.
@@ -92,17 +98,31 @@ impl OverlayPlane {
     /// Where the window of an overlay goes: the top left corner of its client area on the
     /// desktop. `guest` is the overlay's top left corner on the guest's display and `scale`
     /// how large the window shows each guest pixel. The first overlay placed on a plane with
-    /// nothing remembered puts the plane where `first` says (see [`first_place`]).
+    /// nothing remembered puts the plane where `first` says (see [`first_place`]), and again
+    /// when its window takes another scale: a window opens before its monitor's density is
+    /// known, and the place worked out for its size then is not the one for its size now.
     pub fn place(
         &mut self,
         guest: (i32, i32),
         scale: Scale,
         first: impl FnOnce() -> (i32, i32),
     ) -> (i32, i32) {
-        let anchor = *self.anchor.get_or_insert_with(|| Anchor {
-            guest,
-            host: first(),
-        });
+        let anchor = match self.anchor {
+            Some(anchor)
+                if anchor.guest != guest || self.first_at.is_none_or(|first| first == scale) =>
+            {
+                anchor
+            }
+            _ => {
+                let anchor = Anchor {
+                    guest,
+                    host: first(),
+                };
+                self.anchor = Some(anchor);
+                self.first_at = Some(scale);
+                anchor
+            }
+        };
         let along = |guest: i32, from: i32, host: i32| -> i32 {
             let moved = to_window_position(f64::from(guest) - f64::from(from), scale);
             (f64::from(host) + moved).round() as i32
@@ -120,6 +140,7 @@ impl OverlayPlane {
     pub fn moved_to(&mut self, guest: (i32, i32), host: (i32, i32)) -> Anchor {
         let anchor = Anchor { guest, host };
         self.anchor = Some(anchor);
+        self.first_at = None;
         anchor
     }
 }
@@ -542,6 +563,27 @@ mod tests {
             plane.place((258, 122), (1, 2), || unreachable!()),
             (156, 49)
         );
+    }
+
+    #[test]
+    fn fr41_an_overlay_is_placed_again_when_its_window_takes_its_monitors_scale() {
+        // The owner's second monitor (2560x1440 at 125%) and a dialog of the system 3055 wide in
+        // the middle of a 4097 pixel display. Its window opens at scale 1, where it fills the
+        // monitor's width, and then takes the monitor's scale.
+        let (guest, size, display) = ((521, 1832), (3055, 432), (4097, 4097));
+        let work = (2880, 725, 5440, 2105);
+        let place = |plane: &mut OverlayPlane, scale: Scale, window: (u32, u32)| {
+            plane.place(guest, scale, || {
+                first_place(guest, size, display, window, work)
+            })
+        };
+        let mut plane = OverlayPlane::new(None);
+        assert_eq!(place(&mut plane, (1, 1), (2560, 362)).0, 2880);
+        let at = place(&mut plane, (164, 262), (1912, 270));
+        assert_eq!(at.0, 2880 + (2560 - 1912) / 2);
+        // A place the user's drag gave it stays through a change of scale.
+        plane.moved_to(guest, (3000, 800));
+        assert_eq!(place(&mut plane, (1, 1), (2560, 362)), (3000, 800));
     }
 
     #[test]

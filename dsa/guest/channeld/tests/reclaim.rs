@@ -310,20 +310,11 @@ fn nfr2_boot_time_refaults_do_not_raise_the_working_set_target() {
     assert!(!reclaimer.learns_working_set());
     assert_eq!(
         reclaimer.decide_under(secs(42), 0, &memory(2400, 946), false),
-        Some(Reason::Idle)
+        None
     );
+    // The boot reading its files.
     let mut refaults = 0;
-    for _ in 0..6 {
-        refaults += 80 * MIB;
-        reclaimer.refaults(refaults);
-    }
-    assert_eq!(
-        reclaimer.decide_under(secs(72), 0, &memory(2400, 774), false),
-        Some(Reason::Gradual)
-    );
-    assert_eq!(reclaimer.trim_mib(), 518);
-    // All of it comes back, and more: the boot reading its files.
-    for _ in 0..4 {
+    for _ in 0..10 {
         refaults += 130 * MIB;
         reclaimer.refaults(refaults);
     }
@@ -337,16 +328,81 @@ fn nfr2_boot_time_refaults_do_not_raise_the_working_set_target() {
     }
     assert!(!reclaimer.learns_working_set());
     assert_eq!(reclaimer.working_set_target_kb(), 256 * MIB);
-    // The cache those reads left goes back down to the floor.
-    assert_eq!(
-        reclaimer.decide_under(secs(300), 0, &memory(2400, 780), false),
-        Some(Reason::Gradual)
-    );
-    assert_eq!(reclaimer.trim_mib(), 780 - 256);
     // The first quiet look ends the settling, and nothing the boot read is remembered.
     reclaimer.refaults(refaults);
     assert!(reclaimer.learns_working_set());
     assert_eq!(reclaimer.working_set_target_kb(), 256 * MIB);
+    // What those reads left goes back to the host then.
+    assert_eq!(
+        reclaimer.decide_under(secs(300), 0, &memory(2400, 780), false),
+        Some(Reason::Idle)
+    );
+}
+
+#[test]
+fn nfr2_nothing_is_reclaimed_until_the_boot_has_settled() {
+    use dsa_guest_channeld::reclaim::{BOOT_SETTLE_LOOKS, CHECK_INTERVAL};
+    // The owner's PC, 1.1.3-dev.107: the idle reclaim was asked for 7 s before the boot had
+    // finished and ran the moment it did, a trim right behind it. 423 MiB of a system that had
+    // just started went to zram, and it did not answer its input for five seconds.
+    let guest = MemInfo {
+        anon_pages_kb: 160 * MIB,
+        ..memory(138, 855)
+    };
+    let mut reclaimer = Reclaimer::new(ReclaimPolicy::default()).paced_by_events();
+    reclaimer.booted(false);
+    reclaimer.refaults(0);
+    assert_eq!(reclaimer.decide_under(secs(0), 0, &guest, false), None);
+    // The end of the boot is an event: nothing is looked at for time before it.
+    assert_eq!(reclaimer.next_due(), None);
+    reclaimer.booted(true);
+    let mut now = secs(8);
+    let mut looks = 0;
+    while !reclaimer.learns_working_set() {
+        reclaimer.tasks_seen(now, 0, 0);
+        reclaimer.refaults(0);
+        if reclaimer.learns_working_set() {
+            break;
+        }
+        assert_eq!(
+            reclaimer.decide_under(now, 0, &guest, false),
+            None,
+            "{now:?}"
+        );
+        // The next look comes by itself, or the guest would keep the memory for good.
+        now = reclaimer
+            .next_due()
+            .expect("a look when the boot may have settled");
+        looks += 1;
+        assert!(looks <= BOOT_SETTLE_LOOKS);
+    }
+    assert!(
+        now >= secs(8) + CHECK_INTERVAL * (BOOT_SETTLE_LOOKS - 1),
+        "{now:?}"
+    );
+    assert!(
+        now <= secs(8) + CHECK_INTERVAL * (BOOT_SETTLE_LOOKS + 1),
+        "{now:?}"
+    );
+    assert_eq!(
+        reclaimer.decide_under(now, 0, &guest, false),
+        Some(Reason::Idle)
+    );
+}
+
+#[test]
+fn nfr2_a_host_short_of_memory_gets_it_back_once_the_boot_has_finished() {
+    let guest = memory(138, 855);
+    let mut reclaimer = Reclaimer::new(ReclaimPolicy::default());
+    reclaimer.booted(false);
+    reclaimer.refaults(0);
+    reclaimer.host_short(true);
+    assert_eq!(reclaimer.decide_under(secs(1), 0, &guest, false), None);
+    reclaimer.booted(true);
+    assert_eq!(
+        reclaimer.decide_under(secs(8), 0, &guest, false),
+        Some(Reason::HostShort)
+    );
 }
 
 #[test]
@@ -2077,7 +2133,8 @@ fn nfr2_with_no_app_open_a_trim_whose_cache_comes_back_backs_off_from_the_first_
     let mut refaults = 0;
     let mut trimmed_last_look = false;
     let mut highest_target = 0;
-    for t in (32..632).step_by(5) {
+    let mut idle_at = None;
+    for t in (32..832).step_by(5) {
         if trimmed_last_look {
             refaults += 70;
         }
@@ -2085,23 +2142,26 @@ fn nfr2_with_no_app_open_a_trim_whose_cache_comes_back_backs_off_from_the_first_
         reclaimer.tasks_seen(secs(t), 0, 0);
         reclaimer.refaults(refaults * MIB);
         let reason = reclaimer.decide_under(secs(t), 0, &guest, false);
-        if t == 32 {
-            assert_eq!(reason, Some(Reason::Idle));
+        if reason == Some(Reason::Idle) && idle_at.is_none() {
+            // The first reclaim, once the reads after the boot have quietened.
+            assert!(reclaimer.learns_working_set());
+            idle_at = Some(t);
         }
         trimmed_last_look = reason == Some(Reason::Gradual);
         if trimmed_last_look {
             trims.push(t);
         }
-        if t == 42 {
+        if idle_at == Some(t - 10) {
             // The first trim came back on the look after it: the next waits a minute, though
-            // Android is still settling after its boot and no app is open.
+            // no app is open.
             assert_eq!(reclaimer.trim_backoff(), secs(60));
         }
         highest_target = highest_target.max(reclaimer.working_set_target_kb());
     }
-    assert_eq!(trims.first(), Some(&37));
-    // A trim every look would be 120 in these ten minutes.
-    assert!(trims.len() <= 6, "{trims:?}");
+    let idle_at = idle_at.expect("the idle reclaim ran");
+    assert_eq!(trims.first(), Some(&(idle_at + 5)));
+    // A trim every look would be more than 120 in the ten minutes after it.
+    assert!((2..=11).contains(&trims.len()), "{trims:?}");
     for pair in trims.windows(2) {
         assert!(pair[1] - pair[0] >= 60, "{trims:?}");
     }

@@ -146,8 +146,10 @@ on property:sys.boot_completed=1
 # them again until the kernel saw the page handed out (page_reporting.fault_cluster_order);
 # the per-CPU lists' free pages go to the free lists first.
 # The three actions share the trigger, so init runs them one after the other, in this order.
-# It waits for boot to finish, so a boot still under way does not swap out what it is using;
-# a request made before then stays set, and runs when boot completes.
+# It waits for boot to finish, so a boot still under way does not swap out what it is using.
+# dsa-channeld asks for nothing before that, and not until the reads after a boot have quietened
+# unless the host is short of memory: a request made during the boot would stay set and run the
+# moment it completes, when the system is busiest.
 on property:vendor.dsa.memory.reclaim=1 && property:sys.boot_completed=1
     write /proc/sys/vm/drop_caches 3
     write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.reclaim_step}M swappiness=200"

@@ -1670,6 +1670,13 @@ impl Reclaimer {
         self.now = self.now.max(now);
         self.skipped = None;
         self.due = None;
+        // Right after a boot the system reads and starts everything at once, and what it uses
+        // looks idle only because no app is open. Reclaiming then pushed 420 MiB of a system
+        // that had just started into zram; it read the pages back while holding its locks, its
+        // input went unanswered for five seconds and Android said it was not responding. So
+        // nothing is taken before the boot's reads have quietened. The one exception is a host
+        // short of memory, once the boot has finished.
+        let boot_settled = self.boot == Boot::Settled;
         if tasks > 0 {
             self.idle_since = None;
             self.idle_reclaimed = false;
@@ -1713,7 +1720,8 @@ impl Reclaimer {
         let gap_passed = self
             .last_reclaim
             .is_none_or(|last| now.saturating_sub(last) >= self.policy.min_gap);
-        let idle_due = !self.idle_reclaimed
+        let idle_due = boot_settled
+            && !self.idle_reclaimed
             && self
                 .idle_since
                 .is_some_and(|since| now.saturating_sub(since) >= self.policy.idle_after);
@@ -1732,9 +1740,12 @@ impl Reclaimer {
         if grown_back && self.regrown_since_reclaim.is_none() {
             self.regrown_since_reclaim = since_reclaim;
         }
-        let idle_grew = grown_back && since_reclaim.is_some_and(|since| since >= self.idle_wait);
-        let mostly_cache = memory.droppable_kb().saturating_mul(100)
-            >= memory.used_kb().saturating_mul(self.policy.cache_percent);
+        let idle_grew = boot_settled
+            && grown_back
+            && since_reclaim.is_some_and(|since| since >= self.idle_wait);
+        let mostly_cache = boot_settled
+            && memory.droppable_kb().saturating_mul(100)
+                >= memory.used_kb().saturating_mul(self.policy.cache_percent);
         // Going idle is the moment the guest stops needing its cache, so the gap does not hold
         // the idle reclaim back.
         // While the host stays short, the reclaim runs again only once memory has come back
@@ -1759,10 +1770,12 @@ impl Reclaimer {
             self.policy.host_short_gap
         };
         let host_short_due = self.host_short
+            && self.boot != Boot::Booting
             && idle_worth_it
             && host_short_grew
             && since_reclaim.is_none_or(|since| since >= host_short_wait);
-        let trim_due = settled
+        let trim_due = boot_settled
+            && settled
             && (tasks > 0 || self.idle_reclaimed)
             && !pressure
             && self
@@ -1878,16 +1891,22 @@ impl Reclaimer {
                 let when = when.max(now + CHECK_INTERVAL);
                 due = Some(due.map_or(when, |d| d.min(when)));
             };
-            if !self.idle_reclaimed && idle_worth_it {
+            if let Boot::Settling(looks) = self.boot {
+                // The look at which the boot may have settled.
+                let counted = self.last_refaults_at.unwrap_or(now);
+                due_at(counted + CHECK_INTERVAL * BOOT_SETTLE_LOOKS.saturating_sub(looks));
+            }
+            if boot_settled && !self.idle_reclaimed && idle_worth_it {
                 if let Some(since) = self.idle_since {
                     due_at(since + p.idle_after);
                 }
             }
             if let Some(last) = self.last_reclaim {
-                if grown_back && idle_worth_it && !idle_grew {
+                if boot_settled && grown_back && idle_worth_it && !idle_grew {
                     due_at(last + self.idle_wait);
                 }
-                if self.host_short && idle_worth_it && host_short_grew {
+                if self.host_short && self.boot != Boot::Booting && idle_worth_it && host_short_grew
+                {
                     due_at(last + host_short_wait);
                 }
             }
@@ -1896,7 +1915,8 @@ impl Reclaimer {
                 let gap_end = self.last_reclaim.map(|last| last + p.min_gap);
                 due_at(settle_end.into_iter().chain(gap_end).max().unwrap_or(now));
             }
-            let trim_wanted = (tasks > 0 || self.idle_reclaimed)
+            let trim_wanted = boot_settled
+                && (tasks > 0 || self.idle_reclaimed)
                 && memory.droppable_kb() >= self.target_kb + p.min_trim_kb;
             if trim_wanted {
                 let below_ceiling = memory.droppable_kb() < p.backoff_ceiling_kb;
@@ -1920,18 +1940,12 @@ impl Reclaimer {
                     (None, None) => due_at(now),
                 }
             }
-            if self.paced && (tasks > 0 || self.idle_reclaimed) {
-                // What falls with quiet looks: the target, step by step, and the boot's
-                // settling, which starts the target again from the least it keeps. A look at
-                // the moment either lets the cache be trimmed counts every quiet look since.
+            if boot_settled && self.paced && (tasks > 0 || self.idle_reclaimed) {
+                // What falls with quiet looks: the target, step by step. A look at the moment
+                // it lets the cache be trimmed counts every quiet look since.
                 let counted = self.last_refaults_at.unwrap_or(now);
                 if let Some(looks) = self.quiet_looks_until_trim(memory.droppable_kb()) {
                     due_at(counted + CHECK_INTERVAL * looks);
-                }
-                if let Boot::Settling(looks) = self.boot {
-                    if memory.droppable_kb() >= p.keep_cache_kb + p.min_trim_kb {
-                        due_at(counted + CHECK_INTERVAL * BOOT_SETTLE_LOOKS.saturating_sub(looks));
-                    }
                 }
             }
             self.due = due;

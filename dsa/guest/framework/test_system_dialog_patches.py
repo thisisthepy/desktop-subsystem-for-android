@@ -96,6 +96,24 @@ class SystemDialogPatches(unittest.TestCase):
             for number in ("0030", "0031"):
                 self.assertNotIn(chr(0x2014), patch(android, number), (android, number))
 
+    def test_fr41_wait_dismisses_the_dialog_of_a_process_that_has_answered(self):
+        am = "services/core/java/com/android/server/am/"
+        for android in VERSIONS:
+            text = patch(android, "0033")
+            self.assertEqual(changed_files(text), [
+                am + "ActivityManagerService.java", am + "AppErrors.java",
+                am + "ProcessErrorStateRecord.java"], android)
+            self.assertEqual(removed(text), [], android)
+            body = added(text)
+            # Set before the report is written, cleared when the process answers, and asked
+            # before the dialog is shown, at first and again after "Wait".
+            self.assertIn("proc.mErrorState.mDsaInputWaiting = true;", body, android)
+            self.assertIn("errState.mDsaInputWaiting = false;", body, android)
+            shown = body.index("if (data.isContinuousAnr && !errState.mDsaInputWaiting) {")
+            self.assertIn("errState.setNotResponding(false);", body[shown:], android)
+            self.assertIn("return;", body[shown:], android)
+            self.assertIn(COMMITS[android], text, android)
+
 
 if __name__ == "__main__":
     unittest.main()
