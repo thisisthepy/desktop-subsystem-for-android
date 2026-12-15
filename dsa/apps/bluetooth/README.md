@@ -8,6 +8,12 @@ in an Android tree, on the Framework build's system screens runner: the job buil
 that `apk_patterns` names, and `make-image.py` puts it into the APEX's payload in place of the
 published APK and packs the APEX again, which signing then signs with the image's keys.
 
+The APK itself can carry a native library too: Android 17's has DataStore's
+`libdatastore_shared_counter.so`. The Framework build makes the app once, for x86_64, so
+`make-image.py` gives each image's app the library of the published APK it replaces, which is
+built for that image's processor. `system_server` ends when the app cannot be installed, so an
+app with the wrong library leaves Android unable to start.
+
 Its source differs between Android 16 (the GATT server in `gatt/GattService.java`) and Android 17
 (`gatt/GattServerManager.kt`), so its patches are kept per version, in `patches/android16/` and
 `patches/android17/`. Each pair makes the same change.

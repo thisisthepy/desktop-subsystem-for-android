@@ -518,6 +518,16 @@ aapt2 from the Android SDK's build-tools for the system screen overlays.
   runtime it needs, so the path does not render yet; `image.json` says `"dxg"` for such an
   image.
 
+## One processor per image
+
+An image is put together from several builds: the published one, the Framework build, the
+default apps and DSA's guest programs. Before it makes the disks, `make-image.py` looks at every
+app, program and library of every partition and inside every APEX, and stops when one is for
+another processor than the image's. An app may carry libraries for other processors beside the
+image's own, but not in place of them. The reason: nothing boots the arm64 image in CI, and
+1.1.1's arm64 image of Android 17 shipped an x86_64 Bluetooth app that kept Android from
+starting.
+
 ## Tracing a click
 
 The input trace follows one click from the host window to the screen. Each process on the
