@@ -544,6 +544,12 @@ pub fn press_keys(
     .flatten()
 }
 
+/// The window's title bar changed its tone or fill, or the window became or stopped being the
+/// key window: the title bar's cells are drawn again in its colors.
+pub fn title_look_changed(task_id: i32) {
+    with_state(|state| state.title_cells(task_id));
+}
+
 /// The window changed size or scale, or was minimized or shown again: its overlay follows.
 pub fn window_changed(task_id: i32) {
     with_state(|state| {
@@ -927,7 +933,8 @@ impl State {
                 return;
             };
             let size = ((right - left).max(1) as u32, height.max(1));
-            let prims = shifted(laid_out.prims(&shown), (-left as f32, 0.0));
+            let look = super::window::title_bar_look(ns_window);
+            let prims = shifted(laid_out.prims_on(&shown, &look), (-left as f32, 0.0));
             // The title bar writes in the system's face, as its other buttons do.
             let before = FACE.with(|face| face.replace(dsa_host_core::key_map_theme::Face::Text));
             let pixels = paint_prims_with_icons(

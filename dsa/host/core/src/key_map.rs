@@ -2823,6 +2823,9 @@ pub struct Mark {
     /// What the mark says below its key: the controller's buttons or stick, a repeat's
     /// interval, a macro's step count.
     pub detail: String,
+    /// How a joystick works, as its caption names it after its kind ("Fixed"); empty for
+    /// the other kinds and until the window names it.
+    pub mode: String,
 }
 
 /// What a mark says below its key ([`Mark::detail`]).
@@ -2886,6 +2889,7 @@ pub fn marks(
             pressed_sides: [false; 4],
             knob: (0.0, 0.0),
             detail: mark_detail(control),
+            mode: String::new(),
         })
         .collect()
 }
@@ -2893,8 +2897,10 @@ pub fn marks(
 /// What a key does in the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorKey {
-    /// Esc: the editor closes and keeps what it made.
-    Close,
+    /// Esc: the edits since the editor opened are dropped and the editor closes.
+    Cancel,
+    /// Ctrl+S (Command+S): the editor saves what it made and closes.
+    Save,
     /// The key changed the map (deleted or assigned a control, undid or redid a change).
     Changed,
     /// Nothing to do (no control selected).
@@ -3321,6 +3327,24 @@ impl KeyMapEditor {
         true
     }
 
+    /// Makes the profile at `index` of [`KeyMap::profile_names`] current. False when it
+    /// already is, or there is none there.
+    pub fn pick_profile(&mut self, index: usize) -> bool {
+        let Some(name) = self.map.profile_names().get(index).cloned() else {
+            return false;
+        };
+        let Ok(next) = self.map.switched(&name) else {
+            return false;
+        };
+        if next == self.map {
+            return false;
+        }
+        self.changing();
+        self.map = next;
+        self.selected = None;
+        true
+    }
+
     /// Adds a profile made from `preset` and makes it current. Its name is the preset's word
     /// in the user's language (`label`), numbered when the app has one of that name already.
     pub fn new_profile(&mut self, preset: Preset, label: &str) -> bool {
@@ -3346,7 +3370,9 @@ impl KeyMapEditor {
         }
     }
 
-    /// A key pressed while the editor is open: Esc closes it, Ctrl+Z undoes and Ctrl+Y (or
+    /// A key pressed while the editor is open: Esc cancels the edits and closes it (or, while
+    /// a macro step waits for its key, cancels only that), Ctrl+S saves and closes it, Ctrl+Z
+    /// undoes and Ctrl+Y (or
     /// Ctrl+Shift+Z) redoes, Delete or Backspace removes the selected control, and any other
     /// key is given to the selected control, or taken from it when it has it. While a macro
     /// records a step, the key becomes its step.
@@ -3361,13 +3387,16 @@ impl KeyMapEditor {
                 self.recording_step = false;
                 return EditorKey::Changed;
             }
-            return EditorKey::Close;
+            return EditorKey::Cancel;
         }
         let command = held.ctrl || held.meta;
         if command && !held.alt {
             let z = keycode::letter('z');
             let y = keycode::letter('y');
             let d = keycode::letter('d');
+            if Some(key) == keycode::letter('s') && !held.shift {
+                return EditorKey::Save;
+            }
             let done = if Some(key) == z && !held.shift {
                 self.undo()
             } else if (Some(key) == z && held.shift) || Some(key) == y {
@@ -3470,11 +3499,11 @@ mod tests {
             editor.key(keycode::letter('q').unwrap()),
             EditorKey::Nothing
         );
-        // Delete removes the selected control; Esc closes.
+        // Delete removes the selected control; Esc cancels and closes.
         editor.press((600.0, 250.0), size, 1.0);
         assert_eq!(editor.key(keycode::FORWARD_DEL), EditorKey::Changed);
         assert_eq!(editor.map.controls.len(), 1);
-        assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Close);
+        assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Cancel);
         let (kept, left_out) = editor.finished();
         assert_eq!(left_out, 0);
         assert!(kept.clone().checked().is_ok());

@@ -175,6 +175,7 @@ pub fn task_frame(view: &AnyObject) -> TaskFrame {
     TaskFrame {
         task_size: geometry.task,
         in_client: (0.0, 0.0, geometry.client.0 as f32, geometry.client.1 as f32),
+        title_bar: with_state(view, |state| state.band_height).unwrap_or(0) as f32,
     }
 }
 

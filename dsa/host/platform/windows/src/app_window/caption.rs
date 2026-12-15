@@ -802,6 +802,20 @@ impl CaptionWindow {
     /// Whether the title bar may be drawn now (`true`), or waits while the window hides it
     /// (`false`): every paint asked for meanwhile draws nothing, and the next one after it
     /// comes back draws it whole.
+    /// The title bar's height over the top of the client area now; 0 while the window hides
+    /// it.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is this window, a live window of the calling thread.
+    pub unsafe fn bar_height(&self, hwnd: HWND) -> u32 {
+        if self.on_screen.get() {
+            self.layout(hwnd).height
+        } else {
+            0
+        }
+    }
+
     pub fn set_on_screen(&self, on_screen: bool) {
         if self.on_screen.replace(on_screen) != on_screen {
             self.drawn.replace(None);
@@ -1162,7 +1176,12 @@ impl CaptionWindow {
         let key_map = if self.app_drawn.get() {
             None
         } else {
-            super::key_mapping::caption_cells(hwnd as isize, &layout, dpi)
+            let look = dsa_host_core::key_map_hud::TitleBarLook::of(
+                self.shown(),
+                self.active.get(),
+                self.fill(),
+            );
+            super::key_mapping::caption_cells(hwnd as isize, &layout, dpi, &look)
         };
         let now = Some((
             layout,

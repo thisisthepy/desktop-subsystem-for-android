@@ -60,6 +60,8 @@ pub trait WindowEvents {
     /// The title bar band over the window's content is `band` now (empty with a standard
     /// title bar, which sits above the content).
     fn caption(&mut self, _band: CaptionBand) {}
+    /// The title bar's tone or fill changed: what is drawn on it follows.
+    fn title_look(&mut self) {}
     /// The user clicked the title bar's back button: the task should go back.
     fn back_pressed(&mut self) {}
     /// The window's content changed size, or whether it holds its size may have: the window
@@ -347,6 +349,18 @@ unsafe fn layout_fill(window: *mut AnyObject) {
 
 /// Shows `look`: the title's tone through the window's appearance, and the band's fill.
 unsafe fn apply_look(window: *mut AnyObject, look: Look) {
+    // Told without `with_events`, whose nested borrow would panic: none of this function's
+    // callers runs inside one of the window's events, and if one ever did it would only skip
+    // this redraw rather than unwind.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        EVENTS.with(|events| {
+            if let Ok(mut events) = events.try_borrow_mut() {
+                if let Some(events) = events.get_mut(&(window as usize)) {
+                    events.title_look();
+                }
+            }
+        })
+    }));
     if let Ok(appearances) = class(c"NSAppearance") {
         let name = ns_string(appearance_name(look.tone));
         let appearance: *mut AnyObject = msg_send![appearances, appearanceNamed: &*name];
@@ -546,6 +560,27 @@ unsafe fn add_back_button(
         )
     });
     Ok((button, target))
+}
+
+/// The title bar of `window` as the key map's cells are drawn on it: its tone and fill, and
+/// whether the window is the key window.
+///
+/// # Safety
+///
+/// `window` is a live `NSWindow` of the main thread.
+pub unsafe fn title_bar_look(window: *mut AnyObject) -> dsa_host_core::key_map_hud::TitleBarLook {
+    let look = TONES.with(|tones| {
+        tones
+            .borrow()
+            .get(&(window as usize))
+            .and_then(|t| t.told())
+    });
+    let active: bool = msg_send![window, isKeyWindow];
+    dsa_host_core::key_map_hud::TitleBarLook::of(
+        look.map(|look| look.tone).unwrap_or_default(),
+        active,
+        look.and_then(|look| look.fill),
+    )
 }
 
 fn with_events(window: *mut AnyObject, f: impl FnOnce(&mut dyn WindowEvents)) {

@@ -738,7 +738,12 @@ impl Window {
                 BandArt { icon, title, fill },
             );
             if let (Some(shown), Some((_, words))) = (&key.key_map, &self.key_map_caption) {
-                key_map_cells(&mut pixels, &layout, dpi, shown, words, text);
+                let look = dsa_host_core::key_map_hud::TitleBarLook::of(
+                    tone,
+                    key.state.active,
+                    fill.or(sample.band),
+                );
+                key_map_cells(&mut pixels, &layout, dpi, shown, &look, words, text);
             }
             self.band = Some((key, pixels));
         }
@@ -1061,6 +1066,7 @@ fn key_map_cells(
     layout: &CaptionLayout,
     dpi: u32,
     shown: &dsa_host_core::key_map_hud::CaptionKeyMap,
+    look: &dsa_host_core::key_map_hud::TitleBarLook,
     _words: &dsa_host_core::ui_text::key_map::HudText,
     text: Option<&Text>,
 ) {
@@ -1071,7 +1077,7 @@ fn key_map_cells(
     let Some(cover) = cells.cover(dpi) else {
         return;
     };
-    let prims = shifted(cells.prims(shown), (-cover.0 as f32, 0.0));
+    let prims = shifted(cells.prims_on(shown, look), (-cover.0 as f32, 0.0));
     let size = ((cover.1 - cover.0).max(1) as u32, layout.height.max(1));
     let drawn = paint_prims_with_icons(
         &prims,

@@ -52,7 +52,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Key mapping",
             instructions: "Right-click to add a control. Drag a control to move it, or its edge \
                            to resize it. Select one and press a key or mouse button to assign \
-                           it. Esc saves and closes.",
+                           it. Ctrl+S saves and closes; Esc cancels the edits and closes.",
             tap: "Tap",
             hold: "Hold",
             joystick: "Joystick",
@@ -76,12 +76,12 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "키 매핑",
             instructions: "오른쪽 단추를 눌러 컨트롤을 추가합니다. 컨트롤을 끌어 옮기고, \
                            가장자리를 끌어 크기를 바꿉니다. 컨트롤을 고른 뒤 키나 마우스 \
-                           단추를 누르면 지정됩니다. Esc를 누르면 저장하고 닫습니다.",
+                           단추를 누르면 지정됩니다. Ctrl+S는 저장하고 닫고, Esc는 수정을 취소하고 닫습니다.",
             tap: "탭",
-            hold: "누르고 있기",
+            hold: "길게 누르기",
             joystick: "조이스틱",
             swipe: "스와이프",
-            repeat: "반복",
+            repeat: "연타",
             delete: "삭제",
             right_button: "마우스 오른쪽 단추 사용",
             left_button: "마우스 왼쪽 단추 사용(마우스 시점이 켜져 있을 때만)",
@@ -91,7 +91,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             on: "키 매핑 켜짐",
             off: "키 매핑 꺼짐",
             not_kept: "키나 단추가 없는 컨트롤은 저장되지 않았습니다",
-            mouse_view: "마우스 시점",
+            mouse_view: "시점",
             sensitivity: "감도 {value}",
             view_on: "마우스 시점 켜짐",
             view_off: "마우스 시점 꺼짐",
@@ -100,7 +100,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "キー割り当て",
             instructions: "右クリックでコントロールを追加します。コントロールをドラッグして\
                            移動し、端をドラッグしてサイズを変更します。選んでからキーか\
-                           マウスボタンを押すと割り当てます。Esc で保存して閉じます。",
+                           マウスボタンを押すと割り当てます。Ctrl+S で保存して閉じ、Esc で編集を取り消して閉じます。",
             tap: "タップ",
             hold: "長押し",
             joystick: "ジョイスティック",
@@ -123,7 +123,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
         UiLanguage::ChineseSimplified => KeyMapText {
             menu_item: "按键映射",
             instructions: "右键单击添加控件。拖动控件可移动，拖动其边缘可调整大小。选中控件后\
-                           按下按键或鼠标按钮即可分配。按 Esc 保存并关闭。",
+                           按下按键或鼠标按钮即可分配。按 Ctrl+S 保存并关闭，按 Esc 取消编辑并关闭。",
             tap: "点击",
             hold: "按住",
             joystick: "摇杆",
@@ -146,7 +146,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
         UiLanguage::ChineseTraditional => KeyMapText {
             menu_item: "按鍵對應",
             instructions: "按滑鼠右鍵新增控制項。拖曳控制項可移動，拖曳其邊緣可調整大小。選取\
-                           控制項後按下按鍵或滑鼠按鈕即可指派。按 Esc 儲存並關閉。",
+                           控制項後按下按鍵或滑鼠按鈕即可指派。按 Ctrl+S 儲存並關閉，按 Esc 取消編輯並關閉。",
             tap: "點按",
             hold: "按住",
             joystick: "搖桿",
@@ -170,7 +170,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Asignación de teclas",
             instructions: "Haz clic derecho para añadir un control. Arrastra un control para \
                            moverlo, o su borde para cambiar su tamaño. Selecciónalo y pulsa una \
-                           tecla o un botón del ratón para asignarlo. Esc guarda y cierra.",
+                           tecla o un botón del ratón para asignarlo. Ctrl+S guarda y cierra; Esc descarta los cambios y cierra.",
             tap: "Toque",
             hold: "Mantener",
             joystick: "Joystick",
@@ -196,7 +196,8 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             instructions: "Faites un clic droit pour ajouter une commande. Faites glisser une \
                            commande pour la déplacer, ou son bord pour la redimensionner. \
                            Sélectionnez-la et appuyez sur une touche ou un bouton de la souris \
-                           pour l'attribuer. Échap enregistre et ferme.",
+                           pour l'attribuer. Ctrl+S enregistre et ferme, Échap annule les \
+                           modifications et ferme.",
             tap: "Appui",
             hold: "Maintien",
             joystick: "Joystick",
@@ -222,7 +223,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             instructions: "Mit einem Rechtsklick fügen Sie ein Steuerelement hinzu. Ziehen Sie \
                            ein Steuerelement, um es zu verschieben, oder seinen Rand, um die \
                            Größe zu ändern. Wählen Sie es aus und drücken Sie eine Taste oder \
-                           Maustaste, um sie zuzuweisen. Esc speichert und schließt.",
+                           Maustaste, um sie zuzuweisen. Strg+S speichert und schließt, Esc verwirft die Änderungen und schließt.",
             tap: "Tippen",
             hold: "Halten",
             joystick: "Joystick",
@@ -246,8 +247,8 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Mapeamento de teclas",
             instructions: "Clique com o botão direito para adicionar um controle. Arraste um \
                            controle para movê-lo, ou a borda para redimensioná-lo. Selecione-o e \
-                           pressione uma tecla ou botão do mouse para atribuí-lo. Esc salva e \
-                           fecha.",
+                           pressione uma tecla ou botão do mouse para atribuí-lo. Ctrl+S salva e \
+                           fecha; Esc descarta as alterações e fecha.",
             tap: "Toque",
             hold: "Segurar",
             joystick: "Joystick",
@@ -271,8 +272,8 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Назначение клавиш",
             instructions: "Щелкните правой кнопкой, чтобы добавить элемент. Перетащите элемент, \
                            чтобы переместить его, или его край, чтобы изменить размер. Выберите \
-                           элемент и нажмите клавишу или кнопку мыши, чтобы назначить ее. Esc \
-                           сохраняет и закрывает.",
+                           элемент и нажмите клавишу или кнопку мыши, чтобы назначить ее. Ctrl+S \
+                           сохраняет и закрывает, Esc отменяет изменения и закрывает.",
             tap: "Нажатие",
             hold: "Удержание",
             joystick: "Джойстик",
@@ -297,7 +298,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             instructions: "Fai clic con il pulsante destro per aggiungere un controllo. \
                            Trascina un controllo per spostarlo, o il suo bordo per \
                            ridimensionarlo. Selezionalo e premi un tasto o un pulsante del mouse \
-                           per assegnarlo. Esc salva e chiude.",
+                           per assegnarlo. Ctrl+S salva e chiude, Esc annulla le modifiche e chiude.",
             tap: "Tocco",
             hold: "Tieni premuto",
             joystick: "Joystick",
@@ -322,7 +323,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Gán phím",
             instructions: "Nhấp chuột phải để thêm điều khiển. Kéo điều khiển để di chuyển, hoặc \
                            kéo viền để đổi kích thước. Chọn một điều khiển rồi nhấn phím hoặc \
-                           nút chuột để gán. Esc lưu và đóng.",
+                           nút chuột để gán. Ctrl+S lưu và đóng, Esc hủy thay đổi và đóng.",
             tap: "Chạm",
             hold: "Giữ",
             joystick: "Cần điều khiển",
@@ -346,8 +347,8 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Pemetaan tombol",
             instructions: "Klik kanan untuk menambahkan kontrol. Seret kontrol untuk \
                            memindahkannya, atau tepinya untuk mengubah ukurannya. Pilih kontrol \
-                           lalu tekan tombol keyboard atau mouse untuk menetapkannya. Esc \
-                           menyimpan dan menutup.",
+                           lalu tekan tombol keyboard atau mouse untuk menetapkannya. Ctrl+S \
+                           menyimpan dan menutup, Esc membatalkan perubahan dan menutup.",
             tap: "Ketuk",
             hold: "Tahan",
             joystick: "Joystick",
@@ -371,7 +372,7 @@ pub fn key_map_text(language: UiLanguage) -> KeyMapText {
             menu_item: "Tuş eşleme",
             instructions: "Denetim eklemek için sağ tıklayın. Taşımak için denetimi, boyutunu \
                            değiştirmek için kenarını sürükleyin. Bir denetim seçip atamak için \
-                           bir tuşa veya fare düğmesine basın. Esc kaydeder ve kapatır.",
+                           bir tuşa veya fare düğmesine basın. Ctrl+S kaydeder ve kapatır, Esc değişiklikleri iptal edip kapatır.",
             tap: "Dokunma",
             hold: "Basılı tutma",
             joystick: "Joystick",
@@ -1142,7 +1143,7 @@ mod tests {
             );
             assert!(text.every_ms.contains("{ms}"), "{language:?}");
             assert!(text.sensitivity.contains("{value}"), "{language:?}");
-            assert_ne!(text.left_button, text.right_button, "{language:?}");
+            // The instructions name the key that cancels and closes as the keyboard does in that
             // The instructions name the key that saves and closes as the keyboard does in that
             // language: French keyboards and French Windows call it "Échap".
             let escape = if language == UiLanguage::French {

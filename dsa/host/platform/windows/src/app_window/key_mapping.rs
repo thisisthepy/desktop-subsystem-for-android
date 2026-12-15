@@ -320,11 +320,12 @@ fn title_style(accent: u32) -> TitleStyle {
 /// What the title bar of `window`, laid out as `layout` at `dpi`, shows of its app's key map:
 /// its state, the band's columns the cells cover, and the cells drawn there (premultiplied
 /// BGRA, the cover's width by the band's height). `None` when the app has no map, or the band
-/// has no room for them.
+/// has no room for them. The cells take their colors from the bar `look`.
 pub fn caption_cells(
     window: isize,
     layout: &CaptionLayout,
     dpi: u32,
+    look: &key_map_hud::TitleBarLook,
 ) -> Option<(CaptionKeyMap, (i32, i32), Vec<u8>)> {
     let drawn = STATE.with(|state| {
         let mut state = state.try_borrow_mut().ok()?;
@@ -332,7 +333,7 @@ pub fn caption_cells(
         let shown = state.host.caption(window)?;
         let cells = KeyMapCells::of(layout, dpi, &shown, &title_style(state.accent));
         let cover = cells.cover(dpi)?;
-        let prims = key_map_hud::shifted(cells.prims(&shown), (-cover.0 as f32, 0.0));
+        let prims = key_map_hud::shifted(cells.prims_on(&shown, look), (-cover.0 as f32, 0.0));
         let size = ((cover.1 - cover.0).max(1) as u32, layout.height.max(1));
         if state.painter.is_none() {
             // SAFETY: makes Direct2D's objects on this thread.

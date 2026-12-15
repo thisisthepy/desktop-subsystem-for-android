@@ -192,6 +192,8 @@ impl WindowEvents for Events {
     }
 
     fn focused(&mut self, focused: bool) {
+        // The title bar's cells dim with the window's title.
+        super::key_map::title_look_changed(self.task_id);
         if !focused {
             // The keys' releases go to another window now: the key map's touches lift.
             super::key_map::ended(self.task_id, MapEnd::FocusLost);
@@ -284,7 +286,13 @@ impl WindowEvents for Events {
         );
     }
 
+    fn title_look(&mut self) {
+        super::key_map::title_look_changed(self.task_id);
+    }
+
     fn caption(&mut self, band: CaptionBand) {
+        // The key map's HUD starts below the band, so it moves when the band changes.
+        super::key_map::window_changed(self.task_id);
         report(
             &self.reports,
             FromHost::Caption {

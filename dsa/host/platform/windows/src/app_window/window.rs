@@ -890,6 +890,7 @@ unsafe fn key_map_frame(hwnd: HWND) -> Option<super::key_mapping::TaskFrame> {
     Some(super::key_mapping::TaskFrame {
         task_size,
         in_client,
+        title_bar: data.caption.bar_height(hwnd) as f32,
     })
 }
 
@@ -2130,6 +2131,8 @@ unsafe fn show_revealed(
     arm_edge_swipe(data);
     data.caption
         .set_on_screen(caption_on_screen(data.shown_mode.get(), revealed));
+    // The key map's HUD starts below the title bar, so it moves when the bar comes or goes.
+    super::key_mapping::window_moved(hwnd as isize);
     if revealed {
         data.caption.paint(hwnd, presenter);
     } else {
@@ -2710,6 +2713,7 @@ unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode, caller: &s
     // the window's activation) draws the bar again, however the window came to fill its
     // monitor: F11, or the app asking for it as its window opens.
     data.caption.set_on_screen(caption_on_screen(mode, false));
+    super::key_mapping::window_moved(hwnd as isize);
     let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     match previous {
         WindowMode::Fullscreen => {

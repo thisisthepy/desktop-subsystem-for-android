@@ -51,8 +51,8 @@ struct Overlay {
     buffer: Option<ShmBuffer>,
     /// Whether it takes the pointer, for the editor.
     editing: bool,
-    /// The window's size and scale it was drawn for.
-    drawn_for: ((u32, u32), u32),
+    /// The window's size, scale and title bar height it was drawn for.
+    drawn_for: ((u32, u32), u32, u32),
 }
 
 impl Overlay {
@@ -181,6 +181,7 @@ fn frame_of(
     Some(TaskFrame {
         task_size: window.model.task,
         in_client: (0.0, 0.0, width as f32, height as f32),
+        title_bar: window.model.caption_height() as f32,
     })
 }
 
@@ -576,7 +577,13 @@ impl State {
         let Some(window) = self.windows.get(&task_id) else {
             return;
         };
-        if overlay.drawn_for != (window.model.shown, window.model.scale) {
+        // The HUD starts below the title bar, so it follows the bar coming and going too.
+        let drawn_for = (
+            window.model.shown,
+            window.model.scale,
+            window.model.caption_height(),
+        );
+        if overlay.drawn_for != drawn_for {
             self.key_map_redraw(task_id);
         }
     }
@@ -615,6 +622,7 @@ impl State {
         };
         let size = (window.model.shown.0.max(1), window.model.shown.1.max(1));
         let scale = window.model.scale.max(1);
+        let bar = window.model.caption_height();
         let parent = window.surface.clone();
         let text = self.text.as_ref();
         let family = face_family(hud.face());
@@ -641,7 +649,7 @@ impl State {
                     subsurface,
                     buffer: None,
                     editing: true,
-                    drawn_for: ((0, 0), 0),
+                    drawn_for: ((0, 0), 0, 0),
                 },
             );
         }
@@ -684,7 +692,7 @@ impl State {
             .surface
             .damage_buffer(0, 0, size.0 as i32, size.1 as i32);
         overlay.surface.commit();
-        overlay.drawn_for = (size, scale);
+        overlay.drawn_for = (size, scale, bar);
     }
 
     /// The window whose overlay `surface` is, while it takes the pointer.

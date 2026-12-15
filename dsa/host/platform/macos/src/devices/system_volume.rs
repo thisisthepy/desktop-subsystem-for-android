@@ -97,8 +97,7 @@ mod device {
     use std::ffi::c_void;
 
     use crate::devices::audio::{
-        AudioObjectAddPropertyListener, AudioObjectRemovePropertyListener, ListenerProc,
-        PropertyAddress,
+        AudioObjectAddPropertyListener, AudioObjectRemovePropertyListener, PropertyAddress,
     };
 
     #[link(name = "CoreAudio", kind = "framework")]
