@@ -214,6 +214,12 @@ impl Text {
         self.render(text, px, Some(width), true, bold, &self.family)
     }
 
+    /// The size in pixels `text` takes on one line at `px` in the face [`Text::paragraph`]
+    /// draws in.
+    pub fn paragraph_size(&self, text: &str, px: f64, bold: bool) -> Option<(u32, u32)> {
+        self.face_size(text, px, None, bold, &self.family)
+    }
+
     /// The same in the desktop's monospace face, for the key map's HUD.
     pub fn mono_paragraph(&self, text: &str, px: f64, width: u32, bold: bool) -> Option<Coverage> {
         self.render(text, px, Some(width), true, bold, c"Monospace")

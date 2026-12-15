@@ -124,6 +124,12 @@ impl dsa_host_core::key_map_hud::TextMeasure for PangoMeasure {
     fn use_face(&self, face: dsa_host_core::key_map_theme::Face) {
         self.face.set(face);
     }
+
+    fn title_width(&self, words: &str, px: f32, bold: bool) -> Option<f32> {
+        self.text
+            .paragraph_size(words, f64::from(px), bold)
+            .map(|(width, _)| width as f32)
+    }
 }
 
 /// Hands the text of a profile file the user picked for task `task_id`'s editor to the main

@@ -1364,6 +1364,9 @@ unsafe fn editor_menu(hwnd: HWND, point: (f32, f32)) {
     });
 }
 
+/// The title bar's key map cells are written in Windows' own face, as its other buttons are.
+const TITLE_FACE: Face = Face::Text;
+
 /// The HUD's face, as a null-ended name: its labels are monospace, Cascadia Mono where Windows
 /// has it, else Consolas.
 ///
@@ -1521,6 +1524,15 @@ impl key_map_hud::TextMeasure for DirectWriteMeasure {
         // SAFETY: reads DirectWrite's system fonts.
         *self.face.borrow_mut() = unsafe { face_of(&self.write, face) };
     }
+
+    fn title_width(&self, words: &str, px: f32, bold: bool) -> Option<f32> {
+        // SAFETY: reads DirectWrite's system fonts.
+        let face = unsafe { face_of(&self.write, TITLE_FACE) };
+        let before = self.face.replace(face);
+        let size = self.metrics(words, px, bold, f32::MAX);
+        self.face.replace(before);
+        size.map(|(width, _)| width)
+    }
 }
 
 /// Direct2D and DirectWrite, for drawing the overlay into a bitmap.
@@ -1618,8 +1630,7 @@ impl Painter {
     /// `prims` drawn into premultiplied BGRA rows of `size`, for a title bar's key map cells.
     unsafe fn pixels(&self, prims: &[Prim], size: (u32, u32)) -> Option<Vec<u8>> {
         let (memory, bitmap, old, bits) = Painter::bitmap(size)?;
-        // The title bar writes in Windows' own face, as its other buttons do.
-        let drawn = self.paint(memory, size, prims, Face::Text);
+        let drawn = self.paint(memory, size, prims, TITLE_FACE);
         let pixels = drawn.is_ok().then(|| {
             windows_sys::Win32::Graphics::Gdi::GdiFlush();
             std::slice::from_raw_parts(bits as *const u8, (size.0 * size.1 * 4) as usize).to_vec()

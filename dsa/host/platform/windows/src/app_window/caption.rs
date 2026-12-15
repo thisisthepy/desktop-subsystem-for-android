@@ -194,6 +194,7 @@ pub(super) unsafe fn palette(tone: CaptionTone) -> CaptionPalette {
         glyph: system_color(COLOR_BTNTEXT),
         glyph_highlighted: highlight_text,
         glyph_inactive: system_color(COLOR_GRAYTEXT),
+        button_inactive: system_color(COLOR_GRAYTEXT),
         hover: highlight,
         pressed: highlight,
         close_hover: highlight,

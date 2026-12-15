@@ -259,9 +259,23 @@ pub mod sizes {
     pub const MARGIN: f32 = 10.0;
     pub const BAR_HEIGHT: f32 = 30.0;
     pub const PANEL_WIDTH: f32 = 180.0;
+    /// The property panel's least and most width: it is as wide as its buttons' words need.
     pub const PROPERTIES_WIDTH: f32 = 230.0;
+    pub const PROPERTIES_MAX: f32 = 300.0;
     pub const ROW: f32 = 24.0;
     pub const PANEL_TEXT: f32 = 12.0;
+    /// The room inside a panel at its sides, which its title, words and buttons all start at,
+    /// and above and below its title.
+    pub const PANEL_PAD: f32 = 10.0;
+    pub const HEAD_PAD: f32 = 7.0;
+    /// The words over a panel's buttons, the room between them and the buttons, between
+    /// buttons, and between one such group and the next.
+    pub const LABEL_TEXT: f32 = 11.0;
+    pub const LABEL_GAP: f32 = 4.0;
+    pub const BUTTON_GAP: f32 = 5.0;
+    pub const GROUP_GAP: f32 = 9.0;
+    /// The room inside a button at its sides.
+    pub const BUTTON_PAD: f32 = 6.0;
     /// A row of the editor's header, an icon in it, and a row of the palette.
     pub const HEADER_ROW: f32 = 24.0;
     pub const ICON: f32 = 13.0;
@@ -365,6 +379,11 @@ pub trait TextMeasure: std::fmt::Debug {
     /// The face the next texts are measured in: the design's of the HUD being laid out. A
     /// measure of one face keeps it.
     fn use_face(&self, _face: Face) {}
+    /// How wide `words` is on one line in the face the host writes its title bar in, at `px`;
+    /// `None` when it does not measure that face.
+    fn title_width(&self, _words: &str, _px: f32, _bold: bool) -> Option<f32> {
+        None
+    }
 }
 
 /// A measure from the HUD's monospace face by rule ([`text_width`], [`text_height`]), for a
@@ -1142,7 +1161,9 @@ pub fn mark_prims(
             out.push(Prim::Circle {
                 centre: mark.centre,
                 radius: mark.radius,
-                fill: Some(if editing { p.control } else { p.view_fill }),
+                // A view covers a large part of the game, so it never hides what is under it,
+                // in the editor either.
+                fill: Some(p.view_fill),
                 stroke: Some((outline, if mark.selected { 2.0 * line } else { line })),
                 dashed: true,
             });
@@ -1548,9 +1569,9 @@ fn button(
     });
     hud.prims.push(text(
         [
-            rect[0] + 6.0 * scale,
+            rect[0] + sizes::BUTTON_PAD * scale,
             rect[1],
-            rect[2] - 6.0 * scale,
+            rect[2] - sizes::BUTTON_PAD * scale,
             rect[3],
         ],
         words,
@@ -1582,8 +1603,9 @@ fn name_caret(
         px,
         true,
     );
-    // The label is centred in the button, inside its 6 px sides.
-    let inner = (rect[0] + 6.0 * scale, rect[2] - 6.0 * scale);
+    // The label is centred in the button, inside its sides' room.
+    let pad = sizes::BUTTON_PAD * scale;
+    let inner = (rect[0] + pad, rect[2] - pad);
     let left = ((inner.0 + inner.1) / 2.0 - composed / 2.0).max(inner.0);
     let mid = (rect[1] + rect[3]) / 2.0;
     let (top, bottom) = (mid - px * 0.6, mid + px * 0.6);
@@ -1625,19 +1647,24 @@ fn button_outline(t: &Theme, rect: [f32; 4], scale: f32) -> Vec<(f32, f32)> {
 /// How high a panel's title row is for `title` in a panel `width` wide, with room for its fold
 /// button: one row, or as many lines as the title wraps to.
 fn title_height(t: &Theme, measure: &dyn TextMeasure, title: &str, width: f32, scale: f32) -> f32 {
-    let row = sizes::ROW * scale;
     if title.is_empty() {
         return 0.0;
     }
-    let room = width - 8.0 * scale - row;
+    let room = width - sizes::PANEL_PAD * scale - fold_room(scale);
     (drawn_height(
         measure,
         &t.head.title(title),
         sizes::PANEL_TEXT * scale,
         true,
         room,
-    ) + 6.0 * scale)
-        .max(row)
+    ) + 2.0 * sizes::HEAD_PAD * scale)
+        .ceil()
+}
+
+/// The room a panel's fold button takes at the right of its title. Its arrow, whose icon has
+/// a quarter of its square empty at each side, ends where the panel's buttons end.
+fn fold_room(scale: f32) -> f32 {
+    (sizes::PANEL_PAD + sizes::ICON * 0.75 + sizes::BUTTON_GAP) * scale
 }
 
 /// A panel's frame in its design (a cut frame's corner brackets, an esports frame's accent
@@ -1685,9 +1712,11 @@ fn panel(
         }),
         Frame::Quest | Frame::Soft | Frame::Glass => {}
     }
+    let mut head = row;
     if !title.is_empty() {
         let width = rect[2] - rect[0];
         let height = title_height(t, measure, title, width, scale);
+        head = height;
         if p.head_bg.3 > 0.0 {
             hud.prims.push(Prim::Rect {
                 rect: [
@@ -1703,9 +1732,9 @@ fn panel(
         }
         hud.prims.push(text(
             [
-                rect[0] + 8.0 * scale,
+                rect[0] + sizes::PANEL_PAD * scale,
                 rect[1],
-                rect[2] - row,
+                rect[2] - fold_room(scale),
                 rect[1] + height,
             ],
             &t.head.title(title),
@@ -1714,16 +1743,34 @@ fn panel(
             p.head_text,
             Align::Left,
         ));
+        // The rule under the title, unless the title is all there is of the panel.
+        if rect[3] > rect[1] + height + 1.0 {
+            let line = sizes::LINE * scale;
+            hud.prims.push(Prim::Line {
+                from: (rect[0] + line, rect[1] + height),
+                to: (rect[2] - line, rect[1] + height),
+                color: p.accent_dim,
+                width: line,
+            });
+        }
     }
     if let Some((part, folded)) = fold {
-        let button = [rect[2] - row, rect[1], rect[2], rect[1] + row];
+        let side = sizes::ICON * scale;
+        let (cx, cy) = if title.is_empty() {
+            (rect[2] - row / 2.0, rect[1] + row / 2.0)
+        } else {
+            (
+                rect[2] - (sizes::PANEL_PAD + sizes::ICON * 0.25) * scale,
+                rect[1] + head / 2.0,
+            )
+        };
+        let half = row / 2.0;
+        let button = [cx - half, cy - half, cx + half, cy + half];
         let sign = match (part, folded) {
             (FoldPanel::Help, _) => HudIcon::Close,
             (_, true) => HudIcon::Down,
             (_, false) => HudIcon::Up,
         };
-        let side = sizes::ICON * scale;
-        let (cx, cy) = ((button[0] + button[2]) / 2.0, (button[1] + button[3]) / 2.0);
         hud.prims.extend(icon_prims(
             sign,
             [
@@ -1769,9 +1816,10 @@ pub type MenuEntry = (HudButton, String, bool);
 /// How wide the header draws `part`.
 fn part_width(part: &Part, measure: &dyn TextMeasure, px: f32, scale: f32) -> f32 {
     let words = |bold: bool| drawn_width(measure, &part.words, px, bold);
-    match part.look {
+    let width = match part.look {
         Look::Label => words(false) + 2.0 * scale,
-        Look::Select => words(false) + 12.0 * scale + 14.0 * scale,
+        // Its sides, its words, the gap and the arrow.
+        Look::Select => words(false) + (2.0 * SELECT_PAD + 5.0 + SELECT_ARROW) * scale,
         Look::Square => sizes::HEADER_ROW * 26.0 / 24.0 * scale,
         Look::Plain | Look::Primary => {
             let bold = part.on || part.look == Look::Primary;
@@ -1782,8 +1830,14 @@ fn part_width(part: &Part, measure: &dyn TextMeasure, px: f32, scale: f32) -> f3
             };
             18.0 * scale + icon + words(bold)
         }
-    }
+    };
+    // Whole pixels, so every part's edges are drawn as sharp as the next one's.
+    width.ceil()
 }
+
+/// The room inside a selector of the header at its sides, and its arrow's side, at 100%.
+const SELECT_PAD: f32 = 9.0;
+const SELECT_ARROW: f32 = 10.0;
 
 /// Draws `part` of the header in `rect`, and makes it a button.
 fn header_part(
@@ -1820,9 +1874,9 @@ fn header_part(
             });
             hud.prims.push(text(
                 [
-                    rect[0] + 6.0 * scale,
+                    rect[0] + SELECT_PAD * scale,
                     rect[1],
-                    rect[2] - 16.0 * scale,
+                    rect[2] - (SELECT_PAD + SELECT_ARROW) * scale,
                     rect[3],
                 ],
                 &part.words,
@@ -1831,8 +1885,8 @@ fn header_part(
                 p.button_text,
                 Align::Left,
             ));
-            let side = 10.0 * scale;
-            let x = rect[2] - 6.0 * scale - side;
+            let side = SELECT_ARROW * scale;
+            let x = rect[2] - SELECT_PAD * scale - side;
             hud.prims.extend(icon_prims(
                 if part.on { HudIcon::Up } else { HudIcon::Down },
                 [x, centre_y - side / 2.0, x + side, centre_y + side / 2.0],
@@ -1943,9 +1997,21 @@ fn kind_glyph(kind: ControlKind) -> &'static str {
     }
 }
 
+/// A button of the property panel: what it does, its words, and whether it is on and can be
+/// pressed.
+type PanelCell = (HudButton, String, bool, bool);
+
+/// A part of the property panel: a line of words, or a row of buttons.
+enum PanelItem<'a> {
+    Words(&'a str, Color),
+    Buttons(&'a [PanelCell]),
+}
+
 /// The editor's panels in an overlay `size` wide and high: the bar across the top, the palette
 /// on the left and the selected control's properties on the right. The rectangles the panels
-/// cover come back too, so a press there never reaches the controls under them.
+/// cover come back too, so a press there never reaches the controls under them. The panels end
+/// above the `legend`'s rectangle where they stand over it.
+#[allow(clippy::too_many_arguments)]
 pub fn editor_panels(
     view: &EditorView,
     size: (f32, f32),
@@ -1954,10 +2020,11 @@ pub fn editor_panels(
     words: &HudText,
     hud: &mut Hud,
     measure: &dyn TextMeasure,
+    legend: Option<[f32; 4]>,
 ) -> Vec<[f32; 4]> {
     let t = hud.theme.theme();
-    let m = sizes::MARGIN * scale;
-    let row = sizes::ROW * scale;
+    let m = (sizes::MARGIN * scale).round();
+    let row = (sizes::ROW * scale).round();
     let mut covered = Vec::new();
     // The header, as the approved design lays it out: PROFILE, the profile selector and the
     // profiles' menu; the app's design; the screen and controller tabs; undo, redo, cancel
@@ -2063,7 +2130,7 @@ pub fn editor_panels(
                 part(
                     Some(HudButton::Discard),
                     &view.bar.cancel_edits,
-                    None,
+                    Some(HudIcon::Close),
                     Look::Plain,
                 ),
                 part(
@@ -2078,7 +2145,10 @@ pub fn editor_panels(
         (tools, false),
     ];
     // The gap between parts, as the approved design spaces its header and panels.
-    let gap = 5.0 * scale;
+    let gap = (sizes::BUTTON_GAP * scale).round();
+    // Tabs share an edge in a design of square buttons; round ones stand apart, or their
+    // corners would meet in notches.
+    let tab_gap = if t.radii.button > 0.0 { gap } else { 0.0 };
     let widths: Vec<Vec<f32>> = groups
         .iter()
         .map(|(parts, _)| {
@@ -2089,15 +2159,15 @@ pub fn editor_panels(
         })
         .collect();
     // Between groups: the gap, a rule one pixel wide with two pixels either side, the gap.
-    let sep = 2.0 * gap + 5.0 * scale;
+    let sep = 2.0 * gap + (5.0 * scale).round();
     let group_width = |index: usize| {
         let (_, joined) = &groups[index];
         let g = &widths[index];
-        let between = if *joined { 0.0 } else { gap };
+        let between = if *joined { tab_gap } else { gap };
         g.iter().sum::<f32>() + between * (g.len() as f32 - 1.0)
     };
-    let pad_x = 7.0 * scale;
-    let pad_y = 5.0 * scale;
+    let pad_x = (7.0 * scale).round();
+    let pad_y = (5.0 * scale).round();
     let room = size.0 - 2.0 * m - 2.0 * pad_x;
     let mut rows: Vec<Vec<usize>> = vec![Vec::new()];
     let mut used = 0.0f32;
@@ -2115,10 +2185,10 @@ pub fn editor_panels(
     let row_width = |r: &Vec<usize>| {
         r.iter().map(|i| group_width(*i)).sum::<f32>() + sep * (r.len() as f32 - 1.0).max(0.0)
     };
-    let line_height = sizes::HEADER_ROW * scale;
+    let line_height = (sizes::HEADER_ROW * scale).round();
     let bar_width = rows.iter().map(row_width).fold(0.0, f32::max) + 2.0 * pad_x;
     let bar_height = rows.len() as f32 * (line_height + gap) - gap + 2.0 * pad_y;
-    let left = (size.0 - bar_width) / 2.0;
+    let left = ((size.0 - bar_width) / 2.0).floor();
     let bar = [
         left.max(m),
         m,
@@ -2129,12 +2199,12 @@ pub fn editor_panels(
     covered.push(bar);
     let mut anchors: Vec<(HudButton, [f32; 4])> = Vec::new();
     for (r, members) in rows.iter().enumerate() {
-        let mut x = (size.0 - row_width(members)) / 2.0;
+        let mut x = ((size.0 - row_width(members)) / 2.0).floor();
         let y = bar[1] + pad_y + r as f32 * (line_height + gap);
         for (n, index) in members.iter().enumerate() {
             if n > 0 {
                 // The thin rule between groups.
-                let at = x + gap + 2.0 * scale;
+                let at = x + sep / 2.0;
                 hud.prims.push(Prim::Line {
                     from: (at, y + (line_height - 18.0 * scale) / 2.0),
                     to: (at, y + (line_height + 18.0 * scale) / 2.0),
@@ -2145,8 +2215,8 @@ pub fn editor_panels(
             }
             let (parts, joined) = &groups[*index];
             for (i, (part, w)) in parts.iter().zip(&widths[*index]).enumerate() {
-                if i > 0 && !*joined {
-                    x += gap;
+                if i > 0 {
+                    x += if *joined { tab_gap } else { gap };
                 }
                 let rect = [x, y, x + w, y + line_height];
                 if let Some(id) = part.id {
@@ -2175,17 +2245,21 @@ pub fn editor_panels(
         let width = entries
             .iter()
             .map(|(_, label, _)| {
-                drawn_width(measure, label, px, true) + (MENU_CHECK + 14.0) * scale
+                // The list's and the entry's sides, the check's column, and a little more than
+                // the words, so rounding never wraps them.
+                drawn_width(measure, label, px, true)
+                    + (MENU_CHECK + 2.0 * MENU_PAD + sizes::BUTTON_PAD + 2.0) * scale
             })
-            .fold((anchor[2] - anchor[0]).max(80.0 * scale), f32::max);
-        let top = anchor[3] + 2.0 * scale;
+            .fold((anchor[2] - anchor[0]).max(80.0 * scale), f32::max)
+            .ceil();
+        let top = anchor[3] + gap;
         let left = anchor[0].min(size.0 - m - width).max(m);
         Some((
             [
                 left,
                 top,
                 left + width,
-                top + entries.len() as f32 * row + 8.0 * scale,
+                top + entries.len() as f32 * row + 2.0 * MENU_PAD * scale,
             ],
             entries,
         ))
@@ -2199,7 +2273,12 @@ pub fn editor_panels(
     // least and most.
     let top = bar[3] + m;
     // The panels stay inside the overlay: a body that does not fit scrolls.
-    let limit = (size.1 - m - row * 0.5).max(top + row);
+    let limit = |left: f32, right: f32| {
+        legend
+            .filter(|legend| legend[0] < right && legend[2] > left)
+            .map_or(size.1 - m - row * 0.5, |legend| legend[1] - m)
+            .max(top + row)
+    };
     let groups: [(&str, &[ControlKind]); 3] = [
         (
             &view.bar.basic,
@@ -2228,14 +2307,14 @@ pub fn editor_panels(
     let small = sizes::GROUP_TEXT * scale;
     let item = sizes::PALETTE_ROW * scale;
     let glyph = 16.0 * scale;
-    let inner = 10.0 * scale;
+    let inner = sizes::PANEL_PAD * scale;
     let head = hud.theme.theme().head.title(words.controls);
     let head_width = drawn_width(measure, &head, px, true)
         + 8.0 * scale
         + drawn_width(measure, &view.bar.drag_to_place, small, false)
-        + 8.0 * scale
-        + 22.0 * scale
-        + 2.0 * inner;
+        + inner
+        + fold_room(scale)
+        + 2.0;
     let item_width = groups
         .iter()
         .flat_map(|(_, kinds)| kinds.iter())
@@ -2249,7 +2328,8 @@ pub fn editor_panels(
         .fold(0.0, f32::max);
     let width = head_width
         .max(item_width)
-        .clamp(sizes::PALETTE_MIN * scale, sizes::PALETTE_MAX * scale);
+        .clamp(sizes::PALETTE_MIN * scale, sizes::PALETTE_MAX * scale)
+        .ceil();
     // A group's word is as high as the face draws it in the room between the palette's sides.
     let group_height =
         |label: &str| drawn_height(measure, label, small, false, width - 2.0 * inner);
@@ -2272,7 +2352,12 @@ pub fn editor_panels(
     } else {
         8.0 * scale + entries.iter().map(|(_, _, h)| h).sum::<f32>() + 10.0 * scale
     };
-    let body = Body::new(top + palette_title, content, limit, view.scroll.palette);
+    let body = Body::new(
+        top + palette_title,
+        content,
+        limit(m, m + width),
+        view.scroll.palette,
+    );
     let palette = [m, top, m + width, body.bottom];
     panel(
         hud,
@@ -2283,13 +2368,13 @@ pub fn editor_panels(
         scale,
     );
     // The note beside the title.
-    let note_left = palette[0] + 8.0 * scale + drawn_width(measure, &head, px, true) + 8.0 * scale;
+    let note_left = palette[0] + inner + drawn_width(measure, &head, px, true) + 8.0 * scale;
     let shade = t.palette.head_text;
     hud.prims.push(text(
         [
             note_left,
             palette[1],
-            palette[2] - 22.0 * scale,
+            palette[2] - fold_room(scale),
             palette[1] + palette_title,
         ],
         &view.bar.drag_to_place,
@@ -2396,16 +2481,19 @@ pub fn editor_panels(
     let Some(selected) = &view.selected else {
         return finish_panels(hud, &deferred_menu, covered, scale);
     };
-    // The property panel is at least 230 pixels wide, as the approved design draws it.
-    let width = sizes::PROPERTIES_WIDTH * scale;
-    // A button's words sit 6 px in from its sides, and the button 6 px in from the panel's.
+    let pad = (sizes::PANEL_PAD * scale).round();
+    let group_gap = (sizes::GROUP_GAP * scale).round();
+    let label_gap = (sizes::LABEL_GAP * scale).round();
+    let label_px = sizes::LABEL_TEXT * scale;
     let fit = |label: &str, cell: f32| -> f32 {
-        (drawn_height(measure, label, px, true, cell - 12.0 * scale) + 6.0 * scale).max(row)
+        let room = cell - 2.0 * sizes::BUTTON_PAD * scale;
+        (drawn_height(measure, label, px, true, room) + 6.0 * scale)
+            .max(row)
+            .ceil()
     };
-    let left = size.0 - m - width;
-    let mut rows: Vec<Vec<(HudButton, String, bool, bool)>> = Vec::new();
+    let mut rows: Vec<Vec<PanelCell>> = Vec::new();
     let mut lines: Vec<(usize, String, Color)> = Vec::new();
-    let note = |rows: &Vec<Vec<(HudButton, String, bool, bool)>>| rows.len();
+    let note = |rows: &Vec<Vec<PanelCell>>| rows.len();
     match view.tab {
         EditorTab::Keyboard => {
             // What the control does, then its key cells: each waits for a key once clicked.
@@ -2651,39 +2739,102 @@ pub fn editor_panels(
         (HudButton::Delete, words.delete.to_string(), false, true),
         (HudButton::Done, words.kinds.done.to_string(), true, true),
     ]);
+    // Rows of one grid keep its columns where the last row is short of buttons.
+    let columns = |cells: &[PanelCell]| match cells.first() {
+        Some((HudButton::PadButton(_), ..)) => 4,
+        Some((HudButton::Capture(_), ..)) => selected.cells.len().clamp(1, 2),
+        _ => cells.len().max(1),
+    };
+    // How wide a button must be for its words to stay on one line.
+    let need = |cell: &PanelCell| {
+        (drawn_width(measure, &cell.1, px, true) + 2.0 * sizes::BUTTON_PAD * scale).ceil() + 1.0
+    };
+    // The panel is as wide as its widest row of equal buttons needs, within its least and most
+    // width and never more than its share of the overlay.
+    let width = rows
+        .iter()
+        .map(|cells| {
+            let columns = columns(cells) as f32;
+            let widest = cells.iter().map(need).fold(0.0, f32::max);
+            widest * columns + gap * (columns - 1.0) + 2.0 * pad
+        })
+        .fold(sizes::PROPERTIES_WIDTH * scale, f32::max)
+        .min((sizes::PROPERTIES_MAX * scale).min(size.0 * 0.45))
+        .max(sizes::PROPERTIES_WIDTH * scale)
+        .round();
+    let left = size.0 - m - width;
     let folded = view.folded.properties;
     let title = kind_word(text_of, words, selected.kind);
     let properties_title = title_height(hud.theme.theme(), measure, &title, width, scale);
-    let inner = width - 12.0 * scale;
-    let line_room = width - 14.0 * scale;
-    let line_height = |words_line: &str| {
-        (drawn_height(measure, words_line, px, false, line_room) + 6.0 * scale).max(row)
+    let inner = width - 2.0 * pad;
+    let line_height =
+        |words_line: &str| drawn_height(measure, words_line, label_px, false, inner).ceil();
+    // Equal buttons where every one holds its words; else each has the room its words need and
+    // an equal share of what is left, so no word is broken while another button has room.
+    let cell_widths = |cells: &[PanelCell]| -> Vec<f32> {
+        let columns = columns(cells) as f32;
+        let room = inner - gap * (columns - 1.0);
+        let equal = room / columns;
+        let needs: Vec<f32> = cells.iter().map(need).collect();
+        let spare = room - needs.iter().sum::<f32>();
+        if needs.iter().all(|n| *n <= equal) || spare < 0.0 || cells.len() as f32 != columns {
+            vec![equal; cells.len()]
+        } else {
+            needs.iter().map(|n| n + spare / columns).collect()
+        }
     };
-    let row_height = |cells: &Vec<(HudButton, String, bool, bool)>| -> f32 {
-        let cell = (inner - gap * (cells.len() as f32 - 1.0)) / cells.len().max(1) as f32;
+    let row_height = |cells: &[PanelCell]| -> f32 {
         cells
             .iter()
-            .map(|(_, label, _, _)| fit(label, cell))
+            .zip(cell_widths(cells))
+            .map(|((_, label, _, _), cell)| fit(label, cell))
             .fold(row, f32::max)
     };
+    // The panel from the top, each part with the room above it and its height: a label stands
+    // close over its buttons, the buttons of one choice close together, and each group apart
+    // from the next.
+    let mut items: Vec<(f32, f32, PanelItem<'_>)> = Vec::new();
+    for at in 0..=rows.len() {
+        let mut labelled = false;
+        for (_, words_line, color) in lines.iter().filter(|(before, _, _)| *before == at) {
+            // A macro's steps are one list under their heading.
+            let listed = labelled && *color == t.palette.text_2;
+            let above = match (items.is_empty(), listed) {
+                (true, _) => 0.0,
+                (_, true) => label_gap / 2.0,
+                _ => group_gap,
+            };
+            let height = line_height(words_line);
+            items.push((above, height, PanelItem::Words(words_line, *color)));
+            labelled = true;
+        }
+        let Some(cells) = rows.get(at) else {
+            break;
+        };
+        let apart = matches!(
+            cells.first(),
+            Some((HudButton::Hint | HudButton::Duplicate, ..))
+        );
+        let above = match (items.is_empty(), labelled, apart) {
+            (true, ..) => 0.0,
+            (_, true, _) => label_gap,
+            (_, _, true) => group_gap,
+            _ => gap,
+        };
+        items.push((above, row_height(cells), PanelItem::Buttons(cells)));
+    }
     let content = if folded {
         0.0
     } else {
-        lines.iter().map(|(_, l, _)| line_height(l)).sum::<f32>()
-            + rows.iter().map(row_height).sum::<f32>()
+        2.0 * pad + items.iter().map(|(above, h, _)| above + h).sum::<f32>()
     };
     let body = Body::new(
         top + properties_title,
         content,
-        limit,
+        limit(left, left + width),
         view.scroll.properties,
     );
-    let properties = [
-        left,
-        top,
-        left + width,
-        body.bottom + if folded { 0.0 } else { row * 0.5 },
-    ];
+    let properties = [left, top, left + width, body.bottom];
     panel(
         hud,
         measure,
@@ -2697,47 +2848,33 @@ pub fn editor_panels(
         return finish_panels(hud, &deferred_menu, covered, scale);
     }
     body.scrolls(hud, FoldPanel::Properties, properties, scale);
-    let mut y = properties[1] + properties_title;
-    for at in 0..=rows.len() {
-        for (_, words_line, color) in lines.iter().filter(|(before, _, _)| *before == at) {
-            let height = line_height(words_line);
-            let nominal = y;
-            y += height;
-            let Some(y) = body.place(nominal, height) else {
-                continue;
-            };
-            hud.prims.push(text(
-                [
-                    properties[0] + 8.0 * scale,
-                    y,
-                    properties[2] - 6.0 * scale,
-                    y + height,
-                ],
+    let mut y = properties[1] + properties_title + pad;
+    for (above, height, item) in &items {
+        let nominal = y + above;
+        y = nominal + height;
+        let Some(y) = body.place(nominal, *height) else {
+            continue;
+        };
+        let mut x = properties[0] + pad;
+        match item {
+            PanelItem::Words(words_line, color) => hud.prims.push(text(
+                [x, y, properties[2] - pad, y + height],
                 words_line,
-                px,
+                label_px,
                 false,
                 *color,
                 Align::Left,
-            ));
-        }
-        let Some(cells) = rows.get(at) else {
-            break;
-        };
-        let height = row_height(cells);
-        let nominal = y;
-        y += height;
-        let Some(y) = body.place(nominal, height) else {
-            continue;
-        };
-        let cell = (inner - gap * (cells.len() as f32 - 1.0)) / cells.len() as f32;
-        let mut x = properties[0] + 6.0 * scale;
-        for (id, label, on, enabled) in cells {
-            let rect = [x, y + 2.0, x + cell, y + height - 2.0];
-            button(hud, *id, rect, label, *on, *enabled, scale);
-            if *id == HudButton::Name && selected.naming {
-                name_caret(hud, measure, rect, selected, scale);
+            )),
+            PanelItem::Buttons(cells) => {
+                for ((id, label, on, enabled), cell) in cells.iter().zip(cell_widths(cells)) {
+                    let rect = [x.round(), y, (x + cell).round(), y + height];
+                    button(hud, *id, rect, label, *on, *enabled, scale);
+                    if *id == HudButton::Name && selected.naming {
+                        name_caret(hud, measure, rect, selected, scale);
+                    }
+                    x += cell + gap;
+                }
             }
-            x += cell + gap;
         }
     }
     finish_panels(hud, &deferred_menu, covered, scale)
@@ -2755,15 +2892,16 @@ fn finish_panels(
         return covered;
     };
     let t = hud.theme.theme();
-    let row = sizes::ROW * scale;
+    let row = (sizes::ROW * scale).round();
+    let pad = MENU_PAD * scale;
     hud.prims.push(Prim::Polygon {
         points: shape::rounded(*rect, t.radii.panel * scale),
         fill: Some(t.palette.field),
         stroke: Some((t.palette.accent_line, sizes::LINE * scale)),
     });
-    let mut y = rect[1] + 4.0 * scale;
+    let mut y = rect[1] + pad;
     for (id, label, chosen) in entries {
-        let line = [rect[0] + 4.0 * scale, y, rect[2] - 4.0 * scale, y + row];
+        let line = [rect[0] + pad, y, rect[2] - pad, y + row];
         if *chosen {
             hud.prims.push(Prim::Polygon {
                 points: shape::rounded(line, t.radii.button * scale),
@@ -2790,7 +2928,12 @@ fn finish_panels(
             ));
         }
         hud.prims.push(text(
-            [check[2], line[1], line[2] - 6.0 * scale, line[3]],
+            [
+                check[2],
+                line[1],
+                line[2] - sizes::BUTTON_PAD * scale,
+                line[3],
+            ],
             label,
             sizes::PANEL_TEXT * scale,
             *chosen,
@@ -2805,7 +2948,10 @@ fn finish_panels(
 }
 
 /// How far a list's names start from its left edge at 100%: the check's column.
-const MENU_CHECK: f32 = 22.0;
+const MENU_CHECK: f32 = 24.0;
+
+/// The room between a list's frame and its entries at 100%.
+const MENU_PAD: f32 = 4.0;
 
 /// The legend along the bottom left: each shortcut as key chips, then what it does. A design
 /// that splits shortcuts draws one chip a key ("Ctrl" "+" "Shift" "+" "K").
@@ -2826,6 +2972,8 @@ fn legend(
     let chip_pad = 4.0 * scale;
     let item_gap = 14.0 * scale;
     let inner = 4.0 * scale;
+    // What a shortcut does stands a little off its last key, which has an edge of its own.
+    let said = 6.0 * scale;
     // A line is as high as the face draws the tallest of its words, with room for the chips'
     // edges above and below.
     let tall = |words: &str| {
@@ -2852,7 +3000,7 @@ fn legend(
             .map(|c| drawn_width(measure, c, px, false) + 2.0 * chip_pad)
             .sum::<f32>()
             + (chips.len() as f32 - 1.0) * (plus + 2.0 * inner)
-            + inner
+            + said
             + drawn_width(measure, what, px, false)
     };
     let room = size.0 - 2.0 * m - 20.0 * scale;
@@ -2914,7 +3062,7 @@ fn legend(
                     .push(text(r, chip, px, false, p.text, Align::Center));
                 x += w;
             }
-            x += inner;
+            x += said;
             let w = drawn_width(measure, what, px, false);
             hud.prims.push(text(
                 [x, y, x + w + 2.0, y + height],
@@ -3200,11 +3348,35 @@ pub fn hud(
         ..Hud::default()
     };
     let size = (size.0, size.1 - top);
+    let mut keys = Hud {
+        theme: scene.theme,
+        ..Hud::default()
+    };
+    legend(&mut keys, measure, &scene.legend, size, scale);
     if let Some(view) = &scene.editor {
-        let panels = editor_panels(view, size, scale, text_of, words, &mut chrome, measure);
+        let panels = editor_panels(
+            view,
+            size,
+            scale,
+            text_of,
+            words,
+            &mut chrome,
+            measure,
+            keys.panels.first().copied(),
+        );
         chrome.panels = panels;
     }
-    legend(&mut chrome, measure, &scene.legend, size, scale);
+    // While a key cell waits, every key is its answer: the shortcuts do nothing, and the bar
+    // that says what the cell takes stands where their legend would.
+    let capturing = scene
+        .editor
+        .as_ref()
+        .and_then(|view| view.selected.as_ref())
+        .is_some_and(|selected| selected.capturing.is_some());
+    if !capturing || scene.editor.as_ref().is_some_and(|view| view.folded.all) {
+        chrome.prims.append(&mut keys.prims);
+        chrome.panels.append(&mut keys.panels);
+    }
     if let Some((title, rows)) = &scene.help {
         help_panel(&mut chrome, measure, title, rows, size, scale);
     }
@@ -3311,9 +3483,26 @@ pub struct CaptionKeyMap {
     /// The shortcut of the switch, the eye and the pencil, as this host writes it; shown as
     /// chips while the hints are on.
     pub chips: [String; 3],
+    /// How wide each label and each chip's words are in the title bar's own face, as a share
+    /// of their size ([`title_ems`]).
+    pub label_ems: [f32; 4],
+    pub chip_ems: [f32; 3],
     /// The app's own color (0xAARRGGBB, 0 for none), which the buttons' accent is made from
     /// ([`crate::key_map_theme::title_accent`]).
     pub app_color: u32,
+}
+
+/// How wide `words` is in the title bar's face, as a share of the size it is written in:
+/// measured by the host's painter, or by rule when it does not measure that face.
+pub fn title_ems(measure: &dyn TextMeasure, words: &str, bold: bool) -> f32 {
+    const AT: f32 = 100.0;
+    if words.is_empty() {
+        return 0.0;
+    }
+    measure
+        .title_width(&kept_words(words), AT, bold)
+        .unwrap_or_else(|| text_width(words, AT))
+        / AT
 }
 
 /// How a platform's title bar draws the key map buttons: the platform's own button shapes and
@@ -3554,16 +3743,14 @@ impl KeyMapCells {
         let chips = state.hints && fold == Fold::Whole;
         let label = |n: usize, shown: bool| {
             if shown {
-                style.inner * k + text_width(&state.labels[n], style.text_px * k)
+                style.inner * k + state.label_ems[n] * style.text_px * k
             } else {
                 0.0
             }
         };
         let chip = |n: usize| {
             if chips {
-                style.inner * k
-                    + text_width(&state.chips[n], style.chip_px * k)
-                    + 2.0 * style.chip_pad * k
+                style.inner * k + state.chip_ems[n] * style.chip_px * k + 2.0 * style.chip_pad * k
             } else {
                 0.0
             }
@@ -3595,10 +3782,13 @@ impl KeyMapCells {
             return KeyMapCells::default();
         }
         let gap = (style.gap * k).round() as i32;
+        // In a band lower than the buttons, what is in them shrinks with them, so a button is
+        // as wide as what is drawn in it.
+        let inside = (height as f32 / style.height).max(0.5);
         let end = layout.buttons_left() - layout.title_end as i32;
         let name_starts = (2 * layout.padding + layout.icon) as i32;
         for fold in [Fold::Whole, Fold::NoChips, Fold::NoLabels, Fold::IconsOnly] {
-            let widths = Self::widths(state, style, fold, k).map(|w| w.ceil() as i32);
+            let widths = Self::widths(state, style, fold, inside).map(|w| w.ceil() as i32);
             let total: i32 = widths.iter().map(|w| w + gap).sum();
             let start = end - total + gap;
             if start < name_starts + scaled(sizes::NAME_ROOM, dpi) as i32 {
@@ -3809,7 +3999,7 @@ impl KeyMapCells {
             };
             if shows_words {
                 let px = style.text_px * k;
-                let width = text_width(&state.labels[n], px);
+                let width = state.label_ems[n] * px;
                 at += style.inner * k;
                 out.push(text(
                     [at, rect[1], at + width + 2.0, rect[3]],
@@ -3823,7 +4013,7 @@ impl KeyMapCells {
             }
             if chips {
                 let px = style.chip_px * k;
-                let width = text_width(&state.chips[n], px) + 2.0 * style.chip_pad * k;
+                let width = state.chip_ems[n] * px + 2.0 * style.chip_pad * k;
                 at += style.inner * k;
                 let chip_h = px * 1.5;
                 let chip = [
@@ -4390,6 +4580,274 @@ mod tests {
         assert_eq!(checks, 1);
     }
 
+    /// An editor whose control of `kind` is selected, as its property panel shows it.
+    fn selected_view(kind: ControlKind, tab: EditorTab) -> EditorView {
+        EditorView {
+            tab,
+            design: "SF".into(),
+            menu: None,
+            list: None,
+            bar: BarWords::default(),
+            can_undo: false,
+            can_redo: false,
+            profile: "Default".into(),
+            profiles: 1,
+            recording: false,
+            folded: Folded::default(),
+            scroll: Scroll::default(),
+            selected: Some(SelectedView {
+                cells: ["W", "A", "S"]
+                    .iter()
+                    .map(|key| ("Up".to_string(), key.to_string(), false))
+                    .collect(),
+                capturing: None,
+                mode: 0,
+                size: 100,
+                name: String::new(),
+                naming: false,
+                composing: String::new(),
+                opacity: 100,
+                hint_hidden: false,
+                kind,
+                keys: Vec::new(),
+                pad_buttons: Vec::new(),
+                pad_stick: 0,
+                interval_ms: 100,
+                sensitivity: 100,
+                steps: vec!["tap".into()],
+            }),
+        }
+    }
+
+    #[test]
+    fn fr44_the_property_panel_keeps_one_margin_and_one_grid() {
+        let text = key_map_text(UiLanguage::Korean);
+        let words = hud_text(UiLanguage::Korean);
+        for theme in ThemeId::ALL {
+            for scale in [1.0, 1.25, 1.5, 2.0] {
+                for (kind, tab) in [
+                    (ControlKind::Joystick, EditorTab::Keyboard),
+                    (ControlKind::Macro, EditorTab::Keyboard),
+                    (ControlKind::Repeat, EditorTab::Gamepad),
+                ] {
+                    let mut shown = scene(Vec::new(), Some(selected_view(kind, tab)));
+                    shown.theme = theme;
+                    let drawn = hud(
+                        &shown,
+                        (3840.0, 2160.0),
+                        scale,
+                        &text,
+                        &words,
+                        &MonospaceEstimate,
+                    );
+                    let at = |button: HudButton| drawn.at_button(button).expect("a button");
+                    let (first, done) = (at(HudButton::Duplicate), at(HudButton::Done));
+                    let hint = at(HudButton::Hint);
+                    let panel = drawn
+                        .panels
+                        .iter()
+                        .copied()
+                        .find(|p| p[0] < hint[0] && p[2] > hint[2] && p[1] < hint[1])
+                        .expect("the property panel");
+                    // The same margin at both sides and below, for every row.
+                    let pad = (sizes::PANEL_PAD * scale).round();
+                    for (left, right) in [(hint[0], hint[2]), (first[0], done[2])] {
+                        assert_eq!(left - panel[0], pad, "{theme:?} {kind:?} at {scale}x");
+                        assert!((panel[2] - right - pad).abs() <= 1.0);
+                    }
+                    assert!((panel[3] - done[3] - pad).abs() <= 1.0);
+                    // The words over the buttons start where the buttons do.
+                    let heads = drawn.prims.iter().filter_map(|prim| match prim {
+                        Prim::Text {
+                            rect,
+                            align: Align::Left,
+                            px,
+                            ..
+                        } if rect[0] > panel[0]
+                            && rect[1] > panel[1] + 1.0
+                            && rect[2] < panel[2] =>
+                        {
+                            Some((rect[0], *px))
+                        }
+                        _ => None,
+                    });
+                    for (left, px) in heads {
+                        assert_eq!(left, hint[0], "words of {px} px");
+                    }
+                    // A short last row keeps the columns of the rows over it.
+                    let column = |a: HudButton, b: HudButton| {
+                        let (a, b) = (at(a), at(b));
+                        assert_eq!((a[0], a[2]), (b[0], b[2]), "{theme:?} at {scale}x");
+                    };
+                    if tab == EditorTab::Gamepad {
+                        column(
+                            HudButton::PadButton(PAD_BUTTONS[0]),
+                            HudButton::PadButton(PAD_BUTTONS[12]),
+                        );
+                        column(
+                            HudButton::PadButton(PAD_BUTTONS[2]),
+                            HudButton::PadButton(PAD_BUTTONS[14]),
+                        );
+                    } else {
+                        column(HudButton::Capture(0), HudButton::Capture(2));
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fr44_the_property_panels_words_are_not_broken_inside_a_button() {
+        for language in [UiLanguage::English, UiLanguage::Korean] {
+            let text = key_map_text(language);
+            let words = hud_text(language);
+            for kind in ControlKind::ALL {
+                let mut view = selected_view(kind, EditorTab::Keyboard);
+                view.bar.duplicate = "Duplicate".into();
+                view.bar.fixed = "Fixed";
+                let drawn = hud(
+                    &scene(Vec::new(), Some(view)),
+                    (1920.0, 1080.0),
+                    1.0,
+                    &text,
+                    &words,
+                    &MonospaceEstimate,
+                );
+                for (button, rect) in &drawn.buttons {
+                    if !matches!(
+                        button,
+                        HudButton::Mode(_)
+                            | HudButton::Duplicate
+                            | HudButton::Delete
+                            | HudButton::Done
+                    ) {
+                        continue;
+                    }
+                    assert!(
+                        rect[3] - rect[1] <= sizes::ROW + 1.0,
+                        "{button:?} of {kind:?} wraps: {rect:?}"
+                    );
+                }
+            }
+        }
+    }
+
+    #[test]
+    fn fr44_the_panels_end_above_the_legend() {
+        let text = key_map_text(UiLanguage::Korean);
+        let words = hud_text(UiLanguage::Korean);
+        let mut shown = scene(
+            Vec::new(),
+            Some(selected_view(ControlKind::Macro, EditorTab::Keyboard)),
+        );
+        shown.legend = (0..12)
+            .map(|n| (format!("Ctrl+{n}"), "Does something".to_string()))
+            .collect();
+        let drawn = hud(
+            &shown,
+            (1280.0, 560.0),
+            1.0,
+            &text,
+            &words,
+            &MonospaceEstimate,
+        );
+        let legend = *drawn.panels.last().unwrap();
+        assert!(legend[3] > 500.0);
+        for panel in &drawn.panels[..drawn.panels.len() - 1] {
+            assert!(panel[3] < legend[1], "{panel:?} is under {legend:?}");
+        }
+    }
+
+    #[test]
+    fn fr44_a_lists_names_stay_on_one_line() {
+        let text = key_map_text(UiLanguage::Korean);
+        let words = hud_text(UiLanguage::Korean);
+        for scale in [1.0, 1.25, 1.5, 1.75, 2.0] {
+            let mut view = selected_view(ControlKind::Tap, EditorTab::Keyboard);
+            let name = "\u{ce90}\u{c8fc}\u{c5bc}(\u{ae30}\u{bcf8})";
+            view.menu = Some(vec![(None, name.into(), true)]);
+            view.selected = None;
+            let drawn = hud(
+                &scene(Vec::new(), Some(view)),
+                (1920.0, 1080.0),
+                scale,
+                &text,
+                &words,
+                &FakeMeasure,
+            );
+            let kept = kept_words(name);
+            let (rect, px) = drawn
+                .prims
+                .iter()
+                .find_map(|prim| match prim {
+                    Prim::Text { rect, text, px, .. } if *text == kept => Some((*rect, *px)),
+                    _ => None,
+                })
+                .expect("the entry");
+            assert!(
+                rect[2] - rect[0] >= FakeMeasure.width(&kept, px, true) + 1.0,
+                "{rect:?} at {scale}x"
+            );
+        }
+    }
+
+    #[test]
+    fn fr44_the_bar_of_a_waiting_key_cell_is_not_covered_by_the_legend() {
+        let text = key_map_text(UiLanguage::English);
+        let words = hud_text(UiLanguage::English);
+        let mut view = selected_view(ControlKind::Tap, EditorTab::Keyboard);
+        let legend = vec![("Del".to_string(), "Delete it".to_string())];
+        let says = |view: &EditorView, what: &str| {
+            let mut shown = scene(Vec::new(), Some(view.clone()));
+            shown.legend = legend.clone();
+            hud(
+                &shown,
+                (1920.0, 1080.0),
+                1.0,
+                &text,
+                &words,
+                &MonospaceEstimate,
+            )
+            .prims
+            .iter()
+            .any(|prim| matches!(prim, Prim::Text { text, .. } if text == what))
+        };
+        assert!(says(&view, "Delete it"));
+        view.selected.as_mut().unwrap().capturing = Some(0);
+        assert!(says(&view, words.kinds.esc_cancels));
+        assert!(!says(&view, "Delete it"));
+    }
+
+    #[test]
+    fn fr44_the_title_bars_buttons_have_the_same_room_at_both_sides() {
+        let style = TitleStyle::WINDOWS;
+        // A band lower than the buttons, as a window's is, and one with room for them.
+        for height in [32, 40] {
+            for dpi in [96, 120, 144, 192] {
+                let layout = CaptionLayout::new(3000, height * dpi / 96, dpi, 4);
+                let state = caption_state();
+                let cells = KeyMapCells::of(&layout, dpi, &state, &style);
+                let (_, (x, _, w, h)) = cells.cells[0];
+                let k = h as f32 / style.height;
+                let end = cells
+                    .prims(&state)
+                    .iter()
+                    .filter_map(|prim| match prim {
+                        Prim::Text { rect, text, .. } if *text == state.chips[0] => Some(rect[2]),
+                        _ => None,
+                    })
+                    .next()
+                    .expect("the switch's chip");
+                let right = (x + w as i32) as f32 - end;
+                assert!(
+                    (right - style.pad * k).abs() <= 1.0,
+                    "{right} of {} in a band of {height} at {dpi}",
+                    style.pad * k
+                );
+            }
+        }
+    }
+
     #[test]
     fn fr44_the_editor_panels_fold_to_their_titles() {
         let text = key_map_text(UiLanguage::English);
@@ -4902,6 +5360,8 @@ mod tests {
                 "Ctrl+Shift+H".into(),
                 "Ctrl+Shift+E".into(),
             ],
+            label_ems: [6.6, 3.0, 9.6, 2.4],
+            chip_ems: [7.2; 3],
             app_color: 0,
         }
     }

@@ -1461,6 +1461,14 @@ impl dsa_host_core::key_map_hud::TextMeasure for CoreTextMeasure {
     fn use_face(&self, face: dsa_host_core::key_map_theme::Face) {
         FACE.with(|current| current.set(face));
     }
+
+    fn title_width(&self, words: &str, px: f32, bold: bool) -> Option<f32> {
+        // The title bar's cells are drawn in the system's face.
+        let before = FACE.with(|face| face.replace(dsa_host_core::key_map_theme::Face::Text));
+        let size = self.size(words, px, bold, MAX_TEXT_SIDE);
+        FACE.with(|face| face.set(before));
+        size.map(|(width, _)| width)
+    }
 }
 
 impl CoreTextMeasure {

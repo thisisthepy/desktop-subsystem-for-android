@@ -514,6 +514,9 @@ pub struct KeyMapWindows<W> {
     scroll: Scroll,
     /// How the host's painter measures the HUD's text.
     measure: Rc<dyn TextMeasure>,
+    /// How wide the title bar's labels and chips are in its face, measured when the words or
+    /// the painter change ([`key_map_hud::title_ems`]).
+    caption_ems: ([f32; 4], [f32; 3]),
     folded: Folded,
     hints: bool,
     /// How the maps are drawn, as the service keeps it.
@@ -545,11 +548,40 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
     /// ([`MonospaceEstimate`]).
     pub fn set_text_measure(&mut self, measure: Rc<dyn TextMeasure>) {
         self.measure = measure;
+        self.measure_caption();
+    }
+
+    /// The words of the title bar's cells, and their shortcuts.
+    fn caption_words(&self) -> ([String; 4], [String; 3]) {
+        let words = &self.theme_text;
+        (
+            [
+                words.key_mapping.to_string(),
+                words.hints.to_string(),
+                words.edit_mapping.to_string(),
+                words.help.to_string(),
+            ],
+            [
+                MapShortcut::Toggle.keys_in(self.style).to_string(),
+                MapShortcut::Hints.keys_in(self.style).to_string(),
+                MapShortcut::Edit.keys_in(self.style).to_string(),
+            ],
+        )
+    }
+
+    /// Measures the title bar's words: they change only with the language and the painter.
+    fn measure_caption(&mut self) {
+        let (labels, chips) = self.caption_words();
+        let measure = &*self.measure;
+        self.caption_ems = (
+            labels.map(|words| key_map_hud::title_ems(measure, &words, true)),
+            chips.map(|words| key_map_hud::title_ems(measure, &words, false)),
+        );
     }
 
     /// No window yet, every map empty until the service's arrive, the hints on.
     pub fn new(style: ShortcutStyle, text: KeyMapText) -> KeyMapWindows<W> {
-        KeyMapWindows {
+        let mut windows = KeyMapWindows {
             style,
             text,
             words: hud_text(UiLanguage::English),
@@ -561,11 +593,14 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
             app_colors: HashMap::new(),
             folded: Folded::default(),
             measure: Rc::new(MonospaceEstimate),
+            caption_ems: Default::default(),
             scroll: Scroll::default(),
             windows: HashMap::new(),
             pad_held: HashMap::new(),
             epoch: Instant::now(),
-        }
+        };
+        windows.measure_caption();
+        windows
     }
 
     /// The words in the user's language, from now on.
@@ -591,6 +626,7 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
     /// The designs' words in `language`, from now on.
     pub fn set_language(&mut self, language: UiLanguage) {
         self.theme_text = theme_text(language);
+        self.measure_caption();
     }
 
     /// The same, with the designs' words in `language`.
@@ -1375,24 +1411,17 @@ impl<W: Copy + Eq + Hash> KeyMapWindows<W> {
         if map.is_empty() || (map.controls.is_empty() && map.profiles.is_empty()) {
             return None;
         }
-        let words = &self.theme_text;
+        let (labels, chips) = self.caption_words();
         Some(CaptionKeyMap {
             on: map.on,
             hints: self.hints,
             editing: mapped.editor.is_some(),
             help: mapped.help,
             profile: map.profile_name().to_string(),
-            labels: [
-                words.key_mapping.to_string(),
-                words.hints.to_string(),
-                words.edit_mapping.to_string(),
-                words.help.to_string(),
-            ],
-            chips: [
-                MapShortcut::Toggle.keys_in(self.style).to_string(),
-                MapShortcut::Hints.keys_in(self.style).to_string(),
-                MapShortcut::Edit.keys_in(self.style).to_string(),
-            ],
+            labels,
+            chips,
+            label_ems: self.caption_ems.0,
+            chip_ems: self.caption_ems.1,
             app_color: self
                 .app_colors
                 .get(&mapped.package)
