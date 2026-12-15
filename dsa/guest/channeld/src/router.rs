@@ -183,11 +183,41 @@ pub enum Delivery {
 pub trait Listener: Send + Sync {
     fn deliver(&self, frame: &[u8]) -> Delivery;
 
+    /// Like [`Listener::deliver`], but returns only once the listener has the frame, so no
+    /// frame given this way waits in its queue behind another. It may block: the router calls
+    /// it without its state locked.
+    fn deliver_waiting(&self, frame: &[u8]) -> Delivery {
+        self.deliver(frame)
+    }
+
     /// Tells the listener that the system property `name` holds `value` now. Only the agent's
     /// listener is called. One that cannot be told does not take it.
     fn property(&self, _name: &str, _value: &str) -> Delivery {
         Delivery::Failed
     }
+}
+
+/// Whether a message from the host is the agent's alone and may carry a piece of something large
+/// (an APK, a file, a clip, a backup, speech), or belongs in order with those pieces.
+///
+/// A process takes one-way calls in half of its 1 MiB binder buffer, beside what the rest of
+/// Android sends it, and one that does not fit is lost. The pieces of an APK were: one went
+/// missing on the way to a busy agent, which then gave the install up. So these wait until the
+/// agent has each, and are not copied to the HALs, which do nothing with them.
+fn waits_for_agent(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::InstallApk(_)
+            | Body::ApkChunk(_)
+            | Body::CancelInstall(_)
+            | Body::OpenFile(_)
+            | Body::FileChunk(_)
+            | Body::ClipboardText(_)
+            | Body::ClipboardImage(_)
+            | Body::BackupFetchData(_)
+            | Body::SpeechAudio(_)
+            | Body::SpeechDone(_)
+    )
 }
 
 /// Why a frame a guest client sent was not passed on.
@@ -1340,6 +1370,9 @@ impl Router {
             }
             state.tasks_shown_frame = Some(frame.to_vec());
         }
+        if body.as_ref().is_some_and(waits_for_agent) && self.hand_to_agent(frame) {
+            return;
+        }
         let mut state = self.lock();
         match body {
             // The agent settles a task's insets when the task starts, and it starts after the
@@ -1383,6 +1416,36 @@ impl Router {
         }
         state.deliver(frame, None);
         self.tell_host_of_departures(&mut state);
+    }
+
+    /// Hands `frame` to the agent alone and returns once it has it. False when no agent is
+    /// connected. The host's frames come from one thread, so they stay in order.
+    fn hand_to_agent(&self, frame: &[u8]) -> bool {
+        let agent: Vec<_> = {
+            let state = self.lock();
+            let Some(agent) = state.agent else {
+                return false;
+            };
+            state
+                .listeners
+                .iter()
+                .filter(|s| s.peer == agent)
+                .map(|s| (s.id, Arc::clone(&s.listener)))
+                .collect()
+        };
+        for (id, listener) in agent {
+            match listener.deliver_waiting(frame) {
+                Delivery::Delivered => {}
+                Delivery::Gone => {
+                    self.remove(id);
+                }
+                Delivery::Failed => eprintln!(
+                    "dsa-channeld: the agent did not take a message of {} bytes from the host",
+                    frame.len()
+                ),
+            }
+        }
+        true
     }
 
     /// The host stops Android: the agent has it shut down, which lets apps and the system's

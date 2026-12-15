@@ -49,10 +49,10 @@ pub const MAX_PARTS: usize = 256;
 
 /// The size of one chunk on the control channel: 128 KiB.
 ///
-/// Inside the guest each chunk reaches the agent in a one-way binder call, and one-way calls
-/// to a process share half of its 1 MiB binder buffer. A call that does not fit is dropped,
-/// so the host keeps at most [`CHUNKS_IN_FLIGHT`] chunks (256 KiB) ahead of the agent's
-/// progress reports, which leaves room for the agent's other frames.
+/// Inside the guest each chunk reaches the agent in a binder call its control daemon waits for,
+/// so it fits the agent's 1 MiB binder buffer beside what others send it. The host keeps at
+/// most [`CHUNKS_IN_FLIGHT`] chunks (256 KiB) ahead of the agent's progress reports, so chunks
+/// do not pile up in the agent's memory.
 pub const CHUNK_BYTES: usize = 128 * 1024;
 
 /// How many chunks the host sends before the agent has said it wrote the first of them.
