@@ -2250,13 +2250,16 @@ pub fn editor_panels(
     let width = head_width
         .max(item_width)
         .clamp(sizes::PALETTE_MIN * scale, sizes::PALETTE_MAX * scale);
+    // A group's word is as high as the face draws it in the room between the palette's sides.
+    let group_height =
+        |label: &str| drawn_height(measure, label, small, false, width - 2.0 * inner);
     let mut entries: Vec<(Option<ControlKind>, String, f32)> = Vec::new();
     for (n, (group, kinds)) in groups.iter().enumerate() {
         let above = if n == 0 { 0.0 } else { 6.0 * scale };
         entries.push((
             None,
             group.to_string(),
-            above + small * LINE_HEIGHT + 3.0 * scale,
+            above + group_height(group) + 3.0 * scale,
         ));
         for kind in kinds.iter() {
             entries.push((Some(*kind), kind_name(text_of, words, *kind), item));
@@ -2330,7 +2333,7 @@ pub fn editor_panels(
                 None => hud.prims.push(text(
                     [
                         l,
-                        y + height - small * LINE_HEIGHT - 3.0 * scale,
+                        y + height - group_height(label) - 3.0 * scale,
                         r,
                         y + height - 3.0 * scale,
                     ],
@@ -2823,7 +2826,17 @@ fn legend(
     let chip_pad = 4.0 * scale;
     let item_gap = 14.0 * scale;
     let inner = 4.0 * scale;
-    let height = px * LINE_HEIGHT + 4.0 * scale;
+    // A line is as high as the face draws the tallest of its words, with room for the chips'
+    // edges above and below.
+    let tall = |words: &str| {
+        let width = drawn_width(measure, words, px, false) + 2.0;
+        drawn_height(measure, words, px, false, width)
+    };
+    let height = items
+        .iter()
+        .map(|(keys, what)| tall(keys).max(tall(what)))
+        .fold(px * LINE_HEIGHT, f32::max)
+        + 4.0 * scale;
     let chips_of = |keys: &str| -> Vec<String> {
         if t.legend_split && keys.contains('+') {
             keys.split('+').map(str::to_string).collect()

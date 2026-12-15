@@ -4276,6 +4276,10 @@ impl KeyMapEditor {
     /// user was told so ([`SaveCheck::Conflicts`]) and asked to save again with the same
     /// conflicts.
     pub fn save_check(&mut self) -> SaveCheck {
+        // A name still being typed ends here, with what the input method was composing in it.
+        if self.naming() {
+            self.end_naming();
+        }
         let conflicts = self.map.conflicts();
         if conflicts.is_empty() || self.warned.as_ref() == Some(&conflicts) {
             return SaveCheck::Ready;
@@ -5025,8 +5029,18 @@ mod tests {
         mapper
     }
 
+    /// The pointers of a map's only control: its own, and its second finger's, which comes
+    /// after every control's own.
+    const FIRST: u32 = FIRST_POINTER_ID;
+    const SECOND: u32 = FIRST_POINTER_ID + MAX_CONTROLS as u32;
+
+    /// `touch` is the mouse view's of [`view_map`], the map's second control, at (`x`, `y`).
     fn near(touch: &Touch, phase: TouchPhase, x: f32, y: f32) -> bool {
-        touch.pointer_id == FIRST_POINTER_ID + 1
+        near_by(FIRST_POINTER_ID + 1, touch, phase, x, y)
+    }
+
+    fn near_by(pointer_id: u32, touch: &Touch, phase: TouchPhase, x: f32, y: f32) -> bool {
+        touch.pointer_id == pointer_id
             && touch.phase == phase
             && (touch.x - x).abs() < 0.05
             && (touch.y - y).abs() < 0.05
@@ -5054,13 +5068,13 @@ mod tests {
         assert!(mapper.set_view(true).is_empty());
         // The mouse's motion drags the view's touch from the area's middle.
         let moved = mapper.view_motion(10.0, 0.0);
-        assert!(near(&moved[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &moved[0], TouchPhase::Down, 500.0, 250.0));
         // The left button taps the fire button with a pointer of its own, and the view's touch
         // stays down.
         let fired = mapper.mouse(LEFT_BUTTON, true, true, now).unwrap();
         assert_eq!(fired.len(), 2);
-        assert!(near(&fired[0], TouchPhase::Down, 650.0, 325.0));
-        assert!(near(&fired[1], TouchPhase::Up, 650.0, 325.0));
+        assert!(near_by(SECOND, &fired[0], TouchPhase::Down, 650.0, 325.0));
+        assert!(near_by(SECOND, &fired[1], TouchPhase::Up, 650.0, 325.0));
         assert_ne!(fired[0].pointer_id, moved[0].pointer_id);
         assert!(mapper.touching());
         // One view or aim and fire to a map.
@@ -5089,15 +5103,15 @@ mod tests {
         // 500, 60 px) that way.
         mapper.pointer_at(Some((900.0, 250.0)));
         let pressed = mapper.press(Trigger::Key(q), true, now).unwrap();
-        assert!(near(&pressed[0], TouchPhase::Down, 500.0, 250.0));
-        assert!(near(&pressed[1], TouchPhase::Move, 560.0, 250.0));
+        assert!(near_by(FIRST, &pressed[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &pressed[1], TouchPhase::Move, 560.0, 250.0));
         assert!(mapper.follows_pointer());
         // Inside the reach it follows the pointer itself.
         let followed = mapper.pointer_at(Some((500.0, 220.0)));
-        assert!(near(&followed[0], TouchPhase::Move, 500.0, 220.0));
+        assert!(near_by(FIRST, &followed[0], TouchPhase::Move, 500.0, 220.0));
         // The release casts: the touch lifts where it is.
         let cast = mapper.press(Trigger::Key(q), false, now).unwrap();
-        assert!(near(&cast[0], TouchPhase::Up, 500.0, 220.0));
+        assert!(near_by(FIRST, &cast[0], TouchPhase::Up, 500.0, 220.0));
         assert!(!mapper.touching());
         assert!(mapper.pointer_at(Some((0.0, 0.0))).is_empty());
     }
@@ -5118,20 +5132,20 @@ mod tests {
             .collect();
         assert_eq!(downs.len(), 2);
         assert_ne!(downs[0].pointer_id, downs[1].pointer_id);
-        assert!(near(downs[0], TouchPhase::Down, 475.0, 250.0));
-        assert!(near(downs[1], TouchPhase::Down, 525.0, 250.0));
+        assert!(near_by(FIRST, downs[0], TouchPhase::Down, 475.0, 250.0));
+        assert!(near_by(SECOND, downs[1], TouchPhase::Down, 525.0, 250.0));
         let later = mapper.tick(now + SWIPE_TIME * 2);
         let ups: Vec<&Touch> = later
             .iter()
             .filter(|touch| touch.phase == TouchPhase::Up)
             .collect();
-        assert!(near(ups[0], TouchPhase::Up, 400.0, 250.0));
-        assert!(near(ups[1], TouchPhase::Up, 600.0, 250.0));
+        assert!(near_by(FIRST, ups[0], TouchPhase::Up, 400.0, 250.0));
+        assert!(near_by(SECOND, ups[1], TouchPhase::Up, 600.0, 250.0));
         // The wheel down brings them together.
         let out = mapper.mouse(WHEEL_DOWN, true, false, now).unwrap();
         assert!(out
             .iter()
-            .any(|touch| near(touch, TouchPhase::Down, 400.0, 250.0)));
+            .any(|touch| near_by(FIRST, touch, TouchPhase::Down, 400.0, 250.0)));
         mapper.tick(now + SWIPE_TIME * 2);
         // In the drag mode one finger drags down for the wheel up.
         let mut drag = only(vec![KeyControl {
@@ -5143,7 +5157,13 @@ mod tests {
         let out = drag.mouse(WHEEL_UP, true, false, now).unwrap();
         assert_eq!(out.len(), 1);
         let later = drag.tick(now + SWIPE_TIME * 2);
-        assert!(near(later.last().unwrap(), TouchPhase::Up, 500.0, 350.0));
+        assert!(near_by(
+            FIRST,
+            later.last().unwrap(),
+            TouchPhase::Up,
+            500.0,
+            350.0
+        ));
     }
 
     #[test]
@@ -5168,12 +5188,12 @@ mod tests {
         }]);
         let now = Instant::now();
         let left = mapper.press(Trigger::Key(a), true, now).unwrap();
-        assert!(near(&left[0], TouchPhase::Down, 500.0, 250.0));
-        assert!(near(&left[1], TouchPhase::Move, 475.0, 250.0));
+        assert!(near_by(FIRST, &left[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &left[1], TouchPhase::Move, 475.0, 250.0));
         let up = mapper.press(Trigger::Key(a), false, now).unwrap();
-        assert!(near(&up[0], TouchPhase::Up, 475.0, 250.0));
+        assert!(near_by(FIRST, &up[0], TouchPhase::Up, 475.0, 250.0));
         let right = mapper.press(Trigger::Key(d), true, now).unwrap();
-        assert!(near(&right[1], TouchPhase::Move, 525.0, 250.0));
+        assert!(near_by(FIRST, &right[1], TouchPhase::Move, 525.0, 250.0));
     }
 
     #[test]
@@ -5190,8 +5210,8 @@ mod tests {
         mapper.pointer_at(Some((400.0, 255.0)));
         assert_eq!(mapper.wheel_pick(0), Some(1));
         let tapped = mapper.press(Trigger::Key(e), false, now).unwrap();
-        assert!(near(&tapped[0], TouchPhase::Down, 440.0, 250.0));
-        assert!(near(&tapped[1], TouchPhase::Up, 440.0, 250.0));
+        assert!(near_by(FIRST, &tapped[0], TouchPhase::Down, 440.0, 250.0));
+        assert!(near_by(FIRST, &tapped[1], TouchPhase::Up, 440.0, 250.0));
         assert!(!mapper.wheel_open(0));
         // Near the middle nothing is picked, and the release taps nothing.
         mapper.press(Trigger::Key(e), true, now);
@@ -5210,13 +5230,13 @@ mod tests {
         // Inside its circle (60 px): it starts at the pointer.
         mapper.pointer_at(Some((520.0, 270.0)));
         let out = mapper.press(Trigger::Key(w), true, now).unwrap();
-        assert!(near(&out[0], TouchPhase::Down, 520.0, 270.0));
-        assert!(near(&out[1], TouchPhase::Move, 520.0, 210.0));
+        assert!(near_by(FIRST, &out[0], TouchPhase::Down, 520.0, 270.0));
+        assert!(near_by(FIRST, &out[1], TouchPhase::Move, 520.0, 210.0));
         mapper.press(Trigger::Key(w), false, now);
         // Outside it: at its own point, as a fixed one.
         mapper.pointer_at(Some((900.0, 50.0)));
         let out = mapper.press(Trigger::Key(w), true, now).unwrap();
-        assert!(near(&out[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &out[0], TouchPhase::Down, 500.0, 250.0));
     }
 
     #[test]

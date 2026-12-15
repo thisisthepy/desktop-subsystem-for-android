@@ -249,12 +249,13 @@ jobs:
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev erofs-utils
 
       # One crate at a time: rustfmt takes every file of what it checks on one command line,
-      # and the whole workspace's files are more than Windows allows (os error 206).
+      # and the whole workspace's files are more than Windows allows (os error 206). On
+      # Windows jq ends its lines with a carriage return, which is no part of a crate's name.
       - name: Check formatting
         shell: bash
         run: |
           failed=0
-          for package in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name'); do
+          for package in $(cargo metadata --no-deps --format-version 1 | jq -r '.packages[].name' | tr -d '\r'); do
             cargo fmt --check -p "$package" || failed=1
           done
           exit "$failed"
