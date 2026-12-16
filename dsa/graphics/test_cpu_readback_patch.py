@@ -115,6 +115,21 @@ class CpuReadbackPatchTests(unittest.TestCase):
         self.assertIn("AHardwareBuffer_acquire(ahb);", read)
         self.assertIn("AHardwareBuffer_release(ahb);", read)
 
+    def test_pr3_no_thread_says_the_drawing_is_there_while_another_writes_it(self):
+        # One thread had taken the buffers and was still reading when the
+        # next found none pending and gave out its fence: screencap read zeros.
+        patch = next((HERE / "patches/guest/mesa").glob("0024-*.patch"))
+        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+        text = patch.read_text(encoding="utf-8")
+        turn = text.index("+    std::lock_guard<std::mutex> turn(mCpuReadbackTurn);")
+        # Taken before the pending buffers are, and not given back in a scope of its own.
+        self.assertLess(turn, text.index("mCpuReadback.takePending("))
+        self.assertIn("    std::lock_guard<std::mutex> turn(mCpuReadbackTurn);", added)
+        # A process no CPU reads from returns before it.
+        self.assertLess(text.index("if (mCpuReadback.empty()) return;"), turn)
+        names = sorted(p.name for p in patch.parent.glob("*.patch"))
+        self.assertGreater(names.index(patch.name), names.index(PATCH.name))
+
     def test_pr3_composition_without_cpu_readers_pays_nothing(self):
         added, _ = file_hunks(PATCH, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
         text = "\n".join(added)

@@ -92,7 +92,8 @@ fi
 # Without a device that makes sync files the host signals (no virtio-gpu, no goldfish sync),
 # a fence exported as a sync file comes from DSA's sync device (/dev/dsa_sync) at once, and one
 # thread per process signals it when the host has finished the fence, rather than -1, which
-# ANGLE takes as a failed export.
+# ANGLE takes as a failed export. One thread at a time copies a drawing back, so none says it is
+# there while another is still writing it.
 for patch in "$patch_dir"/guest/mesa/*.patch; do
     git -C "$mesa_dir" apply --recount --check "$patch"
     git -C "$mesa_dir" apply --recount "$patch"
