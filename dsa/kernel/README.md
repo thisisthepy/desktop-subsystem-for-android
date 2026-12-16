@@ -34,9 +34,22 @@ entropy), which `virtio.config` builds in. Only one guest-to-host socket transpo
 register, so `patches/vsock-hyperv-first.patch` links Hyper-V's first: it registers only
 when VMBus is there and otherwise leaves the place to virtio's.
 
-The patches touch only architecture-neutral code (VMBus's ACPI probe, which Hyper-V uses on
-both architectures, the command-line partition parser, cgroup v1, wakeup sources, shmem,
-free page reporting, ext4, the persistent memory drivers), so the same set applies to both builds.
+Most patches touch architecture-neutral code (the command-line partition parser, cgroup v1,
+wakeup sources, shmem, free page reporting, ext4, the persistent memory drivers), and the same
+set applies to both builds. Neutral code can still have users only one architecture compiles,
+so a patch that changes what a shared structure or pointer means is checked against both.
+
+`patches/vmbus-platform-device.patch` is one of those. It makes VMBus's platform device the
+parent of every VMBus device, so that Android finds its disks below a boot device. On arm64
+only, the Hyper-V PCI driver hands that parent to the PCI core, which takes it for an ACPI
+device. It then read a firmware node from the memory before the platform device, and the boot
+ended in `fw_devlink_parse_fwtree` or `software_node_notify` whenever that memory was not zero.
+The patch gives the PCI core the ACPI device the platform device was made from.
+
+`patches/arm64-hot-add.patch` lets an arm64 guest be given memory while it runs. The balloon
+driver refused it on every arm64 kernel, because the architecture cannot tell which NUMA node
+new memory belongs to. This kernel has no NUMA and so one node. Without it the VM kept the
+1.5 GiB it starts with.
 
 One patch is arm64 code, and it applies to the x86_64 source too because it only adds a check in
 a file that build does not compile. `patches/hyperv-init-needs-hyperv.patch` makes the arm64

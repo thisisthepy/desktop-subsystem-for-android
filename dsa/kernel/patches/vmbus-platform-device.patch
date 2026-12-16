@@ -1,8 +1,8 @@
 diff --git a/drivers/hv/vmbus_drv.c b/drivers/hv/vmbus_drv.c
-index b1552a2..5ac1bbc 100644
+index 8cf55ce..7002529 100644
 --- a/drivers/hv/vmbus_drv.c
 +++ b/drivers/hv/vmbus_drv.c
-@@ -2550,7 +2550,11 @@ static int vmbus_acpi_add(struct platform_device *pdev)
+@@ -2553,7 +2553,11 @@ static int vmbus_acpi_add(struct platform_device *pdev)
  	struct acpi_device *ancestor;
  	struct acpi_device *device = ACPI_COMPANION(&pdev->dev);
  
@@ -15,3 +15,35 @@ index b1552a2..5ac1bbc 100644
  
  	/*
  	 * Older versions of Hyper-V for ARM64 fail to include the _CCA
+diff --git a/drivers/pci/controller/pci-hyperv.c b/drivers/pci/controller/pci-hyperv.c
+index 6bd695a..3b934f4 100644
+--- a/drivers/pci/controller/pci-hyperv.c
++++ b/drivers/pci/controller/pci-hyperv.c
+@@ -3817,6 +3817,9 @@ static int hv_pci_probe(struct hv_device *hdev,
+ {
+ 	struct pci_host_bridge *bridge;
+ 	struct hv_pcibus_device *hbus;
++#ifdef CONFIG_ARM64
++	struct acpi_device *vmbus_adev;
++#endif
+ 	u16 dom_req, dom;
+ 	char *name;
+ 	int ret;
+@@ -3873,8 +3876,16 @@ static int hv_pci_probe(struct hv_device *hdev,
+ 	 * ACPI companion in pcibios_root_bridge_prepare() and
+ 	 * pci_dma_configure() will propagate device coherence
+ 	 * information to devices created on the bus.
++	 *
++	 * That parent is VMBus's platform device (vmbus_acpi_add()), while
++	 * pcibios_root_bridge_prepare() takes ->parent for the device inside a
++	 * struct acpi_device. Give it the ACPI device the platform device was
++	 * made from: the platform device itself would have it read a fwnode
++	 * from whatever memory lies before it, and the boot then ends in
++	 * device_add() whenever that memory is not zero.
+ 	 */
+-	hbus->sysdata.parent = hdev->device.parent;
++	vmbus_adev = ACPI_COMPANION(hdev->device.parent);
++	hbus->sysdata.parent = vmbus_adev ? &vmbus_adev->dev : NULL;
+ 	hbus->use_calls = false;
+ #endif
+ 
