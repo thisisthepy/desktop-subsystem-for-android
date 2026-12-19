@@ -10,15 +10,19 @@
 
 use std::fs;
 use std::io::{self, Read, Write};
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
-use dsa_transport::stream::{accept_with_timeout, FramedConnection, StreamSocket};
-use dsa_transport::{Connection, Listener, TransportError};
+use dsa_transport::stream::{
+    accept_when_ready, shut_down_both_ways, FramedConnection, StreamSocket,
+};
+use dsa_transport::{Closer, Connection, Listener, TransportError};
 
 use crate::socket::peer_uid;
+use crate::wake::ListenWake;
 
 /// A Unix stream as the transport's socket.
 struct UnixSocket(UnixStream);
@@ -43,7 +47,7 @@ impl StreamSocket for UnixSocket {
         self.0.set_read_timeout(timeout)
     }
     fn shutdown(&mut self) {
-        let _ = self.0.shutdown(std::net::Shutdown::Both);
+        shut_down_both_ways(|how| self.0.shutdown(how));
     }
     fn try_clone(&self) -> io::Result<UnixSocket> {
         Ok(UnixSocket(self.0.try_clone()?))
@@ -61,6 +65,7 @@ pub struct DeviceSocketListener {
     listener: UnixListener,
     path: PathBuf,
     owner: u32,
+    wake: ListenWake,
 }
 
 impl DeviceSocketListener {
@@ -95,6 +100,7 @@ impl DeviceSocketListener {
             listener,
             path: path.to_path_buf(),
             owner,
+            wake: ListenWake::new()?,
         })
     }
 
@@ -116,10 +122,26 @@ pub fn peer_allowed(peer: u32, owner: u32) -> bool {
 }
 
 impl Listener for DeviceSocketListener {
-    fn accept(&mut self, timeout: Duration) -> Result<Box<dyn Connection>, TransportError> {
+    fn accept(&mut self, timeout: Option<Duration>) -> Result<Box<dyn Connection>, TransportError> {
+        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
+        let fd = self.listener.as_raw_fd();
         loop {
-            let (stream, _) = accept_with_timeout(timeout, || self.listener.accept())?;
-            stream.set_nonblocking(false)?;
+            // A peer turned away does not restart the time the caller allowed.
+            let left = match (timeout, deadline) {
+                (Some(_), Some(deadline)) => {
+                    Some(deadline.saturating_duration_since(Instant::now()))
+                }
+                _ => None,
+            };
+            let stream = accept_when_ready(
+                left,
+                || {
+                    let (stream, _) = self.listener.accept()?;
+                    stream.set_nonblocking(false)?;
+                    Ok(stream)
+                },
+                |timeout| self.wake.wait(fd, timeout),
+            )?;
             match peer_uid(&stream) {
                 Ok(uid) if peer_allowed(uid, self.owner) => {
                     return Ok(Box::new(FramedConnection::new(UnixSocket(stream))));
@@ -128,6 +150,10 @@ impl Listener for DeviceSocketListener {
                 _ => drop(stream),
             }
         }
+    }
+
+    fn closer(&self) -> Closer {
+        self.wake.closer()
     }
 }
 
@@ -205,7 +231,7 @@ mod tests {
         let path = port_socket(&dir, 5580);
         let mut listener = DeviceSocketListener::bind(&path).unwrap();
         let mut client = UnixStream::connect(&path).unwrap();
-        let mut connection = listener.accept(Duration::from_secs(5)).unwrap();
+        let mut connection = listener.accept(Some(Duration::from_secs(5))).unwrap();
         // A frame is a 4-byte length, then the bytes.
         client.write_all(&[3, 0, 0, 0, b'a', b'b', b'c']).unwrap();
         let frame = connection.recv(Some(Duration::from_secs(5))).unwrap();

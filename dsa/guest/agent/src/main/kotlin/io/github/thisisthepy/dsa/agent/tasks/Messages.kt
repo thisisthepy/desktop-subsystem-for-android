@@ -41,6 +41,7 @@ object Messages {
             },
         )
         update.setStatusBarColor(task.statusBarColor)
+        update.setPrimaryColor(task.primaryColor)
         update.setOrientation(
             when (task.orientation) {
                 TaskOrientation.PORTRAIT -> io.github.thisisthepy.dsa.control.v1.TaskOrientation.TASK_ORIENTATION_PORTRAIT
@@ -58,6 +59,7 @@ object Messages {
         )
         update.setPictureInPicture(task.pictureInPicture)
         update.setTransparentCaption(task.transparentCaption)
+        update.setTitleBarContractForced(task.transparentCaption && task.titleBarContractForced)
         if (task.transparentCaption) {
             for (area in task.captionInteractive) {
                 update.addCaptionInteractive(

@@ -4,10 +4,12 @@
 use std::time::Instant;
 
 use dsa_host_core::compositor::caption::{
-    scaled, shown_tone, BandSample, CaptionButton, CaptionLayout, CaptionState, CaptionTone,
-    TITLE_TEXT_AT_100,
+    scaled, shown_tone, AppTitleBar, BandSample, CaptionButton, CaptionLayout, CaptionState,
+    CaptionTone, TITLE_TEXT_AT_100,
 };
-use dsa_host_core::compositor::caption_icon::caption_icon_source;
+use dsa_host_core::compositor::caption_icon::{
+    background_luminance, caption_icon_source, IconLook,
+};
 use dsa_host_core::compositor::task_windows::WindowChange;
 use dsa_host_core::compositor::window_hosts::FromHost;
 use dsa_host_core::compositor::window_mode::{picture_in_picture_place, WindowMode};
@@ -60,6 +62,10 @@ pub struct Window {
     /// the band decide ([`shown_tone`]).
     pub tone: Option<CaptionTone>,
     pub pointer: PointerMapper,
+    /// Whether the pointer is locked, and for what: a pointer capture of the task's app.
+    pub lock: dsa_host_core::pointer_lock::PointerLock,
+    /// What holds the pointer while it is locked.
+    pub(crate) held: Option<super::pointer_lock::HeldPointer>,
     pub keys: KeyMapper,
     pub ime: TextInputV3,
     pub ime_cursor: Option<ImeCursor>,
@@ -85,9 +91,18 @@ pub struct Window {
     pub(crate) armed: Option<crate::compositor::window_menu::MoveSize>,
     /// Where the task is shown while in picture-in-picture, instead of its toplevel.
     pub(crate) pip: Option<super::pip::Pip>,
+    /// For the window of a dialog of the system about one task (an app not responding): that
+    /// task, whose toplevel is this one's parent ([`State::own_dialog`]).
+    pub(crate) dialog_owner: Option<i32>,
     /// Whether the app draws its own title bar, and whether the icon's cell shows the back
     /// arrow.
     pub title_bar: TitleBar,
+    /// What the title bar shows of the app's key map, and the words it shows it in: its cells
+    /// stand left of the buttons while the app has a map.
+    pub(crate) key_map_caption: Option<(
+        dsa_host_core::key_map_hud::CaptionKeyMap,
+        dsa_host_core::ui_text::key_map::HudText,
+    )>,
     /// The app's title bar icon: its adaptive icon's foreground, else its whole icon.
     pub(crate) icon: CaptionIcon,
     /// Whether the app supports several windows, so the window menu offers New window.
@@ -109,6 +124,10 @@ struct BandKey {
     title_bar: TitleBar,
     title: String,
     fill: Option<u32>,
+    /// How the icon is drawn: as it is, or on a plate over a band it would vanish into.
+    icon: Option<IconLook>,
+    /// What the key map cells show.
+    key_map: Option<dsa_host_core::key_map_hud::CaptionKeyMap>,
 }
 
 /// What a window shows of its app besides its frames.
@@ -118,6 +137,9 @@ pub struct AppLook {
     pub caption_icon_png: Vec<u8>,
     /// Whether it is an adaptive icon's foreground alone, with no plate behind it.
     pub caption_icon_logo: bool,
+    /// For an adaptive icon, the whole icon, drawn where its foreground alone would vanish
+    /// into the band; empty otherwise.
+    pub caption_whole_png: Vec<u8>,
     pub multiple_windows: bool,
 }
 
@@ -130,6 +152,11 @@ impl AppLook {
                 .map(|icon| icon.caption_png().to_vec())
                 .unwrap_or_default(),
             caption_icon_logo: icon.as_ref().is_some_and(|icon| icon.is_logo()),
+            caption_whole_png: icon
+                .as_ref()
+                .and_then(|icon| icon.whole_png())
+                .map(<[u8]>::to_vec)
+                .unwrap_or_default(),
             multiple_windows: app.multiple_windows,
         }
     }
@@ -137,7 +164,7 @@ impl AppLook {
     /// The title bar icon this look draws.
     fn caption_icon(&self) -> CaptionIcon {
         if self.caption_icon_logo {
-            CaptionIcon::logo(&self.caption_icon_png)
+            CaptionIcon::logo(&self.caption_icon_png, &self.caption_whole_png)
         } else {
             CaptionIcon::new(&self.caption_icon_png)
         }
@@ -187,6 +214,9 @@ impl State {
                 caption: CaptionState::default(),
                 tone: None,
                 pointer: PointerMapper::new(task_id),
+                // The desktop says when the window is activated, in its configure.
+                lock: dsa_host_core::pointer_lock::PointerLock::new(task_id, false),
+                held: None,
                 keys: KeyMapper::new(task_id),
                 ime: TextInputV3::new(task_id),
                 ime_cursor: None,
@@ -200,13 +230,16 @@ impl State {
                 band_probed: None,
                 armed: None,
                 pip: None,
+                dialog_owner: None,
                 title_bar: TitleBar::default(),
+                key_map_caption: None,
                 icon: look.caption_icon(),
                 multiple_windows: look.multiple_windows,
                 title_text: None,
                 band: None,
             },
         );
+        self.key_map_opened(task_id, package);
     }
 
     /// The guest told of `app`: its windows draw its title bar icon and offer New window as it
@@ -216,6 +249,7 @@ impl State {
         if self.app_looks.get(&app.package_name).is_some_and(|known| {
             known.caption_icon_png == look.caption_icon_png
                 && known.caption_icon_logo == look.caption_icon_logo
+                && known.caption_whole_png == look.caption_whole_png
                 && known.multiple_windows == look.multiple_windows
         }) {
             return;
@@ -268,6 +302,27 @@ impl State {
                     }
                 }
             }
+            WindowChange::Turn {
+                task_id,
+                width,
+                height,
+            } => {
+                // The window turns to the orientation its task's top activity declares, or back.
+                // A Wayland client cannot place its own window, so it keeps the place the
+                // compositor gives it. It takes the size with the task's next frame, and the task
+                // is asked for that size as for any size the window takes.
+                let Some(window) = self.windows.get_mut(task_id) else {
+                    return;
+                };
+                if window.last.is_none() {
+                    window.model.frame_shown((*width, *height));
+                }
+                self.report(FromHost::Resized {
+                    task_id: *task_id,
+                    width: *width,
+                    height: *height,
+                });
+            }
             WindowChange::Close { task_id } => self.close_window(*task_id),
             WindowChange::TaskSize {
                 task_id,
@@ -296,6 +351,9 @@ impl State {
                 if let Some(window) = self.windows.get_mut(task_id) {
                     window.ime.describe(editor.clone());
                 }
+                // Typing into a text field of the game turns its key map off until the field
+                // loses the focus.
+                self.key_map_text_field(*task_id, editor.kind.takes_text());
                 self.describe_editor(*task_id);
             }
             WindowChange::ImeCursor { task_id, cursor } => {
@@ -316,6 +374,9 @@ impl State {
                 task_id,
                 mode,
                 resizable,
+                // This host has no keyboard way to bring a full screen title bar out yet, so
+                // it keeps the top edge reveal whatever the user's setting says.
+                ..
             } => {
                 let work = self.work_area();
                 let Some(window) = self.windows.get_mut(task_id) else {
@@ -339,19 +400,41 @@ impl State {
                 left,
                 top,
                 display,
+                owner_task_id,
                 ..
-            } => self.place_overlay(*task_id, *left, *top, *display),
+            } => {
+                // A dialog of the system about one of the app's tasks goes over that task's
+                // window; any other overlay where its app has it.
+                if *owner_task_id != 0 && self.windows.contains_key(owner_task_id) {
+                    self.own_dialog(*task_id, *owner_task_id);
+                } else {
+                    self.place_overlay(*task_id, *left, *top, *display);
+                }
+                self.block_owners();
+            }
             WindowChange::CaptionMode {
                 task_id,
                 app_drawn,
                 interactive,
                 below,
+                forced,
             } => {
+                let mut band_changed = false;
                 if let Some(window) = self.windows.get_mut(task_id) {
                     window.title_bar.set_mode(*app_drawn, interactive.clone());
                     window.title_bar.set_below(*below);
+                    // An app that draws its own title bar gets the taller band, and a forced
+                    // one no icon cell; the guest is told the band again when it changed.
+                    band_changed = window.model.set_app(AppTitleBar {
+                        app_drawn: *app_drawn && !*below,
+                        forced: *forced,
+                    });
                 }
-                self.redraw(*task_id);
+                if band_changed {
+                    self.after_mode(*task_id);
+                } else {
+                    self.redraw(*task_id);
+                }
             }
             WindowChange::CaptionBack { task_id, back } => {
                 if let Some(window) = self.windows.get_mut(task_id) {
@@ -359,9 +442,23 @@ impl State {
                 }
                 self.redraw(*task_id);
             }
+            WindowChange::AppColor { task_id, color } => {
+                self.key_map_app_color(*task_id, *color);
+            }
             // The compositor's session sends each window's input to the task it shows (its
             // `GpuResetWindows`); the window itself has nothing to change.
             WindowChange::ShownTask { .. } => {}
+            WindowChange::PointerCapture { task_id, captured } => {
+                self.pointer_capture(*task_id, *captured)
+            }
+            // `dsa key`: the window's key map takes the keys as the keyboard's; the window is
+            // not activated for them.
+            WindowChange::Keys {
+                task_id,
+                key_codes,
+                down,
+                press_id,
+            } => self.key_map_press_keys(*task_id, key_codes, *down, *press_id),
         }
     }
 
@@ -418,6 +515,9 @@ impl State {
             self.close_menu();
         }
         self.leave_pip(task_id);
+        self.key_map_closed(task_id);
+        // A pointer held for a pointer capture is let go with the window.
+        self.lock_closed(task_id);
         if let Some(window) = self.windows.remove(&task_id) {
             if let Some(viewport) = &window.viewport {
                 viewport.destroy();
@@ -432,6 +532,8 @@ impl State {
             window.xdg_surface.destroy();
             window.surface.destroy();
         }
+        // A dialog of the system that went gives its owner's input back.
+        self.block_owners();
         if self.seat_state.keyboard_focus == Some(task_id) {
             self.seat_state.keyboard_focus = None;
         }
@@ -461,6 +563,8 @@ impl State {
             window.waiting = Some(frame);
             window.draw(&shm, &qh, self.text.as_ref());
         }
+        // The key map's overlay follows the window's size and scale.
+        self.key_map_follow_window(task_id);
     }
 
     /// Draws the window again with its last frame: its title bar changed.
@@ -597,6 +701,9 @@ impl Window {
         self.shown_tone = shown_tone(self.tone, sample, self.title_bar.app_drawn, self.shown_tone);
         let tone = self.shown_tone.unwrap_or_default();
         let fill = sample.fill;
+        // How the icon is drawn follows the band, which may have changed under it.
+        let background = background_luminance(sample, self.title_bar.app_drawn, tone);
+        let icon_look = self.icon.look_on_band(layout.icon, background);
         let key = BandKey {
             layout,
             dpi,
@@ -609,6 +716,12 @@ impl Window {
             title_bar: self.title_bar.clone(),
             title: self.model.title.clone(),
             fill,
+            icon: icon_look,
+            key_map: self
+                .key_map_caption
+                .as_ref()
+                .filter(|_| !self.title_bar.app_drawn)
+                .map(|(shown, _)| shown.clone()),
         };
         if self.band.as_ref().map(|(drawn, _)| drawn) != Some(&key) {
             self.update_title_text(&layout, dpi, text);
@@ -616,14 +729,22 @@ impl Window {
                 .title_text
                 .as_ref()
                 .map(|(_, _, coverage)| coverage.as_slice());
-            let icon = self.icon.at(layout.icon);
-            let pixels = self.title_bar.paint(
+            let icon = icon_look.and_then(|look| self.icon.drawn(look));
+            let mut pixels = self.title_bar.paint(
                 &layout,
                 dpi,
                 tone,
                 &key.state,
                 BandArt { icon, title, fill },
             );
+            if let (Some(shown), Some((_, words))) = (&key.key_map, &self.key_map_caption) {
+                let look = dsa_host_core::key_map_hud::TitleBarLook::of(
+                    tone,
+                    key.state.active,
+                    fill.or(sample.band),
+                );
+                key_map_cells(&mut pixels, &layout, dpi, shown, &look, words, text);
+            }
             self.band = Some((key, pixels));
         }
         let pixels = self
@@ -631,6 +752,26 @@ impl Window {
             .as_ref()
             .map_or(&[][..], |(_, pixels)| pixels.as_slice());
         (layout, pixels)
+    }
+
+    /// The title bar's key map cell at the client pixel (`x`, `y`), while the band shows them.
+    pub(crate) fn key_map_cell_at(
+        &self,
+        x: f64,
+        y: f64,
+    ) -> Option<dsa_host_core::key_map_hud::KeyMapCell> {
+        let (shown, _) = self.key_map_caption.as_ref()?;
+        if self.title_bar.app_drawn || !self.model.has_caption() {
+            return None;
+        }
+        let layout = self.model.caption_layout();
+        dsa_host_core::key_map_hud::KeyMapCells::of(
+            &layout,
+            self.model.dpi(),
+            shown,
+            &dsa_host_core::key_map_hud::TitleStyle::GNOME,
+        )
+        .at(x, y)
     }
 
     /// Lays the app's name out again when it or the room for it changed. An app that draws
@@ -865,6 +1006,15 @@ impl Dispatch<XdgToplevel, i32> for State {
                 let reported = window.model.configure((width, height), states(&raw));
                 let maximized_changed = window.model.states.maximized != maximized;
                 let activated_changed = window.model.states.activated != activated;
+                for report in &reported {
+                    // Losing the activation or being minimized takes the pointer back from a
+                    // pointer capture.
+                    match report {
+                        Reported::Focus(focused) => state.lock_focus(task_id, *focused),
+                        Reported::Shown(shown) => state.lock_shown(task_id, *shown),
+                        _ => {}
+                    }
+                }
                 for report in reported {
                     let report = match report {
                         Reported::Resized { width, height } => FromHost::Resized {
@@ -875,6 +1025,7 @@ impl Dispatch<XdgToplevel, i32> for State {
                         Reported::Dragging(dragging) => FromHost::Dragging { task_id, dragging },
                         Reported::Focus(focused) => FromHost::Focus { task_id, focused },
                         Reported::Shown(shown) => FromHost::Shown { task_id, shown },
+                        Reported::Held(held) => FromHost::Held { task_id, held },
                     };
                     state.report(report);
                 }
@@ -882,10 +1033,85 @@ impl Dispatch<XdgToplevel, i32> for State {
                     state.redraw(task_id);
                 }
             }
+            // xdg-shell 4 and later: the largest size the compositor suggests for the window,
+            // its output's work area as the compositor sees it. A window that turns takes no
+            // more, so Android is told in advance a turned size the window can have.
+            xdg_toplevel::Event::ConfigureBounds { width, height } => {
+                if width <= 0 || height <= 0 {
+                    return;
+                }
+                let Some(window) = state.windows.get(&task_id) else {
+                    return;
+                };
+                let (width, height) = window.model.to_pixels((width, height));
+                state.report(FromHost::Room {
+                    task_id,
+                    width,
+                    height,
+                });
+            }
             xdg_toplevel::Event::Close => {
+                state.lock_close_requested(task_id);
                 state.report(FromHost::Closed { task_id });
             }
             _ => {}
         }
     }
+}
+
+/// Draws the app's key map cells onto the band's `pixels` (premultiplied BGRA, the layout's
+/// width by its height), left of the buttons, in the monospace face.
+fn key_map_cells(
+    pixels: &mut [u8],
+    layout: &CaptionLayout,
+    dpi: u32,
+    shown: &dsa_host_core::key_map_hud::CaptionKeyMap,
+    look: &dsa_host_core::key_map_hud::TitleBarLook,
+    _words: &dsa_host_core::ui_text::key_map::HudText,
+    text: Option<&Text>,
+) {
+    use dsa_host_core::key_map_hud::{cells_onto_band, shifted, KeyMapCells, TitleStyle};
+    use dsa_host_core::key_map_overlay::{paint_prims_with_icons, TextImage};
+    use dsa_host_core::key_map_theme::TitleIcon;
+    let cells = KeyMapCells::of(layout, dpi, shown, &TitleStyle::GNOME);
+    let Some(cover) = cells.cover(dpi) else {
+        return;
+    };
+    let prims = shifted(cells.prims_on(shown, look), (-cover.0 as f32, 0.0));
+    let size = ((cover.1 - cover.0).max(1) as u32, layout.height.max(1));
+    let drawn = paint_prims_with_icons(
+        &prims,
+        size,
+        &mut |words, px, bold, width| {
+            let coverage = text?.paragraph(words, f64::from(px), width, bold)?;
+            Some(TextImage {
+                width: coverage.width,
+                height: coverage.height,
+                alpha: coverage.alpha,
+            })
+        },
+        // Adwaita's symbolic icons from the desktop's icon theme; a theme without one gets
+        // the same symbol from the desktop's fonts.
+        &mut |icon, side| {
+            if let Some(alpha) = crate::compositor::symbolic_icons::coverage(icon, side) {
+                return Some(TextImage {
+                    width: side,
+                    height: side,
+                    alpha: alpha.as_ref().clone(),
+                });
+            }
+            let glyph = match icon {
+                TitleIcon::Help => "?",
+                TitleIcon::Eye => "\u{1f441}",
+                TitleIcon::Pen => "\u{270e}",
+            };
+            let coverage = text?.paragraph(glyph, f64::from(side) * 0.8, side, true)?;
+            Some(TextImage {
+                width: coverage.width,
+                height: coverage.height,
+                alpha: coverage.alpha,
+            })
+        },
+    );
+    cells_onto_band(pixels, layout.width, 0, layout.height, cover, &drawn);
 }

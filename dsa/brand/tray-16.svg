@@ -1,0 +1,25 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- Windows 11's notification area glyph on the 16 px grid: the DSA window and its two
+       antennae as a 1 px outline, like the system's own tray glyphs. Every line sits on a
+       pixel centre, so it is sharp at 16, 32, 48 and 64 px; at 24 px the line is 1.5 px.
+       A state badge is a small filled disc at the bottom right with its mark knocked out,
+       and the glyph is cut back 1 px around it, as the system's own badges are. The
+       generator keeps one badge group or none, and puts the taskbar's colour in place of
+       #000000. -->
+  <defs>
+    <clipPath id="cut">
+      <path clip-rule="evenodd" d="M0 0h16v16H0zM11.5 7a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9z"/>
+    </clipPath>
+  </defs>
+  <g id="glyph" clip-path="url(#cut)" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M5 4.5 3.5 2M11 4.5 12.5 2"/>
+    <rect x="1.5" y="4.5" width="13" height="9" rx="2"/>
+    <path d="M1.5 7.5h13"/>
+  </g>
+  <g id="badge-stopped">
+    <path fill="#000000" fill-rule="evenodd" d="M11.5 8a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7zM10 10h3v3h-3z"/>
+  </g>
+  <g id="badge-attention">
+    <path fill="#000000" fill-rule="evenodd" d="M11.5 8a3.5 3.5 0 1 0 0 7 3.5 3.5 0 1 0 0-7zM11 9h1v3h-1zM11 13h1v1h-1z"/>
+  </g>
+</svg>

@@ -65,6 +65,37 @@ impl Packet {
         unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_RDWR) };
     }
 
+    /// Ends the sending side only: the other end reads what was sent, then the end of it,
+    /// and can still answer.
+    pub fn shutdown_write(&self) {
+        // SAFETY: shutdown operates on this open socket and takes no pointers.
+        unsafe { libc::shutdown(self.0.as_raw_fd(), libc::SHUT_WR) };
+    }
+
+    /// Bounds each [`Packet::recv`] to `wait`, after which it fails with `WouldBlock`.
+    pub fn set_read_timeout(&self, wait: std::time::Duration) -> io::Result<()> {
+        // At least a microsecond: zero would mean no bound at all.
+        let wait = wait.max(std::time::Duration::from_micros(1));
+        let timeout = libc::timeval {
+            tv_sec: wait.as_secs().min(libc::time_t::MAX as u64) as libc::time_t,
+            tv_usec: wait.subsec_micros() as libc::suseconds_t,
+        };
+        // SAFETY: timeout is a valid timeval that outlives the call.
+        let ret = unsafe {
+            libc::setsockopt(
+                self.0.as_raw_fd(),
+                libc::SOL_SOCKET,
+                libc::SO_RCVTIMEO,
+                (&timeout as *const libc::timeval).cast(),
+                std::mem::size_of::<libc::timeval>() as libc::socklen_t,
+            )
+        };
+        if ret < 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
+    }
+
     pub fn send(&self, bytes: &[u8]) -> io::Result<()> {
         if bytes.is_empty() || bytes.len() > dsa_transport::MAX_FRAME_LEN {
             return Err(io::Error::new(

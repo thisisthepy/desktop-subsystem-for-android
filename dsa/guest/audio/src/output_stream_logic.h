@@ -70,7 +70,8 @@ enum class HostCommand { Start, Pause, Flush, Standby };
 class PcmSink {
    public:
     virtual ~PcmSink() = default;
-    // Whole frames of 48 kHz stereo 16-bit sound, `position` frames into the stream.
+    // Whole frames of 48 kHz 16-bit sound, a sample for each of the stream's speakers,
+    // `position` frames into the stream.
     virtual void pcm(uint64_t position, const uint8_t* data, size_t size) = 0;
     virtual void command(HostCommand command) = 0;
     // The frames the host queues before it plays, and the device's own delay, as the host

@@ -30,6 +30,7 @@ DSA 설정 **일반** 페이지에도 같은 상태가 나옵니다.
 | 앱이 이상한 크기로 열립니다 | `dsa app-window <package> reset` |
 | 이미지 업데이트 뒤 Android가 부팅하지 않습니다 | 할 일은 없습니다. DSA가 스스로 이전 이미지로 되돌리고 `dsa status`가 알려 줍니다 |
 | Android에서 네트워크가 안 됩니다 | DSA 설정 **네트워크** 페이지를 열거나 `dsa network`를 실행합니다. 연결 방식, 주소, DNS 서버, 문제가 나옵니다 |
+| Android 안에서 화면 잠금을 설정한 뒤, Android를 다시 시작하면 앱이 몇 개만 보입니다 | 이제 PC의 로그인이 Android의 잠금이며, 이전에 Android 안에서 설정한 잠금은 잠긴 채로 남습니다. 아래처럼 Android 데이터를 초기화하거나 DSA를 다시 설치합니다 |
 | Android가 고장 났고 다른 방법이 없습니다 | 아래처럼 Android 데이터를 초기화합니다 |
 
 ### Android 데이터 초기화

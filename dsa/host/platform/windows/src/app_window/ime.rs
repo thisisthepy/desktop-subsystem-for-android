@@ -212,6 +212,9 @@ pub struct ImeWindow {
     imm_noted: Cell<bool>,
     /// Whether making the document failed, so it is not tried for every editor.
     document_failed: Cell<bool>,
+    /// While the key map editor types a control's name: the app's editor and cursor as the
+    /// guest last described them, given back to the document when the name is done.
+    app_editor: RefCell<Option<(Option<ImeEditor>, Option<ImeCursor>)>>,
 }
 
 impl ImeWindow {
@@ -227,6 +230,7 @@ impl ImeWindow {
             imm_composing: Cell::new(false),
             imm_noted: Cell::new(false),
             document_failed: Cell::new(false),
+            app_editor: RefCell::new(None),
         }
     }
 
@@ -292,6 +296,15 @@ impl ImeWindow {
     /// The guest says the cursor of the task's focused editor is at `cursor`: the input
     /// method's windows go beside it from now on.
     pub fn cursor_moved(&self, cursor: ImeCursor) {
+        if let Some((_, app_cursor)) = self.app_editor.borrow_mut().as_mut() {
+            *app_cursor = Some(cursor);
+            return;
+        }
+        self.place_cursor(cursor);
+    }
+
+    /// The input method's windows go beside `cursor`.
+    fn place_cursor(&self, cursor: ImeCursor) {
         self.shared.cursor_moved(cursor);
         if self.imm_composing.get() {
             // SAFETY: on the window's own thread, which the window manager's messages reach.
@@ -306,6 +319,51 @@ impl ImeWindow {
     /// The guest described the task's focused editor: the document becomes its text, and the
     /// input scope follows its kind.
     pub fn editor_changed(&self, editor: ImeEditor) {
+        if let Some((app_editor, _)) = self.app_editor.borrow_mut().as_mut() {
+            *app_editor = Some(editor);
+            return;
+        }
+        self.describe(editor);
+    }
+
+    /// The key map editor over the window types a control's name, `name` as the editor the
+    /// input method types into, its caret at `caret`; or it stopped (`None`). Meanwhile what
+    /// the input method does goes to the name rather than to the guest, and the guest's
+    /// descriptions of its own editor wait for the name to be done.
+    pub fn name_input(&self, name: Option<ImeEditor>, caret: Option<ImeCursor>) {
+        match name {
+            Some(name) => {
+                if self.app_editor.borrow().is_none() {
+                    let app = (self.shared.described(), self.shared.cursor());
+                    *self.app_editor.borrow_mut() = Some(app);
+                    self.shared.divert(true);
+                }
+                self.describe(name);
+                if let Some(caret) = caret {
+                    self.place_cursor(caret);
+                }
+            }
+            None => {
+                let Some((editor, cursor)) = self.app_editor.borrow_mut().take() else {
+                    return;
+                };
+                // The name's composition, if one is left, is the name's to end.
+                if let Ok(document) = self.document.try_borrow() {
+                    if let Some(document) = document.as_ref() {
+                        document.end_composition();
+                    }
+                }
+                self.shared.divert(false);
+                self.describe(editor.unwrap_or_else(ImeEditor::none));
+                if let Some(cursor) = cursor {
+                    self.place_cursor(cursor);
+                }
+            }
+        }
+    }
+
+    /// The document becomes `editor`'s text, and the input scope follows its kind.
+    fn describe(&self, editor: ImeEditor) {
         if editor.needs_text_document() {
             self.ensure_document();
         }

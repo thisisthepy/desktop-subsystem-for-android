@@ -31,10 +31,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in args)
-        {
-            start.ArgumentList.Add(arg);
-        }
+        start.SetArguments(args);
         using var process = new Process { StartInfo = start };
         try
         {
@@ -123,6 +120,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
 
     public async Task<CliResult> RunAsync(IReadOnlyList<string> args, CancellationToken cancel = default)
     {
+        ForegroundHandoff.AllowIfOpeningWindow(args);
         var start = new ProcessStartInfo(_path)
         {
             UseShellExecute = false,
@@ -132,10 +130,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
             StandardOutputEncoding = Encoding.UTF8,
             StandardErrorEncoding = Encoding.UTF8,
         };
-        foreach (var arg in args)
-        {
-            start.ArgumentList.Add(arg);
-        }
+        start.SetArguments(args);
         using var process = new Process { StartInfo = start };
         try
         {

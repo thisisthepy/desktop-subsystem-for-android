@@ -25,7 +25,7 @@ check_absent() {
 make_repo() {
     local dir="$1"
     mkdir -p "$dir"
-    git -C "$dir" init -q -b develop
+    git -C "$dir" init -q -b preview
     git -C "$dir" config user.email test@example.invalid
     git -C "$dir" config user.name "Split Test"
     mkdir -p "$dir/docs/locales" "$dir/dsa/src"
@@ -83,9 +83,9 @@ check_absent "main drops docs/INTENT.md" "$main_files" "docs/INTENT.md"
 check_absent "main drops docs/SPEC.md" "$main_files" "docs/SPEC.md"
 
 # --- the working tree of the current branch is never touched ---------------
-check "develop's working tree still has PROJECT.md" "$(cat "$repo/PROJECT.md")" "project"
-check "develop's working tree still has docs/SPEC.md" "$(cat "$repo/docs/SPEC.md")" "spec"
-check "the checkout is still on develop" "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" "develop"
+check "preview's working tree still has PROJECT.md" "$(cat "$repo/PROJECT.md")" "project"
+check "preview's working tree still has docs/SPEC.md" "$(cat "$repo/docs/SPEC.md")" "spec"
+check "the checkout is still on preview" "$(git -C "$repo" rev-parse --abbrev-ref HEAD)" "preview"
 check "the checkout is still clean" "$(git -C "$repo" status --porcelain)" ""
 
 # --- it prints the push command instead of pushing -------------------------
@@ -99,15 +99,15 @@ check "second run succeeds" "$?" "0"
 check_contains "second run reports no work" "$out" "up to date"
 check "second run leaves main unmoved" "$(git -C "$repo" rev-parse main)" "$before"
 
-# --- re-runnable as develop advances ---------------------------------------
+# --- re-runnable as preview advances ---------------------------------------
 echo more > "$repo/dsa/src/extra.rs"
 echo "more spec" >> "$repo/docs/SPEC.md"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m "Feat: More"
 (cd "$repo" && "$split" --write --target main >/dev/null 2>&1)
 main_files="$(files_on "$repo" main)"
-check_contains "an advanced develop brings new source to main" "$main_files" "extra.rs"
-check_absent "an advanced develop still drops docs/SPEC.md" "$main_files" "docs/SPEC.md"
+check_contains "an advanced preview brings new source to main" "$main_files" "extra.rs"
+check_absent "an advanced preview still drops docs/SPEC.md" "$main_files" "docs/SPEC.md"
 if [[ "$(git -C "$repo" rev-parse main)" != "$before" ]]; then
     pass "main advanced"
 else
@@ -115,8 +115,8 @@ else
 fi
 check "main descends from the previous main" \
     "$(git -C "$repo" merge-base --is-ancestor "$before" main; echo $?)" "0"
-check "main records develop in its history" \
-    "$(git -C "$repo" merge-base --is-ancestor develop main; echo $?)" "0"
+check "main records preview in its history" \
+    "$(git -C "$repo" merge-base --is-ancestor preview main; echo $?)" "0"
 
 # --- new files directly under docs/ are dropped without editing the script -
 echo notes > "$repo/docs/ROADMAP.md"
@@ -160,13 +160,13 @@ check_absent "a diverged HEAD still drops docs/SPEC.md" "$main_files" "docs/SPEC
 check_absent "the target takes content from --source, not HEAD" "$main_files" "feature.rs"
 check "the diverged branch is still clean" "$(git -C "$repo" status --porcelain)" ""
 
-# --- a missing develop branch is an error, not a silent success ------------
-repo="$tmp/no-develop"
+# --- a missing preview branch is an error, not a silent success ------------
+repo="$tmp/no-preview"
 make_repo "$repo"
-git -C "$repo" branch -m develop trunk
+git -C "$repo" branch -m preview trunk
 out="$(cd "$repo" && "$split" --target main 2>&1)"
 check "missing source branch fails" "$?" "1"
-check_contains "missing source branch explains itself" "$out" "develop"
+check_contains "missing source branch explains itself" "$out" "preview"
 out="$(cd "$repo" && "$split" --source trunk --target main 2>&1)"
 check "--source selects another branch" "$?" "0"
 
@@ -205,7 +205,7 @@ git clone -q "$repo" "$clone"
 # commits below would fail with "empty ident name" on a machine that is not a developer's.
 git -C "$clone" config user.email test@example.invalid
 git -C "$clone" config user.name "Split Test"
-git -C "$clone" checkout -q develop
+git -C "$clone" checkout -q preview
 check "the clone has no local release branch" \
     "$(git -C "$clone" rev-parse --verify -q release >/dev/null 2>&1; echo $?)" "1"
 echo "more" > "$clone/dsa/src/later.rs"
@@ -232,7 +232,7 @@ echo "merged" > "$repo/MERGED.md"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m "Merge pull request from release"
 main_tip="$(git -C "$repo" rev-parse main)"
-git -C "$repo" checkout -q develop
+git -C "$repo" checkout -q preview
 echo "next" > "$repo/dsa/src/next.rs"
 git -C "$repo" add -A
 git -C "$repo" commit -q -m "Feat: Next"
@@ -240,15 +240,15 @@ out="$(cd "$repo" && "$split" --write 2>&1)"
 check "absorbs main (exit)" "$?" "0"
 check "main is an ancestor of the new release" \
     "$(git -C "$repo" merge-base --is-ancestor "$main_tip" release; echo $?)" "0"
-check_absent "release keeps develop's tree, not main's extra file" "$(files_on "$repo" release)" "MERGED.md"
-check_contains "release carries develop's new file" "$(files_on "$repo" release)" "next.rs"
+check_absent "release keeps preview's tree, not main's extra file" "$(files_on "$repo" release)" "MERGED.md"
+check_contains "release carries preview's new file" "$(files_on "$repo" release)" "next.rs"
 check_contains "says it absorbed main" "$out" "absorbed main"
 # A release whose tree is current but which lacks main's commits is not up to date.
 git -C "$repo" checkout -q main
 echo "again" > "$repo/MERGED.md"
 git -C "$repo" commit -q -am "Merge pull request again"
 main_tip="$(git -C "$repo" rev-parse main)"
-git -C "$repo" checkout -q develop
+git -C "$repo" checkout -q preview
 (cd "$repo" && "$split" --write >/dev/null 2>&1)
 check "absorbs main even when the tree is already current" \
     "$(git -C "$repo" merge-base --is-ancestor "$main_tip" release; echo $?)" "0"

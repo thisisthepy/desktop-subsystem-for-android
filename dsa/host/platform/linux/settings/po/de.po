@@ -63,8 +63,17 @@ msgstr "Grafik-Renderer"
 msgid "App window"
 msgstr "App-Fenster"
 
+msgid "Service"
+msgstr "Dienst"
+
+msgid "Other process"
+msgstr "Anderer Prozess"
+
 msgid "Process {0}, {1} private"
 msgstr "Prozess {0}, {1} privat"
+
+msgid "Process {0}, {1} private. Shared by every user of this computer."
+msgstr "Prozess {0}, {1} privat. Alle Benutzer dieses Computers teilen ihn."
 
 msgid "Apps and system"
 msgstr "Apps und System"
@@ -249,8 +258,8 @@ msgstr "Nicht unterstützt: {0} {1} ist ausgeschaltet."
 msgid "Supported by {0} {1} ({2}), the translator that comes with this Android."
 msgstr "Unterstützt durch {0} {1} ({2}), den Übersetzer, der zu diesem Android gehört."
 
-msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android."
-msgstr "{0} {1} ({2}) gehört zu diesem Android. Er wird verwendet, solange Sie keinen anderen Übersetzer installieren.\nDie Rückkehr zu ihm entfernt das Paket, das ihn ersetzt hat, ab dem nächsten Start von Android."
+msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android."
+msgstr "{0} {1} ({2}) gehört zu diesem Android. Er wird verwendet, solange Sie keinen anderen Übersetzer installieren. Die Rückkehr zu ihm entfernt das Paket, das ihn ersetzt hat, ab dem nächsten Start von Android."
 
 msgid "Use the default translator"
 msgstr "Standardübersetzer verwenden"
@@ -381,8 +390,8 @@ msgstr "Android-Protokoll"
 msgid "About"
 msgstr "Info"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Die Android-Apps auf diesem Computer. Öffnen Sie sie, ändern Sie sie unter App-Info, oder deinstallieren Sie selbst installierte.\nAndroid startet, wenn Sie diese Seite öffnen."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Die Android-Apps auf diesem Computer. Öffnen Sie sie, ändern Sie sie unter App-Info, oder deinstallieren Sie selbst installierte."
 
 msgid "Manage apps"
 msgstr "Apps verwalten"
@@ -450,8 +459,14 @@ msgstr "Ob Sie die Fenster dieser App in der Größe ändern und maximieren kön
 msgid "Start below the title bar"
 msgstr "Unter der Titelleiste beginnen"
 
-msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens."
-msgstr "Für Apps, deren obere Leiste von der Titelleiste gequetscht oder verdeckt wird.\nDie App beginnt unter der Titelleiste, statt dahinter zu zeichnen.\nGilt ab dem nächsten Öffnen des App-Fensters."
+msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens."
+msgstr "Für Apps, deren obere Leiste von der Titelleiste gequetscht oder verdeckt wird.\nDie App beginnt unter der Titelleiste, statt dahinter zu zeichnen. Gilt ab dem nächsten Öffnen des App-Fensters."
+
+msgid "Draw in the title bar"
+msgstr "In der Titelleiste zeichnen"
+
+msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens."
+msgstr "Für Apps mit Tabs oder einer Symbolleiste oben, etwa einen Browser.\nDie obere Leiste der App rückt in die Titelleiste, und Ziehen an ihren leeren Stellen verschiebt das Fenster. Gilt ab dem nächsten Öffnen des App-Fensters."
 
 msgid "Window size when it opens"
 msgstr "Fenstergröße beim Öffnen"
@@ -480,8 +495,8 @@ msgstr "Nicht deinstalliert"
 msgid "{0} was not uninstalled: {1} ({2})"
 msgstr "{0} wurde nicht deinstalliert: {1} ({2})"
 
-msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used."
-msgstr "Diese Android-Apps laufen nach dem Schließen ihrer Fenster weiter, etwa für Musik, Downloads, ein VPN oder andere Aufgaben.\nJede hat außerdem ein Symbol in der oberen Leiste.\nWird eine App gestoppt, endet ihre Arbeit, und der belegte Speicher wird frei."
+msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used."
+msgstr "Diese Android-Apps laufen nach dem Schließen ihrer Fenster weiter, etwa für Musik, Downloads, ein VPN oder andere Aufgaben. Jede hat außerdem ein Symbol in der oberen Leiste. Wird eine App gestoppt, endet ihre Arbeit, und der belegte Speicher wird frei."
 
 msgid "Stopping apps"
 msgstr "Apps stoppen"
@@ -516,8 +531,8 @@ msgstr "{0} wurde gestoppt."
 msgid "On your desktop"
 msgstr "Auf Ihrem Desktop"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Platzieren Sie Widgets Ihrer Android-Apps auf dem Desktop. Jedes erhält ein eigenes Fenster, unterhalb Ihrer anderen Fenster.\nHalten Sie ein Widget gedrückt, um es zu bearbeiten: Ziehen verschiebt es, Ziehen an den Griffen ändert die Größe.\nEin Rechtsklick auf ein Widget zeigt Einstellungen, Größen und Entfernen. Android startet, wenn Sie diese Seite öffnen."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove."
+msgstr "Platzieren Sie Widgets Ihrer Android-Apps auf dem Desktop. Jedes erhält ein eigenes Fenster, unterhalb Ihrer anderen Fenster. Halten Sie ein Widget gedrückt, um es zu bearbeiten: Ziehen verschiebt es, Ziehen an den Griffen ändert die Größe. Ein Rechtsklick auf ein Widget zeigt Einstellungen, Größen und Entfernen."
 
 msgid "Widgets your apps offer"
 msgstr "Widgets Ihrer Apps"
@@ -546,6 +561,15 @@ msgstr "fragt nach einer Einrichtung"
 msgid "Add to desktop"
 msgstr "Zum Desktop hinzufügen"
 
+msgid "Choose a widget to add to the stack. It takes the stack's size."
+msgstr "Wählen Sie ein Widget für den Stapel. Es übernimmt die Größe des Stapels."
+
+msgid "Add to stack"
+msgstr "Zum Stapel hinzufügen"
+
+msgid "{0} was added to the widget stack."
+msgstr "{0} wurde dem Widget-Stapel hinzugefügt."
+
 msgid "{0} is on your desktop."
 msgstr "{0} liegt auf Ihrem Desktop."
 
@@ -558,8 +582,8 @@ msgstr "Der Ordner konnte nicht geöffnet werden"
 msgid "{0} does not exist yet, or you may not open it."
 msgstr "{0} existiert noch nicht, oder Sie dürfen ihn nicht öffnen."
 
-msgid "Android sends its log only while this page is open, and nothing is written to disk.\nSave diagnostics gathers what a problem report needs into one zip file."
-msgstr "Android sendet sein Protokoll nur, solange diese Seite geöffnet ist, und nichts wird auf die Festplatte geschrieben.\nDiagnosedaten speichern fasst alles, was ein Problembericht braucht, in einer ZIP-Datei zusammen."
+msgid "Android sends its log only while this page is open, and nothing is written to disk. Save diagnostics gathers what a problem report needs into one zip file."
+msgstr "Android sendet sein Protokoll nur, solange diese Seite geöffnet ist, und nichts wird auf die Festplatte geschrieben. Diagnosedaten speichern fasst alles, was ein Problembericht braucht, in einer ZIP-Datei zusammen."
 
 msgid "Filter by tag or text"
 msgstr "Nach Tag oder Text filtern"
@@ -657,8 +681,8 @@ msgstr "Auf diesem Computer"
 msgid "In use on this computer"
 msgstr "Auf diesem Computer belegt"
 
-msgid "The RAM the virtual machine, the window manager and the app windows hold now."
-msgstr "Der RAM, den die virtuelle Maschine, der Fenstermanager und die App-Fenster derzeit belegen."
+msgid "The RAM the virtual machine, the window manager, the graphics renderer, the app windows and the service hold now."
+msgstr "Der RAM, den die virtuelle Maschine, der Fenstermanager, der Grafik-Renderer, die App-Fenster und der Dienst derzeit belegen."
 
 msgid "Android's VM now"
 msgstr "Die VM von Android derzeit"
@@ -681,8 +705,8 @@ msgstr "Größte Prozesse"
 msgid "Memory limit"
 msgstr "Speicherlimit"
 
-msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."
-msgstr "Der maximale Speicher, den Android belegen darf. Android nimmt nur, was es braucht, und gibt den Rest sofort zurück.\nAutomatisch setzt kein festes Limit: bis zum Speicher dieses Computers abzüglich dessen, was Linux behält.\nWird beim nächsten Start von Android wirksam."
+msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."
+msgstr "Der maximale Speicher, den Android belegen darf. Android nimmt nur, was es braucht, und gibt den Rest sofort zurück. Automatisch setzt kein festes Limit: bis zum Speicher dieses Computers abzüglich dessen, was Linux behält. Wird beim nächsten Start von Android wirksam."
 
 msgid "The memory could not be measured"
 msgstr "Der Speicher konnte nicht gemessen werden"
@@ -705,8 +729,8 @@ msgstr "{0} von {1} verfügbar"
 msgid "Render GPU"
 msgstr "Render-GPU"
 
-msgid "The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
-msgstr "Die GPU, die Android-Apps zeichnet.\nDie Standardwahl, die GPU des Hauptbildschirms, hält Frames auf einer GPU und lässt die dedizierte GPU eines Laptops ruhen."
+msgid "The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
+msgstr "Die GPU, die Android-Apps zeichnet. Die Standardwahl, die GPU des Hauptbildschirms, hält Frames auf einer GPU und lässt die dedizierte GPU eines Laptops ruhen."
 
 msgid "A new render GPU takes effect when the window manager starts again: at the next sign-in, or when you restart it below."
 msgstr "Eine neue Render-GPU gilt, sobald der Fenstermanager neu startet: bei der nächsten Anmeldung oder wenn Sie ihn unten neu starten."
@@ -750,8 +774,8 @@ msgstr "Stand der Sicherheitspatches"
 msgid "Changing the Android version"
 msgstr "Android-Version ändern"
 
-msgid "Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps."
-msgstr "Alle Benutzer dieses Computers verwenden dieselbe Android-Version, daher erfordert eine Änderung einen Administrator.\nDie gewählte Version erhält weiterhin Sicherheitsupdates.\nEndet ihre Unterstützung, wechselt DSA zur nächsten Version und behält Ihre Apps."
+msgid "Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps."
+msgstr "Alle Benutzer dieses Computers verwenden dieselbe Android-Version, daher erfordert eine Änderung einen Administrator. Die gewählte Version erhält weiterhin Sicherheitsupdates. Endet ihre Unterstützung, wechselt DSA zur nächsten Version und behält Ihre Apps."
 
 msgid "Version to use"
 msgstr "Zu verwendende Version"
@@ -783,8 +807,8 @@ msgstr "Android {0} ist älter als das laufende Android {1}. Android kann keine 
 msgid "Erase data and change"
 msgstr "Daten löschen und ändern"
 
-msgid "New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository."
-msgstr "Neue DSA-Versionen kommen mit den anderen Updates über die Paketverwaltung und das Software-Center des Systems.\nDie Installation von DSA hat sein signiertes Paket-Repository hinzugefügt."
+msgid "New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository."
+msgstr "Neue DSA-Versionen kommen mit den anderen Updates über die Paketverwaltung und das Software-Center des Systems. Die Installation von DSA hat sein signiertes Paket-Repository hinzugefügt."
 
 msgid "Open software updates"
 msgstr "Softwareaktualisierungen öffnen"
@@ -828,8 +852,8 @@ msgstr "Android startet in Android {0} neu.\n\nSeine App-Fenster schließen sich
 msgid "Restart Android into updates by itself"
 msgstr "Android für Updates selbst neu starten"
 
-msgid "On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."
-msgstr "Standardmäßig an. Ist kein App-Fenster geöffnet, startet Android sofort in ein heruntergeladenes Update neu.\nSind Fenster geöffnet, fragt DSA zuerst oder wartet, bis Sie sie schließen.\nAusgeschaltet wird ein Update beim nächsten Start von Android verwendet."
+msgid "On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."
+msgstr "Standardmäßig an. Ist kein App-Fenster geöffnet, startet Android sofort in ein heruntergeladenes Update neu. Sind Fenster geöffnet, fragt DSA zuerst oder wartet, bis Sie sie schließen. Ausgeschaltet wird ein Update beim nächsten Start von Android verwendet."
 
 msgid "Version it follows"
 msgstr "Verfolgte Version"
@@ -852,8 +876,8 @@ msgstr "Nicht gemeldet"
 msgid "Get pre-release versions"
 msgstr "Vorabversionen erhalten"
 
-msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."
-msgstr "Auch Versionen installieren, die noch fertiggestellt werden. Jedes Release vor 1.0 ist eine Vorabversion.\nDie Paketverwaltung liest dann das Vorabversions-Repository von DSA.\nAusschalten stuft DSA nie zurück: Es wartet auf ein stabiles Release, das neuer ist als das installierte."
+msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."
+msgstr "Auch Versionen installieren, die noch fertiggestellt werden. Jedes Release vor 1.0 ist eine Vorabversion. Die Paketverwaltung liest dann das Vorabversions-Repository von DSA. Ausschalten stuft DSA nie zurück: Es wartet auf ein stabiles Release, das neuer ist als das installierte."
 
 msgid "This installation does not follow a release channel."
 msgstr "Diese Installation folgt keinem Release-Kanal."
@@ -861,8 +885,8 @@ msgstr "Diese Installation folgt keinem Release-Kanal."
 msgid "Update the Android image automatically"
 msgstr "Android-Abbild automatisch aktualisieren"
 
-msgid "Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."
-msgstr "Signierte Sicherheitsupdates und neue Android-Versionen herunterladen.\nSie werden beim Neustart von Android angewendet, wie es die Android-Update-Einstellungen oben festlegen."
+msgid "Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."
+msgstr "Signierte Sicherheitsupdates und neue Android-Versionen herunterladen. Sie werden beim Neustart von Android angewendet, wie es die Android-Update-Einstellungen oben festlegen."
 
 msgid "This installation does not offer image updates."
 msgstr "Diese Installation bietet keine Abbild-Updates an."
@@ -894,20 +918,26 @@ msgstr "DSA steht unter der Apache License 2.0. Öffnen Sie die Lizenzen aller m
 msgid "Source code"
 msgstr "Quellcode"
 
-msgid "Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."
-msgstr "Desktop Subsystem for Android ist ein unabhängiges Open-Source-Projekt.\nEs steht in keiner Verbindung zu Microsoft oder Google und wird von ihnen weder unterstützt noch gesponsert."
+msgid "Show boot animation"
+msgstr "Startanimation ansehen"
+
+msgid "Plays the animation shown while Android starts, until you close it. Android does not start."
+msgstr "Spielt die Animation ab, die beim Start von Android erscheint, bis Sie sie schließen. Android wird nicht gestartet."
+
+msgid "Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."
+msgstr "Desktop Subsystem for Android ist ein unabhängiges Open-Source-Projekt. Es steht in keiner Verbindung zu Microsoft oder Google und wird von ihnen weder unterstützt noch gesponsert."
 
 msgid "Android is a trademark of Google LLC."
 msgstr "Android ist eine Marke von Google LLC."
 
-msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android."
-msgstr "Die Namen und der Build-Fingerabdruck, die Android an Apps meldet. Lassen Sie ein Feld leer, um den angezeigten Wert zu behalten.\nÄnderungen gelten ab dem nächsten Start von Android."
+msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android."
+msgstr "Die Namen und der Build-Fingerabdruck, die Android an Apps meldet. Lassen Sie ein Feld leer, um den angezeigten Wert zu behalten. Änderungen gelten ab dem nächsten Start von Android."
 
 msgid "Apps may notice"
 msgstr "Apps können es bemerken"
 
-msgid "Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."
-msgstr "Eine Änderung des Modells oder des Fingerabdrucks kann das Verhalten von Apps ändern.\nManche prüfen das Gerät vor dem Start, und Zahlungs- und Integritätsprüfungen können fehlschlagen."
+msgid "Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."
+msgstr "Eine Änderung des Modells oder des Fingerabdrucks kann das Verhalten von Apps ändern. Manche prüfen das Gerät vor dem Start, und Zahlungs- und Integritätsprüfungen können fehlschlagen."
 
 msgid "Build fingerprint"
 msgstr "Build-Fingerabdruck"
@@ -978,20 +1008,20 @@ msgstr "Die Änderung gilt beim nächsten Start von Android. Stoppen Sie Android
 msgid "Advanced networking"
 msgstr "Erweitertes Netzwerk"
 
-msgid "Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."
-msgstr "Standardmäßig aus. Wenn an, tritt Android dem Netzwerk dieses Computers als eigenes Gerät bei.\nAndere Geräte im Netzwerk und Android-Apps können sich dann direkt erreichen.\nProgramme auf diesem Computer erreichen einen Server in Android immer unter der obigen Adresse."
+msgid "Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."
+msgstr "Standardmäßig aus. Wenn an, tritt Android dem Netzwerk dieses Computers als eigenes Gerät bei. Andere Geräte im Netzwerk und Android-Apps können sich dann direkt erreichen. Programme auf diesem Computer erreichen einen Server in Android immer unter der obigen Adresse."
 
 msgid "Trusted certificates"
 msgstr "Vertrauenswürdige Zertifikate"
 
-msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own."
-msgstr "Stammzertifikate, die Sie oder ein Administrator auf diesem Computer hinzugefügt haben, etwa von Firmen oder Sicherheitsprogrammen.\nDie eigenen Zertifikate des Systems werden nicht aufgeführt: Android hat eigene."
+msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own."
+msgstr "Stammzertifikate, die Sie oder ein Administrator auf diesem Computer hinzugefügt haben, etwa von Firmen oder Sicherheitsprogrammen. Die eigenen Zertifikate des Systems werden nicht aufgeführt: Android hat eigene."
 
 msgid "Trust certificates added to this computer"
 msgstr "Zertifikaten vertrauen, die diesem Computer hinzugefügt wurden"
 
-msgid "On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."
-msgstr "Standardmäßig an. Android-Apps vertrauen den unten aufgeführten Zertifikaten wie den eigenen von Android.\nWebsites und Server, denen dieser Computer vertraut, öffnen sich dann auch in Android. Die Änderung gilt sofort."
+msgid "On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."
+msgstr "Standardmäßig an. Android-Apps vertrauen den unten aufgeführten Zertifikaten wie den eigenen von Android. Websites und Server, denen dieser Computer vertraut, öffnen sich dann auch in Android. Die Änderung gilt sofort."
 
 msgid "This computer's trusted root certificates"
 msgstr "Vertrauenswürdige Stammzertifikate dieses Computers"
@@ -1038,8 +1068,8 @@ msgstr "Ziehen Sie eine Datei aus der Dateiverwaltung auf das Fenster einer Andr
 msgid "Share folders with Android"
 msgstr "Ordner mit Android teilen"
 
-msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."
-msgstr "Standardmäßig an. Die unten gewählten Ordner erscheinen im gemeinsamen Android-Speicher, wo Apps Dateien öffnen und speichern.\nApps brauchen die Speicherberechtigung von Android und dürfen nur, was Ihr eigenes Konto darf."
+msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."
+msgstr "Standardmäßig an. Die unten gewählten Ordner erscheinen im gemeinsamen Android-Speicher, wo Apps Dateien öffnen und speichern. Apps brauchen die Speicherberechtigung von Android und dürfen nur, was Ihr eigenes Konto darf."
 
 msgid "Shared folders"
 msgstr "Geteilte Ordner"
@@ -1050,14 +1080,14 @@ msgstr "Ein abgewählter Ordner wird Android sofort entzogen."
 msgid "Android files"
 msgstr "Android-Dateien"
 
-msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."
-msgstr "Öffnet den gemeinsamen Android-Speicher in der Dateiverwaltung: die Dateien, die Android-Apps gespeichert haben, etwa Fotos.\nAndroid startet, falls es nicht läuft. DSA-Dateien in der App-Übersicht tut dasselbe."
+msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."
+msgstr "Öffnet den gemeinsamen Android-Speicher in der Dateiverwaltung: die Dateien, die Android-Apps gespeichert haben, etwa Fotos. Android startet, falls es nicht läuft. DSA-Dateien in der App-Übersicht tut dasselbe."
 
 msgid "Open web links in Android apps"
 msgstr "Weblinks in Android-Apps öffnen"
 
-msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."
-msgstr "Standardmäßig aus: Ein Weblink, den Sie in einer Android-App antippen, öffnet sich im Standardbrowser dieses Computers.\nWenn an, öffnet er sich wie auf einem Telefon in einer Android-App.\nEin Link, den eine installierte App als ihren eigenen bestätigt hat, öffnet sich in jedem Fall in dieser App."
+msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."
+msgstr "Standardmäßig aus: Ein Weblink, den Sie in einer Android-App antippen, öffnet sich im Standardbrowser dieses Computers. Wenn an, öffnet er sich wie auf einem Telefon in einer Android-App. Ein Link, den eine installierte App als ihren eigenen bestätigt hat, öffnet sich in jedem Fall in dieser App."
 
 msgid "ARM apps"
 msgstr "ARM-Apps"
@@ -1065,8 +1095,8 @@ msgstr "ARM-Apps"
 msgid "Run apps built only for ARM"
 msgstr "Apps ausführen, die nur für ARM gebaut sind"
 
-msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."
-msgstr "Viele Android-Apps haben nur Code für ARM-Prozessoren. Sie laufen hier nur über einen ARM-Übersetzer.\nAndroid nutzt seinen Open-Source-Übersetzer, außer Sie installieren einen anderen (dsa arm-translation install) oder den von Google.\nAusgeschaltet verwendet Android keinen Übersetzer. Änderungen gelten ab dem nächsten Start von Android.\nNur 64-Bit-ARM-Apps (arm64-v8a) können laufen."
+msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."
+msgstr "Viele Android-Apps haben nur Code für ARM-Prozessoren. Sie laufen hier nur über einen ARM-Übersetzer. Android nutzt seinen Open-Source-Übersetzer, außer Sie installieren einen anderen (dsa arm-translation install) oder den von Google. Ausgeschaltet verwendet Android keinen Übersetzer. Änderungen gelten ab dem nächsten Start von Android. Nur 64-Bit-ARM-Apps (arm64-v8a) können laufen."
 
 msgid "Status"
 msgstr "Status"
@@ -1086,14 +1116,14 @@ msgstr "Entwickler"
 msgid "Developer mode"
 msgstr "Entwicklermodus"
 
-msgid "Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."
-msgstr "Standardmäßig aus. Wenn an, verbindet sich adb auf diesem Computer ohne Rückfrage in Android mit Android.\nDer Port ist nur von diesem Computer aus erreichbar. Schalten Sie den Modus aus, wenn Sie fertig sind."
+msgid "Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."
+msgstr "Standardmäßig aus. Wenn an, verbindet sich adb auf diesem Computer ohne Rückfrage in Android mit Android. Der Port ist nur von diesem Computer aus erreichbar. Schalten Sie den Modus aus, wenn Sie fertig sind."
 
 msgid "Connect adb automatically"
 msgstr "adb automatisch verbinden"
 
-msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."
-msgstr "Standardmäßig an. Solange der Entwicklermodus an ist, erscheint Android ohne adb connect in adb devices und Android Studio.\nNach adb disconnect bleibt die Verbindung getrennt, bis der adb-Server neu startet."
+msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."
+msgstr "Standardmäßig an. Solange der Entwicklermodus an ist, erscheint Android ohne adb connect in adb devices und Android Studio. Nach adb disconnect bleibt die Verbindung getrennt, bis der adb-Server neu startet."
 
 msgid "Automatic connection"
 msgstr "Automatische Verbindung"
@@ -1125,32 +1155,32 @@ msgstr "Port"
 msgid "Share the clipboard with Android"
 msgstr "Zwischenablage mit Android teilen"
 
-msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."
-msgstr "Standardmäßig an: Auf diesem Computer kopierter Text lässt sich in Android-Apps einfügen und umgekehrt.\nBilder bleiben dort, wo sie kopiert wurden."
+msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."
+msgstr "Standardmäßig an: Auf diesem Computer kopierter Text lässt sich in Android-Apps einfügen und umgekehrt. Bilder bleiben dort, wo sie kopiert wurden."
 
 msgid "Freeze Android when idle"
 msgstr "Android im Leerlauf einfrieren"
 
-msgid "Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."
-msgstr "Standardmäßig aus: Ein inaktives Android wechselt in Doze und empfängt weiter Benachrichtigungen.\nEingefroren verbraucht es keine CPU, empfängt aber nichts, bis Sie eine App öffnen."
+msgid "Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."
+msgstr "Standardmäßig aus: Ein inaktives Android wechselt in Doze und empfängt weiter Benachrichtigungen. Eingefroren verbraucht es keine CPU, empfängt aber nichts, bis Sie eine App öffnen."
 
 msgid "Diagnostics"
 msgstr "Diagnose"
 
-msgid "The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission."
-msgstr "Die Ablaufverfolgungen vergrößern die DSA-Protokolle unten, schalten Sie sie also nur ein, um ein Problem zu melden.\nSie gelten für alle Benutzer dieses Computers, daher fragt eine Änderung nach einer Administratorberechtigung."
+msgid "The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission."
+msgstr "Die Ablaufverfolgungen vergrößern die DSA-Protokolle unten, schalten Sie sie also nur ein, um ein Problem zu melden. Sie gelten für alle Benutzer dieses Computers, daher fragt eine Änderung nach einer Administratorberechtigung."
 
 msgid "Input trace"
 msgstr "Eingabe-Ablaufverfolgung"
 
-msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."
-msgstr "Jeder DSA-Prozess erfasst, wann ihn Berührungen, Klicks und Tasten erreichen, um die Verzögerung bis zum Bild zu messen.\nStandardmäßig aus."
+msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."
+msgstr "Jeder DSA-Prozess erfasst, wann ihn Berührungen, Klicks und Tasten erreichen, um die Verzögerung bis zum Bild zu messen. Standardmäßig aus."
 
 msgid "Resize trace"
 msgstr "Größenänderungs-Ablaufverfolgung"
 
-msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."
-msgstr "Jeder DSA-Prozess erfasst jede Phase jeder Größenänderung eines Fensters, um zu finden, wo sie langsam ist oder flackert.\nStandardmäßig aus."
+msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."
+msgstr "Jeder DSA-Prozess erfasst jede Phase jeder Größenänderung eines Fensters, um zu finden, wo sie langsam ist oder flackert. Standardmäßig aus."
 
 msgid "Logs"
 msgstr "Protokolle"
@@ -1182,8 +1212,8 @@ msgstr "Zurücksetzen"
 msgid "Reset Android's data"
 msgstr "Android-Daten zurücksetzen"
 
-msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."
-msgstr "Löscht alle von Ihnen installierten Apps, Ihre Konten und die Daten aller Apps. Android startet wie nach der ersten Installation.\nDas Android-Abbild und diese Einstellungen bleiben erhalten."
+msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."
+msgstr "Löscht alle von Ihnen installierten Apps, Ihre Konten und die Daten aller Apps. Android startet wie nach der ersten Installation. Das Android-Abbild und diese Einstellungen bleiben erhalten."
 
 msgid "Reset Android's data?"
 msgstr "Android-Daten zurücksetzen?"
@@ -1224,8 +1254,8 @@ msgstr "Kopieren"
 msgid "Google Play"
 msgstr "Google Play"
 
-msgid "Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before."
-msgstr "Google Play-Dienste und der Play Store gehören nicht zu DSA.\nAuf Wunsch lädt DSA LiteGapps Core herunter, ein öffentliches Paket mit Google-Apps, und installiert es in Ihrem Android.\nOhne es funktioniert der Rest von DSA wie bisher."
+msgid "Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before."
+msgstr "Google Play-Dienste und der Play Store gehören nicht zu DSA. Auf Wunsch lädt DSA LiteGapps Core herunter, ein öffentliches Paket mit Google-Apps, und installiert es in Ihrem Android. Ohne es funktioniert der Rest von DSA wie bisher."
 
 msgid "LiteGapps {0} {1} for Android {2} ({3})"
 msgstr "LiteGapps {0} {1} für Android {2} ({3})"
@@ -1239,8 +1269,8 @@ msgstr "Entfernt. Die Google-Apps bleiben in Android, bis es neu startet."
 msgid "Installed: {0}."
 msgstr "Installiert: {0}."
 
-msgid "{0} was installed by an older DSA and is no longer used, so Android starts without Google's apps. Install Google Play again."
-msgstr "{0} stammt von einem älteren DSA und wird nicht mehr genutzt, daher startet Android ohne Google-Apps. Installieren Sie Google Play neu."
+msgid "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now."
+msgstr "Das Image von {0} muss neu erstellt werden, daher startet Android ohne Google-Apps. DSA konnte die Pakete dafür nicht erneut herunterladen und versucht es später noch einmal. Installieren Sie Google Play erneut, um es jetzt zu tun."
 
 msgid "Not installed."
 msgstr "Nicht installiert."
@@ -1248,14 +1278,20 @@ msgstr "Nicht installiert."
 msgid "Downloaded from the LiteGapps project: {0}"
 msgstr "Vom LiteGapps-Projekt heruntergeladen: {0}"
 
+msgid "Google Play services {0} from the LiteGapps package for Android {1}: {2}"
+msgstr "Google Play-Dienste {0} aus dem LiteGapps-Paket für Android {1}: {2}"
+
+msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made."
+msgstr "Die Google Play-Dienste dieses Pakets funktionieren auf diesem Android nicht, daher schlägt die Google-Anmeldung fehl. Beim nächsten Start von Android lädt DSA die Pakete für dieses Android und die nächste Android-Version erneut herunter und nimmt die Dienste aus dem zweiten. Installieren Sie Google Play erneut, um es jetzt zu tun. Bis dahin bleibt das Image in Gebrauch; kann DSA nichts herunterladen, versucht es das später erneut. DSA behält keine heruntergeladenen Pakete: Sie werden gelöscht, sobald das Image erstellt ist."
+
 msgid "Downloading and installing Google Play. This can take several minutes."
 msgstr "Google Play wird heruntergeladen und installiert. Dies kann einige Minuten dauern."
 
 msgid "Enter this number on Google's registration page."
 msgstr "Geben Sie diese Nummer auf der Registrierungsseite von Google ein."
 
-msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."
-msgstr "Die Android-ID ist noch nicht verfügbar. Die Google Play-Dienste erzeugen sie, wenn sich dieses Gerät zum ersten Mal bei Google meldet.\nDafür braucht es installiertes Google Play, ein damit gestartetes Android und eine Netzwerkverbindung.\nBleibt sie Minuten später leer, starten Sie Android neu.\nDie ID ist eine Dezimalzahl, so wie die Registrierungsseite von Google sie verlangt."
+msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."
+msgstr "Die Android-ID ist noch nicht verfügbar. Die Google Play-Dienste erzeugen sie, wenn sich dieses Gerät zum ersten Mal bei Google meldet. Dafür braucht es installiertes Google Play, ein damit gestartetes Android und eine Netzwerkverbindung. Bleibt sie Minuten später leer, starten Sie Android neu. Die ID ist eine Dezimalzahl, so wie die Registrierungsseite von Google sie verlangt."
 
 msgid "Android started before this change. Stop and start Android for Google Play to follow it."
 msgstr "Android wurde vor dieser Änderung gestartet. Stoppen und starten Sie Android, damit Google Play ihr folgt."
@@ -1263,8 +1299,8 @@ msgstr "Android wurde vor dieser Änderung gestartet. Stoppen und starten Sie An
 msgid "Install Google Play"
 msgstr "Google Play installieren"
 
-msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."
-msgstr "Lädt LiteGapps Core für Ihre Android-Version (etwa 120 bis 260 MB) vom LiteGapps-Projekt herunter, prüft es und installiert es.\nAndroid startet, falls es nicht läuft. Google Play ist ab dem nächsten Start von Android verfügbar."
+msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."
+msgstr "Lädt LiteGapps Core für Ihre Android-Version (etwa 120 bis 260 MB) vom LiteGapps-Projekt herunter, prüft es und installiert es. Android startet, falls es nicht läuft. Google Play ist ab dem nächsten Start von Android verfügbar."
 
 msgid "Install"
 msgstr "Installieren"
@@ -1281,8 +1317,8 @@ msgstr "Bedingungen von Google"
 msgid "Google's ARM translator"
 msgstr "ARM-Übersetzer von Google"
 
-msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."
-msgstr "Installiert den ARM-Übersetzer aus dem Android-Emulator-Abbild, das Google für diese Android-Version anbietet.\nLädt etwa 2 GB von Google herunter, unter der Android SDK License von Google, und behält nur den Übersetzer.\nNichts wird heruntergeladen, bevor Sie zustimmen. DSA enthält den Übersetzer von Google nicht und gibt ihn nicht weiter.\nEin Paket aus einem anderen Übersetzer, etwa Digitalis, erfüllt denselben Zweck."
+msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."
+msgstr "Installiert den ARM-Übersetzer aus dem Android-Emulator-Abbild, das Google für diese Android-Version anbietet. Lädt etwa 2 GB von Google herunter, unter der Android SDK License von Google, und behält nur den Übersetzer. Nichts wird heruntergeladen, bevor Sie zustimmen. DSA enthält den Übersetzer von Google nicht und gibt ihn nicht weiter. Ein Paket aus einem anderen Übersetzer, etwa Digitalis, erfüllt denselben Zweck."
 
 msgid "Get"
 msgstr "Holen"
@@ -1305,14 +1341,14 @@ msgstr "DSA lädt das Android-Emulator-Abbild von Google für diese Android-Vers
 msgid "Downloading about 2 GB from Google and taking out the translator. It takes minutes."
 msgstr "Etwa 2 GB werden von Google heruntergeladen und der Übersetzer entnommen. Dies dauert einige Minuten."
 
-msgid "Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."
-msgstr "Die Apps von Google gehören Google und unterliegen den Bedingungen von Google.\nDSA verteilt sie nicht: Es lädt das öffentliche LiteGapps-Paket herunter, wenn Sie es wünschen."
+msgid "Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."
+msgstr "Die Apps von Google gehören Google und unterliegen den Bedingungen von Google. DSA verteilt sie nicht: Es lädt das öffentliche LiteGapps-Paket herunter, wenn Sie es wünschen."
 
 msgid "Register this device with Google"
 msgstr "Dieses Gerät bei Google registrieren"
 
-msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."
-msgstr "Google hat dieses Android nicht zertifiziert, daher verweigert Google die Anmeldung unter Umständen, bis Sie es registrieren.\nÖffnen Sie die Registrierungsseite von Google, melden Sie sich mit Ihrem Google-Konto an und geben Sie die Android-ID unten ein."
+msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."
+msgstr "Google hat dieses Android nicht zertifiziert, daher verweigert Google die Anmeldung unter Umständen, bis Sie es registrieren. Öffnen Sie die Registrierungsseite von Google, melden Sie sich mit Ihrem Google-Konto an und geben Sie die Android-ID unten ein."
 
 msgid "Android ID"
 msgstr "Android-ID"
@@ -1392,8 +1428,8 @@ msgstr "Dieser Computer gibt keinen Wert an; Android behält seinen eigenen."
 msgid "From this computer"
 msgstr "Von diesem Computer"
 
-msgid "These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it."
-msgstr "Diese Werte folgen diesem Computer und werden bei jedem Start von Android neu gelesen.\nDie Einstellungen von Android zeigen den Gerätenamen und den Chip.\nDer Modellname erscheint nur hier, weil die Einstellungen von Android keinen Platz dafür haben."
+msgid "These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it."
+msgstr "Diese Werte folgen diesem Computer und werden bei jedem Start von Android neu gelesen. Die Einstellungen von Android zeigen den Gerätenamen und den Chip. Der Modellname erscheint nur hier, weil die Einstellungen von Android keinen Platz dafür haben."
 
 msgid "Model name"
 msgstr "Modellname"
@@ -1425,11 +1461,11 @@ msgstr "Nicht verfügbar"
 msgid "Not changed"
 msgstr "Nicht geändert"
 
-msgid "Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."
-msgstr "Nicht erlaubt verbirgt su vor der App.\nJedes Mal fragen fragt bei jeder Anfrage einen Administrator, danach 15 Minuten lang nicht mehr.\nMerken genehmigt ohne Nachfrage. Diese Wahl erfordert die Zustimmung eines Administrators."
+msgid "Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."
+msgstr "Nicht erlaubt verbirgt su vor der App. Jedes Mal fragen fragt bei jeder Anfrage einen Administrator, danach 15 Minuten lang nicht mehr. Merken genehmigt ohne Nachfrage. Diese Wahl erfordert die Zustimmung eines Administrators."
 
-msgid "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su."
-msgstr "Teilt ihre Benutzer-ID mit {0}, daher kann Android diese Apps nicht unterscheiden.\nIhr Root-Zugriff ist eine einzige Einstellung: Eine Änderung hier gilt für alle.\nIst eine davon auf Nicht erlaubt gesetzt, kann keine von ihnen su verwenden."
+msgid "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su."
+msgstr "Teilt ihre Benutzer-ID mit {0}, daher kann Android diese Apps nicht unterscheiden. Ihr Root-Zugriff ist eine einzige Einstellung: Eine Änderung hier gilt für alle. Ist eine davon auf Nicht erlaubt gesetzt, kann keine von ihnen su verwenden."
 
 msgid "Root access is off for this computer. An administrator turns it on under Advanced."
 msgstr "Root-Zugriff ist auf diesem Computer ausgeschaltet. Ein Administrator schaltet ihn unter Erweitert ein."
@@ -1455,17 +1491,17 @@ msgstr "Jede Anfrage wird mit App, Uhrzeit, Genehmigung und Befehl im Dienstprot
 msgid "Each request is kept in the service log with the app, the time, whether it was approved and the command."
 msgstr "Jede Anfrage wird mit App, Uhrzeit, Genehmigung und Befehl im Dienstprotokoll festgehalten."
 
-msgid "Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."
-msgstr "Root-Zugriff ist auf diesem Computer ausgeschaltet, daher kann keine App su verwenden.\nEin Administrator schaltet ihn unter Erweitert ein. Dann wählen Sie hier die Stufe jeder App."
+msgid "Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."
+msgstr "Root-Zugriff ist auf diesem Computer ausgeschaltet, daher kann keine App su verwenden. Ein Administrator schaltet ihn unter Erweitert ein. Dann wählen Sie hier die Stufe jeder App."
 
-msgid "This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps."
-msgstr "Dies gilt für alle Benutzer dieses Computers, daher fragt eine Änderung nach einer Administratorberechtigung.\nWählen Sie die Stufe jeder App unter Apps."
+msgid "This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps."
+msgstr "Dies gilt für alle Benutzer dieses Computers, daher fragt eine Änderung nach einer Administratorberechtigung. Wählen Sie die Stufe jeder App unter Apps."
 
 msgid "Let Android apps ask for root"
 msgstr "Android-Apps Root-Anfragen erlauben"
 
-msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."
-msgstr "Standardmäßig aus. Eine unter Apps erlaubte App kann nach Zustimmung eines Administrators Befehle als root ausführen, wie mit sudo.\nDas Android-Abbild, seine Build-Eigenschaften und SELinux bleiben unverändert."
+msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."
+msgstr "Standardmäßig aus. Eine unter Apps erlaubte App kann nach Zustimmung eines Administrators Befehle als root ausführen, wie mit sudo. Das Android-Abbild, seine Build-Eigenschaften und SELinux bleiben unverändert."
 
 msgid "Root access changes from the next start of Android. Stop Android on the General page, then open an app."
 msgstr "Root-Zugriff ändert sich beim nächsten Start von Android. Stoppen Sie Android unter Allgemein und öffnen Sie dann eine App."
@@ -1527,14 +1563,14 @@ msgstr "System (erzwungen)"
 msgid "System (forced), not available yet"
 msgstr "System (erzwungen), noch nicht verfügbar"
 
-msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System."
-msgstr "System (erzwungen) gibt der App die neue Skalierung ohne Neustart, auch wenn sie nicht angibt, dass sie damit umgehen kann.\nNoch nicht verfügbar: Diesem Build fehlt die nötige Änderung an Android. Bis dahin funktioniert es wie System."
+msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System."
+msgstr "System (erzwungen) gibt der App die neue Skalierung ohne Neustart, auch wenn sie nicht angibt, dass sie damit umgehen kann. Noch nicht verfügbar: Diesem Build fehlt die nötige Änderung an Android. Bis dahin funktioniert es wie System."
 
 msgid "System (recommended for this app)"
 msgstr "System (für diese App empfohlen)"
 
-msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app."
-msgstr "App: Die App übernimmt die Skalierung des neuen Monitors, sobald das Fenster ihn erreicht, und zeichnet neu, daher bleibt der Text scharf.\nEine App, die nicht angibt, das selbst zu handhaben, wird mit erhaltenem Zustand neu erstellt und zeichnet sich daher eventuell kurz neu.\nSystem: DSA skaliert das Fenster auf dieselbe physische Größe. Text kann etwas unscharf wirken.\nAutomatisch wählt System für Apps, die bei Skalierungswechseln im Betrieb Fehler zeigen, etwa YouTube;\nfür jede andere App wählt es App, wenn sie angibt, das selbst zu handhaben, sonst System.\nAutomatisch und System starten die App nie neu."
+msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app."
+msgstr "App: Die App übernimmt die Skalierung des neuen Monitors, sobald das Fenster ihn erreicht, und zeichnet neu, daher bleibt der Text scharf.\nEine App, die nicht angibt, das selbst zu handhaben, wird mit erhaltenem Zustand neu erstellt und zeichnet sich daher eventuell kurz neu. System: DSA skaliert das Fenster auf dieselbe physische Größe. Text kann etwas unscharf wirken. Automatisch wählt System für Apps, die bei Skalierungswechseln im Betrieb Fehler zeigen, etwa YouTube; für jede andere App wählt es App, wenn sie angibt, das selbst zu handhaben, sonst System. Automatisch und System starten die App nie neu."
 
 msgid "Getting the update ready"
 msgstr "Das Update wird vorbereitet"
@@ -1572,8 +1608,8 @@ msgstr "Update von DSA"
 msgid "Backup"
 msgstr "Sicherung"
 
-msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring."
-msgstr "DSA bewahrt eine verschlüsselte Sicherung der Daten Ihrer Android-Apps in einem Ordner in Ihrem persönlichen Ordner auf.\nDie Apps und ihre Daten lassen sich nach dem Zurücksetzen der Android-Daten oder auf einem anderen Computer wiederherstellen.\nDer Schlüssel dafür liegt in Ihrem Schlüsselbund."
+msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring."
+msgstr "DSA bewahrt eine verschlüsselte Sicherung der Daten Ihrer Android-Apps in einem Ordner in Ihrem persönlichen Ordner auf. Die Apps und ihre Daten lassen sich nach dem Zurücksetzen der Android-Daten oder auf einem anderen Computer wiederherstellen. Der Schlüssel dafür liegt in Ihrem Schlüsselbund."
 
 msgid "Folder"
 msgstr "Ordner"
@@ -1692,8 +1728,8 @@ msgstr "Geben Sie den Wiederherstellungsschlüssel ein."
 msgid "The key was not used: {0}"
 msgstr "Der Schlüssel wurde nicht verwendet: {0}"
 
-msgid "Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on."
-msgstr "Bewahrt eine verschlüsselte zweite Kopie der Benutzerdaten Ihrer Android-Apps auf diesem Computer auf.\nSie lässt sich nach einem Zurücksetzen oder auf einem anderen Computer wiederherstellen. Aus, bis Sie sie einschalten."
+msgid "Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on."
+msgstr "Bewahrt eine verschlüsselte zweite Kopie der Benutzerdaten Ihrer Android-Apps auf diesem Computer auf. Sie lässt sich nach einem Zurücksetzen oder auf einem anderen Computer wiederherstellen. Aus, bis Sie sie einschalten."
 
 msgid "Earlier backups of {0} apps ({1}) are still kept in your DSA Backup folder."
 msgstr "Frühere Sicherungen von {0} Apps ({1}) liegen noch in Ihrem Ordner DSA Backup."
@@ -1713,11 +1749,11 @@ msgstr "Die Sicherung ist aus. Die bisherigen Sicherungen bleiben erhalten."
 msgid "Android's keys get their protection the first time Android starts."
 msgstr "Die Schlüssel von Android erhalten ihren Schutz beim ersten Start von Android."
 
-msgid "Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
-msgstr "Vom TPM dieses Computers versiegelt.\nEine Kopie des Android-Datenträgers kann die Schlüssel der Apps und den verschlüsselten Speicher von Android nirgendwo sonst öffnen."
+msgid "Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
+msgstr "Vom TPM dieses Computers versiegelt. Eine Kopie des Android-Datenträgers kann die Schlüssel der Apps und den verschlüsselten Speicher von Android nirgendwo sonst öffnen."
 
-msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."
-msgstr "Nur in Ihrem Schlüsselbund aufbewahrt, weil dieser Computer kein nutzbares TPM 2.0 hat.\nSobald eines funktioniert, versiegelt DSA die Schlüssel damit."
+msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."
+msgstr "Nur in Ihrem Schlüsselbund aufbewahrt, weil dieser Computer kein nutzbares TPM 2.0 hat. Sobald eines funktioniert, versiegelt DSA die Schlüssel damit."
 
 msgid "Protected by {0}."
 msgstr "Geschützt durch {0}."
@@ -1758,8 +1794,8 @@ msgstr "Sicherungen löschen"
 msgid "Protected content"
 msgstr "Geschützte Inhalte"
 
-msgid "Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
-msgstr "Mit Widevine können Streaming-Apps geschützte Videos abspielen.\nDSA enthält und verteilt Widevine nicht. Auf Wunsch holt Ihr Computer es unverändert aus dem Emulator-Abbild von Google."
+msgid "Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
+msgstr "Mit Widevine können Streaming-Apps geschützte Videos abspielen. DSA enthält und verteilt Widevine nicht. Auf Wunsch holt Ihr Computer es unverändert aus dem Emulator-Abbild von Google."
 
 msgid "Android started before this change. Stop and start Android for Widevine to follow it."
 msgstr "Android wurde vor dieser Änderung gestartet. Stoppen und starten Sie Android, damit Widevine ihr folgt."
@@ -1767,14 +1803,14 @@ msgstr "Android wurde vor dieser Änderung gestartet. Stoppen und starten Sie An
 msgid "Standard definition only"
 msgstr "Nur Standardauflösung"
 
-msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app."
-msgstr "Widevine hat hier Sicherheitsstufe L3, daher senden Streamingdienste höchstens Standardauflösung (SD).\nFür hohe Auflösung verwenden Sie den Browser oder eine App dieses Computers."
+msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app."
+msgstr "Widevine hat hier Sicherheitsstufe L3, daher senden Streamingdienste höchstens Standardauflösung (SD). Für hohe Auflösung verwenden Sie den Browser oder eine App dieses Computers."
 
 msgid "Get Widevine"
 msgstr "Widevine holen"
 
-msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."
-msgstr "Lädt etwa 2 GB von Google herunter, unter der Android SDK License von Google, und behält nur Widevine.\nNichts wird heruntergeladen, bevor Sie zustimmen. Widevine ist ab dem nächsten Start von Android verfügbar."
+msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."
+msgstr "Lädt etwa 2 GB von Google herunter, unter der Android SDK License von Google, und behält nur Widevine. Nichts wird heruntergeladen, bevor Sie zustimmen. Widevine ist ab dem nächsten Start von Android verfügbar."
 
 msgid "Remove Widevine"
 msgstr "Widevine entfernen"
@@ -1851,6 +1887,12 @@ msgstr "Alternative Stores"
 msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there."
 msgstr "DSA lädt einen Store von seiner offiziellen Website herunter, prüft, wer ihn signiert hat, und installiert ihn wie jede andere App. DSA liefert diese Stores nicht mit, und jeder Name ist eine Marke seines Inhabers. Installierte Stores erscheinen wie jede andere App in der App-Liste, und dort deinstallieren Sie sie auch."
 
+msgid "Not available while Google Play is installed: microG takes the same package names. Remove Google Play first."
+msgstr "Nicht verfügbar, solange Google Play installiert ist: microG verwendet dieselben Paketnamen. Entfernen Sie zuerst Google Play."
+
+msgid "Not available while microG is installed: Google Play takes the same package names. Uninstall microG first."
+msgstr "Nicht verfügbar, solange microG installiert ist: Google Play verwendet dieselben Paketnamen. Deinstallieren Sie zuerst microG."
+
 msgid "Installed, version {0}"
 msgstr "Installiert, Version {0}"
 
@@ -1877,3 +1919,231 @@ msgstr "Große Puffer, die der Kernel und seine Treiber reservieren, unter ander
 
 msgid "Data the kernel keeps once for each processor core. Its size is fixed when Android starts."
 msgstr "Daten, die der Kernel einmal für jeden Prozessorkern hält. Ihre Größe steht beim Start von Android fest."
+
+msgid "Games"
+msgstr "Spiele"
+
+msgid "Game convenience"
+msgstr "Spielkomfort"
+
+msgid "Keep game focus"
+msgstr "Spielfokus behalten"
+
+msgid "The list shows your games and the apps you add with Add app. Apps turned on below keep running when you click another window, so a game that pauses without focus plays on. Keys and typing still go only to the window you are using."
+msgstr "Die Liste zeigt Ihre Spiele und die Apps, die Sie mit „App hinzufügen“ aufnehmen. Unten eingeschaltete Apps laufen weiter, wenn Sie ein anderes Fenster anklicken, auch Spiele, die ohne Fokus pausieren. Tasten und Texteingaben gehen weiterhin nur an das Fenster, das Sie gerade benutzen."
+
+msgid "Add app"
+msgstr "App hinzufügen"
+
+msgid "Select all"
+msgstr "Alle auswählen"
+
+msgid "Add"
+msgstr "Hinzufügen"
+
+msgid "Choose the apps to add"
+msgstr "Apps zum Hinzufügen auswählen"
+
+msgid "Every installed app is on the list already."
+msgstr "Alle installierten Apps sind bereits in der Liste."
+
+msgid "No app matches the search."
+msgstr "Keine App passt zur Suche."
+
+msgid "No game is installed in Android. Use Add app to put other apps on the list."
+msgstr "In Android ist kein Spiel installiert. Mit „App hinzufügen“ kommen andere Apps in die Liste."
+
+msgid "Game · {0}"
+msgstr "Spiel · {0}"
+
+msgid "Added · {0}"
+msgstr "Hinzugefügt · {0}"
+
+msgid "The game settings could not be read or changed"
+msgstr "Die Spieleinstellungen konnten nicht gelesen oder geändert werden"
+
+msgid "Game controllers"
+msgstr "Gamecontroller"
+
+msgid "Controllers Linux sees. Each one connected to Android reaches the app of the window you are using."
+msgstr "Controller, die Linux erkennt. Mit Android verbundene Controller erreichen die App des Fensters, das Sie verwenden."
+
+msgid "No game controller is connected."
+msgstr "Kein Gamecontroller ist verbunden."
+
+msgid "Controllers are read once you are signed in to your desktop."
+msgstr "Controller werden gelesen, sobald Sie am Desktop angemeldet sind."
+
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+msgid "Battery about {0}%"
+msgstr "Akku etwa {0} %"
+
+msgid "Wired"
+msgstr "Kabel"
+
+msgid "Wireless"
+msgstr "Drahtlos"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Connection unknown"
+msgstr "Verbindung unbekannt"
+
+msgid "Connect to Android"
+msgstr "Mit Android verbinden"
+
+msgid "Input test"
+msgstr "Eingabetest"
+
+msgid "Buttons: {0}\nLeft stick {1}, {2} · Right stick {3}, {4}\nTriggers {5}, {6}"
+msgstr "Tasten: {0}\nLinker Stick {1}, {2} · Rechter Stick {3}, {4}\nTrigger {5}, {6}"
+
+msgid "none"
+msgstr "keine"
+
+msgid "Vibrate"
+msgstr "Vibrieren"
+
+msgid "Keyboard to touch mapping"
+msgstr "Tastatur-zu-Touch-Belegung"
+
+msgid "Key maps"
+msgstr "Tastenbelegungen"
+
+msgid "Play games that only take touch with the keyboard and mouse. Open a game and press Ctrl+Shift+E, or choose Key mapping in its window menu. While you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints. Ctrl+Shift+M turns the mouse view on or off."
+msgstr "Spielen Sie reine Touch-Spiele mit Tastatur und Maus. Öffnen Sie ein Spiel und drücken Sie Strg+Umschalt+E, oder wählen Sie Tastenbelegung im Fenstermenü. Im Spiel schaltet Strg+Umschalt+K die Belegung um, Strg+Umschalt+H zeigt oder verbirgt die Tasten. Strg+Umschalt+M schaltet den Mausblick ein oder aus."
+
+msgid "Import"
+msgstr "Importieren"
+
+msgid "Export"
+msgstr "Exportieren"
+
+msgid "Delete"
+msgstr "Löschen"
+
+msgid "No game has a key map yet."
+msgstr "Noch kein Spiel hat eine Tastenbelegung."
+
+msgid "{0} controls: {1}"
+msgstr "{0} Steuerelemente: {1}"
+
+msgid "Mouse view ({0}, sensitivity {1})"
+msgstr "Mausblick ({0}, Empfindlichkeit {1})"
+
+msgid "{0} (only while the mouse view is on)"
+msgstr "{0} (nur bei eingeschaltetem Mausblick)"
+
+msgid "Left out {0} controls with no key or mouse button, which would do nothing."
+msgstr "{0} Steuerelemente ohne Taste oder Maustaste wurden ausgelassen, da sie nichts bewirken würden."
+
+msgid "Export the key map"
+msgstr "Tastenbelegung exportieren"
+
+msgid "Import a key map"
+msgstr "Tastenbelegung importieren"
+
+msgid "DSA key maps (*.json)"
+msgstr "DSA-Tastenbelegungen (*.json)"
+
+msgid "Who approves root requests"
+msgstr "Wer Root-Anfragen genehmigt"
+
+msgid "Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."
+msgstr "Eine Einstellung Ihres Kontos. Ein Administrator genehmigt jede Anfrage, und hat ein anderes Konto genehmigt, folgt Ihr eigenes Passwort. Mit Nur Sie prüft nur Ihr eigenes Passwort, dass Sie es sind. Der Wechsel zu Nur Sie braucht einmal die Genehmigung eines Administrators; der Wechsel zurück braucht keine."
+
+msgid "An administrator (default)"
+msgstr "Ein Administrator (Standard)"
+
+msgid "Only you"
+msgstr "Nur Sie"
+
+msgid "polkit does not record the approving administrator"
+msgstr "polkit zeichnet den genehmigenden Administrator nicht auf"
+
+msgid "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
+msgstr "Das polkit dieses PCs zeichnet nicht auf, welcher Administrator eine root-Anfrage genehmigt hat. Um es aufzuzeichnen, senken Sie die Protokollstufe von polkit auf INFO; das gilt bis zum Neustart von polkit: {0}"
+
+msgid "Managed by your organization"
+msgstr "Von Ihrer Organisation verwaltet"
+
+msgid "Open (default)"
+msgstr "Offen (Standard)"
+
+msgid "Every install goes through, as on any Android."
+msgstr "Jede Installation ist erlaubt, wie auf jedem Android."
+
+msgid "Block external APKs"
+msgstr "Externe APKs blockieren"
+
+msgid "Installs from a store app go through, and so do APKs signed by a certificate on the allowlist."
+msgstr "Installationen aus einer Store-App sind erlaubt, ebenso APKs, die mit einem Zertifikat der Zulassungsliste signiert sind."
+
+msgid "Allowlist only"
+msgstr "Nur Zulassungsliste"
+
+msgid "Only APKs signed by a certificate on the allowlist install, even from a store app."
+msgstr "Nur APKs, die mit einem Zertifikat der Zulassungsliste signiert sind, werden installiert, auch aus einer Store-App."
+
+msgid "Any app this certificate signs"
+msgstr "Jede App, die dieses Zertifikat signiert"
+
+msgid "Management"
+msgstr "Verwaltung"
+
+msgid "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not."
+msgstr "Welche Apps Android installieren darf. Das gilt für alle Benutzer dieses Computers. Zum Lockern wird die Erlaubnis eines Administrators erfragt, zum Verschärfen nicht."
+
+msgid "The install policy was not changed"
+msgstr "Die Installationsrichtlinie wurde nicht geändert"
+
+msgid "Install allowlist"
+msgstr "Zulassungsliste für Installationen"
+
+msgid "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app."
+msgstr "Apps, die mit einem Zertifikat der Liste signiert sind, lassen sich in jedem Modus installieren. Geben Sie den SHA-256 des Zertifikats ein. Um nur eine App zuzulassen, folgt nach einem Leerzeichen ihr Paketname."
+
+msgid "Add a certificate"
+msgstr "Zertifikat hinzufügen"
+
+msgid "The allowlist was not changed"
+msgstr "Die Zulassungsliste wurde nicht geändert"
+
+msgid "The allowlist is empty."
+msgstr "Die Zulassungsliste ist leer."
+
+msgid "Android is not running. Start Android on the General page to view and manage installed apps."
+msgstr "Android wird nicht ausgeführt. Starten Sie Android auf der Seite „Allgemein“, um installierte Apps anzuzeigen und zu verwalten."
+
+msgid "Android is not running. Start Android on the General page to view and manage widgets."
+msgstr "Android wird nicht ausgeführt. Starten Sie Android auf der Seite „Allgemein“, um Widgets anzuzeigen und zu verwalten."
+
+msgid "Sign-in"
+msgstr "Anmeldung"
+
+msgid "Start Android at sign-in"
+msgstr "Android bei der Anmeldung starten"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Startet Android bei der Anmeldung im Hintergrund, damit Apps ohne Wartezeit öffnen. Aus startet Android, wenn Sie eine App öffnen oder auf Starten klicken. Benachrichtigungen und Widgets laufen erst, nachdem Android gestartet ist."
+
+msgid "Key map design"
+msgstr "Design der Tastenbelegung"
+
+msgid "Default design"
+msgstr "Standarddesign"
+
+msgid "Games without their own design use this one."
+msgstr "Spiele ohne eigenes Design verwenden dieses."
+
+msgid "Key hints"
+msgstr "Hinweise zeigen"
+
+msgid "Press effects"
+msgstr "Effekte beim Drücken"
+
+msgid "Design"
+msgstr "Design dieser App"

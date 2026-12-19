@@ -30,6 +30,7 @@ DSA Settings の **General** (全般) ページにも同じ状態が表示され
 | アプリがおかしなサイズで開く | `dsa app-window <package> reset` |
 | イメージの更新後に Android が起動しない | 何もする必要はありません。DSA が自動で前のイメージに戻し、`dsa status` にその旨が表示されます |
 | Android がネットワークにつながらない | DSA Settings の **Network** (ネットワーク) ページを開くか、`dsa network` を実行します。モード、アドレス、DNS サーバー、問題が表示されます |
+| Android 内で画面ロックを設定した後、Android を再起動するとアプリが少ししか表示されない | 今は PC のサインインが Android のロックです。以前 Android 内で設定したロックはロックされたままです。Android のデータをリセットする (下記) か、DSA を再インストールします |
 | Android が壊れていて、ほかに何をしても直らない | Android のデータをリセットします (下記) |
 
 ### Android のデータをリセットする

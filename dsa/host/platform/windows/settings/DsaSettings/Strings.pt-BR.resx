@@ -76,22 +76,29 @@ As janelas dos apps são fechadas. Abra os apps novamente quando ele tiver inici
     <value>O DSA está sendo atualizado. Inicie o Android novamente quando a atualização terminar.</value>
   </data>
   <data name="LastReason_Virtualization" xml:space="preserve">
-    <value>Este computador não pode executar o Android porque a virtualização está desativada. A versão do Android em uso é mantida. Verifique estes três itens e reinicie o computador: 1. Ative a virtualização (Intel VT-x ou AMD-V) nas configurações UEFI/BIOS do computador; quando ativada, o Gerenciador de Tarefas mostra "Virtualização: Habilitado" em Desempenho, CPU. 2. Ative o recurso do Windows "Plataforma de Máquina Virtual" (Ativar ou desativar recursos do Windows). 3. O hipervisor não pode estar desativado na configuração de inicialização: se bcdedit mostrar "hypervisorlaunchtype Off", execute "bcdedit /set hypervisorlaunchtype auto" como administrador.</value>
+    <value>Este computador não pode executar o Android porque a virtualização está desativada. A versão do Android em uso é mantida. Verifique estes três itens e reinicie o computador:
+1. Ative a virtualização (Intel VT-x ou AMD-V) nas configurações UEFI/BIOS do computador.
+Quando ativada, o Gerenciador de Tarefas mostra "Virtualização: Habilitado" em Desempenho, CPU.
+2. Ative o recurso do Windows "Plataforma de Máquina Virtual" (Ativar ou desativar recursos do Windows).
+3. O hipervisor não pode estar desativado na configuração de inicialização.
+Se bcdedit mostrar "hypervisorlaunchtype Off", execute "bcdedit /set hypervisorlaunchtype auto" como administrador.</value>
   </data>
   <data name="LastReason_VirtualizationOne" xml:space="preserve">
     <value>Este computador não pode executar o Android porque a virtualização está desativada. A versão do Android em uso é mantida. {0} Depois, reinicie o computador.</value>
   </data>
   <data name="LastReason_VirtualizationTwo" xml:space="preserve">
-    <value>Este computador não pode executar o Android porque a virtualização está desativada. A versão do Android em uso é mantida. Corrija estes itens e reinicie o computador: 1. {0} 2. {1}</value>
+    <value>Este computador não pode executar o Android porque a virtualização está desativada. A versão do Android em uso é mantida. Corrija estes itens e reinicie o computador:
+1. {0}
+2. {1}</value>
   </data>
   <data name="LastReason_VirtualizationFirmware" xml:space="preserve">
-    <value>A virtualização (Intel VT-x ou AMD-V) está desativada nas configurações UEFI/BIOS do computador: ative-a ali; quando ativada, o Gerenciador de Tarefas mostra "Virtualização: Habilitado" em Desempenho, CPU.</value>
+    <value>A virtualização (Intel VT-x ou AMD-V) está desativada nas configurações UEFI/BIOS do computador: ative-a ali. Quando ativada, o Gerenciador de Tarefas mostra "Virtualização: Habilitado" em Desempenho, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>O recurso do Windows "Plataforma de Máquina Virtual" está desativado: ative-o (Ativar ou desativar recursos do Windows).</value>
+    <value>O recurso do Windows "Plataforma de Máquina Virtual" está desativado. Ative-o (Ativar ou desativar recursos do Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
-    <value>A configuração de inicialização impede que o hipervisor inicie ("hypervisorlaunchtype Off"): execute "bcdedit /set hypervisorlaunchtype auto" como administrador.</value>
+    <value>A configuração de inicialização impede que o hipervisor inicie ("hypervisorlaunchtype Off"). Execute "bcdedit /set hypervisorlaunchtype auto" como administrador.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
     <value>O Windows recusou as configurações da máquina virtual do Android. Atualize ou reinstale o DSA.</value>
@@ -112,7 +119,10 @@ As janelas dos apps são fechadas. Abra os apps novamente quando ele tiver inici
     <value>Não foi possível iniciar o Android. Tente novamente e, se continuar falhando, verifique os detalhes.</value>
   </data>
   <data name="LastReason_Host" xml:space="preserve">
-    <value>Este computador não conseguiu executar o Android. O problema é do computador, não do Android; a versão do Android em uso é mantida. Veja o motivo nos detalhes.</value>
+    <value>O computador, não o Android, impediu o Android de executar. A versão em uso é mantida; veja o motivo nos detalhes.</value>
+  </data>
+  <data name="LastReason_NotVerified" xml:space="preserve">
+    <value>A imagem do Android não passou na inicialização verificada, então o DSA não a iniciou. Veja os detalhes.</value>
   </data>
   <data name="LastReasonDetails.Header" xml:space="preserve">
     <value>Detalhes</value>
@@ -133,29 +143,40 @@ As janelas dos apps são fechadas. Abra os apps novamente quando ele tiver inici
     <value>O Android {0} foi escolhido. O DSA o baixa agora, e ele será usado na próxima vez que o Android iniciar.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBack" xml:space="preserve">
-    <value>O Android {0} não iniciou ({1}), então o Android {2} voltou a ser usado.
-O Android {0} será tentado novamente quando sair uma compilação mais nova dele ou uma nova versão do DSA, ou quando você escolher a versão dele de novo ou selecionar Verificar agora.</value>
+    <value>O Android {0} não iniciou ({1}), então o Android {2} voltou a ser usado. O Android {0} fica guardado neste computador. Será tentado de novo quando uma nova versão do DSA iniciar, ou se você escolher a versão dele de novo ou selecionar Verificar agora. Se sair uma compilação mais nova dele, ela será tentada no lugar.</value>
   </data>
   <data name="UpdateNotice_AndroidRolledBackNotReady" xml:space="preserve">
-    <value>O Android {0} não iniciou ({1}), então o Android {2} voltou a ser usado.
-O Android {2} ainda não terminou de iniciar ({3}). Inicie o Android novamente para inicializá-lo.</value>
+    <value>O Android {0} não iniciou ({1}), então o Android {2} voltou a ser usado. O Android {2} ainda não terminou de iniciar ({3}). Inicie o Android novamente para inicializá-lo.</value>
   </data>
   <data name="UpdateNotice_AndroidGaveUp" xml:space="preserve">
-    <value>O Android {0} não iniciou ({1}), e nenhuma outra imagem está instalada.
-O DSA baixa outra imagem, se houver uma. Para tentar esta novamente, escolha a versão dela ou selecione Verificar agora. A próxima versão do DSA também tentará esta novamente.</value>
+    <value>O Android {0} não iniciou ({1}), e nenhuma outra imagem está instalada. O DSA baixa outra imagem, se houver uma. Para tentar esta novamente, escolha a versão dela ou selecione Verificar agora. A próxima versão do DSA também tentará esta novamente.</value>
   </data>
   <data name="UpdateNotice_AndroidOnTrial" xml:space="preserve">
     <value>O Android {0} continua em teste e não é o culpado: {1}</value>
   </data>
   <data name="UpdateNotice_AndroidFailedHere" xml:space="preserve">
-    <value>Nenhuma imagem do Android está instalada, porque as imagens disponíveis para este computador não iniciaram nele: {0}
-Para tentar novamente, escolha uma versão ou selecione Verificar agora (ou execute dsa android use {1}). Se falhar de novo, colete os logs com dsa logs collect -o dsa-logs.zip e anexe o arquivo ao seu relato.</value>
+    <value>Nenhuma imagem do Android está instalada, porque as imagens disponíveis para este computador não iniciaram nele: {0}. Para tentar novamente, escolha uma versão ou selecione Verificar agora (ou execute dsa android use {1}). Se falhar de novo, colete os logs com dsa logs collect -o dsa-logs.zip e anexe o arquivo ao seu relato.</value>
   </data>
   <data name="UpdateNotice_AndroidNoImageAvailable" xml:space="preserve">
     <value>Nenhuma imagem do Android está instalada, e ainda não há nenhuma disponível para instalar (compatíveis: Android {0}). O DSA continua verificando.</value>
   </data>
   <data name="UpdateNotice_AndroidRetried" xml:space="preserve">
-    <value>O Android {0} não iniciou antes neste computador e será tentado novamente. O DSA o baixa agora, e ele será usado na próxima vez que o Android iniciar; se falhar de novo, o DSA volta atrás.</value>
+    <value>O Android {0} não iniciou antes neste computador e será tentado novamente. O DSA o baixa agora, e ele será usado na próxima vez que o Android iniciar. Se falhar de novo, o DSA volta atrás.</value>
+  </data>
+  <data name="UpdateNotice_AndroidRetriedKept" xml:space="preserve">
+    <value>O Android {0} não iniciou antes neste computador e será tentado novamente. Ele ainda está neste computador, então será usado na próxima vez que o Android iniciar. Se falhar de novo, o DSA volta atrás.</value>
+  </data>
+  <data name="UpdateNotice_AndroidRolledBackRemoved" xml:space="preserve">
+    <value>O Android {0} não iniciou ({1}), então o Android {2} voltou a ser usado. O Android {0} foi removido deste computador. Ele só será tentado novamente quando ele ou uma compilação mais nova dele for instalado de novo. Enquanto a lista de imagens o oferecer, o DSA o baixa de novo ao iniciar uma nova versão do DSA ou se você escolher a versão dele de novo.</value>
+  </data>
+  <data name="UpdateNotice_AndroidGaveUpRemoved" xml:space="preserve">
+    <value>O Android {0} não iniciou ({1}), e nenhuma outra imagem está instalada. O DSA baixa outra imagem, se houver uma. O Android {0} foi removido deste computador e só será tentado novamente quando ele ou uma compilação mais nova dele for instalado de novo.</value>
+  </data>
+  <data name="UpdateNotice_AndroidTrial" xml:space="preserve">
+    <value>O Android {0} está em teste. Ele é mantido quando o Android terminar de iniciar com ele, e desfeito se não iniciar.</value>
+  </data>
+  <data name="UpdateNotice_AndroidTrialFailed" xml:space="preserve">
+    <value>O Android {0} está em teste e não iniciou ({1}). O próximo início do Android o tenta novamente, e uma imagem mais nova o substitui quando houver uma.</value>
   </data>
   <data name="UpdateNotice_DsaUpdated" xml:space="preserve">
     <value>O DSA foi atualizado para {0}.</value>
@@ -236,7 +257,7 @@ Para tentar novamente, escolha uma versão ou selecione Verificar agora (ou exec
     <value>Em uso neste PC</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>A RAM que a máquina virtual, o gerenciador de janelas e as janelas dos apps ocupam agora.</value>
+    <value>A RAM que a máquina virtual, o gerenciador de janelas, o renderizador gráfico, as janelas dos apps e o serviço ocupam agora.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>O Android não está em execução, então não ocupa memória neste PC.</value>
@@ -271,8 +292,17 @@ Para tentar novamente, escolha uma versão ou selecione Verificar agora (ou exec
   <data name="Role_AppWindow" xml:space="preserve">
     <value>Janela de app</value>
   </data>
+  <data name="Role_Service" xml:space="preserve">
+    <value>Serviço</value>
+  </data>
+  <data name="Role_Other" xml:space="preserve">
+    <value>Outro processo</value>
+  </data>
   <data name="Memory_ProcessDetail" xml:space="preserve">
     <value>Processo {0}, {1} privado</value>
+  </data>
+  <data name="Memory_ServiceDetail" xml:space="preserve">
+    <value>Processo {0}, {1} privado. Compartilhado por todos os usuários deste PC.</value>
   </data>
   <data name="Memory_ReportAge" xml:space="preserve">
     <value>Informado há {0} segundos</value>
@@ -365,9 +395,7 @@ Para tentar novamente, escolha uma versão ou selecione Verificar agora (ou exec
     <value>Driver Vulkan</value>
   </data>
   <data name="VulkanDriverCard.Description" xml:space="preserve">
-    <value>Os apps Android desenham via Vulkan.
-Uma GPU sem driver Vulkan pode usar o Dozen (Vulkan on Direct3D 12) do OpenCL, OpenGL, and Vulkan Compatibility Pack da Microsoft.
-Aplicado quando o gerenciador de janelas reinicia.</value>
+    <value>Os apps Android desenham via Vulkan. Uma GPU sem driver Vulkan pode usar o Dozen (Vulkan on Direct3D 12) do OpenCL, OpenGL, and Vulkan Compatibility Pack da Microsoft. Aplicado quando o gerenciador de janelas reinicia.</value>
   </data>
   <data name="Vulkan_Auto" xml:space="preserve">
     <value>Automático: o driver da GPU, e o Dozen só se não houver um (recomendado)</value>
@@ -391,9 +419,7 @@ Aplicado quando o gerenciador de janelas reinicia.</value>
     <value>Renderizando agora pelo Dozen na CPU: esta GPU não tem driver Direct3D 12.</value>
   </data>
   <data name="Graphics_Unavailable" xml:space="preserve">
-    <value>Não há Vulkan para renderizar, então o Android não inicia.
-Instale o Compatibility Pack pela Microsoft Store ou com winget install Microsoft.OpenCLGLVulkanCompatibilityPack
-e saia e entre novamente.</value>
+    <value>Não há Vulkan para renderizar, então o Android não inicia. Instale o Compatibility Pack pela Microsoft Store ou com winget install Microsoft.OpenCLGLVulkanCompatibilityPack e saia e entre novamente.</value>
   </data>
   <data name="Graphics_WithDetail" xml:space="preserve">
     <value>{0} ({1})</value>
@@ -411,8 +437,7 @@ e saia e entre novamente.</value>
     <value>Desativar os gestos de toque do Windows nas janelas de apps do DSA</value>
   </data>
   <data name="TouchGesturesCard.Description" xml:space="preserve">
-    <value>Com uma janela do DSA em primeiro plano, os gestos de três e quatro dedos do Windows são desativados, e os apps recebem até dez dedos.
-Ativado por padrão. Os outros apps mantêm os gestos definidos nas Configurações do Windows.</value>
+    <value>Com uma janela do DSA em primeiro plano, os gestos de três e quatro dedos do Windows são desativados, e os apps recebem até dez dedos. Ativado por padrão. Os outros apps mantêm os gestos definidos nas Configurações do Windows.</value>
   </data>
   <data name="TouchGestures_Failed" xml:space="preserve">
     <value>Configuração indisponível: o Windows recusou alterar os gestos de toque ({0}). Desative-os para todos os apps nas Configurações do Windows.</value>
@@ -459,8 +484,7 @@ O Android e seus apps continuam em execução.</value>
     <value>Receber versões de pré-lançamento</value>
   </data>
   <data name="PrereleaseUpdatesCard.Description" xml:space="preserve">
-    <value>Instala também versões ainda em finalização. Todas as versões anteriores à 1.0 são pré-lançamentos.
-Desativar isto nunca faz o DSA voltar de versão: ele espera uma versão estável mais nova.</value>
+    <value>Instala também versões ainda em finalização. Todas as versões anteriores à 1.0 são pré-lançamentos. Desativar isto nunca faz o DSA voltar de versão: ele espera uma versão estável mais nova.</value>
   </data>
   <data name="ImageUpdatesCard.Header" xml:space="preserve">
     <value>Atualizar a imagem do Android automaticamente</value>
@@ -469,15 +493,13 @@ Desativar isto nunca faz o DSA voltar de versão: ele espera uma versão estáve
     <value>Baixa atualizações de segurança assinadas e novas versões do Android, aplicadas quando o Android reinicia, conforme a opção abaixo.</value>
   </data>
   <data name="UpdatesMachineNote.Text" xml:space="preserve">
-    <value>Estas configurações valem para todos os usuários deste PC, então só um administrador pode alterá-las.
-Uma opção que continua desativada não é oferecida por esta instalação.</value>
+    <value>Estas configurações valem para todos os usuários deste PC, então só um administrador pode alterá-las. Uma opção que continua desativada não é oferecida por esta instalação.</value>
   </data>
   <data name="AdminBar.Title" xml:space="preserve">
     <value>Direitos de administrador necessários</value>
   </data>
   <data name="AdminBar.Message" xml:space="preserve">
-    <value>As configurações de atualização valem para todos os usuários deste PC, então só um administrador pode alterá-las.
-Use Alterar como administrador, e o Windows pedirá permissão.</value>
+    <value>As configurações de atualização valem para todos os usuários deste PC, então só um administrador pode alterá-las. Use Alterar como administrador, e o Windows pedirá permissão.</value>
   </data>
   <data name="AdminShield.ToolTip" xml:space="preserve">
     <value>Só um administrador pode alterar esta configuração.</value>
@@ -563,8 +585,7 @@ O serviço do DSA reinicia quando a instalação termina.</value>
     <value>Compartilhar pastas do Windows com o Android</value>
   </data>
   <data name="FileSharingCard.Description" xml:space="preserve">
-    <value>Mostra as pastas escolhidas abaixo no armazenamento compartilhado do Android, na pasta Host. Ativado por padrão.
-Os apps Android precisam da permissão de armazenamento do Android e só podem fazer o que sua conta do Windows pode.</value>
+    <value>Mostra as pastas escolhidas abaixo no armazenamento compartilhado do Android, na pasta Host. Ativado por padrão. Os apps Android precisam da permissão de armazenamento do Android e só podem fazer o que sua conta do Windows pode.</value>
   </data>
   <data name="SharedFoldersCard.Header" xml:space="preserve">
     <value>Pastas compartilhadas</value>
@@ -594,8 +615,7 @@ Os apps Android precisam da permissão de armazenamento do Android e só podem f
     <value>Arquivos do Android</value>
   </data>
   <data name="AndroidFilesCard.Description" xml:space="preserve">
-    <value>Abre no Explorador de Arquivos os arquivos salvos pelos apps Android, como fotos e downloads. O Android inicia se estiver parado.
-O item Android no painel de navegação do Explorador de Arquivos também os abre.</value>
+    <value>Abre no Explorador de Arquivos os arquivos salvos pelos apps Android, como fotos e downloads. O Android inicia se estiver parado. O item Android no painel de navegação do Explorador de Arquivos também os abre.</value>
   </data>
   <data name="FilesDropCard.Header" xml:space="preserve">
     <value>Enviar arquivos para apps Android</value>
@@ -607,8 +627,7 @@ O item Android no painel de navegação do Explorador de Arquivos também os abr
     <value>Abrir links da Web em apps Android</value>
   </data>
   <data name="LinksCard.Description" xml:space="preserve">
-    <value>Desativado por padrão: links tocados em apps Android abrem no navegador do Windows. Ativado, abrem em um app Android, como no celular.
-Um link que um app instalado verificou como seu sempre abre nesse app.</value>
+    <value>Desativado por padrão: links tocados em apps Android abrem no navegador do Windows. Ativado, abrem em um app Android, como no celular. Um link que um app instalado verificou como seu sempre abre nesse app.</value>
   </data>
   <data name="ArmHeader.Text" xml:space="preserve">
     <value>Apps ARM</value>
@@ -617,9 +636,7 @@ Um link que um app instalado verificou como seu sempre abre nesse app.</value>
     <value>Executar apps feitos só para ARM</value>
   </data>
   <data name="ArmCard.Description" xml:space="preserve">
-    <value>Permite instalar e executar apps feitos só para processadores ARM, com um tradutor ARM. Vale a partir do próximo início do Android.
-Só apps ARM de 64 bits (arm64-v8a) são executados.
-O Android usa o tradutor de código aberto integrado, exceto se você instalar o do Google abaixo ou outro com dsa arm-translation install.</value>
+    <value>Permite instalar e executar apps feitos só para processadores ARM, com um tradutor ARM. Vale a partir do próximo início do Android. Só apps ARM de 64 bits (arm64-v8a) são executados. O Android usa o tradutor de código aberto integrado, exceto se você instalar o do Google abaixo ou outro com dsa arm-translation install.</value>
   </data>
   <data name="ArmRestartBar.Title" xml:space="preserve">
     <value>Reinicie o Android para aplicar</value>
@@ -634,8 +651,7 @@ O Android usa o tradutor de código aberto integrado, exceto se você instalar o
     <value>Usar</value>
   </data>
   <data name="Arm_DefaultDescription" xml:space="preserve">
-    <value>{0} {1} ({2}) vem com este Android e é usado, a menos que você instale outro tradutor.
-Voltar a ele remove o pacote instalado, a partir do próximo início do Android.</value>
+    <value>{0} {1} ({2}) vem com este Android e é usado, a menos que você instale outro tradutor. Voltar a ele remove o pacote instalado, a partir do próximo início do Android.</value>
   </data>
   <data name="Arm_SupportedDefault" xml:space="preserve">
     <value>Compatível por meio de {0} {1} ({2}), o tradutor que vem com este Android.</value>
@@ -674,9 +690,7 @@ Voltar a ele remove o pacote instalado, a partir do próximo início do Android.
     <value>Tradutor ARM do Google</value>
   </data>
   <data name="ArmGoogleCard.Description" xml:space="preserve">
-    <value>Instala o tradutor ARM da imagem do emulador Android do Google para esta versão do Android.
-Baixa cerca de 2 GB do Google, mantém só o tradutor e exclui o resto. Nada é baixado até você concordar.
-Um pacote feito com outro tradutor, como o Digitalis, faz o mesmo trabalho.</value>
+    <value>Instala o tradutor ARM da imagem do emulador Android do Google para esta versão do Android. Baixa cerca de 2 GB do Google, mantém só o tradutor e exclui o resto. Nada é baixado até você concordar. Um pacote feito com outro tradutor, como o Digitalis, faz o mesmo trabalho.</value>
   </data>
   <data name="ArmGoogleButton.Content" xml:space="preserve">
     <value>Obter</value>
@@ -713,8 +727,7 @@ O DSA não inclui nem redistribui o tradutor.</value>
     <value>Serviços do Google Play e Play Store</value>
   </data>
   <data name="GappsCard.Description" xml:space="preserve">
-    <value>Instala o LiteGapps Core, pacote público com serviços do Google Play, Play Store e sincronização de conta para esta versão do Android.
-O DSA não inclui os apps do Google. Aplicado a partir do próximo início do Android.</value>
+    <value>Instala o LiteGapps Core, pacote público com serviços do Google Play, Play Store e sincronização de conta para esta versão do Android. O DSA não inclui os apps do Google. Aplicado a partir do próximo início do Android.</value>
   </data>
   <data name="GappsInstallButton.Content" xml:space="preserve">
     <value>Instalar</value>
@@ -735,8 +748,7 @@ O DSA não inclui os apps do Google. Aplicado a partir do próximo início do An
     <value>Remover o Google Play</value>
   </data>
   <data name="GappsRemoveCard.Description" xml:space="preserve">
-    <value>Exclui os apps do Google do seu disco de complementos, a partir do próximo início do Android.
-Os apps da Play Store permanecem, mas os que precisam dos serviços do Google Play podem parar de funcionar.</value>
+    <value>Exclui os apps do Google do seu disco de complementos, a partir do próximo início do Android. Os apps da Play Store permanecem, mas os que precisam dos serviços do Google Play podem parar de funcionar.</value>
   </data>
   <data name="GappsRemoveButton.Content" xml:space="preserve">
     <value>Remover</value>
@@ -745,8 +757,7 @@ Os apps da Play Store permanecem, mas os que precisam dos serviços do Google Pl
     <value>Termos do Google</value>
   </data>
   <data name="GappsTermsCard.Description" xml:space="preserve">
-    <value>Os serviços do Google Play e a Play Store são software do Google e seguem os termos do Google.
-O DSA não os distribui. Ele baixa o pacote público do LiteGapps só quando você pede.</value>
+    <value>Os serviços do Google Play e a Play Store são software do Google e seguem os termos do Google. O DSA não os distribui. Ele baixa o pacote público do LiteGapps só quando você pede.</value>
   </data>
   <data name="GappsTermsLink.Content" xml:space="preserve">
     <value>Termos de Serviço do Google</value>
@@ -779,20 +790,22 @@ O DSA não os distribui. Ele baixa o pacote público do LiteGapps só quando voc
     <value>Removido: os apps do Google saem do Android no próximo início.</value>
   </data>
   <data name="Gapps_ReinstallNeeded" xml:space="preserve">
-    <value>O LiteGapps Core {0} para Android {1} ({2}), de um DSA anterior, não é mais usado, então o Android inicia sem os apps do Google.
-Instale o Google Play novamente.</value>
+    <value>A imagem do LiteGapps Core {0} para Android {1} ({2}) precisa ser recriada, então o Android inicia sem os apps do Google. O DSA não conseguiu baixar os pacotes de novo para criá-la e tentará novamente mais tarde. Instale o Google Play de novo para fazer isso agora.</value>
   </data>
   <data name="Gapps_Source" xml:space="preserve">
     <value>Baixado do LiteGapps: {0}</value>
+  </data>
+  <data name="Gapps_ServicesSource" xml:space="preserve">
+    <value>Serviços do Google Play {0} do pacote LiteGapps para Android {1}: {2}</value>
+  </data>
+  <data name="Gapps_ServicesUpdateNeeded" xml:space="preserve">
+    <value>Os serviços do Google Play deste pacote não funcionam neste Android, então o login do Google falha. Na próxima vez que o Android iniciar, o DSA baixa de novo os pacotes para este Android e para a próxima versão do Android. Ele pega os serviços do segundo. Instale o Google Play de novo para fazer isso agora. Até lá, a imagem continua em uso e, se o DSA não conseguir baixar, tentará novamente mais tarde. O DSA não guarda nenhum pacote baixado: ele os exclui assim que a imagem é criada.</value>
   </data>
   <data name="Gapps_DeviceId" xml:space="preserve">
     <value>Android ID: {0}</value>
   </data>
   <data name="Gapps_NoDeviceId" xml:space="preserve">
-    <value>O Android ID ainda não está disponível. Os serviços do Google Play o criam quando este dispositivo faz o primeiro check-in no Google.
-Para isso, é preciso ter o Google Play instalado, o Android iniciado com ele e uma conexão de rede.
-Se continuar vazio alguns minutos depois, reinicie o Android.
-O ID é um número decimal, o formato que a página de registro do Google aceita.</value>
+    <value>O Android ID ainda não está disponível. Os serviços do Google Play o criam quando este dispositivo faz o primeiro check-in no Google. Para isso, é preciso ter o Google Play instalado, o Android iniciado com ele e uma conexão de rede. Se continuar vazio alguns minutos depois, reinicie o Android. O ID é um número decimal, o formato que a página de registro do Google aceita.</value>
   </data>
   <data name="DeveloperHeader.Text" xml:space="preserve">
     <value>Desenvolvedor</value>
@@ -801,15 +814,13 @@ O ID é um número decimal, o formato que a página de registro do Google aceita
     <value>Modo de desenvolvedor</value>
   </data>
   <data name="DeveloperModeCard.Description" xml:space="preserve">
-    <value>Permite que o adb deste PC se conecte ao Android sem pedir confirmação no Android, por uma porta que só este PC alcança.
-Desativado por padrão. Desative-o quando terminar.</value>
+    <value>Permite que o adb deste PC se conecte ao Android sem pedir confirmação no Android, por uma porta que só este PC alcança. Desativado por padrão. Desative-o quando terminar.</value>
   </data>
   <data name="AdbAutoConnectCard.Header" xml:space="preserve">
     <value>Conectar o adb automaticamente</value>
   </data>
   <data name="AdbAutoConnectCard.Description" xml:space="preserve">
-    <value>Com o modo de desenvolvedor ativado, o Android aparece em adb devices e no Android Studio sem adb connect. Ativado por padrão.
-Depois de adb disconnect, fica desconectado até o servidor adb reiniciar.</value>
+    <value>Com o modo de desenvolvedor ativado, o Android aparece em adb devices e no Android Studio sem adb connect. Ativado por padrão. Depois de adb disconnect, fica desconectado até o servidor adb reiniciar.</value>
   </data>
   <data name="AdbAutoConnect_Off" xml:space="preserve">
     <value>Sem conexão: o modo de desenvolvedor ou a conexão automática está desativado.</value>
@@ -842,15 +853,13 @@ Depois de adb disconnect, fica desconectado até o servidor adb reiniciar.</valu
     <value>Compartilhar a área de transferência com o Android</value>
   </data>
   <data name="ClipboardCard.Description" xml:space="preserve">
-    <value>O texto copiado no Windows pode ser colado em apps Android, e vice-versa. Ativado por padrão.
-As imagens ficam onde foram copiadas.</value>
+    <value>O texto copiado no Windows pode ser colado em apps Android, e vice-versa. Ativado por padrão. As imagens ficam onde foram copiadas.</value>
   </data>
   <data name="FreezeCard.Header" xml:space="preserve">
     <value>Congelar o Android quando ocioso</value>
   </data>
   <data name="FreezeCard.Description" xml:space="preserve">
-    <value>Desativado por padrão: um Android ocioso entra em Doze e continua recebendo notificações.
-Congelado, ele não usa CPU, mas não recebe nada até você abrir um app.</value>
+    <value>Desativado por padrão: um Android ocioso entra em Doze e continua recebendo notificações. Congelado, ele não usa CPU, mas não recebe nada até você abrir um app.</value>
   </data>
   <data name="FreezeNowCard.Header" xml:space="preserve">
     <value>Congelar o Android agora</value>
@@ -865,8 +874,7 @@ Congelado, ele não usa CPU, mas não recebe nada até você abrir um app.</valu
     <value>Limite de memória</value>
   </data>
   <data name="MemoryLimitCard.Description" xml:space="preserve">
-    <value>O máximo de memória que o Android pode usar. O Android ocupa memória só quando precisa e a devolve quando termina.
-Automático: até a memória deste PC menos o que o Windows reserva. Aplicado a partir do próximo início do Android.</value>
+    <value>O máximo de memória que o Android pode usar. O Android ocupa memória só quando precisa e a devolve quando termina. Automático: até a memória deste PC menos o que o Windows reserva. Aplicado a partir do próximo início do Android.</value>
   </data>
   <data name="MemoryLimit_Auto" xml:space="preserve">
     <value>Automático</value>
@@ -944,8 +952,7 @@ Automático: até a memória deste PC menos o que o Windows reserva. Aplicado a 
     <value>Cada processo do DSA registra as etapas de cada redimensionamento, para achar onde ele fica lento ou pisca. Desativado por padrão.</value>
   </data>
   <data name="DiagnosticsNote.Text" xml:space="preserve">
-    <value>Os rastreamentos vão para os logs do DSA abaixo e os fazem crescer, então ative-os só para relatar um problema.
-Eles valem para todos os usuários deste PC, então só um administrador pode alterá-los.</value>
+    <value>Os rastreamentos vão para os logs do DSA abaixo e os fazem crescer, então ative-os só para relatar um problema. Eles valem para todos os usuários deste PC, então só um administrador pode alterá-los.</value>
   </data>
   <data name="LogsHeader.Text" xml:space="preserve">
     <value>Logs</value>
@@ -998,15 +1005,23 @@ Eles valem para todos os usuários deste PC, então só um administrador pode al
   <data name="AboutLicenseCard.Description" xml:space="preserve">
     <value>O DSA é licenciado sob a Apache License 2.0. Abra as licenças de todos os componentes que ele inclui.</value>
   </data>
+  <data name="AboutBootAnimationCard.Header" xml:space="preserve">
+    <value>Ver a animação de inicialização</value>
+  </data>
+  <data name="AboutBootAnimationCard.Description" xml:space="preserve">
+    <value>Reproduz a animação exibida enquanto o Android inicia, até você fechá-la. O Android não é iniciado.</value>
+  </data>
   <data name="AboutSourceCard.Header" xml:space="preserve">
     <value>Código-fonte</value>
   </data>
   <data name="AboutIndependent.Text" xml:space="preserve">
-    <value>O Desktop Subsystem for Android é um projeto de código aberto independente.
-Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado por eles.</value>
+    <value>O Desktop Subsystem for Android é um projeto de código aberto independente. Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado por eles.</value>
   </data>
   <data name="AboutTrademark.Text" xml:space="preserve">
     <value>Android é uma marca registrada da Google LLC.</value>
+  </data>
+  <data name="AboutRobotAttribution.Text" xml:space="preserve">
+    <value>The Android robot is reproduced or modified from work created and shared by Google and used according to terms described in the Creative Commons 3.0 Attribution License.</value>
   </data>
   <data name="FolderMissingTitle" xml:space="preserve">
     <value>Não foi possível abrir a pasta</value>
@@ -1075,7 +1090,7 @@ Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado po
     <value>Atualizar</value>
   </data>
   <data name="WidgetsIntro.Text" xml:space="preserve">
-    <value>Coloque na área de trabalho os widgets que seus apps Android oferecem. O Android inicia quando você abre esta página.
+    <value>Coloque na área de trabalho os widgets que seus apps Android oferecem.
 • Cada widget ganha uma janela própria, abaixo das suas outras janelas.
 • Pressione e segure um widget para editá-lo: arraste-o para movê-lo e arraste as alças para redimensioná-lo.
 • Clique com o botão direito em um widget para ver as configurações, os tamanhos e Remover.</value>
@@ -1085,6 +1100,12 @@ Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado po
   </data>
   <data name="WidgetsDoneBar.Title" xml:space="preserve">
     <value>Concluído</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Title" xml:space="preserve">
+    <value>O Android não está em execução</value>
+  </data>
+  <data name="WidgetsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie o Android na página Geral para ver e gerenciar os widgets.</value>
   </data>
   <data name="WidgetsPlacedHeader.Text" xml:space="preserve">
     <value>Na sua área de trabalho</value>
@@ -1118,6 +1139,18 @@ Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado po
   </data>
   <data name="Widgets_Removed" xml:space="preserve">
     <value>{0} foi removido da sua área de trabalho.</value>
+  </data>
+  <data name="WidgetsStackBar.Title" xml:space="preserve">
+    <value>Criar pilha de widgets</value>
+  </data>
+  <data name="WidgetsStackBar.Message" xml:space="preserve">
+    <value>Escolha um widget para adicionar à pilha. Ele fica do tamanho da pilha.</value>
+  </data>
+  <data name="WidgetsStackCancel.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="Widgets_AddedToStack" xml:space="preserve">
+    <value>{0} foi adicionado à pilha de widgets.</value>
   </data>
   <data name="Widgets_Count" xml:space="preserve">
     <value>{0} widgets</value>
@@ -1162,12 +1195,10 @@ Ele não é afiliado à Microsoft nem ao Google, nem endossado ou patrocinado po
     <value>{0} versão {1} já está instalado. Isto instala a mesma versão novamente. Os dados dele são mantidos.</value>
   </data>
   <data name="ApkWindow_SummaryDowngrade" xml:space="preserve">
-    <value>{0} versão {1} está instalado e este arquivo é a versão anterior {2}. O Android não instala uma versão anterior sobre uma mais nova.
-Para usar este arquivo, desinstale o app no Android primeiro.</value>
+    <value>{0} versão {1} está instalado e este arquivo é a versão anterior {2}. O Android não instala uma versão anterior sobre uma mais nova. Para usar este arquivo, desinstale o app no Android primeiro.</value>
   </data>
   <data name="ApkWindow_SummarySignature" xml:space="preserve">
-    <value>{0} já está instalado com uma chave diferente da deste arquivo. Para proteger os dados do app, o Android não deixa substituí-lo.
-Para usar este arquivo, desinstale o app no Android primeiro.</value>
+    <value>{0} já está instalado com uma chave diferente da deste arquivo. Para proteger os dados do app, o Android não deixa substituí-lo. Para usar este arquivo, desinstale o app no Android primeiro.</value>
   </data>
   <data name="ApkWindow_FactPackage" xml:space="preserve">
     <value>Pacote</value>
@@ -1290,12 +1321,10 @@ Para usar este arquivo, desinstale o app no Android primeiro.</value>
     <value>O Android não instalou o app.</value>
   </data>
   <data name="ApkWindow_AbiWarning" xml:space="preserve">
-    <value>Este app só tem código para processadores {0}, não para o deste PC.
-O Android só o executa com um pacote de tradução ARM e pode se recusar a instalá-lo.</value>
+    <value>Este app só tem código para processadores {0}, não para o deste PC. O Android só o executa com um pacote de tradução ARM e pode se recusar a instalá-lo.</value>
   </data>
   <data name="ApkWindow_Abi32Warning" xml:space="preserve">
-    <value>Este app só tem código para processadores {0}.
-O tradutor ARM só executa código ARM de 64 bits (arm64-v8a), então o Android pode se recusar a instalá-lo, ou ele pode não iniciar.</value>
+    <value>Este app só tem código para processadores {0}. O tradutor ARM só executa código ARM de 64 bits (arm64-v8a), então o Android pode se recusar a instalá-lo, ou ele pode não iniciar.</value>
   </data>
   <data name="ApkWindow_LaunchFailedAfterInstall" xml:space="preserve">
     <value>{0} está instalado, mas não abriu. {1}</value>
@@ -1310,8 +1339,7 @@ O tradutor ARM só executa código ARM de 64 bits (arm64-v8a), então o Android 
     <value>Logs</value>
   </data>
   <data name="LogsNote.Text" xml:space="preserve">
-    <value>O Android envia o log só enquanto esta página está aberta, e nada é gravado no disco.
-Salvar diagnóstico reúne em um arquivo zip o que um relatório de problema precisa.</value>
+    <value>O Android envia o log só enquanto esta página está aberta, e nada é gravado no disco. Salvar diagnóstico reúne em um arquivo zip o que um relatório de problema precisa.</value>
   </data>
   <data name="LogsSaveButton.Content" xml:space="preserve">
     <value>Salvar diagnóstico</value>
@@ -1368,15 +1396,13 @@ Salvar diagnóstico reúne em um arquivo zip o que um relatório de problema pre
     <value>Identidade do dispositivo</value>
   </data>
   <data name="IdentityIntro.Text" xml:space="preserve">
-    <value>Os nomes e a impressão digital da compilação que o Android informa aos apps. Deixe um campo vazio para manter o valor mostrado nele.
-As alterações valem a partir do próximo início do Android.</value>
+    <value>Os nomes e a impressão digital da compilação que o Android informa aos apps. Deixe um campo vazio para manter o valor mostrado nele. As alterações valem a partir do próximo início do Android.</value>
   </data>
   <data name="IdentityWarning.Title" xml:space="preserve">
     <value>Os apps podem perceber</value>
   </data>
   <data name="IdentityWarning.Message" xml:space="preserve">
-    <value>Alterar o modelo ou a impressão digital pode mudar o comportamento dos apps.
-Alguns apps verificam o dispositivo antes de rodar, e as verificações de pagamento e integridade podem falhar.</value>
+    <value>Alterar o modelo ou a impressão digital pode mudar o comportamento dos apps. Alguns apps verificam o dispositivo antes de rodar, e as verificações de pagamento e integridade podem falhar.</value>
   </data>
   <data name="IdentityDoneBar.Title" xml:space="preserve">
     <value>Identidade do dispositivo</value>
@@ -1435,8 +1461,7 @@ Isso vale a partir do próximo início do Android.</value>
     <value>Deste computador</value>
   </data>
   <data name="IdentityComputerNote.Text" xml:space="preserve">
-    <value>Seguem este computador e são relidos a cada início do Android: se você renomear o computador, o novo nome vale no próximo início.
-As Configurações do Android mostram o nome do dispositivo e o chip. O nome do modelo só aparece aqui.</value>
+    <value>Seguem este computador e são relidos a cada início do Android: se você renomear o computador, o novo nome vale no próximo início. As Configurações do Android mostram o nome do dispositivo e o chip. O nome do modelo só aparece aqui.</value>
   </data>
   <data name="Identity_model_name" xml:space="preserve">
     <value>Nome do modelo</value>
@@ -1566,6 +1591,7 @@ As Configurações do Android mostram o nome do dispositivo e o chip. O nome do 
   </data>
   <data name="Identity_fingerprint_Description" xml:space="preserve">
     <value>brand/name/device:release/id/incremental:type/tags
+
 Quando definida, ela é o Build.FINGERPRINT, independentemente das partes acima.</value>
   </data>
   <data name="Identity_fingerprint_Invalid" xml:space="preserve">
@@ -1581,15 +1607,19 @@ Quando definida, ela é o Build.FINGERPRINT, independentemente das partes acima.
     <value>Atualizar</value>
   </data>
   <data name="AppsIntro.Text" xml:space="preserve">
-    <value>Os apps Android instalados neste PC. O Android inicia quando você abre esta página.
-Abra um app, altere permissões, armazenamento e notificações em Informações do app ou desinstale um app que você instalou.
-Eles também aparecem nas Configurações do Windows, em Aplicativos &gt; Aplicativos instalados.</value>
+    <value>Os apps Android instalados neste PC. Abra um app, altere permissões, armazenamento e notificações em Informações do app ou desinstale um app que você instalou. Eles também aparecem nas Configurações do Windows, em Aplicativos &gt; Aplicativos instalados.</value>
   </data>
   <data name="AppsErrorBar.Title" xml:space="preserve">
     <value>Não foi possível ler ou alterar os apps</value>
   </data>
   <data name="AppsDoneBar.Title" xml:space="preserve">
     <value>Concluído</value>
+  </data>
+  <data name="AppsNotRunningBar.Title" xml:space="preserve">
+    <value>O Android não está em execução</value>
+  </data>
+  <data name="AppsNotRunningBar.Message" xml:space="preserve">
+    <value>Inicie o Android na página Geral para ver e gerenciar os apps instalados.</value>
   </data>
   <data name="AppsManageCard.Title" xml:space="preserve">
     <value>Gerenciar apps</value>
@@ -1708,8 +1738,7 @@ Isso não pode ser desfeito.</value>
     <value>Atualizar</value>
   </data>
   <data name="BackgroundIntro.Text" xml:space="preserve">
-    <value>Estes apps Android seguem rodando após fechar as janelas, para tocar música, baixar arquivos, manter uma VPN ativa, entre outras tarefas.
-Cada um tem um ícone na área de notificação da barra de tarefas. Parar um app encerra o trabalho dele e libera a memória.</value>
+    <value>Estes apps Android seguem rodando após fechar as janelas, para tocar música, baixar arquivos, manter uma VPN ativa, entre outras tarefas. Cada um tem um ícone na área de notificação da barra de tarefas. Parar um app encerra o trabalho dele e libera a memória.</value>
   </data>
   <data name="BackgroundErrorBar.Title" xml:space="preserve">
     <value>Não foi possível ler ou alterar os apps em segundo plano</value>
@@ -1758,8 +1787,14 @@ Cada um tem um ícone na área de notificação da barra de tarefas. Parar um ap
   </data>
   <data name="AppsBelowTitleBar.ToolTip" xml:space="preserve">
     <value>Para apps cuja barra superior fica espremida ou escondida sob a barra de título.
-O app inicia abaixo da barra de título em vez de desenhar atrás dela.
-Vale a partir da próxima vez que a janela do app for aberta.</value>
+O app inicia abaixo da barra de título em vez de desenhar atrás dela. Vale a partir da próxima vez que a janela do app for aberta.</value>
+  </data>
+  <data name="AppsTitleBarContract.Content" xml:space="preserve">
+    <value>Desenhar na barra de título</value>
+  </data>
+  <data name="AppsTitleBarContract.ToolTip" xml:space="preserve">
+    <value>Para apps com abas ou uma barra de ferramentas no topo, como um navegador.
+A barra superior do app sobe para a barra de título, e arrastar seu espaço vazio move a janela. Vale a partir da próxima vez que a janela do app for aberta.</value>
   </data>
   <data name="AppsStartSize.ToolTip" xml:space="preserve">
     <value>O tamanho em que as janelas deste app abrem</value>
@@ -1790,9 +1825,7 @@ Vale a partir da próxima vez que a janela do app for aberta.</value>
 • App: o app assume a escala do novo monitor assim que a janela chega a ele e redesenha nessa escala, então o texto fica nítido.
 Para um app que não diz tratar isso, o Android recria a tela e mantém o estado, então ela pode ser redesenhada por um instante.
 • Sistema: o app mantém a escala e o DSA escala a janela para o mesmo tamanho físico. O texto pode ficar um pouco borrado.
-• Automático: Sistema para apps que quebram quando a escala muda durante a execução, como o YouTube;
-para qualquer outro app, App se ele diz tratar isso, Sistema se não.
-Automático e Sistema nunca reiniciam o app.</value>
+• Automático: Sistema para apps que quebram quando a escala muda durante a execução, como o YouTube; para qualquer outro app, App se ele diz tratar isso, Sistema se não. Automático e Sistema nunca reiniciam o app.</value>
   </data>
   <data name="Apps_DpiScaling_Auto" xml:space="preserve">
     <value>Automático (app)</value>
@@ -1813,8 +1846,7 @@ Automático e Sistema nunca reiniciam o app.</value>
     <value>Sistema (forçado), ainda indisponível</value>
   </data>
   <data name="Apps_DpiScaling_SystemForcedTip" xml:space="preserve">
-    <value>Sistema (forçado) dá ao app a nova escala sem reiniciá-lo, mesmo que ele não diga que lida com isso.
-Ainda não disponível: exige uma alteração no framework do Android que esta compilação não tem, então por ora funciona como Sistema.</value>
+    <value>Sistema (forçado) dá ao app a nova escala sem reiniciá-lo, mesmo que ele não diga que lida com isso. Ainda não disponível: exige uma alteração no framework do Android que esta compilação não tem, então por ora funciona como Sistema.</value>
   </data>
   <data name="AppsFullScreen.Name" xml:space="preserve">
     <value>Pedido de tela cheia</value>
@@ -1847,15 +1879,37 @@ Ainda não disponível: exige uma alteração no framework do Android que esta c
     <value>Tela inteira dos apps</value>
   </data>
   <data name="AppFullScreenCard.Description" xml:space="preserve">
-    <value>Onde aparece o pedido de tela inteira de um app, como o botão de um vídeo.
-Na tela inteira, a barra de título surge na borda superior.
-A escolha feita para um app na página Apps prevalece.</value>
+    <value>Onde aparece o pedido de tela inteira de um app, como o botão de um vídeo. Na tela inteira, Alt mostra a barra de título. A escolha feita para um app na página Apps prevalece.</value>
   </data>
   <data name="AppImmersiveCard.Header" xml:space="preserve">
     <value>Apps que ocultam as barras</value>
   </data>
   <data name="AppImmersiveCard.Description" xml:space="preserve">
     <value>Onde um app aparece quando só oculta as barras, como faz um feed de vídeos curtos.</value>
+  </data>
+  <data name="AppTopEdgeRevealCard.Header" xml:space="preserve">
+    <value>Barra de título na borda superior</value>
+  </data>
+  <data name="AppTopEdgeRevealCard.Description" xml:space="preserve">
+    <value>Em tela cheia, mostrar a barra de título quando o ponteiro chega à borda superior da tela. Desativado por padrão para não cobrir jogos. Alt sempre mostra a barra de título, e Esc a oculta. A escolha feita para um app na página Apps prevalece.</value>
+  </data>
+  <data name="AppsTopEdgeReveal.Name" xml:space="preserve">
+    <value>Barra de título na borda superior</value>
+  </data>
+  <data name="AppsTopEdgeReveal.ToolTip" xml:space="preserve">
+    <value>Se a tela cheia deste app mostra a barra de título quando o ponteiro chega à borda superior da tela. Alt sempre a mostra, e Esc a oculta.</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_DefaultOn" xml:space="preserve">
+    <value>Seguir o padrão (Ativado)</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_DefaultOff" xml:space="preserve">
+    <value>Seguir o padrão (Desativado)</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_On" xml:space="preserve">
+    <value>Ativado</value>
+  </data>
+  <data name="Apps_TopEdgeReveal_Off" xml:space="preserve">
+    <value>Desativado</value>
   </data>
   <data name="Display_FullScreen_Screen" xml:space="preserve">
     <value>Na tela inteira</value>
@@ -1915,8 +1969,7 @@ A escolha feita para um app na página Apps prevalece.</value>
     <value>Rede avançada</value>
   </data>
   <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>O Android entra na rede deste PC como dispositivo próprio: outros dispositivos e os apps Android se alcançam. Desativado por padrão.
-Os programas deste PC sempre alcançam um servidor no Android pelo endereço acima.</value>
+    <value>O Android entra na rede deste PC como dispositivo próprio: outros dispositivos e os apps Android se alcançam. Desativado por padrão. Os programas deste PC sempre alcançam um servidor no Android pelo endereço acima.</value>
   </data>
   <data name="NetworkRestartBar.Title" xml:space="preserve">
     <value>Reinicie o Android para aplicar</value>
@@ -1931,8 +1984,7 @@ Os programas deste PC sempre alcançam um servidor no Android pelo endereço aci
     <value>Usar os certificados raiz adicionados a este PC</value>
   </data>
   <data name="HostCertificatesCard.Description" xml:space="preserve">
-    <value>Os apps Android confiam nos certificados raiz adicionados a este PC, como os da empresa ou de um app de segurança. Ativado por padrão.
-Os certificados raiz que vêm com o Windows não são listados. Uma alteração vale na hora.</value>
+    <value>Os apps Android confiam nos certificados raiz adicionados a este PC, como os da empresa ou de um app de segurança. Ativado por padrão. Os certificados raiz que vêm com o Windows não são listados. Uma alteração vale na hora.</value>
   </data>
   <data name="CertificatesNone.Text" xml:space="preserve">
     <value>Nenhum certificado raiz adicionado foi encontrado neste PC.</value>
@@ -1977,8 +2029,7 @@ Os certificados raiz que vêm com o Windows não são listados. Uma alteração 
     <value>Fazer backup dos dados dos apps</value>
   </data>
   <data name="BackupCard.Description" xml:space="preserve">
-    <value>O Android faz backup dos dados dos apps na sua pasta de usuário, criptografado com uma chave que o Windows guarda para você.
-Restaure-o após redefinir os dados ou em outro PC com a chave de recuperação.</value>
+    <value>O Android faz backup dos dados dos apps na sua pasta de usuário, criptografado com uma chave que o Windows guarda para você. Restaure-o após redefinir os dados ou em outro PC com a chave de recuperação.</value>
   </data>
   <data name="BackupNowButton.Content" xml:space="preserve">
     <value>Fazer backup agora</value>
@@ -1996,8 +2047,7 @@ Restaure-o após redefinir os dados ou em outro PC com a chave de recuperação.
     <value>Chave de recuperação</value>
   </data>
   <data name="RecoveryKeyCard.Description" xml:space="preserve">
-    <value>A chave de recuperação abre seu backup em outro PC ou depois que o Windows for reinstalado.
-Sem ela, só esta conta do Windows neste PC pode ler o backup.</value>
+    <value>A chave de recuperação abre seu backup em outro PC ou depois que o Windows for reinstalado. Sem ela, só esta conta do Windows neste PC pode ler o backup.</value>
   </data>
   <data name="RecoveryKeyShowButton.Content" xml:space="preserve">
     <value>Mostrar chave de recuperação</value>
@@ -2069,8 +2119,7 @@ Sem ela, só esta conta do Windows neste PC pode ler o backup.</value>
     <value>Fazer backup dos dados dos apps neste PC</value>
   </data>
   <data name="BackupSwitchCard.Description" xml:space="preserve">
-    <value>Guarda neste PC uma segunda cópia criptografada dos dados dos apps Android, para restaurar após redefinir os dados ou em outro PC.
-Desativado até você ativá-lo.</value>
+    <value>Guarda neste PC uma segunda cópia criptografada dos dados dos apps Android, para restaurar após redefinir os dados ou em outro PC. Desativado até você ativá-lo.</value>
   </data>
   <data name="Backup_Off" xml:space="preserve">
     <value>O backup está desativado. Nenhum backup é feito, e nada dos dados dos apps é guardado neste PC.</value>
@@ -2111,8 +2160,7 @@ Excluí-los junto com a chave ou mantê-los para restaurar mais tarde?</value>
     <value>Seladas pelo TPM deste PC. Uma cópia do disco do Android não abre as chaves dos apps nem o armazenamento criptografado em outro lugar.</value>
   </data>
   <data name="KeyProtection_Dpapi" xml:space="preserve">
-    <value>Guardadas pelo Windows só para sua conta, pois este PC não tem TPM utilizável. Uma cópia do disco do Android não as abre sem a sua conta.
-Quando um TPM funcionar, o DSA selará as chaves com ele.</value>
+    <value>Guardadas pelo Windows só para sua conta, pois este PC não tem TPM utilizável. Uma cópia do disco do Android não as abre sem a sua conta. Quando um TPM funcionar, o DSA selará as chaves com ele.</value>
   </data>
   <data name="KeyProtection_Hardware" xml:space="preserve">
     <value>Seladas por {0}.</value>
@@ -2133,8 +2181,7 @@ Quando um TPM funcionar, o DSA selará as chaves com ele.</value>
     <value>Redefinir os dados do Android</value>
   </data>
   <data name="ResetDataCard.Description" xml:space="preserve">
-    <value>Apaga todos os apps que você instalou, suas contas e todos os dados dos apps, para o Android iniciar como na primeira instalação.
-A imagem do Android e estas configurações são mantidas.</value>
+    <value>Apaga todos os apps que você instalou, suas contas e todos os dados dos apps, para o Android iniciar como na primeira instalação. A imagem do Android e estas configurações são mantidas.</value>
   </data>
   <data name="ResetDataButton.Content" xml:space="preserve">
     <value>Redefinir</value>
@@ -2213,8 +2260,7 @@ Isso não pode ser desfeito.</value>
     <value>Alterar</value>
   </data>
   <data name="AndroidChooseNote.Text" xml:space="preserve">
-    <value>Todos os usuários deste computador executam a mesma versão do Android, então alterá-la exige um administrador.
-A versão escolhida segue recebendo atualizações de segurança. Ao fim do suporte, o DSA passa para a próxima e mantém seus apps.</value>
+    <value>Todos os usuários deste computador executam a mesma versão do Android, então alterá-la exige um administrador. A versão escolhida segue recebendo atualizações de segurança. Ao fim do suporte, o DSA passa para a próxima e mantém seus apps.</value>
   </data>
   <data name="AndroidUpConfirm.Title" xml:space="preserve">
     <value>Passar para um Android mais novo?</value>
@@ -2356,8 +2402,7 @@ Instalá-lo novamente apaga os dados dele: logins, configurações e os arquivos
     <value>O pacote não é um app único que o Android consiga instalar.</value>
   </data>
   <data name="ApkWindow_Reason_translation-off" xml:space="preserve">
-    <value>O app só roda como código ARM (arm64-v8a), e a tradução ARM não está ativada.
-Ative-a em Apps ARM, reinicie o Android e instale o app novamente.</value>
+    <value>O app só roda como código ARM (arm64-v8a), e a tradução ARM não está ativada. Ative-a em Apps ARM, reinicie o Android e instale o app novamente.</value>
   </data>
   <data name="UpdatesAndroidHeader.Text" xml:space="preserve">
     <value>Android</value>
@@ -2401,8 +2446,13 @@ As janelas dos apps fecham. Abra os apps novamente depois que ele iniciar.</valu
     <value>Reiniciar o Android sozinho para atualizar</value>
   </data>
   <data name="ImageAutoRestartCard.Description" xml:space="preserve">
-    <value>Reinicia o Android na atualização baixada quando não há janelas de app abertas. Senão, o DSA pergunta antes ou espera você fechá-las.
-Ativado por padrão. Desativado, a atualização é usada na próxima vez que você iniciar o Android.</value>
+    <value>Reinicia o Android na atualização baixada quando não há janelas de app abertas. Senão, o DSA pergunta antes ou espera você fechá-las. Ativado por padrão. Desativado, a atualização é usada na próxima vez que você iniciar o Android.</value>
+  </data>
+  <data name="StartAtSignInCard.Header" xml:space="preserve">
+    <value>Iniciar o Android ao entrar</value>
+  </data>
+  <data name="StartAtSignInCard.Description" xml:space="preserve">
+    <value>Inicia o Android em segundo plano quando você entra, para que os aplicativos abram sem espera. Desativado, o Android inicia quando você abre um aplicativo ou toca em Iniciar. Notificações e widgets só funcionam depois que o Android inicia.</value>
   </data>
   <data name="IdentitySpecsCard.Header" xml:space="preserve">
     <value>Especificações do dispositivo</value>
@@ -2429,8 +2479,7 @@ Ativado por padrão. Desativado, a atualização é usada na próxima vez que vo
     <value>Root: lembrar (sem perguntar)</value>
   </data>
   <data name="Apps_RootGroup" xml:space="preserve">
-    <value>Compartilha o ID de usuário com {0}. O Android não distingue esses apps, então eles compartilham uma configuração de acesso root.
-Alterá-la aqui altera para todos. Se algum deles estiver como Não permitido, nenhum deles pode usar su.</value>
+    <value>Compartilha o ID de usuário com {0}. O Android não distingue esses apps, então eles compartilham uma configuração de acesso root. Alterá-la aqui altera para todos. Se algum deles estiver como Não permitido, nenhum deles pode usar su.</value>
   </data>
   <data name="Apps_RootTip_unavailable" xml:space="preserve">
     <value>O acesso root está desativado neste PC. Um administrador o ativa em Avançado.</value>
@@ -2469,12 +2518,10 @@ Alterá-la aqui altera para todos. Se algum deles estiver como Não permitido, n
     <value>Permitir que apps Android peçam root</value>
   </data>
   <data name="RootElevationCard.Description" xml:space="preserve">
-    <value>Um app permitido na página Apps pode rodar comandos como root se um administrador deste PC aprovar, como no sudo. Desativado por padrão.
-A imagem do Android, as propriedades de compilação dela e o SELinux continuam como estão.</value>
+    <value>Um app permitido na página Apps pode rodar comandos como root se um administrador deste PC aprovar, como no sudo. Desativado por padrão. A imagem do Android, as propriedades de compilação dela e o SELinux continuam como estão.</value>
   </data>
   <data name="RootElevationAdminReason.Text" xml:space="preserve">
-    <value>Só um administrador pode alterar isto, porque vale para todos os usuários deste PC.
-Use Alterar como administrador, e o Windows pedirá permissão.</value>
+    <value>Só um administrador pode alterar isto, porque vale para todos os usuários deste PC. Use Alterar como administrador, e o Windows pedirá permissão.</value>
   </data>
   <data name="RootElevationRestartBar.Title" xml:space="preserve">
     <value>Reinicie o Android para aplicar</value>
@@ -2491,6 +2538,33 @@ Use Alterar como administrador, e o Windows pedirá permissão.</value>
   <data name="RootElevation_LogUnknown" xml:space="preserve">
     <value>Cada pedido fica no log do serviço com o app, o horário, se foi aprovado e o comando.</value>
   </data>
+  <data name="RootApprovalCard.Header" xml:space="preserve">
+    <value>Quem aprova as solicitações de root</value>
+  </data>
+  <data name="RootApprovalCard.Description" xml:space="preserve">
+    <value>Uma configuração da sua conta. Mudar para Só você precisa da aprovação de um administrador uma vez; voltar não precisa.</value>
+  </data>
+  <data name="RootApproval_Admin" xml:space="preserve">
+    <value>Um administrador (padrão)</value>
+  </data>
+  <data name="RootApproval_Owner" xml:space="preserve">
+    <value>Só você</value>
+  </data>
+  <data name="RootApprovalDialog.Title" xml:space="preserve">
+    <value>Ativar as solicitações de root</value>
+  </data>
+  <data name="RootApprovalDialog.Message" xml:space="preserve">
+    <value>Escolha quem aprova as solicitações de root dos seus apps Android. Você pode mudar isso depois nesta página.</value>
+  </data>
+  <data name="RootApprovalDialog.AdminLine" xml:space="preserve">
+    <value>O Controle de Conta de Usuário pergunta a um administrador toda vez. Se outra conta aprovar, o Windows Hello depois confirma que é você.</value>
+  </data>
+  <data name="RootApprovalDialog.OwnerLine" xml:space="preserve">
+    <value>Toda vez, o Windows Hello (ou sua senha do Windows) só confirma que é você. Um administrador aprova esta escolha uma vez.</value>
+  </data>
+  <data name="RootApprovalDialog.TurnOn" xml:space="preserve">
+    <value>Ativar</value>
+  </data>
   <data name="RootNote.Text" xml:space="preserve">
     <value>Escolha o nível de cada app na página Apps. Cada usuário escolhe para os apps do próprio Android.</value>
   </data>
@@ -2504,8 +2578,7 @@ Use Alterar como administrador, e o Windows pedirá permissão.</value>
     <value>Widevine</value>
   </data>
   <data name="WidevineCard.Description" xml:space="preserve">
-    <value>Permite que apps de streaming reproduzam vídeo protegido. Aplicado a partir do próximo início do Android.
-Baixa cerca de 2 GB do Google sob a Licença do SDK do Android, mantém só o Widevine e exclui o resto.</value>
+    <value>Permite que apps de streaming reproduzam vídeo protegido. Aplicado a partir do próximo início do Android. Baixa cerca de 2 GB do Google sob a Licença do SDK do Android, mantém só o Widevine e exclui o resto.</value>
   </data>
   <data name="WidevineInstallButton.Content" xml:space="preserve">
     <value>Obter</value>
@@ -2543,8 +2616,7 @@ O DSA não inclui nem redistribui o Widevine.</value>
     <value>Somente definição padrão</value>
   </data>
   <data name="Widevine_Quality" xml:space="preserve">
-    <value>O Widevine aqui tem nível de segurança L3, então os serviços de streaming enviam no máximo definição padrão (SD).
-Para alta definição, use o navegador ou o app do próprio computador.</value>
+    <value>O Widevine aqui tem nível de segurança L3, então os serviços de streaming enviam no máximo definição padrão (SD). Para alta definição, use o navegador ou o app do próprio computador.</value>
   </data>
   <data name="WidevineRemoveCard.Header" xml:space="preserve">
     <value>Remover o Widevine</value>
@@ -2640,24 +2712,19 @@ Para alta definição, use o navegador ou o app do próprio computador.</value>
     <value>{0} é um pacote de APKs divididos que não pode ser lido, então não pode ser instalado.</value>
   </data>
   <data name="ApkWindow_File_AppBundle" xml:space="preserve">
-    <value>{0} é um Android App Bundle, um formato de publicação para lojas de apps que não pode ser instalado como está.
-Gerar APKs a partir dele exige assiná-los com outra chave, e o app deixaria de receber atualizações de onde veio.
-Obtenha o app como APK ou como pacote .xapk, .apks ou .apkm.</value>
+    <value>{0} é um Android App Bundle, um formato de publicação para lojas de apps que não pode ser instalado como está. Gerar APKs a partir dele exige assiná-los com outra chave, e o app deixaria de receber atualizações de onde veio. Obtenha o app como APK ou como pacote .xapk, .apks ou .apkm.</value>
   </data>
   <data name="ApkWindow_File_EncryptedBundle" xml:space="preserve">
-    <value>{0} é um pacote criptografado, e os APKs dele não podem ser lidos. Alguns .apkm antigos são assim, e só o app que os criou os abre.
-Obtenha o app como APK ou como um pacote mais novo.</value>
+    <value>{0} é um pacote criptografado, e os APKs dele não podem ser lidos. Alguns .apkm antigos são assim, e só o app que os criou os abre. Obtenha o app como APK ou como um pacote mais novo.</value>
   </data>
   <data name="ApkWindow_File_SplitSignature" xml:space="preserve">
-    <value>{0} contém um APK dividido assinado com um certificado diferente do APK base, então o pacote foi alterado depois de criado.
-O Android o recusaria.</value>
+    <value>{0} contém um APK dividido assinado com um certificado diferente do APK base, então o pacote foi alterado depois de criado. O Android o recusaria.</value>
   </data>
   <data name="ApkWindow_File_AbiDetail" xml:space="preserve">
     <value>{0} não pode ser executado no DSA: {1}.</value>
   </data>
   <data name="ApkWindow_File_Abi" xml:space="preserve">
-    <value>{0} não pode ser executado no DSA: o código nativo dele não é compatível com o Android do DSA, que só executa código de 64 bits.
-Obtenha a versão x86_64 ou arm64-v8a do app.</value>
+    <value>{0} não pode ser executado no DSA: o código nativo dele não é compatível com o Android do DSA, que só executa código de 64 bits. Obtenha a versão x86_64 ou arm64-v8a do app.</value>
   </data>
   <data name="ApkWindow_File_NotApk" xml:space="preserve">
     <value>{0} não é um arquivo APK válido.</value>
@@ -2701,6 +2768,12 @@ Obtenha a versão x86_64 ou arm64-v8a do app.</value>
   <data name="AltStoreOpenButton.Content" xml:space="preserve">
     <value>Abrir</value>
   </data>
+  <data name="AltStore_BlockedByGooglePlay" xml:space="preserve">
+    <value>Indisponível enquanto o Google Play estiver instalado: o microG usa os mesmos nomes de pacote. Remova o Google Play primeiro.</value>
+  </data>
+  <data name="Gapps_BlockedByMicrog" xml:space="preserve">
+    <value>Indisponível enquanto o microG estiver instalado: o Google Play usa os mesmos nomes de pacote. Desinstale o microG primeiro.</value>
+  </data>
   <data name="NavGames.Content" xml:space="preserve">
     <value>Jogos</value>
   </data>
@@ -2723,16 +2796,257 @@ Obtenha a versão x86_64 ou arm64-v8a do app.</value>
     <value>Manter o foco do jogo</value>
   </data>
   <data name="GamesKeepFocusCard.Description" xml:space="preserve">
-    <value>Os apps ativados abaixo continuam rodando quando você clica em outra janela, até jogos que pausam sem foco.
-Teclas e digitação continuam indo só para a janela que você está usando.</value>
+    <value>A lista mostra seus jogos e os apps que você adiciona com Adicionar app. Os apps ativados abaixo continuam rodando quando você clica em outra janela, até jogos que pausam sem foco. Teclas e digitação continuam indo só para a janela que você está usando.</value>
   </data>
   <data name="GamesSelectAllButton.Content" xml:space="preserve">
     <value>Selecionar tudo</value>
   </data>
   <data name="GamesNone.Text" xml:space="preserve">
-    <value>Ainda não há nenhum app instalado no Android.</value>
+    <value>Nenhum jogo está instalado no Android. Use Adicionar app para colocar outros apps na lista.</value>
   </data>
   <data name="Games_GameDetail" xml:space="preserve">
     <value>Jogo · {0}</value>
+  </data>
+  <data name="GamesAddAppButton.Content" xml:space="preserve">
+    <value>Adicionar app</value>
+  </data>
+  <data name="GamesPickerHeader.Text" xml:space="preserve">
+    <value>Escolha os apps para adicionar</value>
+  </data>
+  <data name="GamesPickerSearch.PlaceholderText" xml:space="preserve">
+    <value>Pesquisar apps</value>
+  </data>
+  <data name="GamesPickerAddButton.Content" xml:space="preserve">
+    <value>Adicionar</value>
+  </data>
+  <data name="GamesPickerCancelButton.Content" xml:space="preserve">
+    <value>Cancelar</value>
+  </data>
+  <data name="GamesPickerNone.Text" xml:space="preserve">
+    <value>Todos os apps instalados já estão na lista.</value>
+  </data>
+  <data name="GamesPickerNoMatch.Text" xml:space="preserve">
+    <value>Nenhum app corresponde à pesquisa.</value>
+  </data>
+  <data name="GamesRemoveButton.Content" xml:space="preserve">
+    <value>Remover</value>
+  </data>
+  <data name="Games_AddedDetail" xml:space="preserve">
+    <value>Adicionado · {0}</value>
+  </data>
+  <data name="GamesControllersHeader.Text" xml:space="preserve">
+    <value>Controles de jogo</value>
+  </data>
+  <data name="GamesControllersIntro.Text" xml:space="preserve">
+    <value>Controles que o Windows reconhece. Os conectados ao Android vão para o app da janela que você está usando.</value>
+  </data>
+  <data name="GamesControllersNone.Text" xml:space="preserve">
+    <value>Nenhum controle de jogo está conectado.</value>
+  </data>
+  <data name="GamesControllersUnwatched.Text" xml:space="preserve">
+    <value>Os controles são lidos quando você entra na área de trabalho.</value>
+  </data>
+  <data name="GamesController_Detail" xml:space="preserve">
+    <value>{0} · {1}</value>
+  </data>
+  <data name="GamesController_Battery" xml:space="preserve">
+    <value>Bateria cerca de {0}%</value>
+  </data>
+  <data name="GamesControllerLink_Wired" xml:space="preserve">
+    <value>Com fio</value>
+  </data>
+  <data name="GamesControllerLink_Wireless" xml:space="preserve">
+    <value>Sem fio</value>
+  </data>
+  <data name="GamesControllerLink_Bluetooth" xml:space="preserve">
+    <value>Bluetooth</value>
+  </data>
+  <data name="GamesControllerLink_Unknown" xml:space="preserve">
+    <value>Conexão desconhecida</value>
+  </data>
+  <data name="GamesControllerAndroid.Text" xml:space="preserve">
+    <value>Conectar ao Android</value>
+  </data>
+  <data name="GamesControllerTestHeader.Text" xml:space="preserve">
+    <value>Teste de entrada</value>
+  </data>
+  <data name="GamesControllerTest_Values" xml:space="preserve">
+    <value>Botões: {0}
+Analógico esquerdo {1}, {2} · Analógico direito {3}, {4}
+Gatilhos {5}, {6}</value>
+  </data>
+  <data name="GamesControllerTest_NoButtons" xml:space="preserve">
+    <value>nenhum</value>
+  </data>
+  <data name="GamesControllerRumbleButton.Content" xml:space="preserve">
+    <value>Vibrar</value>
+  </data>
+  <data name="GamesKeyMapHeader.Text" xml:space="preserve">
+    <value>Mapeamento do teclado para toque</value>
+  </data>
+  <data name="GamesKeyMapCard.Header" xml:space="preserve">
+    <value>Mapeamentos de teclas</value>
+  </data>
+  <data name="GamesKeyMapCard.Description" xml:space="preserve">
+    <value>Jogue com teclado e mouse jogos que só aceitam toque. Abra um jogo e pressione Ctrl+Shift+E, ou escolha Mapeamento de teclas no menu da janela. Durante o jogo, Ctrl+Shift+K liga ou desliga o mapeamento e Ctrl+Shift+H mostra ou oculta as teclas. Ctrl+Shift+M ativa ou desativa a visão com o mouse.</value>
+  </data>
+  <data name="GamesKeyMapImportButton.Content" xml:space="preserve">
+    <value>Importar</value>
+  </data>
+  <data name="GamesKeyMapExportButton.Content" xml:space="preserve">
+    <value>Exportar</value>
+  </data>
+  <data name="GamesKeyMapDeleteButton.Content" xml:space="preserve">
+    <value>Excluir</value>
+  </data>
+  <data name="GamesKeyMapNone.Text" xml:space="preserve">
+    <value>Nenhum jogo tem mapeamento de teclas ainda.</value>
+  </data>
+  <data name="GamesKeyMap_Detail" xml:space="preserve">
+    <value>{0} controles: {1}</value>
+  </data>
+  <data name="GamesKeyMap_MouseView" xml:space="preserve">
+    <value>Visão com o mouse ({0}, sensibilidade ×{1})</value>
+  </data>
+  <data name="GamesKeyMap_LeftButton" xml:space="preserve">
+    <value>{0} (só com a visão com o mouse ativada)</value>
+  </data>
+  <data name="GamesKeyMap_ExportTitle" xml:space="preserve">
+    <value>Exportar o mapeamento de teclas</value>
+  </data>
+  <data name="GamesKeyMap_ImportTitle" xml:space="preserve">
+    <value>Importar um mapeamento de teclas</value>
+  </data>
+  <data name="GamesKeyMap_FileFilter" xml:space="preserve">
+    <value>Mapeamentos de teclas do DSA (*.json)</value>
+  </data>
+  <data name="GamesKeyMap_LeftOut" xml:space="preserve">
+    <value>{0} controles sem tecla ou botão do mouse foram deixados de fora, pois não fariam nada.</value>
+  </data>
+  <data name="ApkWindow_PolicyTitle" xml:space="preserve">
+    <value>A política da organização bloqueou esta instalação</value>
+  </data>
+  <data name="ApkWindow_SummaryPolicy" xml:space="preserve">
+    <value>{0} não pode ser instalado neste PC: {1}</value>
+  </data>
+  <data name="Managed_ByOrganization" xml:space="preserve">
+    <value>Gerenciado pela sua organização</value>
+  </data>
+  <data name="ManagementHeader.Text" xml:space="preserve">
+    <value>Gerenciamento</value>
+  </data>
+  <data name="ManagementErrorBar.Title" xml:space="preserve">
+    <value>A alteração não foi feita</value>
+  </data>
+  <data name="ManagementApprovalBar.Title" xml:space="preserve">
+    <value>Aguardando a aprovação de um administrador</value>
+  </data>
+  <data name="ManagementApprovalBar.Message" xml:space="preserve">
+    <value>Esta alteração permite mais apps, então o Windows pede a aprovação de um administrador deste PC. Ela vale depois de aprovada.</value>
+  </data>
+  <data name="InstallPolicyCard.Header" xml:space="preserve">
+    <value>Instalação de apps</value>
+  </data>
+  <data name="InstallPolicyCard.Description" xml:space="preserve">
+    <value>Quais apps o Android pode instalar neste PC, para todos os usuários. Um modo mais aberto precisa de aprovação.</value>
+  </data>
+  <data name="InstallPolicy_Open" xml:space="preserve">
+    <value>Aberto</value>
+  </data>
+  <data name="InstallPolicy_OpenDescription" xml:space="preserve">
+    <value>Toda instalação é permitida, venha o app de onde vier.</value>
+  </data>
+  <data name="InstallPolicy_NoSideload" xml:space="preserve">
+    <value>Bloquear APKs externos</value>
+  </data>
+  <data name="InstallPolicy_NoSideloadDescription" xml:space="preserve">
+    <value>Só apps de lojas instaladas e APKs cujo assinante está na lista de permitidos.</value>
+  </data>
+  <data name="InstallPolicy_Allowlist" xml:space="preserve">
+    <value>Somente a lista de permitidos</value>
+  </data>
+  <data name="InstallPolicy_AllowlistDescription" xml:space="preserve">
+    <value>Só apps cujo assinante está na lista de permitidos, inclusive os das lojas.</value>
+  </data>
+  <data name="AllowlistCard.Header" xml:space="preserve">
+    <value>Assinantes permitidos</value>
+  </data>
+  <data name="AllowlistCard.Description" xml:space="preserve">
+    <value>Apps assinados com estes certificados são instalados nos modos restritos: todos os do certificado ou um pacote.</value>
+  </data>
+  <data name="AllowlistNone.Text" xml:space="preserve">
+    <value>Ainda não há assinantes na lista de permitidos.</value>
+  </data>
+  <data name="Allowlist_EveryApp" xml:space="preserve">
+    <value>Todos os apps assinados por este certificado</value>
+  </data>
+  <data name="Allowlist_Certificate" xml:space="preserve">
+    <value>SHA-256 do certificado: {0}</value>
+  </data>
+  <data name="AllowlistRemoveButton.Content" xml:space="preserve">
+    <value>Remover</value>
+  </data>
+  <data name="AllowlistAddCard.Header" xml:space="preserve">
+    <value>Adicionar um assinante</value>
+  </data>
+  <data name="AllowlistAddCard.Description" xml:space="preserve">
+    <value>Cole o SHA-256 do certificado e, para permitir só um app, o nome do pacote. Adicionar precisa de aprovação.</value>
+  </data>
+  <data name="AllowlistShaEntry.Placeholder" xml:space="preserve">
+    <value>SHA-256, 64 dígitos hexadecimais (dois-pontos permitidos)</value>
+  </data>
+  <data name="AllowlistShaEntry.Name" xml:space="preserve">
+    <value>SHA-256 do certificado</value>
+  </data>
+  <data name="AllowlistPackageEntry.Placeholder" xml:space="preserve">
+    <value>Nome do pacote (opcional), como com.example.notes</value>
+  </data>
+  <data name="AllowlistPackageEntry.Name" xml:space="preserve">
+    <value>Nome do pacote</value>
+  </data>
+  <data name="AllowlistAddButton.Content" xml:space="preserve">
+    <value>Adicionar</value>
+  </data>
+  <data name="Allowlist_BadSha256" xml:space="preserve">
+    <value>O SHA-256 de um certificado tem 64 dígitos hexadecimais (0 a 9 e A a F), com ou sem dois-pontos.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Design do mapeamento de teclas</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Design padrão</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Jogos sem design próprio usam este.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Mostrar dicas</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Efeitos ao pressionar</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Design deste app</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (padrão)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Tático</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantasia</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Casual</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Fliperama</value>
   </data>
 </root>

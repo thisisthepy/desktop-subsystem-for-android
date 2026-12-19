@@ -14,6 +14,7 @@
 
 #include "app_outputs.h"
 #include "log.h"
+#include "speaker_layout.h"
 #include "stream_in.h"
 #include "stream_out.h"
 
@@ -53,6 +54,18 @@ AudioChannelLayout stereo() {
     return AudioChannelLayout::make<AudioChannelLayout::layoutMask>(AudioChannelLayout::LAYOUT_STEREO);
 }
 
+// The layout of `mask`'s speakers. AudioChannelLayout's channel bits are the ones the host's
+// layout uses (speaker_layout.h).
+AudioChannelLayout layoutOf(uint32_t mask) {
+    return AudioChannelLayout::make<AudioChannelLayout::layoutMask>(static_cast<int32_t>(mask));
+}
+
+// The speakers of `layout`, stereo for anything that is not a layout of speakers.
+uint32_t maskOf(const AudioChannelLayout& layout) {
+    if (layout.getTag() != AudioChannelLayout::Tag::layoutMask) return kStereoMask;
+    return outputLayoutOf(static_cast<uint32_t>(layout.get<AudioChannelLayout::Tag::layoutMask>()));
+}
+
 media::Int hostRate() {
     media::Int rate;
     rate.value = kSampleRate;
@@ -64,6 +77,14 @@ AudioProfile hostProfile() {
     profile.format = pcm16();
     profile.channelMasks = {stereo()};
     profile.sampleRates = {kSampleRate};
+    return profile;
+}
+
+// An output's profile: stereo, and the speakers of the host's output device when it has more.
+// The mixer plays the one with the most channels; stereo stays for a framework that asks for it.
+AudioProfile outputProfile(uint32_t layout) {
+    AudioProfile profile = hostProfile();
+    if (layout != kStereoMask) profile.channelMasks.push_back(layoutOf(layout));
     return profile;
 }
 
@@ -118,10 +139,14 @@ AudioPortExt micExt() {
     return AudioPortExt::make<AudioPortExt::Tag::device>(device);
 }
 
-// Whether the fields `requested` sets match the host's one format.
-bool matchesHostFormat(const AudioPortConfig& requested) {
+// Whether the fields `requested` sets are in `profile`, the port's one profile.
+bool matchesProfile(const AudioPortConfig& requested, const AudioProfile& profile) {
     if (requested.format.has_value() && requested.format.value() != pcm16()) return false;
-    if (requested.channelMask.has_value() && requested.channelMask.value() != stereo()) return false;
+    if (requested.channelMask.has_value() &&
+        std::find(profile.channelMasks.begin(), profile.channelMasks.end(),
+                  requested.channelMask.value()) == profile.channelMasks.end()) {
+        return false;
+    }
     if (requested.sampleRate.has_value() && requested.sampleRate.value().value != kSampleRate) {
         return false;
     }
@@ -135,11 +160,11 @@ bool fullySpecified(const AudioPortConfig& requested) {
 
 }  // namespace
 
-Module::Module() {
+Module::Module(uint32_t outputLayout) : mOutputLayout(outputLayout) {
     AudioPort mix;
     mix.id = kMixPortId;
     mix.name = "primary output";
-    mix.profiles = {hostProfile()};
+    mix.profiles = {outputProfile(mOutputLayout)};
     mix.flags = outputFlags(1 << static_cast<int32_t>(AudioOutputFlags::PRIMARY));
     AudioPortMixExt mixExt;
     mixExt.maxOpenStreamCount = 1;
@@ -149,7 +174,7 @@ Module::Module() {
     AudioPort speaker;
     speaker.id = kSpeakerPortId;
     speaker.name = "Speaker";
-    speaker.profiles = {hostProfile()};
+    speaker.profiles = {outputProfile(mOutputLayout)};
     speaker.flags = outputFlags(0);
     speaker.gains = {volumeGain()};
     speaker.ext = speakerExt();
@@ -189,7 +214,7 @@ Module::Module() {
         AudioPort appMix;
         appMix.id = appMixPortId(slot);
         appMix.name = streamName(appMix.id) + " output";
-        appMix.profiles = {hostProfile()};
+        appMix.profiles = {outputProfile(mOutputLayout)};
         appMix.flags = outputFlags(0);
         AudioPortMixExt appMixExt;
         appMixExt.maxOpenStreamCount = 1;
@@ -199,7 +224,7 @@ Module::Module() {
         AudioPort bus;
         bus.id = appDevicePortId(slot);
         bus.name = appDeviceAddress(slot);
-        bus.profiles = {hostProfile()};
+        bus.profiles = {outputProfile(mOutputLayout)};
         bus.flags = outputFlags(0);
         bus.gains = {volumeGain()};
         bus.ext = busExt(slot);
@@ -217,13 +242,14 @@ Module::Module() {
     speakerConfig.id = kSpeakerConfigId;
     speakerConfig.portId = kSpeakerPortId;
     speakerConfig.format = pcm16();
-    speakerConfig.channelMask = stereo();
+    speakerConfig.channelMask = layoutOf(mOutputLayout);
     speakerConfig.sampleRate = hostRate();
     speakerConfig.flags = speaker.flags;
     speakerConfig.ext = speaker.ext;
     AudioPortConfig micConfig = speakerConfig;
     micConfig.id = kMicConfigId;
     micConfig.portId = kMicPortId;
+    micConfig.channelMask = stereo();
     micConfig.flags = mic.flags;
     micConfig.ext = mic.ext;
     mConfigs = {speakerConfig, micConfig};
@@ -429,10 +455,12 @@ ndk::ScopedAStatus Module::openOutputStream(const core::IModule::OpenOutputStrea
                    static_cast<long long>(in_args.bufferSizeFrames), kBurstFrames);
         return error(EX_ILLEGAL_ARGUMENT);
     }
+    const uint32_t layout =
+            config->channelMask.has_value() ? maskOf(config->channelMask.value()) : kStereoMask;
     const int64_t bufferFrames = std::min<int64_t>(in_args.bufferSizeFrames, kSampleRate);
     std::weak_ptr<Module> self = ref<Module>();
     auto stream = StreamOut::create(
-            in_args.portConfigId, bufferFrames, streamName(mixPortId),
+            in_args.portConfigId, bufferFrames, layout, streamName(mixPortId),
             [self](int32_t id) {
                 if (auto module = self.lock()) module->streamClosed(id);
             },
@@ -445,8 +473,9 @@ ndk::ScopedAStatus Module::openOutputStream(const core::IModule::OpenOutputStrea
     AIBinder_setInheritRt(binder.get(), true);
     mStreams[in_args.portConfigId] = stream;
     _aidl_return->stream = stream;
-    AUDIO_LOGI("opened the %s stream on configuration %d, %lld frames", streamName(mixPortId).c_str(),
-               in_args.portConfigId, static_cast<long long>(bufferFrames));
+    AUDIO_LOGI("opened the %s stream on configuration %d, %lld frames of the speakers %#x",
+               streamName(mixPortId).c_str(), in_args.portConfigId, static_cast<long long>(bufferFrames),
+               layout);
     return ndk::ScopedAStatus::ok();
 }
 
@@ -514,13 +543,14 @@ ndk::ScopedAStatus Module::setAudioPortConfig(const AudioPortConfig& in_requeste
         *out_suggested = AudioPortConfig{};
         out_suggested->portId = port->id;
         out_suggested->format = pcm16();
-        out_suggested->channelMask = stereo();
+        // The port's layout with the most channels: the host's, or stereo for the input.
+        out_suggested->channelMask = port->profiles.front().channelMasks.back();
         out_suggested->sampleRate = hostRate();
         out_suggested->flags = port->flags;
         out_suggested->ext = port->ext;
     }
 
-    bool valid = matchesHostFormat(in_requested);
+    bool valid = matchesProfile(in_requested, port->profiles.front());
     if (in_requested.flags.has_value() && in_requested.flags.value() != port->flags) valid = false;
     if (in_requested.gain.has_value()) {
         // The volume audio policy gives an output device. It is kept as the device's gain and

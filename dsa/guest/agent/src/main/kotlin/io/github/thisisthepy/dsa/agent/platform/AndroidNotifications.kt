@@ -9,7 +9,10 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.drawable.Icon
 import android.os.Bundle
+import android.os.Parcelable
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.view.Display
@@ -17,7 +20,11 @@ import io.github.thisisthepy.dsa.agent.Log
 import io.github.thisisthepy.dsa.agent.notifications.GuestNotice
 import io.github.thisisthepy.dsa.agent.notifications.NoticeAction
 import io.github.thisisthepy.dsa.agent.notifications.NoticeListener
+import io.github.thisisthepy.dsa.agent.notifications.NoticeMessage
+import io.github.thisisthepy.dsa.agent.notifications.NoticeStyle
+import io.github.thisisthepy.dsa.agent.notifications.NoticeText
 import io.github.thisisthepy.dsa.agent.notifications.NotificationForwarder
+import java.io.ByteArrayOutputStream
 import io.github.thisisthepy.dsa.agent.notifications.NotificationSource
 import java.util.concurrent.ConcurrentHashMap
 
@@ -42,6 +49,13 @@ import java.util.concurrent.ConcurrentHashMap
  */
 class AndroidNotifications(private val context: Context, private val log: Log) : NotificationSource {
     private val shown = ConcurrentHashMap<String, StatusBarNotification>()
+
+    /**
+     * Each app's icon as the host shows it, by package and the APK it came from, so a progress
+     * notification an app posts many times a second does not draw the icon each time, and an
+     * update of the app draws its new icon.
+     */
+    private val appIcons = ConcurrentHashMap<String, ByteArray>()
     private val themes = FullScreenThemes(context, log)
 
     @Volatile
@@ -95,6 +109,20 @@ class AndroidNotifications(private val context: Context, private val log: Log) :
             return
         }
         listener?.posted(notice)
+        // A group's summary names the group: its members already shown get its title.
+        if (sbn.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0 && sbn.notification.group != null) {
+            val ranking = ranking ?: service.currentRanking
+            for (member in shown.values) {
+                if (member.key == sbn.key || member.packageName != sbn.packageName) continue
+                if (member.notification.group != sbn.notification.group) continue
+                if (member.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0) continue
+                try {
+                    listener?.posted(notice(member, ranking))
+                } catch (e: Exception) {
+                    log.warn("could not read a notification of ${member.packageName}", e)
+                }
+            }
+        }
     }
 
     internal fun removed(sbn: StatusBarNotification) {
@@ -221,26 +249,52 @@ class AndroidNotifications(private val context: Context, private val log: Log) :
     private fun notice(sbn: StatusBarNotification, ranking: NotificationListenerService.RankingMap?): GuestNotice {
         val notification = sbn.notification
         val extras = notification.extras
-        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString().orEmpty()
-        val text = (extras.getCharSequence(Notification.EXTRA_TEXT) ?: extras.getCharSequence(Notification.EXTRA_BIG_TEXT))
-            ?.toString().orEmpty()
-        val importance = ranking?.let {
+        val messages = messages(extras)
+        val conversation = extras.getCharSequence(Notification.EXTRA_CONVERSATION_TITLE)?.toString().orEmpty()
+        val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.takeIf { it.isNotBlank() } ?: conversation
+        val text = NoticeText.compose(
+            text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString().orEmpty(),
+            bigText = extras.getCharSequence(Notification.EXTRA_BIG_TEXT)?.toString().orEmpty(),
+            lines = extras.getCharSequenceArray(Notification.EXTRA_TEXT_LINES).orEmpty().map { it.toString() },
+            messages = messages.map { it.first },
+        )
+        val rank = ranking?.let {
             val rank = NotificationListenerService.Ranking()
-            if (it.getRanking(sbn.key, rank)) rank.importance else null
-        } ?: NotificationManager.IMPORTANCE_DEFAULT
+            if (it.getRanking(sbn.key, rank)) rank else null
+        }
+        val importance = rank?.importance ?: NotificationManager.IMPORTANCE_DEFAULT
         val pm = context.packageManager
         val label = try {
             pm.getApplicationLabel(pm.getApplicationInfo(sbn.packageName, 0)).toString()
         } catch (e: PackageManager.NameNotFoundException) {
             sbn.packageName
         }
+        // A conversation shows its latest sender's picture, round, as Android's shade does.
+        val sender = messages.lastOrNull()?.second
+        val personIcon = sender?.let { png(it, sbn.packageName) }
+        val group = notification.group.orEmpty()
+        val style = NoticeStyle(
+            progress = extras.getInt(Notification.EXTRA_PROGRESS, 0),
+            progressMax = extras.getInt(Notification.EXTRA_PROGRESS_MAX, 0),
+            progressIndeterminate = extras.getBoolean(Notification.EXTRA_PROGRESS_INDETERMINATE, false),
+            appIconPng = appIcon(sbn.packageName),
+            subText = extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString().orEmpty(),
+            alertOnce = notification.flags and Notification.FLAG_ONLY_ALERT_ONCE != 0,
+            group = group,
+            groupTitle = conversation.ifEmpty { groupTitle(sbn, group) },
+            pictureJpeg = picture(extras, sbn.packageName),
+            iconIsPerson = personIcon != null,
+            silenced = rank?.matchesInterruptionFilter() == false,
+            category = notification.category.orEmpty(),
+        )
         return GuestNotice(
             key = sbn.key,
             packageName = sbn.packageName,
             appLabel = label,
             title = title,
             text = text,
-            iconPng = icon(sbn),
+            iconPng = personIcon ?: icon(sbn),
+            style = style,
             importance = importance,
             priority = priority(notification),
             ongoing = notification.flags and Notification.FLAG_ONGOING_EVENT != 0,
@@ -249,6 +303,7 @@ class AndroidNotifications(private val context: Context, private val log: Log) :
             clearable = sbn.isClearable,
             whenMillis = notification.`when`,
             actions = notification.actions.orEmpty().map { noticeAction(it) },
+            channelId = notification.channelId.orEmpty(),
         )
     }
 
@@ -268,16 +323,111 @@ class AndroidNotifications(private val context: Context, private val log: Log) :
     private fun priority(notification: Notification): Int = notification.priority
 
     /**
-     * The notification's large icon (a contact's picture, an album's cover), else the app's
-     * icon. The small icon is a one-colour mask meant for a status bar, which the host has
-     * none of.
+     * The notification's large icon (a contact's picture, an album's cover); empty for none.
+     * The app's own icon goes apart ([appIcon]), for the host to show the app by, as WSA's
+     * toasts showed it in their header. The small icon is a one-colour mask meant for a status
+     * bar, which the host has none of.
      */
     private fun icon(sbn: StatusBarNotification): ByteArray = try {
-        val drawable = sbn.notification.getLargeIcon()?.loadDrawable(context)
-            ?: context.packageManager.getApplicationIcon(sbn.packageName)
-        iconPng(drawable, NotificationForwarder.ICON_PIXELS)
+        sbn.notification.getLargeIcon()?.loadDrawable(context)
+            ?.let { iconPng(it, NotificationForwarder.ICON_PIXELS) } ?: ByteArray(0)
     } catch (e: Exception) {
         log.warn("could not draw the icon of a notification of ${sbn.packageName}", e)
+        ByteArray(0)
+    }
+
+    /** [icon] drawn as a PNG image for the host; null when it cannot be drawn. */
+    private fun png(icon: Icon, packageName: String): ByteArray? = try {
+        icon.loadDrawable(context)?.let { iconPng(it, NotificationForwarder.ICON_PIXELS) }
+    } catch (e: Exception) {
+        log.warn("could not draw a sender's picture in a notification of $packageName", e)
+        null
+    }
+
+    /**
+     * The app's icon as its launcher shows it: the adaptive icon with its mask, loaded at the
+     * density at which it is sharp at [NotificationForwarder.ICON_PIXELS], as the Start menu's
+     * icons are. The package manager's own drawable is loaded at the guest display's density,
+     * where it is a quarter of that and blurs when drawn larger.
+     */
+    private fun appIcon(packageName: String): ByteArray = try {
+        val pm = context.packageManager
+        val app = pm.getApplicationInfo(packageName, 0)
+        appIcons.getOrPut("$packageName@${app.sourceDir}") {
+            appIcons.keys.removeIf { it.startsWith("$packageName@") }
+            sharpIconPng(pm, app, app.icon, NotificationForwarder.ICON_PIXELS) { pm.getApplicationIcon(app) }
+        }
+    } catch (e: Exception) {
+        log.warn("could not draw the icon of $packageName for its notifications", e)
+        ByteArray(0)
+    }
+
+    /**
+     * A conversation's messages (MessagingStyle), oldest first, with each sender's picture
+     * when the app gave one.
+     */
+    private fun messages(extras: Bundle): List<Pair<NoticeMessage, Icon?>> {
+        @Suppress("DEPRECATION")
+        val bundles: Array<Parcelable> = extras.getParcelableArray(Notification.EXTRA_MESSAGES) ?: return emptyList()
+        return bundles.mapNotNull { parcel ->
+            val bundle = parcel as? Bundle ?: return@mapNotNull null
+            val text = bundle.getCharSequence("text")?.toString() ?: return@mapNotNull null
+            val person = bundle.getParcelable("sender_person", android.app.Person::class.java)
+            val sender = person?.name?.toString() ?: bundle.getCharSequence("sender")?.toString().orEmpty()
+            NoticeMessage(sender, text) to person?.icon
+        }
+    }
+
+    /** The title of the group the notification is in: its summary's sub text or title. */
+    private fun groupTitle(sbn: StatusBarNotification, group: String): String {
+        if (group.isEmpty()) return ""
+        val summary = shown.values.firstOrNull {
+            it.packageName == sbn.packageName && it.notification.group == group &&
+                it.notification.flags and Notification.FLAG_GROUP_SUMMARY != 0
+        } ?: return ""
+        val extras = summary.notification.extras
+        return (extras.getCharSequence(Notification.EXTRA_SUMMARY_TEXT) ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)
+            ?: extras.getCharSequence(Notification.EXTRA_TITLE))?.toString().orEmpty()
+    }
+
+    /**
+     * A BigPictureStyle's picture as a JPEG image, at most [NotificationForwarder.PICTURE_PIXELS]
+     * on its longer side; empty for none.
+     */
+    private fun picture(extras: Bundle, packageName: String): ByteArray = try {
+        val bitmap = extras.getParcelable(Notification.EXTRA_PICTURE, Bitmap::class.java)
+            ?: extras.getParcelable(Notification.EXTRA_PICTURE_ICON, Icon::class.java)?.loadDrawable(context)?.let { drawable ->
+                val width = drawable.intrinsicWidth.coerceAtLeast(1)
+                val height = drawable.intrinsicHeight.coerceAtLeast(1)
+                val scale = minOf(1f, NotificationForwarder.PICTURE_PIXELS.toFloat() / maxOf(width, height))
+                val drawn = Bitmap.createBitmap((width * scale).toInt().coerceAtLeast(1), (height * scale).toInt().coerceAtLeast(1), Bitmap.Config.ARGB_8888)
+                drawable.setBounds(0, 0, drawn.width, drawn.height)
+                drawable.draw(android.graphics.Canvas(drawn))
+                drawn
+            }
+        if (bitmap == null) {
+            ByteArray(0)
+        } else {
+            val longer = maxOf(bitmap.width, bitmap.height)
+            val scaled = if (longer > NotificationForwarder.PICTURE_PIXELS) {
+                val scale = NotificationForwarder.PICTURE_PIXELS.toFloat() / longer
+                Bitmap.createScaledBitmap(bitmap, (bitmap.width * scale).toInt().coerceAtLeast(1), (bitmap.height * scale).toInt().coerceAtLeast(1), true)
+            } else {
+                bitmap
+            }
+            var quality = 85
+            var jpeg: ByteArray
+            do {
+                val out = ByteArrayOutputStream()
+                scaled.compress(Bitmap.CompressFormat.JPEG, quality, out)
+                jpeg = out.toByteArray()
+                quality -= 20
+            } while (jpeg.size > NotificationForwarder.MAX_PICTURE_BYTES && quality > 20)
+            if (scaled !== bitmap) scaled.recycle()
+            jpeg
+        }
+    } catch (e: Exception) {
+        log.warn("could not draw the picture of a notification of $packageName", e)
         ByteArray(0)
     }
 

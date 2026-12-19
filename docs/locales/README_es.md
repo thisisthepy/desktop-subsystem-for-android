@@ -379,9 +379,9 @@ aplica nada cuya firma, tamaño o hash no coincida.
 - **Desactivar las actualizaciones.** Los administradores pueden desactivar **Update DSA
   automatically** y **Update the Android image automatically** en la página **Updates**.
 
-Las versiones estables solo se generan desde `main`, después de una revisión. Las
-compilaciones de `develop` son versiones preliminares o compilaciones de prueba para
-colaboradores.
+Las versiones estables solo se generan desde `release`, después de una revisión. Las
+compilaciones de `preview`, donde se prepara la siguiente versión, son versiones preliminares
+o compilaciones de prueba para colaboradores.
 
 ## Inicio rápido
 
@@ -521,8 +521,8 @@ corrección preparada.
 - **¿Prefiere preguntar antes o simplemente comentarlo?** Venga al
   [Discord de DSA](https://discord.gg/MtpQnR4eQQ). Allí son bienvenidas las preguntas, lo que
   intenta ejecutar y las primeras impresiones.
-- **¿Va a enviar un cambio?** El trabajo se hace en la rama `develop`; `main` se publica a
-  partir de ella. Abra las pull requests contra `develop`, con un cambio lógico por commit y
+- **¿Va a enviar un cambio?** El trabajo se hace en la rama `develop`; las versiones se
+  preparan en `preview`, y `main` muestra el código publicado. Abra las correcciones de errores contra `preview` y las funciones nuevas contra `develop`, con un cambio lógico por commit y
   una prueba para cada cambio de comportamiento. El código de protocolo generado nunca se
   edita a mano. Por favor, no use rayas (em dash) en el texto: una comprobación del
   repositorio las rechaza.

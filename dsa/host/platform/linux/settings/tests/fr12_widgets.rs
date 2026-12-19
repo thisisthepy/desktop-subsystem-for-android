@@ -17,6 +17,45 @@ fn placed(id: i64, x: i64) -> serde_json::Value {
     })
 }
 
+/// A stand-in for the service: it records each command line and answers with a placed clock.
+struct Fake {
+    calls: std::sync::Mutex<Vec<Vec<String>>>,
+}
+
+impl dsa_settings_linux::api::Dsa for Fake {
+    fn run(&self, args: &[String]) -> Result<String, dsa_settings_linux::api::Failure> {
+        self.calls.lock().unwrap().push(args.to_vec());
+        Ok(placed(7, 10).to_string())
+    }
+}
+
+#[test]
+fn fr12_create_widget_stack_places_the_widget_picked_in_the_stack() {
+    let fake = std::sync::Arc::new(Fake {
+        calls: std::sync::Mutex::new(Vec::new()),
+    });
+    let client = dsa_settings_linux::model::Client::new(fake.clone(), fake.clone(), false);
+    let widget = client
+        .add_widget_to_stack("org.example/.Clock", 12)
+        .unwrap();
+    assert_eq!(widget.id, 7);
+    let calls = fake.calls.lock().unwrap().clone();
+    let call = calls.last().expect("the service was asked");
+    let at = call
+        .iter()
+        .position(|arg| arg == "add")
+        .expect("dsa widgets add");
+    assert_eq!(
+        call[at - 1..at + 4],
+        ["widgets", "add", "org.example/.Clock", "--stack-with", "12"]
+    );
+    // The settings app is started so by a widget's Create widget stack.
+    assert_eq!(
+        dsa_host_core::links::widget_picker_arguments(12),
+        ["--page", "widgets", "--stack-with", "12"]
+    );
+}
+
 #[test]
 fn fr12_the_widget_page_lists_every_widget_with_its_app_name_preview_and_size() {
     let list = Widgets::read(&json!({
@@ -85,4 +124,24 @@ fn fr12_placing_or_removing_a_widget_shows_on_the_page_without_a_restart() {
         vec![1, 2]
     );
     assert_eq!(WidgetChange::read(r#"{"event":"other"}"#), None);
+}
+
+#[test]
+fn fr12_widgets_list_reads_stopped_android_without_starting_it() {
+    let stopped = Widgets::read(&json!({"running": false, "providers": [], "widgets": []}));
+    assert!(!stopped.running);
+    assert!(stopped.offers.is_empty());
+    assert!(stopped.placed.is_empty());
+
+    let stopped_with_placed =
+        Widgets::read(&json!({"running": false, "providers": [], "widgets": [placed(3, 10)]}));
+    assert!(!stopped_with_placed.running);
+    assert!(stopped_with_placed.offers.is_empty());
+    assert_eq!(stopped_with_placed.placed.len(), 1);
+    assert_eq!(stopped_with_placed.placed[0].id, 3);
+
+    let running =
+        Widgets::read(&json!({"running": true, "providers": [], "widgets": [placed(3, 10)]}));
+    assert!(running.running);
+    assert_eq!(running.placed.len(), 1);
 }

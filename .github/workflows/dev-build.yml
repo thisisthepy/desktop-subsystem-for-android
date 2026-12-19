@@ -21,25 +21,35 @@
 # stable -15): newer than the installed image, and older than the pre-release of that
 # revision.
 #
-# By default it makes only what changed since the last Development build that made each
-# part (.github/scripts/release/dev-build-plan.sh): a host change makes the installer alone
+# The installer links the host graphics renderer of a Graphics test run made from this commit's
+# renderer sources (dsa/graphics/host, include and patches), never merely the newest run
+# (.github/scripts/graphics/find-renderer-run.sh). After a change there, run the Graphics test
+# first (gh workflow run test-graphics.yml --ref <branch>); without such a run the
+# installer fails and says so. The run may be on any branch: it is matched by its sources.
+#
+# By default it makes only what changed since the last Development build of the same branch
+# that made each part (.github/scripts/release/dev-build-plan.sh): a host change makes the installer alone
 # (about ten minutes), a guest change the image alone (about twenty-five), both about
 # twenty-five, as the installer builds beside the image. A kernel built from the same inputs
 # comes from the cache. "build" chooses by hand.
 #
-# It runs only by hand, on develop, and runs no tests. scripts/install-dev-build.ps1 downloads
+# It runs only by hand, on preview or develop, and runs no tests. It publishes nothing, so
+# either branch may make one; publishing stays with preview (pre-releases) and release. scripts/install-dev-build.ps1 downloads
 # a run's artifacts, checks them as the service would, and installs them:
 #
-#   gh workflow run dev-build.yml --ref develop
-#   pwsh scripts/install-dev-build.ps1            (the newest successful run)
+#   gh workflow run dev-build.yml --ref preview      (or --ref develop)
+#   pwsh scripts/install-dev-build.ps1            (the newest successful run of either branch)
+#   pwsh scripts/install-dev-build.ps1 -Branch develop
 #   pwsh scripts/install-dev-build.ps1 -Run <id>
 #
 # In a fork
 #
-# A fork of the repository makes Development builds on its own runners, from its own develop.
-# It finds the runs it builds on (Graphics test, Framework build, Translator build, earlier
-# Development builds) in itself, so each of those has to have passed on the fork's develop
-# once; run them by hand there first (gh workflow run <file> --repo <fork> --ref develop).
+# A fork of the repository makes Development builds on its own runners, from its own preview or
+# develop. It finds the runs it builds on (Graphics test, Framework build, Translator build,
+# earlier Development builds) in itself, the Framework and Translator builds and earlier
+# Development builds on the branch it builds, so each of those has to have passed on that
+# branch of the fork once; run them by hand there first
+# (gh workflow run <file> --repo <fork> --ref <branch>).
 # It still reads what only the official repository publishes: the image releases (an image
 # revision newer than every published one), and the signed image list, which the installer
 # reads and trusts like any installed DSA, so the computer takes the next release as an
@@ -57,9 +67,9 @@
 # take neither the image nor the installer.
 #
 # A fork's build installs from a clone of that fork, or with -Repo naming it:
-#   gh workflow run dev-build.yml --repo <owner>/<fork> --ref develop
+#   gh workflow run dev-build.yml --repo <owner>/<fork> --ref <preview or develop>
 #   pwsh scripts/install-dev-build.ps1 -Repo <owner>/<fork>
-# The script checks that the run is that repository's own Development build of its develop,
+# The script checks that the run is that repository's own Development build of its preview or develop,
 # and the installed service then checks the setup file and the image against the keys it
 # already trusts, as for a build of the official repository. Being in a fork earns no trust.
 
@@ -68,7 +78,7 @@ name: Development build
 on:
   # Started by hand only. GitHub dispatches a workflow once it is on the default branch or
   # has run at least once; this one has run in the official repository, and a fork runs it
-  # by hand after its first push (gh workflow run dev-build.yml --ref develop).
+  # by hand after its first push (gh workflow run dev-build.yml --ref <preview or develop>).
   workflow_dispatch:
     inputs:
       build:
@@ -121,10 +131,8 @@ jobs:
           NEXT: ${{ inputs.next_release }}
           GH_TOKEN: ${{ github.token }}
         run: |
-          if [[ "$REF" != refs/heads/develop ]]; then
-            echo "::error::A Development build is made from develop only, not from $REF." >&2
-            exit 1
-          fi
+          # A Development build publishes nothing, so it may test preview or develop.
+          .github/scripts/release/release-branch-channel.sh --development "$REF" >/dev/null
           # A development build is <major>.<minor>.<patch>-dev.<run number>, where X.Y.Z is
           # the pre-release it leads up to: the newest stable release's X.Y with the patch
           # after every one published on it (1.0.1 after 1.0.0). The official repository's

@@ -12,6 +12,7 @@
         <Setter Property="LineHeight" Value="20" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
         <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="TextAlignment" Value="Left" />
         <Setter Property="Foreground" Value="{DynamicResource TextPrimary}" />
     </Style>
     <Style x:Key="BodyStrong" TargetType="TextBlock" BasedOn="{StaticResource Body}">
@@ -22,6 +23,7 @@
         <Setter Property="LineHeight" Value="16" />
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight" />
         <Setter Property="TextWrapping" Value="Wrap" />
+        <Setter Property="TextAlignment" Value="Left" />
         <Setter Property="Foreground" Value="{DynamicResource TextSecondary}" />
     </Style>
     <Style x:Key="Subtitle" TargetType="TextBlock">

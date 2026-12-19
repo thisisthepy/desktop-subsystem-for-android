@@ -2,8 +2,6 @@
 //! the user's session over the local API (the in-memory transport), which answers them with
 //! fake host services, and the answers come back to the guest the same way.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::mpsc::Receiver;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,8 +15,9 @@ use dsa_host_core::language::relay::{Relay, Served};
 use dsa_host_core::language::server::{self, Backends, Log};
 use dsa_host_core::language::{
     Heard, HeardSink, Listen, Listening, Mistake, Pcm, RecognitionFailure, SpeakError, Speech,
-    SpeechRecognizer, SpeechSynthesizer, SpellChecker, Voice, Voices,
+    SpeechRecognizer, SpeechStop, SpeechSynthesizer, SpellChecker, Voice, Voices,
 };
+use dsa_host_core::queue::Bell;
 use dsa_host_core::session::SessionState;
 use dsa_host_core::tasks::TaskRequestError;
 use dsa_protocol::control::{
@@ -73,7 +72,7 @@ impl SpeechSynthesizer for Host {
     fn speak(
         &mut self,
         speech: &Speech,
-        _: &AtomicBool,
+        _: &SpeechStop,
         sound: &mut dyn FnMut(Pcm),
     ) -> Result<(), SpeakError> {
         if speech.voice_id == "missing" {
@@ -163,10 +162,13 @@ impl SpellChecker for Host {
 struct Guest {
     relay: Mutex<Relay>,
     received: Mutex<Vec<Body>>,
+    /// Rung after something reached the guest, and after the host began or ended serving it.
+    told: Bell,
 }
 
 impl Guest {
-    /// The guest's agent sends `body`.
+    /// The guest's agent sends `body`. What the relay answers at once is there when this
+    /// returns, so it rings nothing: a test that asks looks right after.
     fn ask(&self, body: Body) {
         let replies = self.relay.lock().unwrap().from_guest(body);
         self.received.lock().unwrap().extend(replies);
@@ -176,6 +178,8 @@ impl Guest {
     /// reached it so far, which it then forgets.
     fn until(&self, wanted: impl Fn(&Body) -> bool) -> Vec<Body> {
         let deadline = Instant::now() + WAIT;
+        // A ring counted after the look makes the wait return at once, so nothing is missed.
+        let mut seen = 0;
         loop {
             {
                 let mut received = self.received.lock().unwrap();
@@ -187,7 +191,7 @@ impl Guest {
                 Instant::now() < deadline,
                 "the guest was not answered in time"
             );
-            thread::sleep(Duration::from_millis(5));
+            self.told.wait_until(&mut seen, Some(deadline));
         }
     }
 
@@ -214,13 +218,21 @@ impl UserAndroid for Guest {
     fn ime(&self, _: &ImeEvent) -> Result<(), TaskRequestError> {
         Ok(())
     }
+    fn captured(
+        &self,
+        _: &dsa_host_core::input::CaptureInput,
+    ) -> Result<(), dsa_host_core::tasks::TaskRequestError> {
+        Ok(())
+    }
     fn share_clipboard(&self, _: bool) {}
     fn host_clipboard(&self, _: String) {}
-    fn watch_clipboard(&self) -> Option<Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<dsa_host_core::queue::Receiver<String>> {
         None
     }
     fn serve_language(&self) -> Option<Served> {
-        Some(self.relay.lock().unwrap().serve())
+        let served = self.relay.lock().unwrap().serve();
+        self.told.ring();
+        Some(served)
     }
     fn language_answer(&self, server: u64, envelope: control::Envelope) -> Result<(), String> {
         let answer = self
@@ -229,11 +241,13 @@ impl UserAndroid for Guest {
             .unwrap()
             .answer(server, envelope.body.ok_or("empty")?)?;
         self.received.lock().unwrap().extend(answer);
+        self.told.ring();
         Ok(())
     }
     fn language_server_gone(&self, server: u64) {
         let failures = self.relay.lock().unwrap().server_gone(server);
         self.received.lock().unwrap().extend(failures);
+        self.told.ring();
     }
 }
 
@@ -241,14 +255,14 @@ impl UserAndroid for Guest {
 struct Serving {
     /// What the client told the guest of the host's voices as it started.
     announced: Vec<Body>,
-    stop: Arc<AtomicBool>,
+    stop: dsa_transport::Stop,
     client: Option<thread::JoinHandle<()>>,
     _service: RunningService,
 }
 
 impl Drop for Serving {
     fn drop(&mut self) {
-        self.stop.store(true, Ordering::Relaxed);
+        self.stop.stop();
         if let Some(client) = self.client.take() {
             let _ = client.join();
         }
@@ -262,9 +276,9 @@ fn serve(guest: &Arc<Guest>, host: Host) -> Serving {
         Ok(Arc::clone(&android) as Arc<dyn UserAndroid>)
     }));
     let service = RunningService::start(Box::new(listener), androids);
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = dsa_transport::Stop::new();
     let client = {
-        let stop = Arc::clone(&stop);
+        let stop = stop.clone();
         thread::spawn(move || {
             let (speech, recognition, spelling) = (host.clone(), host.clone(), host);
             let backends = Backends {
@@ -273,16 +287,24 @@ fn serve(guest: &Arc<Guest>, host: Host) -> Serving {
                 spelling: Box::new(move || Box::new(spelling) as Box<dyn SpellChecker>),
             };
             let log: Log = Arc::new(|_: &str| {});
-            server::serve(&mut connector, "test", backends, &stop, log);
+            server::serve(
+                &mut connector,
+                &mut dsa_host_core::follower::NoStarts,
+                "test",
+                backends,
+                &stop,
+                log,
+            );
         })
     };
     let deadline = Instant::now() + WAIT;
+    let mut seen = 0;
     while !guest.served() {
         assert!(
             Instant::now() < deadline,
             "the client did not start serving"
         );
-        thread::sleep(Duration::from_millis(5));
+        guest.told.wait_until(&mut seen, Some(deadline));
     }
     let announced = guest.until(|b| matches!(b, Body::SpeechVoices(_)));
     Serving {
@@ -512,6 +534,8 @@ fn nfr5_requests_fail_in_the_guest_when_the_host_session_goes_away() {
     let serving = serve(&guest, Host::default());
     drop(serving);
     let deadline = Instant::now() + WAIT;
+    // Asked again each time the host's side changes (its server going), not on a timer.
+    let mut seen = 0;
     loop {
         guest.received.lock().unwrap().clear();
         guest.ask(speak(8, "Hello.", ""));
@@ -521,6 +545,31 @@ fn nfr5_requests_fail_in_the_guest_when_the_host_session_goes_away() {
             break;
         }
         assert!(Instant::now() < deadline, "the guest was not told");
-        thread::sleep(Duration::from_millis(20));
+        guest.told.wait_until(&mut seen, Some(deadline));
     }
+}
+
+#[test]
+fn fr26_a_stop_ends_the_wait_for_the_speech_at_once_with_no_timer() {
+    let stop = Arc::new(SpeechStop::new());
+    let (woke_tx, woke) = std::sync::mpsc::channel();
+    stop.on_stop(move || {
+        let _ = woke_tx.send(());
+    });
+    // Nothing wakes while the speech goes on.
+    assert!(woke.recv_timeout(Duration::from_millis(200)).is_err());
+    let setter = Arc::clone(&stop);
+    let started = Instant::now();
+    thread::spawn(move || setter.set());
+    woke.recv_timeout(Duration::from_secs(5))
+        .expect("the wake runs when the stop is set");
+    assert!(started.elapsed() < Duration::from_secs(1));
+    assert!(stop.is_set());
+    // A wake registered after the stop runs at once, and setting it again runs nothing twice.
+    let (late_tx, late) = std::sync::mpsc::channel();
+    stop.on_stop(move || {
+        let _ = late_tx.send(());
+    });
+    late.try_recv().expect("a late wake runs at once");
+    stop.set();
 }

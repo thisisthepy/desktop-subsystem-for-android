@@ -27,6 +27,7 @@ use dsa_host_core::accessibility::{
 };
 use dsa_host_core::compositor::caption::{CaptionButton, CaptionKind};
 use dsa_host_core::input::WindowGeometry;
+use dsa_host_core::key_map_hud::{KeyMapCell, KeyMapCells};
 use dsa_host_core::tasks::Bounds;
 
 use super::atspi::{self, coord, role, state, StateSet};
@@ -72,6 +73,8 @@ pub type PixelRect = (i32, i32, u32, u32);
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TitleButton {
     Back,
+    /// A key map cell, while the app has a key map and the band has room for the cells.
+    KeyMap(KeyMapCell),
     Minimize,
     Maximize,
     Close,
@@ -81,6 +84,10 @@ impl TitleButton {
     fn path_name(self) -> &'static str {
         match self {
             TitleButton::Back => "back",
+            TitleButton::KeyMap(KeyMapCell::Switch) => "key-map-switch",
+            TitleButton::KeyMap(KeyMapCell::Hints) => "key-map-hints",
+            TitleButton::KeyMap(KeyMapCell::Edit) => "key-map-edit",
+            TitleButton::KeyMap(KeyMapCell::Help) => "key-map-help",
             TitleButton::Minimize => "minimize",
             TitleButton::Maximize => "maximize",
             TitleButton::Close => "close",
@@ -90,6 +97,10 @@ impl TitleButton {
     fn from_path_name(name: &str) -> Option<TitleButton> {
         [
             TitleButton::Back,
+            TitleButton::KeyMap(KeyMapCell::Switch),
+            TitleButton::KeyMap(KeyMapCell::Hints),
+            TitleButton::KeyMap(KeyMapCell::Edit),
+            TitleButton::KeyMap(KeyMapCell::Help),
             TitleButton::Minimize,
             TitleButton::Maximize,
             TitleButton::Close,
@@ -172,6 +183,8 @@ pub enum TitleAction {
     /// Restores a maximized window.
     Restore,
     Close,
+    /// Presses a key map cell, as a click on it does.
+    KeyMap(KeyMapCell),
 }
 
 /// A title bar button's action for the window of `task_id`, which the compositor's main
@@ -338,6 +351,7 @@ pub fn node_actions(node: &Node, language: UiLanguage) -> Vec<Action> {
 pub fn button_name(button: TitleButton, maximized: bool, language: UiLanguage) -> &'static str {
     let kind = match button {
         TitleButton::Back => CaptionKind::Back,
+        TitleButton::KeyMap(cell) => CaptionKind::of_key_map(cell),
         TitleButton::Minimize => CaptionKind::Minimize,
         TitleButton::Maximize => CaptionKind::Maximize,
         TitleButton::Close => CaptionKind::Close,
@@ -349,6 +363,7 @@ pub fn button_name(button: TitleButton, maximized: bool, language: UiLanguage) -
 pub fn button_action(button: TitleButton, maximized: bool) -> TitleAction {
     match button {
         TitleButton::Back => TitleAction::Back,
+        TitleButton::KeyMap(cell) => TitleAction::KeyMap(cell),
         TitleButton::Minimize => TitleAction::Minimize,
         TitleButton::Maximize if maximized => TitleAction::Restore,
         TitleButton::Maximize => TitleAction::Maximize,
@@ -364,6 +379,8 @@ pub struct CaptionCells {
     pub minimize: PixelRect,
     pub maximize: PixelRect,
     pub close: PixelRect,
+    /// The key map cells, by their place in `KeyMapCell::ALL`.
+    pub key_map: [Option<PixelRect>; 4],
 }
 
 /// What a task window shows a client of itself.
@@ -392,9 +409,21 @@ pub struct WindowFacts {
 /// "Starting Android..." in `language`, with no title bar buttons and no tree. The window
 /// itself shows only the boot animation.
 pub fn starting_window_facts(language: UiLanguage) -> WindowFacts {
+    splash_window_facts(
+        dsa_host_core::compositor::boot_splash::SplashPurpose::Launch,
+        language,
+    )
+}
+
+/// The waiting window's facts when it is open for `purpose`: named as core names it in
+/// `language` ("Starting Android..." while an app opens, the animation's name for the preview).
+pub fn splash_window_facts(
+    purpose: dsa_host_core::compositor::boot_splash::SplashPurpose,
+    language: UiLanguage,
+) -> WindowFacts {
     let (width, height) = dsa_host_core::compositor::boot_splash::WINDOW_DIP;
     WindowFacts {
-        title: dsa_host_core::ui_text::caption::starting_android(language).to_string(),
+        title: purpose.accessible_name(language).to_string(),
         scale: 1,
         shown: (width, height),
         active: true,
@@ -402,11 +431,25 @@ pub fn starting_window_facts(language: UiLanguage) -> WindowFacts {
     }
 }
 
-/// What a window shows of itself now, from its model and its title bar.
-pub fn window_facts(model: &Toplevel, title_bar: &TitleBar) -> WindowFacts {
+/// What a window shows of itself now, from its model, its title bar and its app's key map
+/// profile while the band shows the key map cells (`key_map`, `None` for an app with no map).
+pub fn window_facts(
+    model: &Toplevel,
+    title_bar: &TitleBar,
+    key_map: Option<&dsa_host_core::key_map_hud::CaptionKeyMap>,
+) -> WindowFacts {
     let caption = model.has_caption().then(|| {
         let layout = model.caption_layout();
+        let mut cells = [None; 4];
+        // The band draws them only while the app leaves it to the window.
+        if let Some(shown) = key_map.filter(|_| !title_bar.app_drawn) {
+            let style = dsa_host_core::key_map_hud::TitleStyle::GNOME;
+            for (cell, rect) in KeyMapCells::of(&layout, model.dpi(), shown, &style).cells {
+                cells[cell.index()] = Some(rect);
+            }
+        }
         CaptionCells {
+            key_map: cells,
             back: if title_bar.back {
                 layout.icon_cell()
             } else {
@@ -579,6 +622,12 @@ fn buttons_of(facts: &WindowFacts) -> Vec<TitleButton> {
     if cells.back.is_some() {
         buttons.push(TitleButton::Back);
     }
+    buttons.extend(
+        KeyMapCell::ALL
+            .into_iter()
+            .filter(|cell| cells.key_map[cell.index()].is_some())
+            .map(TitleButton::KeyMap),
+    );
     buttons.extend([
         TitleButton::Minimize,
         TitleButton::Maximize,
@@ -1471,6 +1520,7 @@ fn cell_of(facts: &WindowFacts, button: TitleButton) -> Option<PixelRect> {
     let cells = facts.caption?;
     match button {
         TitleButton::Back => cells.back,
+        TitleButton::KeyMap(cell) => cells.key_map[cell.index()],
         TitleButton::Minimize => Some(cells.minimize),
         TitleButton::Maximize => Some(cells.maximize),
         TitleButton::Close => Some(cells.close),
@@ -1715,6 +1765,93 @@ mod tests {
             );
             // No title bar buttons: only the name is there to read.
             assert!(access.children(frame).is_empty());
+        }
+    }
+
+    #[test]
+    fn fr44_the_key_map_cells_are_title_bar_buttons_a_screen_reader_can_press() {
+        use dsa_host_core::compositor::caption::CaptionLayout;
+        let layout = CaptionLayout::new(1200, 32, 96, 4);
+        let mut key_map = [None; 4];
+        let shown = dsa_host_core::key_map_hud::CaptionKeyMap {
+            on: true,
+            hints: false,
+            editing: false,
+            help: false,
+            profile: "Default".into(),
+            labels: Default::default(),
+            chips: Default::default(),
+            label_ems: Default::default(),
+            chip_ems: Default::default(),
+            app_color: 0,
+        };
+        let style = dsa_host_core::key_map_hud::TitleStyle::GNOME;
+        for (cell, rect) in KeyMapCells::of(&layout, 96, &shown, &style).cells {
+            key_map[cell.index()] = Some(rect);
+        }
+        let facts = WindowFacts {
+            title: "Game".into(),
+            scale: 1,
+            shown: (1200, 800),
+            task: (1200, 800),
+            frame_scale: (1, 1),
+            caption: Some(CaptionCells {
+                back: None,
+                minimize: layout.button_rect(CaptionButton::Minimize),
+                maximize: layout.button_rect(CaptionButton::Maximize),
+                close: layout.button_rect(CaptionButton::Close),
+                key_map,
+            }),
+            ..Default::default()
+        };
+        let language = UiLanguage::Korean;
+        let words = dsa_host_core::ui_text::key_map::hud_text(language);
+        let mut access = Access::new(language, Duration::from_secs(1));
+        access.sync(7, facts);
+        let children = access.children(Object::Window(7));
+        let cells: Vec<Object> = KeyMapCell::ALL
+            .into_iter()
+            .map(|cell| Object::Button(7, TitleButton::KeyMap(cell)))
+            .collect();
+        assert_eq!(children[..4], cells[..]);
+        let names = [
+            words.switch_name,
+            words.hints_name,
+            words.edit_name,
+            dsa_host_core::ui_text::key_map_theme::theme_text(language).help,
+        ];
+        for ((object, name), cell) in cells.iter().zip(names).zip(KeyMapCell::ALL) {
+            assert_eq!(Object::from_path(&object.path()), Some(*object));
+            assert_eq!(access.role(*object), role::PUSH_BUTTON);
+            assert_eq!(access.name(*object), name);
+            assert_eq!(
+                access.perform(*object, 0),
+                Ok(Some(TitleCommand {
+                    task_id: 7,
+                    action: TitleAction::KeyMap(cell),
+                }))
+            );
+        }
+    }
+
+    #[test]
+    fn fr17_boot_animation_preview_frame_is_named_for_the_animation() {
+        use dsa_host_core::compositor::boot_splash::SplashPurpose;
+        for language in UiLanguage::ALL {
+            let mut access = Access::new(language, Duration::from_secs(1));
+            access.sync(0, splash_window_facts(SplashPurpose::Preview, language));
+            let frame = Object::Window(0);
+            assert_eq!(access.role(frame), role::FRAME);
+            assert_eq!(
+                access.name(frame),
+                dsa_host_core::ui_text::caption::boot_animation_preview(language)
+            );
+            assert!(access.children(frame).is_empty());
+            // The same window and size as while an app opens.
+            assert_eq!(
+                splash_window_facts(SplashPurpose::Preview, language).shown,
+                starting_window_facts(language).shown
+            );
         }
     }
 }

@@ -4,9 +4,10 @@
 # dsa-sensors for x86_64 or arm64 Android, built with the NDK by build.sh, which fetches the pinned
 # sources into SCRATCH_DIR and generates the binder code into AIDL_GEN_DIR first.
 #
-# It links nothing but the platform's C libraries (libc, libbinder_ndk, liblog): C++ is the
-# NDK's, linked in statically, as for the power HAL. The framework's event queue is written
-# directly (src/event_queue.cpp), since libfmq is not in the NDK.
+# It links nothing but the platform's C libraries (libc, libm, libbinder_ndk, liblog): C++ is
+# the NDK's, linked in statically, as for the power HAL. libm gives the legacy orientation's
+# arc tangent and arc sine. The framework's event queue is written directly
+# (src/event_queue.cpp), since libfmq is not in the NDK.
 
 cmake_minimum_required(VERSION 3.22)
 project(dsa_sensors LANGUAGES C CXX)
@@ -72,10 +73,13 @@ file(GLOB_RECURSE COMMON_AIDL_SOURCES CONFIGURE_DEPENDS "${AIDL_GEN_DIR}/src/and
 
 add_executable(dsa-sensors
     src/main.cpp
+    ${REPO_DIR}/dsa/guest/device_ports/system_port_news.cpp
     src/sensors_service.cpp
     src/sensor_table.cpp
     src/sensor_messages.cpp
     src/event_queue.cpp
+    src/wake_lock.cpp
+    src/kernel_wake_lock.cpp
     src/host_link.cpp
     ${SENSORS_AIDL_SOURCES}
     ${COMMON_AIDL_SOURCES}
@@ -86,7 +90,7 @@ add_executable(dsa-sensors
 file(GLOB DSA_SENSORS_SOURCES CONFIGURE_DEPENDS src/*.cpp)
 set_source_files_properties(${DSA_SENSORS_SOURCES} PROPERTIES COMPILE_OPTIONS "-Wall;-Wextra;-Werror")
 
-target_include_directories(dsa-sensors PRIVATE src)
+target_include_directories(dsa-sensors PRIVATE src ${REPO_DIR}/dsa/guest/device_ports)
 target_include_directories(dsa-sensors SYSTEM PRIVATE
     ${AIDL_GEN_DIR}/include
     ${BINDER_NDK}/include_cpp

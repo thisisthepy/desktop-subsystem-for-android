@@ -8,24 +8,29 @@
 
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
-use std::sync::OnceLock;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use dsa_transport::stream::{
-    accept_with_timeout, FramedConnection, RawStreamConnection, StreamSocket,
+    accept_when_ready, FramedConnection, RawStreamConnection, Readiness, StreamSocket,
 };
-use dsa_transport::{Connection, Connector, Listener, TransportError};
+use dsa_transport::{Closer, Connection, Connector, Listener, TransportError};
 use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
 use windows_sys::Win32::Networking::WinSock::{
-    accept, bind, closesocket, connect, ioctlsocket, listen, recv, send, setsockopt, shutdown,
-    socket, WSADuplicateSocketW, WSAGetLastError, WSAPoll, WSASocketW, WSAStartup, FIONBIO,
-    FROM_PROTOCOL_INFO, INVALID_SOCKET, POLLRDNORM, SD_BOTH, SOCKADDR, SOCKET, SOCKET_ERROR,
-    SOCK_STREAM, SOMAXCONN, WSADATA, WSAEAFNOSUPPORT, WSAEPROTONOSUPPORT, WSAESOCKTNOSUPPORT,
-    WSAPOLLFD, WSAPROTOCOL_INFOW, WSA_FLAG_NO_HANDLE_INHERIT,
+    accept, bind, closesocket, connect, listen, recv, send, setsockopt, shutdown, socket,
+    WSADuplicateSocketW, WSAEnumNetworkEvents, WSAEventSelect, WSAGetLastError,
+    WSAGetOverlappedResult, WSAPoll, WSASend, WSASocketW, WSAStartup, FD_ACCEPT, FD_CLOSE, FD_READ,
+    FROM_PROTOCOL_INFO, INVALID_SOCKET, POLLWRNORM, SD_BOTH, SOCKADDR, SOCKET, SOCKET_ERROR,
+    SOCK_STREAM, SOMAXCONN, WSABUF, WSADATA, WSAEAFNOSUPPORT, WSAEPROTONOSUPPORT,
+    WSAESOCKTNOSUPPORT, WSAEVENT, WSAEWOULDBLOCK, WSANETWORKEVENTS, WSAPOLLFD, WSAPROTOCOL_INFOW,
+    WSA_FLAG_NO_HANDLE_INHERIT, WSA_FLAG_OVERLAPPED, WSA_IO_PENDING,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcessId;
+use windows_sys::Win32::System::IO::{CancelIoEx, OVERLAPPED};
 
 use crate::guid::Guid;
+use crate::pipe::{new_event, OwnedHandle};
+use crate::stop_event::{StopEvent, Woken};
 
 /// The Hyper-V socket address family.
 const AF_HYPERV: i32 = 34;
@@ -52,7 +57,7 @@ fn sockaddr(vm_id: Guid, service_id: Guid) -> SockaddrHv {
     }
 }
 
-fn winsock_startup() -> io::Result<()> {
+pub(crate) fn winsock_startup() -> io::Result<()> {
     static RESULT: OnceLock<i32> = OnceLock::new();
     let result = *RESULT.get_or_init(|| {
         // SAFETY: WSADATA is plain data that WSAStartup fills in.
@@ -91,14 +96,31 @@ fn creation_error(error: io::Error) -> TransportError {
     }
 }
 
+/// The events a socket's waits sleep on: Winsock signals `ready` (through `WSAEventSelect`)
+/// when the socket has a connection to accept, bytes to read or was closed, and the closer
+/// sets `stop`.
+struct SocketEvents {
+    ready: OwnedHandle,
+    stop: Arc<StopEvent>,
+}
+
 /// An owned Hyper-V socket.
 ///
-/// Read timeouts wait with `WSAPoll` before each `recv` instead of using `SO_RCVTIMEO`:
-/// when an `SO_RCVTIMEO` timeout expires on a Hyper-V socket the connection is aborted,
-/// and a timeout has to leave the connection usable.
+/// A listener's and a connection's waits sleep in [`StopEvent::wait_with`] on the socket's
+/// `WSAEventSelect` event and the closer's event, so another thread can end them at once:
+/// Winsock does not wake a thread blocked on a socket when another shuts it down. Read
+/// timeouts are that same wait, not `SO_RCVTIMEO`: when an `SO_RCVTIMEO` timeout expires on a
+/// Hyper-V socket the connection is aborted, and a timeout has to leave the connection
+/// usable. A socket with events is non-blocking, which `WSAEventSelect` sets.
 struct HvSocket {
     raw: SOCKET,
     read_timeout: Option<Duration>,
+    /// `None` for a plain blocking byte stream (developer mode's adb bridge) and for the
+    /// second handle a sender writes on.
+    events: Option<SocketEvents>,
+    /// What the connection's closer sets, which ends a write that waits for the peer to take
+    /// what was sent too. The second handle has the first one's; `None` for a plain stream.
+    stop: Option<Arc<StopEvent>>,
 }
 
 impl HvSocket {
@@ -122,31 +144,121 @@ impl HvSocket {
         HvSocket {
             raw,
             read_timeout: None,
+            events: None,
+            stop: None,
         }
     }
 
-    /// Waits until the socket is readable, for at most `timeout`.
-    fn wait_readable(&self, timeout: Duration) -> io::Result<()> {
-        let millis = timeout.as_millis().clamp(1, i32::MAX as u128) as i32;
+    /// Has Winsock signal an event of this socket's own for `network_events` (which also
+    /// makes the socket non-blocking), replacing any selection it inherited from its
+    /// listener.
+    fn select_events(&mut self, network_events: u32) -> io::Result<()> {
+        let ready = new_event()?;
+        let stop = StopEvent::new()?;
+        // SAFETY: an owned socket and a valid event handle, which outlives the selection:
+        // the socket is closed before the event (fields drop after `Drop::drop`).
+        if unsafe { WSAEventSelect(self.raw, ready.0 as WSAEVENT, network_events as i32) }
+            == SOCKET_ERROR
+        {
+            return Err(last_error());
+        }
+        self.stop = Some(Arc::clone(&stop));
+        self.events = Some(SocketEvents { ready, stop });
+        Ok(())
+    }
+
+    /// Waits for the socket's selected events, the closer, or `timeout`.
+    fn wait(&self, timeout: Option<Duration>) -> io::Result<Readiness> {
+        let Some(events) = &self.events else {
+            return Err(io::Error::from(io::ErrorKind::Unsupported));
+        };
+        match events.stop.wait_with(events.ready.0, timeout)? {
+            Woken::Stopped => Ok(Readiness::Closed),
+            Woken::TimedOut => Ok(Readiness::TimedOut),
+            Woken::Signalled => {
+                // Reads and resets the event, so the next wait sleeps until something new.
+                // SAFETY: zero is a valid WSANETWORKEVENTS; the call fills it in.
+                let mut happened: WSANETWORKEVENTS = unsafe { zeroed() };
+                // SAFETY: the socket and the event selected for it.
+                if unsafe {
+                    WSAEnumNetworkEvents(self.raw, events.ready.0 as WSAEVENT, &mut happened)
+                } == SOCKET_ERROR
+                {
+                    return Err(last_error());
+                }
+                Ok(Readiness::Ready)
+            }
+        }
+    }
+
+    fn stopped(&self) -> bool {
+        self.stop.as_ref().is_some_and(|stop| stop.is_set())
+    }
+
+    /// Writes some of `buf` once the peer takes it, or until `stop` is set: a peer that takes
+    /// nothing any more would otherwise hold the writing thread for ever, as nothing about the
+    /// socket changes. The write is an overlapped one, as Winsock ends no other that is under
+    /// way: waiting for room with `WSAEventSelect` would take the reader's selection, which
+    /// the handles of one socket share, and `WSAPoll` waits for sockets alone.
+    fn write_until(&self, buf: &[u8], stop: &StopEvent) -> io::Result<usize> {
+        let event = new_event()?;
+        // SAFETY: OVERLAPPED is plain data; zero is its documented initial state.
+        let mut overlapped: OVERLAPPED = unsafe { zeroed() };
+        overlapped.hEvent = event.0;
+        let piece = WSABUF {
+            len: buf.len().min(u32::MAX as usize) as u32,
+            buf: buf.as_ptr().cast_mut(),
+        };
+        // SAFETY: the buffer, which Winsock only reads, the event and the OVERLAPPED outlive
+        // the write, whose end is waited for below.
+        let started = unsafe {
+            WSASend(
+                self.raw,
+                &piece,
+                1,
+                std::ptr::null_mut(),
+                0,
+                &mut overlapped,
+                None,
+            )
+        };
+        let mut stopped = false;
+        if started == SOCKET_ERROR {
+            let error = last_error();
+            if error.raw_os_error() != Some(WSA_IO_PENDING) {
+                return Err(error);
+            }
+            let woken = stop.wait_with(event.0, None);
+            if !matches!(woken, Ok(Woken::Signalled)) {
+                stopped = true;
+                // SAFETY: cancels exactly this write; its end is waited for below.
+                unsafe { CancelIoEx(self.raw as HANDLE, &overlapped) };
+            }
+        }
+        let (mut written, mut flags) = (0u32, 0u32);
+        // SAFETY: waits until the write has ended, so nothing uses the buffer or the
+        // OVERLAPPED after this.
+        let ended =
+            unsafe { WSAGetOverlappedResult(self.raw, &overlapped, &mut written, 1, &mut flags) };
+        if stopped {
+            return Err(io::Error::from(io::ErrorKind::ConnectionAborted));
+        }
+        if ended == 0 {
+            return Err(last_error());
+        }
+        Ok(written as usize)
+    }
+
+    /// Waits until a plain stream's socket can take more bytes; the wait sleeps until there is
+    /// room.
+    fn wait_writable(&self) -> io::Result<()> {
         let mut poll = WSAPOLLFD {
             fd: self.raw,
-            events: POLLRDNORM,
+            events: POLLWRNORM,
             revents: 0,
         };
-        // SAFETY: one valid WSAPOLLFD.
-        let ready = unsafe { WSAPoll(&mut poll, 1, millis) };
-        match ready {
-            SOCKET_ERROR => Err(last_error()),
-            0 => Err(io::Error::from(io::ErrorKind::TimedOut)),
-            // Readable, or closed or failed, which the recv that follows reports.
-            _ => Ok(()),
-        }
-    }
-
-    fn set_nonblocking(&self, nonblocking: bool) -> io::Result<()> {
-        let mut mode: u32 = nonblocking.into();
-        // SAFETY: FIONBIO takes a pointer to a u32 flag.
-        if unsafe { ioctlsocket(self.raw, FIONBIO, &mut mode) } == SOCKET_ERROR {
+        // SAFETY: one valid WSAPOLLFD; -1 waits until the socket is writable or fails.
+        if unsafe { WSAPoll(&mut poll, 1, -1) } == SOCKET_ERROR {
             return Err(last_error());
         }
         Ok(())
@@ -162,6 +274,28 @@ impl HvSocket {
         }
         Ok(())
     }
+
+    /// Readies a connected socket for framed use: its reads wait on its own events.
+    fn into_connection(mut self) -> io::Result<HvSocket> {
+        self.select_events(FD_READ | FD_CLOSE)?;
+        Ok(self)
+    }
+
+    /// Accepts the next waiting connection, which `accept_when_ready` asks for once the
+    /// listener's event says one may be there.
+    fn try_accept(&self) -> io::Result<HvSocket> {
+        // SAFETY: the peer address is not requested.
+        let raw = unsafe { accept(self.raw, std::ptr::null_mut(), std::ptr::null_mut()) };
+        if raw == INVALID_SOCKET {
+            Err(last_error())
+        } else {
+            Ok(HvSocket::from_raw(raw))
+        }
+    }
+}
+
+fn would_block(error: &io::Error) -> bool {
+    error.raw_os_error() == Some(WSAEWOULDBLOCK)
 }
 
 impl Drop for HvSocket {
@@ -173,28 +307,61 @@ impl Drop for HvSocket {
 
 impl Read for HvSocket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let Some(timeout) = self.read_timeout {
-            self.wait_readable(timeout)?;
-        }
         let len = buf.len().min(i32::MAX as usize) as i32;
-        // SAFETY: buf is valid for len bytes.
-        let read = unsafe { recv(self.raw, buf.as_mut_ptr(), len, 0) };
-        if read == SOCKET_ERROR {
-            return Err(last_error());
+        if self.events.is_none() {
+            // A plain blocking stream.
+            // SAFETY: buf is valid for len bytes.
+            let read = unsafe { recv(self.raw, buf.as_mut_ptr(), len, 0) };
+            if read == SOCKET_ERROR {
+                return Err(last_error());
+            }
+            return Ok(read as usize);
         }
-        Ok(read as usize)
+        loop {
+            // A closed connection reads as end of stream from then on.
+            if self.stopped() {
+                return Ok(0);
+            }
+            // SAFETY: buf is valid for len bytes.
+            let read = unsafe { recv(self.raw, buf.as_mut_ptr(), len, 0) };
+            if read != SOCKET_ERROR {
+                return Ok(read as usize);
+            }
+            let error = last_error();
+            if !would_block(&error) {
+                return Err(error);
+            }
+            match self.wait(self.read_timeout)? {
+                Readiness::Ready => {}
+                Readiness::Closed => return Ok(0),
+                Readiness::TimedOut => return Err(io::Error::from(io::ErrorKind::TimedOut)),
+            }
+        }
     }
 }
 
 impl Write for HvSocket {
     fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
         let len = buf.len().min(i32::MAX as usize) as i32;
-        // SAFETY: buf is valid for len bytes.
-        let written = unsafe { send(self.raw, buf.as_ptr(), len, 0) };
-        if written == SOCKET_ERROR {
-            return Err(last_error());
+        loop {
+            if self.stopped() {
+                return Err(io::Error::from(io::ErrorKind::ConnectionAborted));
+            }
+            // SAFETY: buf is valid for len bytes.
+            let written = unsafe { send(self.raw, buf.as_ptr(), len, 0) };
+            if written != SOCKET_ERROR {
+                return Ok(written as usize);
+            }
+            let error = last_error();
+            if !would_block(&error) {
+                return Err(error);
+            }
+            // Non-blocking through its events, and the peer has not taken what was sent.
+            match &self.stop {
+                Some(stop) => return self.write_until(buf, stop),
+                None => self.wait_writable()?,
+            }
         }
-        Ok(written as usize)
     }
 
     fn flush(&mut self) -> io::Result<()> {
@@ -230,16 +397,26 @@ impl StreamSocket for HvSocket {
                 FROM_PROTOCOL_INFO,
                 &info,
                 0,
-                WSA_FLAG_NO_HANDLE_INHERIT,
+                WSA_FLAG_NO_HANDLE_INHERIT | WSA_FLAG_OVERLAPPED,
             )
         };
         if raw == INVALID_SOCKET {
             return Err(last_error());
         }
+        // The second handle only sends; a `WSAEventSelect` on it would replace the reader's.
         Ok(HvSocket {
             raw,
             read_timeout: self.read_timeout,
+            events: None,
+            stop: self.stop.clone(),
         })
+    }
+
+    fn closer(&self) -> io::Result<Closer> {
+        match &self.events {
+            Some(events) => Ok(events.stop.closer()),
+            None => Err(io::Error::from(io::ErrorKind::Unsupported)),
+        }
     }
 }
 
@@ -251,7 +428,7 @@ pub struct HvSocketListener {
 impl HvSocketListener {
     /// Listens on `service_id` for connections from the partition `vm_id`.
     pub fn bind(vm_id: Guid, service_id: Guid) -> Result<HvSocketListener, TransportError> {
-        let socket = HvSocket::new()?;
+        let mut socket = HvSocket::new()?;
         let address = sockaddr(vm_id, service_id);
         // SAFETY: address is a valid SOCKADDR_HV of the size passed.
         let bound = unsafe {
@@ -268,60 +445,63 @@ impl HvSocketListener {
         if unsafe { listen(socket.raw, SOMAXCONN as i32) } == SOCKET_ERROR {
             return Err(last_error().into());
         }
-        // Non-blocking so that accept can time out.
-        socket.set_nonblocking(true)?;
+        // Accepting waits on the event Winsock signals when a connection comes.
+        socket.select_events(FD_ACCEPT)?;
         Ok(HvSocketListener { socket })
+    }
+
+    fn accept_socket(&mut self, timeout: Option<Duration>) -> Result<HvSocket, TransportError> {
+        let socket = &self.socket;
+        // The new socket's events are selected as part of taking it, so a client that left
+        // in between is dropped and the listener goes on waiting.
+        accept_when_ready(
+            timeout,
+            || socket.try_accept().and_then(HvSocket::into_connection),
+            |timeout| socket.wait(timeout),
+        )
+    }
+
+    fn listener_closer(&self) -> Closer {
+        match &self.socket.events {
+            Some(events) => events.stop.closer(),
+            None => unreachable!("bind selects the listener's events"),
+        }
     }
 }
 
 impl Listener for HvSocketListener {
-    fn accept(&mut self, timeout: Duration) -> Result<Box<dyn Connection>, TransportError> {
-        let accepted = accept_with_timeout(timeout, || {
-            // SAFETY: the peer address is not requested.
-            let raw =
-                unsafe { accept(self.socket.raw, std::ptr::null_mut(), std::ptr::null_mut()) };
-            if raw == INVALID_SOCKET {
-                Err(last_error())
-            } else {
-                Ok(HvSocket::from_raw(raw))
-            }
-        })?;
-        // An accepted socket inherits non-blocking mode; reads use timeouts instead.
-        accepted.set_nonblocking(false)?;
+    fn accept(&mut self, timeout: Option<Duration>) -> Result<Box<dyn Connection>, TransportError> {
+        let accepted = self.accept_socket(timeout)?;
         Ok(Box::new(FramedConnection::new(accepted)))
+    }
+
+    fn closer(&self) -> Closer {
+        self.listener_closer()
     }
 }
 
 /// Listens on Hyper-V sockets and yields [RawStreamConnection]s without framing.
 pub struct RawHvSocketListener {
-    socket: HvSocket,
+    listener: HvSocketListener,
 }
 
 impl RawHvSocketListener {
-    /// Listens on service_id for connections from the partition m_id.
+    /// Listens on service_id for connections from the partition m_id.
     pub fn bind(vm_id: Guid, service_id: Guid) -> Result<RawHvSocketListener, TransportError> {
-        let listener = HvSocketListener::bind(vm_id, service_id)?;
         Ok(RawHvSocketListener {
-            socket: listener.socket,
+            listener: HvSocketListener::bind(vm_id, service_id)?,
         })
     }
 }
 
 impl Listener for RawHvSocketListener {
-    fn accept(&mut self, timeout: Duration) -> Result<Box<dyn Connection>, TransportError> {
-        let accepted = accept_with_timeout(timeout, || {
-            // SAFETY: the peer address is not requested.
-            let raw =
-                unsafe { accept(self.socket.raw, std::ptr::null_mut(), std::ptr::null_mut()) };
-            if raw == INVALID_SOCKET {
-                Err(last_error())
-            } else {
-                Ok(HvSocket::from_raw(raw))
-            }
-        })?;
-        // An accepted socket inherits non-blocking mode; reads use timeouts instead.
-        accepted.set_nonblocking(false)?;
+    fn accept(&mut self, timeout: Option<Duration>) -> Result<Box<dyn Connection>, TransportError> {
+        let accepted = self.listener.accept_socket(timeout)?;
         Ok(Box::new(RawStreamConnection::new(accepted)))
+    }
+
+    fn closer(&self) -> Closer {
+        self.listener.listener_closer()
     }
 }
 
@@ -384,6 +564,6 @@ impl Connector for HvSocketConnector {
         if connected == SOCKET_ERROR {
             return Err(last_error().into());
         }
-        Ok(Box::new(FramedConnection::new(socket)))
+        Ok(Box::new(FramedConnection::new(socket.into_connection()?)))
     }
 }

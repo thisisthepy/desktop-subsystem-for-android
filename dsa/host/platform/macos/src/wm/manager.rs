@@ -41,6 +41,13 @@ pub fn app_page_url(package: &str) -> Option<String> {
     is_valid_package(package).then(|| format!("{SETTINGS_SCHEME}://apps/{package}"))
 }
 
+/// The link that opens DSA's settings on the Widgets page as the picker of a widget that joins
+/// the stack of widget `stack_with`, as a widget's Create widget stack does:
+/// `dsa-settings://widgets?stack-with=12`. `None` for an ID that is no widget's.
+pub fn widget_picker_url(stack_with: i32) -> Option<String> {
+    (stack_with > 0).then(|| format!("{SETTINGS_SCHEME}://widgets?stack-with={stack_with}"))
+}
+
 /// What the other threads tell the manager.
 pub enum ManagerEvent {
     /// A new watch began; these are the guest's tasks now.
@@ -51,6 +58,9 @@ pub enum ManagerEvent {
     Lost,
     /// The request to end a task whose window the user closed did not reach the guest.
     CloseFailed(i32),
+    /// The title bar band a task window shows on each screen, with the screen's DPI, measured
+    /// when the window manager started or the screens changed.
+    Screens(Vec<(u32, dsa_host_core::compositor::caption::CaptionBand)>),
     /// A window host connected and said which app it shows.
     Attached {
         host: HostId,
@@ -260,6 +270,12 @@ impl<P: Platform> Manager<P> {
                 changes.extend(self.windows.set_full_screen_defaults(apps.defaults));
                 self.change(changes, now);
             }
+            ManagerEvent::Screens(bands) => {
+                // The guest gives each task the band of its density before its window opens.
+                self.windows.set_caption_geometry(bands);
+                let requests = self.windows.reconfigures(now);
+                self.request(requests);
+            }
         }
         self.publish();
     }
@@ -308,6 +324,11 @@ impl<P: Platform> Manager<P> {
             }
             TaskEvent::Installed(apps) => self.platform.installed(apps),
             TaskEvent::PinShortcut(request) => self.platform.pin_requested(request),
+            // An app opened again opens its windows that never showed.
+            TaskEvent::Launched { package_name } => {
+                let actions = self.hosts.launched(package_name);
+                self.carry_out(actions);
+            }
             _ => {}
         }
     }
@@ -355,6 +376,15 @@ impl<P: Platform> Manager<P> {
                     self.focused.remove(&task_id);
                 }
             }
+            // A zoomed or full screen window keeps the size it was given, and asks for it once
+            // more when its task did not take it in time.
+            FromHost::Held { task_id, held } => self.windows.window_held(task_id, held),
+            // How large the window may turn on its screen's visible frame.
+            FromHost::Room {
+                task_id,
+                width,
+                height,
+            } => self.windows.window_room(task_id, (width, height)),
             FromHost::Shown { task_id, shown } => {
                 self.shown.reported(task_id, shown);
                 if shown {
@@ -380,6 +410,10 @@ impl<P: Platform> Manager<P> {
             }
             // Only a Windows taskbar preview has media buttons; these windows send none.
             FromHost::MediaButton { .. } => {}
+            // How a window took the keys of `dsa key`: the service answers the press.
+            FromHost::KeysAnswered {
+                press_id, outcome, ..
+            } => self.request(vec![TaskRequest::AnswerKeys { press_id, outcome }]),
         }
     }
 
@@ -496,6 +530,18 @@ impl<P: Platform> Manager<P> {
                         .log(&format!("closing an app window program: {why}"));
                     self.platform.disconnect(host);
                 }
+                HostAction::Reopen { window } => {
+                    // A window kept through a GPU reset waits for its app's next task instead.
+                    let Some(task_id) = self.resets.task_of(window) else {
+                        continue;
+                    };
+                    self.platform.log(&format!(
+                        "task {task_id}'s window never showed, as its window program could not \
+                         start; its app was opened again, so the window opens now"
+                    ));
+                    let changes = self.windows.reopen(task_id);
+                    self.change(changes, Instant::now());
+                }
             }
         }
     }
@@ -503,6 +549,10 @@ impl<P: Platform> Manager<P> {
     /// Tells the guest when whether any window is shown changed, and the platform where each
     /// display's frames go when that changed.
     fn publish(&mut self) {
+        // A press of `dsa key` that no window can take is answered so.
+        let mut answers = self.windows.take_key_answers();
+        answers.extend(self.hosts.take_key_answers());
+        self.request(answers);
         let windows = self.windows.windows();
         self.hidden.retain(|task_id| windows.contains(task_id));
         self.focused.retain(|task_id| windows.contains(task_id));
@@ -849,6 +899,16 @@ mod tests {
     }
 
     #[test]
+    fn fr12_create_widget_stack_opens_the_settings_widget_picker() {
+        assert_eq!(
+            widget_picker_url(12).as_deref(),
+            Some("dsa-settings://widgets?stack-with=12")
+        );
+        assert_eq!(widget_picker_url(0), None);
+        assert_eq!(widget_picker_url(-4), None);
+    }
+
+    #[test]
     fn fr22_app_info_opens_the_settings_apps_page_at_the_app() {
         assert_eq!(
             app_page_url(PACKAGE).as_deref(),
@@ -866,6 +926,7 @@ mod tests {
             height: 56,
             start_width: 154,
             end_width: 0,
+            app_drawn_height: 0,
         };
         report(&mut manager, FromHost::Caption { task_id: 7, band });
         assert!(asked(
@@ -875,6 +936,7 @@ mod tests {
                 height: 56,
                 start_width: 154,
                 end_width: 0,
+                app_drawn_height: 0,
             }
         ));
     }

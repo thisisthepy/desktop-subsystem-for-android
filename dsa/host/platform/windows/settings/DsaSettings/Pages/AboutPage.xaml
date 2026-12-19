@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.AboutPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -49,6 +50,14 @@
                     </ui:CardControl.Header>
                     <TextBlock Text="{Binding AndroidVersion, Mode=OneWay}" Style="{StaticResource CardValue}" />
                 </ui:CardControl>
+                <ui:CardAction Click="OnPlayBootAnimation"
+                               AutomationProperties.Name="{l:Text AboutBootAnimationCard.Header}"
+                               AutomationProperties.HelpText="{l:Text AboutBootAnimationCard.Description}">
+                    <StackPanel>
+                        <TextBlock Text="{l:Text AboutBootAnimationCard.Header}" Style="{StaticResource CardTitle}" />
+                        <TextBlock Text="{l:Text AboutBootAnimationCard.Description}" Style="{StaticResource CardDescription}" />
+                    </StackPanel>
+                </ui:CardAction>
                 <ui:CardAction Click="OnOpenLicenses"
                                AutomationProperties.Name="{l:Text AboutLicenseCard.Header}"
                                AutomationProperties.HelpText="{l:Text AboutLicenseCard.Description}">
@@ -67,6 +76,7 @@
 
                 <TextBlock Text="{l:Text AboutIndependent.Text}" Style="{StaticResource Note}" Margin="1,16,0,0" />
                 <TextBlock Text="{l:Text AboutTrademark.Text}" Style="{StaticResource Note}" />
+                <TextBlock Text="{l:Text AboutRobotAttribution.Text}" Style="{StaticResource Note}" />
             </StackPanel>
         </ScrollViewer>
     </Grid>

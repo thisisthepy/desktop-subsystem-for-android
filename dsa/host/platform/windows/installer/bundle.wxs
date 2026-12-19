@@ -42,11 +42,26 @@
              a later repair or uninstall shows and passes the folders that were chosen. -->
         <Variable Name="InstallFolder" Type="formatted" Value="[ProgramFiles64Folder]DSA" Persisted="yes" bal:Overridable="yes" />
         <Variable Name="DataFolder" Type="formatted" Value="[CommonAppDataFolder]DSA" Persisted="yes" bal:Overridable="yes" />
+        <!-- setup.exe UserDataFolder=... chooses where each user's DSA folder is. A string, so
+             %LOCALAPPDATA% and the like stay as they are and each user's own is used. Empty
+             keeps what an earlier installation recorded (%LOCALAPPDATA%\DSA without one); the
+             setup screens turn a folder picked in the installing user's profile into the
+             variable form. -->
+        <Variable Name="UserDataFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <!-- Portable mode: dsa-portable.exe passes these; the package records them. -->
+        <Variable Name="PortableFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <Variable Name="AppShortcutsFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
+        <Variable Name="ImagesFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
         <!-- Whether to turn virtualization on (Virtual Machine Platform, hypervisorlaunchtype
              Auto) where it reads as off. The setup screens set it when the user agrees, to the
              causes they approved. An unattended installation changes nothing unless the command
              line says DSA_ENABLE_VIRTUALIZATION=1. Not persisted: a later repair asks again. -->
         <Variable Name="DSA_ENABLE_VIRTUALIZATION" Type="string" Value="0" bal:Overridable="yes" />
+        <!-- The platform of the package this setup.exe carries. The setup screens stop the
+             arm64 one, before they change anything, on an ARM64 PC without .NET Framework 4.8.1
+             (the settings app and the APK Installer are ARM64 .NET Framework programs, which
+             need it); the x64 one never stops for it. -->
+        <Variable Name="PackageArchitecture" Type="string" Value="$(Arch)" />
         <?ifdef AndroidMajor ?>
         <Variable Name="AndroidMajor" Type="string" Value="$(AndroidMajor)" />
         <?endif?>
@@ -61,6 +76,10 @@
             <MsiPackage Id="DsaPackage" SourceFile="$(MsiPath)" Visible="no">
                 <MsiProperty Name="INSTALLFOLDER" Value="[InstallFolder]" />
                 <MsiProperty Name="DATAFOLDER" Value="[DataFolder]" />
+                <MsiProperty Name="USERDATAFOLDER" Value="[UserDataFolder]" />
+                <MsiProperty Name="PORTABLEFOLDER" Value="[PortableFolder]" />
+                <MsiProperty Name="APPSHORTCUTSFOLDER" Value="[AppShortcutsFolder]" />
+                <MsiProperty Name="PORTABLEIMAGESFOLDER" Value="[ImagesFolder]" />
                 <MsiProperty Name="DSA_ENABLE_VIRTUALIZATION" Value="[DSA_ENABLE_VIRTUALIZATION]" />
             </MsiPackage>
         </Chain>

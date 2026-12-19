@@ -30,7 +30,7 @@ type SwitchHandler = Rc<RefCell<Option<Rc<dyn Fn(bool)>>>>;
 pub fn backup(ctx: &Shared, page: &Rc<Page>) {
     let backup_group = group(
         &tr("Backup"),
-        Some(&tr("DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring.")),
+        Some(&tr("DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring.")),
     );
     // The switch's changes are handled once the rest of the section exists.
     let switched: SwitchHandler = Rc::default();
@@ -154,32 +154,33 @@ pub fn backup(ctx: &Shared, page: &Rc<Page>) {
                 switch.set(backup.enabled);
                 switch
                     .row
-                    .set_subtitle(&view::backup_switch_subtitle(Some(&backup)));
+                    .set_subtitle_words(&view::backup_switch_subtitle(Some(&backup)));
                 for row in &on_rows {
                     row.set_visible(backup.enabled);
                 }
                 match &backup.keymint_key {
                     Some(key) => {
                         keys_group.set_visible(true);
-                        keys_row.set_subtitle(&view::key_protection_text(key));
+                        keys_row.set_subtitle_words(&view::key_protection_text(key));
                         let reason = view::key_protection_reason(key);
                         keys_reason_row.set_visible(reason.is_some());
-                        keys_reason_row.set_subtitle(reason.as_deref().unwrap_or_default());
+                        keys_reason_row.set_subtitle_words(reason.as_deref().unwrap_or_default());
                         keys_problem_row.set_visible(key.problem.is_some());
-                        keys_problem_row.set_subtitle(key.problem.as_deref().unwrap_or_default());
+                        keys_problem_row
+                            .set_subtitle_words(key.problem.as_deref().unwrap_or_default());
                     }
                     None => keys_group.set_visible(false),
                 }
                 folder.set_label(&backup.folder);
                 let problem = backup.shown_problem();
                 problem_row.set_visible(problem.is_some());
-                problem_row.set_subtitle(problem.unwrap_or_default());
+                problem_row.set_subtitle_words(problem.unwrap_or_default());
                 last.set_label(&view::backup_when(backup.last_backup(), local_time));
                 contents.set_label(&view::backup_contents(&backup));
                 restored_row.set_visible(backup.last_restore().is_some());
                 restored.set_label(&view::backup_when(backup.last_restore(), local_time));
                 error_row.set_visible(backup.last_error.is_some());
-                error_row.set_subtitle(backup.last_error.as_deref().unwrap_or_default());
+                error_row.set_subtitle_words(backup.last_error.as_deref().unwrap_or_default());
                 *now.borrow_mut() = Some(backup);
             }
             buttons();
@@ -198,7 +199,7 @@ pub fn backup(ctx: &Shared, page: &Rc<Page>) {
         let spinner = spinner.clone();
         Rc::new(move |job: BackupJob| {
             running.set(Some(job));
-            busy_row.set_title(&view::backup_busy_text(job));
+            busy_row.set_title_words(&view::backup_busy_text(job));
             // The spinner says what it waits for, as the row beside it does.
             accessible_name(&spinner, &view::backup_busy_text(job));
             busy_row.set_visible(job.is_long());
@@ -217,7 +218,7 @@ pub fn backup(ctx: &Shared, page: &Rc<Page>) {
                     busy_row.set_visible(false);
                     if let Ok(backup) = &r {
                         let result = view::backup_result(job, backup);
-                        result_row.set_title(&result);
+                        result_row.set_title_words(&result);
                         result_row.set_visible(true);
                         ctx2.toast(&result);
                     }
@@ -337,7 +338,7 @@ pub fn backup(ctx: &Shared, page: &Rc<Page>) {
                     running.set(None);
                     if r.is_ok() {
                         let result = view::backup_switched(on, delete);
-                        result_row.set_title(&result);
+                        result_row.set_title_words(&result);
                         result_row.set_visible(true);
                         ctx2.toast(&result);
                     }

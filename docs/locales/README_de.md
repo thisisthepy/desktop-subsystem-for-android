@@ -362,8 +362,8 @@ angewendet, dessen Signatur, Größe oder Hash nicht übereinstimmt.
   aktualisieren) und **Update the Android image automatically** (Android-Abbild automatisch
   aktualisieren) auf der Seite **Updates** ausschalten.
 
-Stabile Releases entstehen nur aus `main`, nach einer Prüfung. Builds von `develop` sind
-Vorabversionen oder Test-Builds für Mitwirkende.
+Stabile Releases entstehen nur aus `release`, nach einer Prüfung. Builds von `preview`, wo
+das nächste Release vorbereitet wird, sind Vorabversionen oder Test-Builds für Mitwirkende.
 
 ## Schnellstart
 
@@ -501,8 +501,8 @@ haben oder nicht.
   [DSA-Discord](https://discord.gg/MtpQnR4eQQ). Fragen, was Sie zum Laufen bringen möchten, und
   frühes Feedback sind dort willkommen.
 - **Möchten Sie eine Änderung einsenden?** Die Arbeit findet auf dem Branch `develop` statt;
-  `main` wird daraus veröffentlicht. Öffnen Sie Pull Requests gegen `develop`, mit einer
-  logischen Änderung pro Commit und einem Test für jede Verhaltensänderung. Generierter
+  Releases werden auf `preview` vorbereitet, und `main` zeigt den veröffentlichten Code.
+  Öffnen Sie Fehlerbehebungen gegen `preview` und neue Funktionen gegen `develop`, mit einer logischen Änderung pro Commit und einem Test für jede Verhaltensänderung. Generierter
   Protokollcode wird nie von Hand bearbeitet. Bitte verwenden Sie in Texten keine Geviertstriche
   (em dashes): Eine Prüfung des Repositorys weist sie zurück.
 

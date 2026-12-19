@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.GeneralPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -35,6 +36,18 @@
                                    IsEnabled="{Binding CanPressStart, Mode=OneWay}" />
                         <ui:Button Content="{l:Text StopButton.Content}" Click="OnStop" IsEnabled="{Binding CanStop, Mode=OneWay}" />
                     </StackPanel>
+                </ui:CardControl>
+                <!-- The user's own setting, kept by the service; the tray changes the same one. -->
+                <ui:CardControl x:Name="StartAtSignInCard" Icon="{ui:SymbolIcon Person24}">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="{l:Text StartAtSignInCard.Header}" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="{l:Text StartAtSignInCard.Description}" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch x:Name="StartAtSignInSwitch" IsChecked="{Binding StartAtSignIn, Mode=OneWay}"
+                                     IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnStartAtSignInToggled"
+                                     AutomationProperties.Name="{l:Text StartAtSignInCard.Header}" />
                 </ui:CardControl>
 
                 <ui:InfoBar Title="{l:Text ProblemBar.Title}" Severity="Error" IsClosable="False"

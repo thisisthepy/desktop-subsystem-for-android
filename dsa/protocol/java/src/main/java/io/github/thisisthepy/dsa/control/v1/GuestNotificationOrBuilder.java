@@ -93,7 +93,8 @@ public interface GuestNotificationOrBuilder extends
 
   /**
    * <pre>
-   * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+   * The notification's large icon (a contact's picture, an album's cover), or the latest
+   * sender's picture in a conversation, as a PNG image; empty for none.
    * </pre>
    *
    * <code>bytes icon_png = 6;</code>
@@ -172,4 +173,171 @@ public interface GuestNotificationOrBuilder extends
    * <code>repeated .dsa.control.v1.NotificationButton buttons = 11;</code>
    */
   int getButtonsCount();
+
+  /**
+   * <pre>
+   * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+   * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+   * `progress_indeterminate` says the work goes on with no known end.
+   * </pre>
+   *
+   * <code>int32 progress = 12;</code>
+   * @return The progress.
+   */
+  int getProgress();
+
+  /**
+   * <code>int32 progress_max = 13;</code>
+   * @return The progressMax.
+   */
+  int getProgressMax();
+
+  /**
+   * <code>bool progress_indeterminate = 14;</code>
+   * @return The progressIndeterminate.
+   */
+  boolean getProgressIndeterminate();
+
+  /**
+   * <pre>
+   * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+   * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+   * none. `icon_png` is the notification's own large icon only.
+   * </pre>
+   *
+   * <code>bytes app_icon_png = 15;</code>
+   * @return The appIconPng.
+   */
+  com.google.protobuf.ByteString getAppIconPng();
+
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @return The subText.
+   */
+  java.lang.String getSubText();
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @return The bytes for subText.
+   */
+  com.google.protobuf.ByteString
+      getSubTextBytes();
+
+  /**
+   * <pre>
+   * Whether the app asked for it to sound and pop up only the first time
+   * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+   * </pre>
+   *
+   * <code>bool alert_once = 17;</code>
+   * @return The alertOnce.
+   */
+  boolean getAlertOnce();
+
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @return The group.
+   */
+  java.lang.String getGroup();
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @return The bytes for group.
+   */
+  com.google.protobuf.ByteString
+      getGroupBytes();
+
+  /**
+   * <code>string group_title = 19;</code>
+   * @return The groupTitle.
+   */
+  java.lang.String getGroupTitle();
+  /**
+   * <code>string group_title = 19;</code>
+   * @return The bytes for groupTitle.
+   */
+  com.google.protobuf.ByteString
+      getGroupTitleBytes();
+
+  /**
+   * <pre>
+   * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+   * pixels and 512 KiB; empty for none.
+   * </pre>
+   *
+   * <code>bytes picture_jpeg = 20;</code>
+   * @return The pictureJpeg.
+   */
+  com.google.protobuf.ByteString getPictureJpeg();
+
+  /**
+   * <pre>
+   * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+   * </pre>
+   *
+   * <code>bool icon_is_person = 21;</code>
+   * @return The iconIsPerson.
+   */
+  boolean getIconIsPerson();
+
+  /**
+   * <pre>
+   * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+   * </pre>
+   *
+   * <code>bool ongoing = 22;</code>
+   * @return The ongoing.
+   */
+  boolean getOngoing();
+
+  /**
+   * <pre>
+   * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+   * pop up.
+   * </pre>
+   *
+   * <code>bool silenced = 23;</code>
+   * @return The silenced.
+   */
+  boolean getSilenced();
+
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @return The category.
+   */
+  java.lang.String getCategory();
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @return The bytes for category.
+   */
+  com.google.protobuf.ByteString
+      getCategoryBytes();
 }

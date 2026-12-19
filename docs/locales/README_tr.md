@@ -346,8 +346,8 @@ eşleşmeyen hiçbir şey uygulanmaz.
 - **Güncellemeleri kapatma.** Yöneticiler **Updates** sayfasında **Update DSA automatically** ve
   **Update the Android image automatically** ayarlarını kapatabilir.
 
-Kararlı sürümler yalnızca `main`'den, inceleme sonrasında yapılır. `develop` derlemeleri, katkıda
-bulunanlar için ön sürümler veya test derlemeleridir.
+Kararlı sürümler yalnızca `release`'ten, inceleme sonrasında yapılır. Sonraki sürümün
+hazırlandığı `preview` derlemeleri, katkıda bulunanlar için ön sürümler veya test derlemeleridir.
 
 ## Hızlı başlangıç
 
@@ -482,8 +482,9 @@ ya da olmasın her rapor yardımcı olur.
 - **Önce sormak veya sadece konuşmak mı istiyorsunuz?**
   [DSA Discord](https://discord.gg/MtpQnR4eQQ)'a gelin. Sorular, çalıştırmaya çalıştığınız şeyler
   ve erken geri bildirimler orada memnuniyetle karşılanır.
-- **Bir değişiklik mi gönderiyorsunuz?** Çalışma `develop` dalında yapılır; `main` ondan yayımlanır.
-  Çekme isteklerini `develop`'a karşı, commit başına tek bir mantıksal değişiklik ve her davranış
+- **Bir değişiklik mi gönderiyorsunuz?** Çalışma `develop` dalında yapılır; sürümler `preview` dalında
+  hazırlanır ve `main` yayımlanan kodu gösterir.
+  Hata düzeltmelerini `preview`'a, yeni özellikleri `develop`'a karşı, commit başına tek bir mantıksal değişiklik ve her davranış
   değişikliği için bir test ile açın. Üretilen protokol kodu hiçbir zaman elle düzenlenmez. Lütfen
   metinlerde uzun tire (em dash) kullanmayın: bir depo denetimi bunları reddeder.
 

@@ -41,6 +41,40 @@ pub fn general(ctx: &Shared) -> gtk::Widget {
     }
     page.add(&state);
 
+    // The user's own setting, kept by the service; the panel icon changes the same one.
+    let sign_in = group(&tr("Sign-in"), None);
+    let start_at_sign_in = {
+        let (ctx, page) = (ctx.clone(), page.clone());
+        Switch::new(
+            &tr("Start Android at sign-in"),
+            &tr("Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."),
+            move |on| {
+                let page = page.clone();
+                request(
+                    &ctx,
+                    move |c| c.switch("start-at-sign-in", on),
+                    move |r| {
+                        page.show_failure(&tr("The setting was not changed"), r.as_ref().err());
+                    },
+                );
+            },
+        )
+    };
+    sign_in.add(&start_at_sign_in.row);
+    {
+        let start_at_sign_in = start_at_sign_in.clone();
+        request(
+            ctx,
+            |c| c.settings(),
+            move |r| {
+                if let Ok(settings) = r {
+                    start_at_sign_in.set(settings.start_at_sign_in);
+                }
+            },
+        );
+    }
+    page.add(&sign_in);
+
     let more = group(&tr("More"), None);
     let (freeze_row, freeze) = button_row(
         &tr("Freeze Android now"),
@@ -128,7 +162,7 @@ pub fn general(ctx: &Shared) -> gtk::Widget {
                 let appeared =
                     !text.is_empty() && (!row.is_visible() || label.label().as_str() != text);
                 if appeared && filled.get() {
-                    announce(row, &format!("{}: {text}", row.title()), false);
+                    announce(row, &format!("{}: {text}", row.title_text()), false);
                 }
                 row.set_visible(value.is_some());
                 label.set_label(text);
@@ -136,6 +170,19 @@ pub fn general(ctx: &Shared) -> gtk::Widget {
             filled.set(true);
         })
     };
+    // The state as the service's watch says it, at once and at each change; nothing is asked
+    // on a timer.
+    {
+        let show = show.clone();
+        follow_status(&page.root, move |news| match news {
+            News::Status(status) => show(Ok(status.clone())),
+            News::Unreachable => show(Err(crate::api::Failure::new(
+                crate::api::Problem::ServiceUnreachable,
+                "cannot reach the DSA service", // not translated: the detail is the client's English
+            ))),
+            _ => {}
+        });
+    }
     let busy = {
         let (start, stop, freeze) = (start.clone(), stop.clone(), freeze.clone());
         move || {
@@ -250,12 +297,12 @@ pub fn memory(ctx: &Shared) -> gtk::Widget {
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     host.set_header_suffix(Some(&refresh));
     let (total_row, total_label) = value_row(&tr("In use on this computer"), "");
-    total_row.set_subtitle(&tr(
-        "The RAM the virtual machine, the window manager and the app windows hold now.",
+    total_row.set_subtitle_words(&tr(
+        "The RAM the virtual machine, the window manager, the graphics renderer, the app windows and the service hold now.",
     ));
     host.add(&total_row);
     let (vm_row, vm_label) = value_row(&tr("Android's VM now"), "");
-    vm_row.set_subtitle(&tr(
+    vm_row.set_subtitle_words(&tr(
         "The memory the VM holds on this computer, and how much of it Android uses",
     ));
     host.add(&vm_row);
@@ -283,7 +330,7 @@ pub fn memory(ctx: &Shared) -> gtk::Widget {
         let (ctx, page, current_limit) = (ctx.clone(), page.clone(), current_limit.clone());
         Combo::new(
             &tr("Memory limit"),
-            &tr("The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."),
+            &tr("The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."),
             move |index| {
                 let choices = view::memory_limit_choices(current_limit.get());
                 let Some((_, mb)) = choices.get(index as usize).cloned() else {
@@ -303,85 +350,104 @@ pub fn memory(ctx: &Shared) -> gtk::Widget {
     limit_group.add(&limit.row);
     page.add(&limit_group);
 
-    let refresh_now = {
-        let ctx = ctx.clone();
+    // What the page shows of one report, or why it has none.
+    let show: Rc<dyn Fn(Result<crate::model::Memory, crate::api::Failure>)> = {
         let page = page.clone();
+        let (host_rows, guest_rows) = (host_rows.clone(), guest_rows.clone());
+        let (kernel_rows, process_rows) = (kernel_rows.clone(), process_rows.clone());
+        let (total_label, vm_label) = (total_label.clone(), vm_label.clone());
+        let (available_label, level) = (available_label.clone(), level.clone());
+        let available_row = available_row.clone();
+        Rc::new(
+            move |r: Result<crate::model::Memory, crate::api::Failure>| {
+                page.show_failure(&tr("The memory could not be measured"), r.as_ref().err());
+                host_rows.clear();
+                guest_rows.clear();
+                kernel_rows.clear();
+                process_rows.clear();
+                let Ok(memory) = r else { return };
+                total_label.set_label(&view::size_kb(view::page_total_kb(&memory)));
+                vm_label.set_label(
+                    &match (view::vm_size_kb(&memory), memory.vm_beyond_guest_kb) {
+                        (Some(vm), Some(beyond)) => trf(
+                            "{0}: used by Android {1}, free, not yet returned {2}",
+                            &[
+                                &view::size_kb(vm),
+                                &view::size_kb(vm.saturating_sub(beyond)),
+                                &view::size_kb(beyond),
+                            ],
+                        ),
+                        (Some(vm), None) => view::size_kb(vm),
+                        (None, _) => String::new(),
+                    },
+                );
+                if !view::android_running(&memory) {
+                    host_rows.note(&tr(
+                        "Android is not running, so it takes no memory on this computer.",
+                    ));
+                }
+                for row in view::host_rows(&memory) {
+                    host_rows.add(&memory_row(&row));
+                }
+                match &memory.guest {
+                    None => {
+                        available_row.set_visible(false);
+                        guest_rows.note(&tr("No report yet. Android reports how it uses its memory a few minutes after it starts."));
+                    }
+                    Some(guest) => {
+                        available_row.set_visible(true);
+                        available_row.set_subtitle_words(&trf(
+                            "Reported {0} seconds ago",
+                            &[&guest.age_seconds.to_string()],
+                        ));
+                        available_label.set_label(&trf(
+                            "{0} available of {1}",
+                            &[
+                                &view::size_kb(guest.available_kb),
+                                &view::size_kb(guest.total_kb),
+                            ],
+                        ));
+                        level.set_value(view::guest_used_fraction(guest));
+                        for row in view::guest_rows(guest) {
+                            guest_rows.add(&memory_row(&row));
+                        }
+                        for row in view::kernel_rows(guest) {
+                            kernel_rows.add(&memory_row(&row));
+                        }
+                        for row in view::process_rows(guest) {
+                            process_rows.add(&memory_row(&row));
+                        }
+                    }
+                }
+                kernel_rows
+                    .group
+                    .set_visible(memory.guest.as_ref().is_some_and(|g| g.kernel.is_some()));
+                process_rows.group.set_visible(memory.guest.is_some());
+            },
+        )
+    };
+    // Refresh reads it once, asking Android for a new report; one read at a time.
+    let asking = Rc::new(std::cell::Cell::new(false));
+    let read_memory: Rc<dyn Fn()> = {
+        let (ctx, show) = (ctx.clone(), show.clone());
         Rc::new(move || {
-            let page = page.clone();
-            let (host_rows, guest_rows) = (host_rows.clone(), guest_rows.clone());
-            let (kernel_rows, process_rows) = (kernel_rows.clone(), process_rows.clone());
-            let (total_label, vm_label) = (total_label.clone(), vm_label.clone());
-            let (available_label, level) = (available_label.clone(), level.clone());
-            let available_row = available_row.clone();
+            if asking.replace(true) {
+                return;
+            }
+            let (asking, show) = (asking.clone(), show.clone());
             request(
                 &ctx,
                 |c| c.memory(),
                 move |r| {
-                    page.show_failure(&tr("The memory could not be measured"), r.as_ref().err());
-                    host_rows.clear();
-                    guest_rows.clear();
-                    kernel_rows.clear();
-                    process_rows.clear();
-                    let Ok(memory) = r else { return };
-                    total_label.set_label(&view::size_kb(view::host_own_kb(&memory)));
-                    vm_label.set_label(
-                        &match (view::vm_size_kb(&memory), memory.vm_beyond_guest_kb) {
-                            (Some(vm), Some(beyond)) => trf(
-                                "{0}: used by Android {1}, free, not yet returned {2}",
-                                &[
-                                    &view::size_kb(vm),
-                                    &view::size_kb(vm.saturating_sub(beyond)),
-                                    &view::size_kb(beyond),
-                                ],
-                            ),
-                            (Some(vm), None) => view::size_kb(vm),
-                            (None, _) => String::new(),
-                        },
-                    );
-                    if memory.host.is_empty() {
-                        host_rows.note(&tr(
-                            "Android is not running, so it takes no memory on this computer.",
-                        ));
-                    }
-                    for row in view::host_rows(&memory) {
-                        host_rows.add(&memory_row(&row));
-                    }
-                    match &memory.guest {
-                        None => {
-                            available_row.set_visible(false);
-                            guest_rows.note(&tr("No report yet. Android reports how it uses its memory a few minutes after it starts."));
-                        }
-                        Some(guest) => {
-                            available_row.set_visible(true);
-                            available_row.set_subtitle(&trf(
-                                "Reported {0} seconds ago",
-                                &[&guest.age_seconds.to_string()],
-                            ));
-                            available_label.set_label(&trf(
-                                "{0} available of {1}",
-                                &[
-                                    &view::size_kb(guest.available_kb),
-                                    &view::size_kb(guest.total_kb),
-                                ],
-                            ));
-                            level.set_value(view::guest_used_fraction(guest));
-                            for row in view::guest_rows(guest) {
-                                guest_rows.add(&memory_row(&row));
-                            }
-                            for row in view::kernel_rows(guest) {
-                                kernel_rows.add(&memory_row(&row));
-                            }
-                            for row in view::process_rows(guest) {
-                                process_rows.add(&memory_row(&row));
-                            }
-                        }
-                    }
-                    kernel_rows
-                        .group
-                        .set_visible(memory.guest.as_ref().is_some_and(|g| g.kernel.is_some()));
-                    process_rows.group.set_visible(memory.guest.is_some());
+                    asking.set(false);
+                    show(r);
                 },
             );
+        })
+    };
+    let read_limit = {
+        let ctx = ctx.clone();
+        Rc::new(move || {
             let limit = limit.clone();
             let current_limit = current_limit.clone();
             request(
@@ -403,17 +469,52 @@ pub fn memory(ctx: &Shared) -> gtk::Widget {
         })
     };
     {
-        let refresh_now = refresh_now.clone();
-        refresh.connect_clicked(move |_| refresh_now());
+        let (read_memory, read_limit) = (read_memory.clone(), read_limit.clone());
+        refresh.connect_clicked(move |_| {
+            read_memory();
+            read_limit();
+        });
     }
-    refresh_now();
+    // The numbers are live while the page is seen: one `dsa memory --watch` says the report at
+    // once and again at each change the service tells of, and reads the host processes'
+    // working sets, which nothing tells, once a second. It ends the moment the page is left or
+    // its window is minimised or hidden. The memory limit is read once, when the page is made,
+    // and again with Refresh.
+    {
+        let show = show.clone();
+        live(
+            &page.root,
+            Rc::new(move || {
+                let show = show.clone();
+                let sink = line_sink(
+                    move |batch| {
+                        // Only the last report of a batch is shown; it is the newest.
+                        let last = batch
+                            .into_iter()
+                            .filter_map(|item| match item {
+                                Ok(line) => crate::model::Memory::from_watch_line(&line),
+                                Err(failure) => Some(Err(failure)),
+                            })
+                            .next_back();
+                        if let Some(memory) = last {
+                            show(memory);
+                        }
+                        true
+                    },
+                    || {},
+                );
+                crate::api::spawn_lines(&["memory".to_string(), "--watch".to_string()], sink).ok()
+            }),
+        );
+    }
+    read_limit();
     page.root.clone().upcast()
 }
 
 fn memory_row(row: &view::MemoryRow) -> adw::ActionRow {
     let (action, _) = value_row(&row.label, &row.size);
     if !row.detail.is_empty() {
-        action.set_subtitle(&row.detail);
+        action.set_subtitle_words(&row.detail);
     }
     action
 }
@@ -427,7 +528,7 @@ pub fn display(ctx: &Shared) -> gtk::Widget {
         let (ctx, page, setting) = (ctx.clone(), page.clone(), setting.clone());
         Combo::new(
             &tr("Render GPU"),
-            &tr("The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."),
+            &tr("The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."),
             move |index| {
                 let choices = view::render_gpu_choices();
                 let value = match choices.get(index as usize) {
@@ -447,7 +548,7 @@ pub fn display(ctx: &Shared) -> gtk::Widget {
     };
     gpu.add(&combo.row);
     let (display_row, display_label) = value_row(&tr("GPU of the primary monitor"), "");
-    display_row.set_subtitle(&tr("What the default choice renders on now."));
+    display_row.set_subtitle_words(&tr("What the default choice renders on now."));
     gpu.add(&display_row);
     page.add(&gpu);
 
@@ -554,7 +655,7 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
         let (ctx, page) = (ctx.clone(), page.clone());
         Switch::new(
             &tr("Restart Android into updates by itself"),
-            &tr("On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."),
+            &tr("On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."),
             move |on| {
                 let page = page.clone();
                 request(
@@ -585,7 +686,7 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
 
     let choose = group(
         &tr("Android version"),
-        Some(&tr("Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps.")),
+        Some(&tr("Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps.")),
     );
     let info: Rc<RefCell<Option<AndroidVersion>>> = Rc::default();
     let picked = Rc::new(std::cell::Cell::new(0u32));
@@ -615,7 +716,7 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
             // Without an image there is no version, build or security patch to show.
             let has_image = view::android_has_image(&version);
             version_label.set_label(&view::android_version_title(&version));
-            version_row.set_subtitle(if has_image { &version.version } else { "" });
+            version_row.set_subtitle_words(if has_image { &version.version } else { "" });
             build_row.set_visible(has_image);
             patch_row.set_visible(has_image);
             build_label.set_label(&version.build_id.clone().unwrap_or_else(|| tr("Unknown")));
@@ -626,7 +727,7 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
                     .unwrap_or_else(|| tr("Unknown")),
             );
             follows_label.set_label(&view::android_channel_text(&version));
-            update_row.set_subtitle(&view::android_update_text(&version));
+            update_row.set_subtitle_words(&view::android_update_text(&version));
             restart.set_visible(version.restart_pending.is_some());
             match view::android_download_percent(version.notice.as_deref()) {
                 Some(percent) => {
@@ -639,7 +740,7 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
             let labels: Vec<String> = choices.into_iter().map(|c| c.label).collect();
             let index = view::android_choice_index(&version) as u32;
             combo.set(&labels, index);
-            combo.row.set_subtitle(&trf(
+            combo.row.set_subtitle_words(&trf(
                 "Supported versions: Android {0}",
                 &[&version
                     .supported
@@ -751,18 +852,14 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
         let show = show.clone();
         request(ctx, |c| c.android_version(), move |r| show(r));
     }
-    // A download moves on by itself, so the version is read again every few seconds while
-    // the page is shown.
-    {
+    // The version is read again when the service says the Android versions changed (an image
+    // downloaded or put in place, a trial boot ended, a restart that waits), not on a timer.
+    if let Some(row) = watched_row.upgrade() {
         let ctx = ctx.clone();
-        let row = watched_row;
         let asking = Rc::new(std::cell::Cell::new(false));
-        gtk::glib::timeout_add_seconds_local(3, move || {
-            let Some(row) = row.upgrade() else {
-                return gtk::glib::ControlFlow::Break;
-            };
-            if !row.is_mapped() || asking.get() {
-                return gtk::glib::ControlFlow::Continue;
+        follow_status(&row, move |news| {
+            if !matches!(news, News::AndroidVersions) || asking.get() {
+                return;
             }
             asking.set(true);
             let (show, asking) = (show.clone(), asking.clone());
@@ -776,7 +873,6 @@ fn android_groups(ctx: &Shared, page: &Rc<Page>, image: &adw::PreferencesGroup) 
                     }
                 },
             );
-            gtk::glib::ControlFlow::Continue
         });
     }
 }
@@ -787,7 +883,7 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let program = group(
         &tr("DSA"),
-        Some(&tr("New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository.")),
+        Some(&tr("New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository.")),
     );
     let software = link_row(
         &tr("Open software updates"),
@@ -800,7 +896,7 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
         let (ctx, page, cell) = (ctx.clone(), page.clone(), channel_switch.clone());
         Switch::new(
             &tr("Get pre-release versions"),
-            &tr("Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."),
+            &tr("Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."),
             move |on| {
                 let page = page.clone();
                 let cell = cell.clone();
@@ -818,7 +914,7 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
     };
     *channel_switch.borrow_mut() = Some(switch);
     if let Some(switch) = channel_switch.borrow().as_ref() {
-        needs_administrator(&switch.row, &switch.row.subtitle().unwrap_or_default());
+        needs_administrator(&switch.row, &switch.row.subtitle_text());
         program.add(&switch.row);
     }
     {
@@ -846,7 +942,7 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
         let (ctx, page, cell) = (ctx.clone(), page.clone(), image_switch.clone());
         Switch::new(
             &tr("Update the Android image automatically"),
-            &tr("Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."),
+            &tr("Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."),
             move |on| {
                 let page = page.clone();
                 let cell = cell.clone();
@@ -864,13 +960,13 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
     };
     *image_switch.borrow_mut() = Some(switch);
     if let Some(switch) = image_switch.borrow().as_ref() {
-        needs_administrator(&switch.row, &switch.row.subtitle().unwrap_or_default());
+        needs_administrator(&switch.row, &switch.row.subtitle_text());
         image.add(&switch.row);
     }
     // Android first (what runs, its update, the version choice), then DSA itself.
     android_groups(ctx, &page, &image);
     page.add(&program);
-    program_progress(ctx, &program);
+    program_progress(&program);
 
     {
         let page = page.clone();
@@ -883,7 +979,7 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
                     switch.set(settings.prerelease_updates);
                     switch.row.set_sensitive(settings.update_channel_available);
                     if !settings.update_channel_available {
-                        switch.row.set_subtitle(&tr(
+                        switch.row.set_subtitle_words(&tr(
                             "This installation does not follow a release channel.",
                         ));
                     }
@@ -892,9 +988,9 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
                     switch.set(settings.image_updates);
                     switch.row.set_sensitive(settings.image_updates_available);
                     if !settings.image_updates_available {
-                        switch
-                            .row
-                            .set_subtitle(&tr("This installation does not offer image updates."));
+                        switch.row.set_subtitle_words(&tr(
+                            "This installation does not offer image updates.",
+                        ));
                     }
                 }
             },
@@ -905,9 +1001,9 @@ pub fn updates(ctx: &Shared) -> gtk::Widget {
 
 /// An update of DSA while it runs, in `program`: the phase, the version and a line asking not
 /// to close DSA or start Android apps, with a moving progress bar, across the service's
-/// restart; then how it ended. The running service is asked every 1.5 seconds while the page
-/// is shown, never starting the service, so a service being replaced is not started again.
-fn program_progress(ctx: &Shared, program: &adw::PreferencesGroup) {
+/// restart; then how it ended. It follows the service's watch of the status, which never
+/// starts the service, so a service being replaced is not started again.
+fn program_progress(program: &adw::PreferencesGroup) {
     let progress_row = action_row("", "");
     progress_row.set_subtitle_lines(0);
     let bar = gtk::ProgressBar::builder()
@@ -923,20 +1019,36 @@ fn program_progress(ctx: &Shared, program: &adw::PreferencesGroup) {
     program.add(&progress_row);
     program.add(&ended_row);
 
-    // The bar moves on its own while it is shown: the phase says what is happening, not how
-    // far it is.
-    {
-        let bar = bar.downgrade();
-        gtk::glib::timeout_add_local(std::time::Duration::from_millis(150), move || {
-            let Some(bar) = bar.upgrade() else {
-                return gtk::glib::ControlFlow::Break;
-            };
-            if bar.is_mapped() {
-                bar.pulse();
+    // The bar moves on its own while an update runs: the phase says what is happening, not how
+    // far it is. Its animation runs only then, and only while the bar is on screen.
+    let pulsing: Rc<RefCell<Option<gtk::glib::SourceId>>> = Rc::default();
+    let pulse = {
+        let (bar, pulsing) = (bar.downgrade(), pulsing.clone());
+        Rc::new(move |on: bool| {
+            if !on {
+                if let Some(source) = pulsing.borrow_mut().take() {
+                    source.remove();
+                }
+                return;
             }
-            gtk::glib::ControlFlow::Continue
-        });
-    }
+            if pulsing.borrow().is_some() {
+                return;
+            }
+            let bar = bar.clone();
+            *pulsing.borrow_mut() = Some(gtk::glib::timeout_add_local(
+                std::time::Duration::from_millis(150),
+                move || {
+                    let Some(bar) = bar.upgrade() else {
+                        return gtk::glib::ControlFlow::Break;
+                    };
+                    if bar.is_mapped() {
+                        bar.pulse();
+                    }
+                    gtk::glib::ControlFlow::Continue
+                },
+            ));
+        })
+    };
     let follower: Rc<RefCell<view::ProgramUpdateFollower>> = Rc::default();
     let show = {
         let (follower, progress_row) = (follower.clone(), progress_row.clone());
@@ -944,10 +1056,10 @@ fn program_progress(ctx: &Shared, program: &adw::PreferencesGroup) {
         Rc::new(move || {
             let follower = follower.borrow();
             progress_row.set_visible(follower.in_progress());
-            progress_row.set_title(&follower.phase_text());
+            progress_row.set_title_words(&follower.phase_text());
             let mut lines: Vec<String> = follower.version_text().into_iter().collect();
             lines.push(view::ProgramUpdateFollower::keep_open_text());
-            progress_row.set_subtitle(&lines.join("\n"));
+            progress_row.set_subtitle_words(&lines.join("\n"));
             match follower.ended_text() {
                 Some((succeeded, text)) => {
                     // How the update ended appears without moving the focus.
@@ -968,35 +1080,67 @@ fn program_progress(ctx: &Shared, program: &adw::PreferencesGroup) {
             }
         })
     };
-    let ctx = ctx.clone();
-    let watched = program.downgrade();
-    let asking = Rc::new(std::cell::Cell::new(false));
-    let poll = move || {
-        let Some(group) = watched.upgrade() else {
-            return gtk::glib::ControlFlow::Break;
+    // The status the service's watch says carries where an update stands, so nothing is asked;
+    // a service that went away during the update is given one deadline, after which the page
+    // says it did not come back.
+    let deadline_set = Rc::new(std::cell::Cell::new(false));
+    follow_status(program, move |news| {
+        let away = crate::api::Failure::new(crate::api::Problem::ServiceUnreachable, "");
+        let said = match news {
+            News::Status(status) => Ok(status),
+            News::Unreachable => Err(&away),
+            _ => return,
         };
-        if !group.is_mapped() || asking.get() {
-            return gtk::glib::ControlFlow::Continue;
+        let mut followed = follower.borrow_mut();
+        followed.polled(said, std::time::Instant::now());
+        let in_progress = followed.in_progress();
+        drop(followed);
+        show();
+        pulse(in_progress);
+        if said.is_err() && in_progress && !deadline_set.replace(true) {
+            let (follower, show, deadline_set, pulse) = (
+                follower.clone(),
+                show.clone(),
+                deadline_set.clone(),
+                pulse.clone(),
+            );
+            gtk::glib::timeout_add_local_once(
+                view::PROGRAM_RESTART_LIMIT + std::time::Duration::from_secs(1),
+                move || {
+                    deadline_set.set(false);
+                    let away =
+                        crate::api::Failure::new(crate::api::Problem::ServiceUnreachable, "");
+                    let mut followed = follower.borrow_mut();
+                    if followed.in_progress() {
+                        followed.polled(Err(&away), std::time::Instant::now());
+                    }
+                    let in_progress = followed.in_progress();
+                    drop(followed);
+                    show();
+                    pulse(in_progress);
+                },
+            );
         }
-        asking.set(true);
-        let (follower, show, asking) = (follower.clone(), show.clone(), asking.clone());
-        request(
-            &ctx,
-            |c| c.running_status(),
-            move |r| {
-                asking.set(false);
-                follower
-                    .borrow_mut()
-                    .polled(r.as_ref(), std::time::Instant::now());
-                show();
-            },
-        );
-        gtk::glib::ControlFlow::Continue
-    };
-    gtk::glib::timeout_add_local(std::time::Duration::from_millis(1500), poll);
+    });
 }
 
-/// The versions, the licences, the source code and the notices.
+/// Plays the boot animation in a window of its own through the compositor, which starts
+/// nothing and ends when the user closes the window. Its exit is collected by GLib's child
+/// watch when it comes, so no finished process is left behind and nothing here waits for it.
+fn play_boot_animation(ctx: &Shared) {
+    let command = view::boot_animation_command();
+    let argv: Vec<&std::ffi::OsStr> = command.iter().map(std::ffi::OsStr::new).collect();
+    match gtk::gio::Subprocess::newv(&argv, gtk::gio::SubprocessFlags::NONE) {
+        Ok(process) => process.wait_async(None::<&gtk::gio::Cancellable>, |_| {}),
+        Err(error) => tell(
+            ctx,
+            &tr("Show boot animation"),
+            &format!("{}: {}", command[0], error.message()),
+        ),
+    }
+}
+
+/// The versions, the boot animation, the licences, the source code and the notices.
 pub fn about(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let product = group("", None);
@@ -1012,13 +1156,22 @@ pub fn about(ctx: &Shared) -> gtk::Widget {
     let (service_row, service_label) = value_row(&tr("DSA service version"), "");
     product.add(&service_row);
     let (image_row, image_label) = value_row(&tr("Android image version"), "");
-    image_row.set_subtitle(&tr(
+    image_row.set_subtitle_words(&tr(
         "The Android image the next start boots. Image updates change it.",
     ));
     product.add(&image_row);
     page.add(&product);
 
     let links = group("", None);
+    let boot_animation = link_row(
+        &tr("Show boot animation"),
+        &tr("Plays the animation shown while Android starts, until you close it. Android does not start."),
+    );
+    links.add(&boot_animation);
+    {
+        let ctx = ctx.clone();
+        boot_animation.connect_activated(move |_| play_boot_animation(&ctx));
+    }
     let licenses = link_row(
         &tr("Licences"),
         &tr("DSA is licensed under the Apache License 2.0. Open the licences of every component it ships."),
@@ -1041,9 +1194,11 @@ pub fn about(ctx: &Shared) -> gtk::Widget {
     let notices = group(
         "",
         Some(&format!(
-            "{}\n{}",
-            tr("Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."),
-            "Android is a trademark of Google LLC."
+            "{}\n{}\n{}",
+            tr("Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."),
+            "Android is a trademark of Google LLC.",
+            // The licence of the robot head the window shown while Android starts carries.
+            dsa_host_core::compositor::robot_head::ATTRIBUTION
         )),
     );
     page.add(&notices);

@@ -1,0 +1,12 @@
+# The guest's fingerprint HAL, whose one finger is the host's owner check. It is a party of
+# KeyMint's shared secret, which keystore2 agrees at boot, so it runs from boot on.
+service vendor.dsa-fingerprint /vendor/bin/hw/dsa-fingerprint
+    class hal
+    user system
+    group system
+
+# Each user's finger: whether the user has one, their secure ID and the authenticator ID keys
+# are bound to. Only the HAL reads or writes it: its label (dsa_fingerprint_data_file) is the
+# fingerprint HAL's alone.
+on post-fs-data
+    mkdir /data/vendor/dsa_fingerprint 0700 system system

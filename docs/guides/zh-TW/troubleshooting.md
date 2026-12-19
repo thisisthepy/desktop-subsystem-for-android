@@ -30,6 +30,7 @@ DSA Settings 的 **General**（一般）頁面會顯示相同的狀態。
 | 應用程式以不正確的大小開啟 | `dsa app-window <package> reset` |
 | 映像更新後 Android 無法開機 | 不需要做任何事。DSA 會自行回到上一個映像，`dsa status` 也會說明這一點 |
 | Android 沒有網路 | 開啟 DSA Settings 的 **Network**（網路）頁面，或執行 `dsa network`。它會顯示模式、位址、DNS 伺服器以及任何問題 |
+| 在 Android 中設定螢幕鎖定後，Android 再次啟動時只顯示少數應用程式 | 現在電腦的登入就是 Android 的鎖定，之前在 Android 中設定的鎖定會保持鎖定。重設 Android 的資料（見下文）或重新安裝 DSA |
 | Android 損壞，其他方法都無效 | 重設 Android 的資料（見下文） |
 
 ### 重設 Android 的資料

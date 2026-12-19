@@ -107,6 +107,25 @@ pub mod names {
         "Perender grafis untuk Android",
         "Grafik işleyici (Android için)",
     ];
+    /// DSA's notification area icon (`dsa-tray.exe`), which offers [Stop all] and [Start].
+    pub const TRAY: &str = "DSA notification area icon";
+    /// Its name in every language, in [`super::languages::TAGS`]' order.
+    pub const TRAY_NAMES: [&str; COUNT] = [
+        TRAY,
+        "DSA 알림 영역 아이콘",
+        "DSA 通知領域アイコン",
+        "DSA 通知区域图标",
+        "DSA 通知區域圖示",
+        "Icono del área de notificación de DSA",
+        "Icône de la zone de notification de DSA",
+        "DSA-Symbol im Infobereich",
+        "Ícone da área de notificação do DSA",
+        "Значок DSA в области уведомлений",
+        "Icona di DSA nell'area di notifica",
+        "Biểu tượng DSA trong vùng thông báo",
+        "Ikon DSA di area pemberitahuan",
+        "DSA bildirim alanı simgesi",
+    ];
     /// The command line tool (`dsa.exe`).
     pub const CLI: &str = "Desktop Subsystem for Android command line";
     /// The app window host as installed (`dsa-app-window.exe`). Each app's copy carries the

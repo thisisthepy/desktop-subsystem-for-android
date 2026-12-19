@@ -113,6 +113,13 @@
                     <TextBox x:Name="DataFolderBox" Style="{StaticResource TextBox}"
                              AutomationProperties.AutomationId="DataFolderBox" />
                 </DockPanel>
+                <TextBlock x:Name="OptionsUserLabel" Style="{StaticResource Body}" Margin="0,16,0,4" />
+                <DockPanel>
+                    <Button x:Name="BrowseUser" DockPanel.Dock="Right" Margin="8,0,0,0" Style="{StaticResource SmallButton}"
+                            Click="OnBrowseUser" AutomationProperties.AutomationId="BrowseUserButton" />
+                    <TextBox x:Name="UserFolderBox" Style="{StaticResource TextBox}"
+                             AutomationProperties.AutomationId="UserFolderBox" />
+                </DockPanel>
                 <TextBlock x:Name="OptionsNote" Style="{StaticResource Caption}" Margin="0,12,0,0" />
             </StackPanel>
 

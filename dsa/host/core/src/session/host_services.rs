@@ -9,14 +9,13 @@
 //! changes.
 
 use std::io::Read;
-use std::sync::atomic::Ordering;
-use std::sync::mpsc::{Receiver, Sender};
+use std::sync::mpsc::Sender;
 use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
 use dsa_protocol::control::{self, envelope::Body, BackupStatus, PasskeyStatus};
-use dsa_transport::{Listener, TransportError};
+use dsa_transport::{Connection, Listener};
 
 use super::{send_quietly, Command, Session, SessionError, SessionState, Shared};
 use crate::apk::InstallPart;
@@ -26,6 +25,7 @@ use crate::backup::{
 };
 use crate::host_certificates::{self, FoundCertificate, HostRootStore, ImportedCertificate};
 use crate::host_keys::{HostKeyStore, KeyProtection, KeyPurpose};
+use crate::host_lock::HostLock;
 use crate::keymint_root::{self, KEYMINT_WAIT};
 use crate::passkeys::{CeremonyResult, PasskeyEvent, PasskeyService};
 
@@ -38,10 +38,15 @@ pub(super) struct HostServices {
     backup: Option<Arc<BackupService>>,
     passkeys: Option<Arc<PasskeyService>>,
     keymint_keys: Option<Arc<dyn HostKeyStore>>,
+    /// Whether the host account has a sign-in lock, and Android's lock credential.
+    host_lock: Option<Arc<HostLock>>,
     /// Whether the running boot has had its root key.
     keymint_given: bool,
     /// Why the latest boot that asked got no root key; `None` when it got one.
     keymint_problem: Option<String>,
+    /// Whether Android must not start while the kept KeyMint root key cannot be opened here:
+    /// data carried from another computer, as portable mode does.
+    keymint_required: bool,
     /// The root certificates added on the host, as the platform's stores last held them.
     host_certificates: Vec<FoundCertificate>,
     /// Whether the user turned off Android's trust in them. On unless they did.
@@ -147,6 +152,19 @@ impl Shared {
                     }
                 }
             }
+            Body::HostLockRequest(request) => {
+                let lock = self.services().host_lock.clone();
+                reply(Body::HostLock(match lock {
+                    Some(lock) => lock.answer(request.request_id),
+                    None => control::HostLock {
+                        request_id: request.request_id,
+                        secured: false,
+                        credential: Vec::new(),
+                        message: "this computer does not lend Android its sign-in lock".into(),
+                    },
+                }));
+                true
+            }
             Body::PasskeyRequest(request) => {
                 let passkeys = self.services().passkeys.clone();
                 match passkeys {
@@ -249,6 +267,21 @@ impl Session {
             .collect()
     }
 
+    /// Makes the host account's sign-in Android's lock: `lock` says whether the account has
+    /// one and keeps Android's lock credential. Without it, the agent is told the host lends
+    /// no lock, and leaves Android's as it is.
+    pub fn serve_host_lock(&self, lock: Arc<HostLock>) {
+        self.shared.services().host_lock = Some(lock);
+    }
+
+    /// Makes the kept KeyMint root key a condition of starting Android: while it cannot be
+    /// opened on this computer (sealed by another computer's hardware, as data carried in a
+    /// portable folder is), Android does not start. Without it Android starts with the reason
+    /// reported, as an installation always has.
+    pub fn require_keymint_key(&self, required: bool) {
+        self.shared.services().keymint_required = required;
+    }
+
     /// Keeps the root key of the guest's KeyMint in `store`, made there on first use.
     pub fn set_keymint_keys(&self, store: Arc<dyn HostKeyStore>) {
         self.shared.services().keymint_keys = Some(store);
@@ -305,6 +338,55 @@ impl Session {
         })
     }
 
+    /// The KeyMint root key, encrypted under the user's backup key so that their recovery key
+    /// opens it on another computer ([`crate::key_transfer`]).
+    pub fn export_keys(&self) -> Result<Vec<u8>, String> {
+        let backup = self
+            .backup()
+            .ok_or("this computer keeps no backup key, which the keys are moved with")?;
+        let recovery = backup.recovery_key().map_err(|why| why.0)?;
+        let backup_key = crate::backup::crypto::parse_recovery_key(&recovery)?;
+        let store = self
+            .shared
+            .services()
+            .keymint_keys
+            .clone()
+            .ok_or("this Android's KeyMint takes no root key from the host")?;
+        let root = store
+            .load(KeyPurpose::KeyMintRoot)
+            .map_err(|why| why.to_string())?
+            .ok_or("this Android has no KeyMint root key yet")?;
+        crate::key_transfer::seal(&root, &backup_key)
+    }
+
+    /// Takes the KeyMint root key from `data`, a key backup [`Session::export_keys`] made on
+    /// another computer, opened with `recovery_key`, which also becomes the backup key here.
+    /// It replaces a root key this computer cannot open, as one sealed by another computer's
+    /// TPM is; Android must be stopped, since it is read as Android starts.
+    pub fn import_keys(&self, recovery_key: &str, data: &[u8]) -> Result<(), String> {
+        if !matches!(self.state(), SessionState::Stopped) {
+            return Err("stop Android first: the key is read as Android starts".into());
+        }
+        let backup_key = crate::backup::crypto::parse_recovery_key(recovery_key)?;
+        let root = crate::key_transfer::open(data, &backup_key)?;
+        if let Some(backup) = self.backup() {
+            backup.use_recovery_key(recovery_key)?;
+        }
+        let store = self
+            .shared
+            .services()
+            .keymint_keys
+            .clone()
+            .ok_or("this Android's KeyMint takes no root key from the host")?;
+        let _ = store.remove(KeyPurpose::KeyMintRoot);
+        store
+            .store(KeyPurpose::KeyMintRoot, &root)
+            .map_err(|why| why.to_string())?;
+        self.shared.services().keymint_problem = None;
+        eprintln!("keymint: the root key was taken from a key backup");
+        Ok(())
+    }
+
     /// Lets go of the KeyMint root key after the user's Android data was reset: the fresh
     /// data holds no key wrapped under it, so the next start makes a new one. It is how a key
     /// that can no longer be opened (its TPM was cleared) is left behind.
@@ -325,7 +407,7 @@ impl Session {
 
     /// The passkey ceremonies from now on, for the user's desktop session to perform. `None`
     /// when the session serves no passkeys.
-    pub fn watch_passkeys(&self) -> Option<Receiver<PasskeyEvent>> {
+    pub fn watch_passkeys(&self) -> Option<crate::queue::Receiver<PasskeyEvent>> {
         let passkeys = self.shared.services().passkeys.clone()?;
         Some(passkeys.watch())
     }
@@ -503,74 +585,112 @@ impl Session {
     }
 }
 
+/// Accepts on the root key port until the session's port stop, and serves each connection on
+/// this thread. A listener that fails sleeps until it can accept again
+/// ([`crate::accept_wait::accept_until_stopped`]): for the guest's VM, until the VM changes.
 fn accept_keymint(mut listener: Box<dyn Listener>, shared: Arc<Shared>, hello: control::Hello) {
-    let mut reported = false;
-    while !shared.log_port_stop.load(Ordering::Relaxed) {
-        let mut connection = match listener.accept(Duration::from_millis(200)) {
-            Ok(connection) => connection,
-            Err(TransportError::Timeout) => continue,
-            Err(error) => {
-                if !reported {
-                    eprintln!("keymint: accepting on the root key port failed: {error}");
-                    reported = true;
-                }
-                thread::sleep(Duration::from_secs(1));
-                continue;
+    // A failure is said once, until a connection comes again.
+    let reported = std::cell::Cell::new(false);
+    let stop = shared.log_port_stop.clone();
+    let ended = crate::accept_wait::accept_until_stopped(
+        &mut *listener,
+        &stop,
+        |error| {
+            if !reported.replace(true) {
+                eprintln!("keymint: accepting on the root key port failed: {error}");
             }
-        };
-        reported = false;
-        let secret = shared
-            .boot_secret
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .clone();
-        let Some(secret) = secret else {
-            connection.close();
-            continue;
-        };
-        let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            if let Err(error) = dsa_protocol::handshake::host_accept(
-                connection.as_mut(),
-                &hello,
-                &secret,
-                KEYMINT_WAIT,
-            ) {
-                eprintln!("keymint: refused a connection on the root key port: {error}");
+        },
+        |connection, hold| {
+            reported.set(false);
+            serve_keymint(connection, &shared, &hello);
+            // After the connection, which gave back what it held.
+            drop(hold);
+        },
+    );
+    if let Err(error) = ended {
+        eprintln!(
+            "keymint: the root key port takes no more connections: none is open whose end could \
+             give back what it lacks ({error})"
+        );
+    }
+}
+
+/// Serves one connection on the root key port, and closes it.
+fn serve_keymint(mut connection: Box<dyn Connection>, shared: &Shared, hello: &control::Hello) {
+    let secret = shared
+        .boot_secret
+        .lock()
+        .unwrap_or_else(|e| e.into_inner())
+        .clone();
+    let Some(secret) = secret else {
+        connection.close();
+        return;
+    };
+    let served = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        if let Err(error) =
+            dsa_protocol::handshake::host_accept(connection.as_mut(), hello, &secret, KEYMINT_WAIT)
+        {
+            eprintln!("keymint: refused a connection on the root key port: {error}");
+            return;
+        }
+        let store = {
+            let mut services = shared.services();
+            if services.keymint_given {
+                eprintln!("keymint: refused a second request for the root key in the same boot");
                 return;
             }
-            let store = {
-                let mut services = shared.services();
-                if services.keymint_given {
-                    eprintln!(
-                        "keymint: refused a second request for the root key in the same boot"
-                    );
-                    return;
-                }
-                services.keymint_given = true;
-                services.keymint_keys.clone()
-            };
-            let key = match &store {
-                Some(store) => keymint_root::root_key(store),
-                None => Err(
-                    "this computer keeps no key for Android's KeyMint; its keys stay \
+            services.keymint_given = true;
+            services.keymint_keys.clone()
+        };
+        let key = match &store {
+            Some(store) => keymint_root::root_key(store),
+            None => Err(
+                "this computer keeps no key for Android's KeyMint; its keys stay \
                              under KeyMint's built-in root key"
-                        .to_string(),
-                ),
-            };
-            match &key {
-                Ok(_) => eprintln!("keymint: gave this boot its root key"),
-                Err(why) => eprintln!("keymint: gave this boot no root key: {why}"),
-            }
-            shared.services().keymint_problem = key.as_ref().err().cloned();
-            if let Err(why) = keymint_root::serve_root_key(connection.as_mut(), &key) {
-                eprintln!("keymint: the root key request failed: {why}");
-                // It may ask again on a connection of its own.
-                shared.services().keymint_given = false;
-            }
-        }));
-        if served.is_err() {
-            eprintln!("keymint: a root key request failed; the guest goes on");
+                    .to_string(),
+            ),
+        };
+        match &key {
+            Ok(_) => eprintln!("keymint: gave this boot its root key"),
+            Err(why) => eprintln!("keymint: gave this boot no root key: {why}"),
         }
-        connection.close();
+        shared.services().keymint_problem = key.as_ref().err().cloned();
+        if let Err(why) = keymint_root::serve_root_key(connection.as_mut(), &key) {
+            eprintln!("keymint: the root key request failed: {why}");
+            // It may ask again on a connection of its own.
+            shared.services().keymint_given = false;
+        }
+    }));
+    if served.is_err() {
+        eprintln!("keymint: a root key request failed; the guest goes on");
+    }
+    connection.close();
+}
+
+/// Why Android must not start, when the platform requires the key ([`Session::require_keymint_key`],
+/// portable mode) and the user's KeyMint root key is kept but cannot be opened on this computer:
+/// it was sealed by another computer's hardware, or by hardware that was cleared. Android started without it would
+/// find every key and its encrypted storage unreadable, so it does not start until the key is
+/// restored from a key backup, or Android's data is reset. `None` lets it start.
+pub(super) fn keymint_start_block(shared: &Shared) -> Option<String> {
+    let store = {
+        let services = shared.services();
+        if !services.keymint_required {
+            return None;
+        }
+        services.keymint_keys.clone()?
+    };
+    match store.load(KeyPurpose::KeyMintRoot) {
+        Err(error @ crate::host_keys::KeyError::Unreadable(_)) => {
+            let why = format!(
+                "Android was not started: {}. To use this data here, restore its keys from the \
+                 key backup first (dsa backup key restore <file> <recovery key>; dsa-portable.exe \
+                 does it when it runs)",
+                crate::keymint_root::root_key_problem(&error)
+            );
+            shared.services().keymint_problem = Some(why.clone());
+            Some(why)
+        }
+        _ => None,
     }
 }

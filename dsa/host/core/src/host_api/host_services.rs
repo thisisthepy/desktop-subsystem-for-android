@@ -6,7 +6,6 @@
 //! window manager in the user's desktop session, where the host's passkey prompt can show; the
 //! service hands it only ceremonies it has checked ([`crate::passkeys`]).
 
-use std::sync::mpsc::TryRecvError;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -18,10 +17,13 @@ use dsa_protocol::host_api::{decode, send};
 use dsa_transport::local::Peer;
 use dsa_transport::{Connection, TransportError};
 
-use super::{error, ClientError, HostApiClient, HostApiService, UserAndroid, CLIPBOARD_POLL};
+use super::{
+    carry_stream, error, pass_on, ClientError, HostApiClient, HostApiService, UserAndroid,
+};
 use crate::backup::{BackupReport, BackupService, BACKUP_RUN_WAIT, RESTORE_WAIT};
 use crate::host_keys::KeyProtection;
 use crate::passkeys::{Ceremony, CeremonyResult, PasskeyEvent};
+use crate::queue::Bell;
 use crate::session::KeyMintKeyState;
 use crate::tasks::TaskRequestError;
 
@@ -351,6 +353,33 @@ impl HostApiService {
         }
     }
 
+    pub(super) fn export_keys(&self, peer: &Peer) -> response::Body {
+        let android = match self.androids.android(&peer.user) {
+            Ok(android) => android,
+            Err(why) => return error(ErrorCode::Unavailable, why),
+        };
+        eprintln!("local API: {} makes a key backup", peer.user);
+        match android.export_keys() {
+            Ok(data) => response::Body::KeyBackup(types::KeyBackup { data }),
+            Err(why) => error(ErrorCode::Unavailable, why),
+        }
+    }
+
+    pub(super) fn import_keys(&self, peer: &Peer, import: &types::ImportKeys) -> response::Body {
+        let android = match self.androids.android(&peer.user) {
+            Ok(android) => android,
+            Err(why) => return error(ErrorCode::Unavailable, why),
+        };
+        eprintln!(
+            "local API: {} restores their keys from a key backup",
+            peer.user
+        );
+        match android.import_keys(&import.recovery_key, &import.data) {
+            Ok(()) => response::Body::Done(types::Done {}),
+            Err(why) => error(ErrorCode::InvalidSetting, why),
+        }
+    }
+
     pub(super) fn set_backup_recovery_key(&self, peer: &Peer, key: &str) -> response::Body {
         match self.user_backup(peer) {
             Ok((_, backup)) => match backup.use_recovery_key(key) {
@@ -396,52 +425,45 @@ impl HostApiService {
         if send(&mut *connection, Body::Response(answer)).is_err() {
             return;
         }
-        loop {
-            loop {
-                match watch.try_recv() {
-                    Ok(PasskeyEvent::Ceremony { id, ceremony }) => {
+        let bell = Bell::new();
+        watch.ring(&bell);
+        carry_stream(
+            connection,
+            peer,
+            "watches passkey ceremonies",
+            bell,
+            |out| {
+                pass_on(&watch, |event| match event {
+                    PasskeyEvent::Ceremony { id, ceremony } => {
                         let frame = Body::PasskeyCeremony(ceremony_to_wire(id, &ceremony));
-                        if send(&mut *connection, frame).is_err() {
-                            let _ = android.passkey_result(
-                                id,
-                                CeremonyResult::Unavailable(
-                                    "the desktop session that was to ask went away".into(),
-                                ),
-                            );
-                            return;
+                        if out.send(frame) {
+                            return true;
                         }
+                        let _ = android.passkey_result(
+                            id,
+                            CeremonyResult::Unavailable(
+                                "the desktop session that was to ask went away".into(),
+                            ),
+                        );
+                        false
                     }
-                    Ok(PasskeyEvent::Withdrawn { id }) => {
-                        let frame =
-                            Body::PasskeyCeremonyWithdrawn(types::PasskeyCeremonyWithdrawn {
-                                ceremony_id: id,
-                            });
-                        if send(&mut *connection, frame).is_err() {
-                            return;
-                        }
-                    }
-                    Err(TryRecvError::Empty) => break,
-                    Err(TryRecvError::Disconnected) => {
-                        connection.close();
-                        return;
-                    }
+                    PasskeyEvent::Withdrawn { id } => out.send(Body::PasskeyCeremonyWithdrawn(
+                        types::PasskeyCeremonyWithdrawn { ceremony_id: id },
+                    )),
+                })
+            },
+            |frame, _| {
+                if decode(&frame).is_err() {
+                    return true;
                 }
-            }
-            let frame = match connection.recv(Some(CLIPBOARD_POLL)) {
-                Ok(frame) => frame,
-                Err(TransportError::Timeout) => continue,
-                Err(_) => return,
-            };
-            if decode(&frame).is_ok() {
                 eprintln!(
                     "local API: a client of {} sent something on a connection that watches \
                      passkey ceremonies; closing its connection",
                     peer.user
                 );
-                connection.close();
-                return;
-            }
-        }
+                false
+            },
+        );
     }
 
     pub(super) fn report_passkey_ceremony(
@@ -539,6 +561,35 @@ impl HostApiClient {
         }
     }
 
+    /// The caller's KeyMint root key, encrypted under their backup key, to carry to another
+    /// computer.
+    pub fn export_keys(&mut self) -> Result<Vec<u8>, ClientError> {
+        match self.exchange(
+            request::Body::ExportKeys(types::ExportKeys {}),
+            self.timeout,
+        )? {
+            response::Body::KeyBackup(backup) => Ok(backup.data),
+            _ => Err(ClientError::Malformed("expected a key backup".into())),
+        }
+    }
+
+    /// Takes the caller's KeyMint root key from `data`, a key backup made on another
+    /// computer, opened with `recovery_key`.
+    pub fn import_keys(&mut self, recovery_key: &str, data: &[u8]) -> Result<(), ClientError> {
+        match self.exchange(
+            request::Body::ImportKeys(types::ImportKeys {
+                recovery_key: recovery_key.to_string(),
+                data: data.to_vec(),
+            }),
+            self.timeout,
+        )? {
+            response::Body::Done(_) => Ok(()),
+            _ => Err(ClientError::Malformed(
+                "expected the keys to be taken".into(),
+            )),
+        }
+    }
+
     /// Keeps the key a recovery key carries as the caller's backup key.
     pub fn set_backup_recovery_key(&mut self, key: &str) -> Result<BackupReport, ClientError> {
         let wait = self.timeout;
@@ -584,15 +635,15 @@ impl HostApiClient {
 
 /// A connection that watches the caller's passkey ceremonies.
 pub struct PasskeyCeremonyWatch {
-    connection: Box<dyn Connection>,
+    pub(super) connection: Box<dyn Connection>,
 }
 
 impl PasskeyCeremonyWatch {
-    /// The next ceremony or withdrawal, waiting at most `timeout`. `Ok(None)` means nothing
-    /// came in time; an error means the connection has ended or the service sent something
-    /// else.
+    /// The next ceremony or withdrawal, waiting at most `timeout`, or with no time limit for
+    /// [`super::UNTIL_CLOSED`]. `Ok(None)` means nothing came in time; an error means the
+    /// connection has ended or the service sent something else.
     pub fn next(&mut self, timeout: Duration) -> Result<Option<PasskeyEvent>, ClientError> {
-        let frame = match self.connection.recv(Some(timeout)) {
+        let frame = match self.connection.recv(super::wait_limit(timeout)) {
             Ok(frame) => frame,
             Err(TransportError::Timeout) => return Ok(None),
             Err(error) => return Err(ClientError::Transport(error)),

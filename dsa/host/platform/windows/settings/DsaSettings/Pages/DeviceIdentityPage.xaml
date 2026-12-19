@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.DeviceIdentityPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -13,9 +14,9 @@
                 <ui:CardControl.Header>
                     <StackPanel>
                         <TextBlock Text="{Binding Label}" Style="{StaticResource CardTitle}" />
-                        <TextBlock Text="{Binding Description}" Style="{StaticResource CardDescription}" />
-                        <TextBlock Text="{Binding OriginText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
-                        <TextBlock Text="{Binding Problem, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                        <TextBlock l:Words.Text="{Binding Description}" Style="{StaticResource CardDescription}" />
+                        <TextBlock l:Words.Text="{Binding OriginText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                        <TextBlock l:Words.Text="{Binding Problem, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                    Foreground="{DynamicResource SystemFillColorCriticalBrush}"
                                    Visibility="{Binding HasProblem, Converter={StaticResource Visible}}" />
                     </StackPanel>

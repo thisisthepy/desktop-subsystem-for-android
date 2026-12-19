@@ -103,9 +103,15 @@ impl UserAndroid for FilesAndroid {
     fn ime(&self, _: &ImeEvent) -> Result<(), TaskRequestError> {
         Ok(())
     }
+    fn captured(
+        &self,
+        _: &dsa_host_core::input::CaptureInput,
+    ) -> Result<(), dsa_host_core::tasks::TaskRequestError> {
+        Ok(())
+    }
     fn share_clipboard(&self, _: bool) {}
     fn host_clipboard(&self, _: String) {}
-    fn watch_clipboard(&self) -> Option<std::sync::mpsc::Receiver<String>> {
+    fn watch_clipboard(&self) -> Option<dsa_host_core::queue::Receiver<String>> {
         None
     }
     fn android_files_with_token(&self, token: &str) -> Result<String, String> {

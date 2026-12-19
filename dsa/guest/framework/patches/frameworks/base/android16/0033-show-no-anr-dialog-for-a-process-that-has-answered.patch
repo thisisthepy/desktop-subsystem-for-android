@@ -1,0 +1,75 @@
+Subject: Show no "not responding" dialog for a process that has answered since
+
+When a window holds up the input dispatcher for five seconds, Android first writes the ANR's report
+(the stacks of every process involved, which takes seconds on a busy system) and only then posts the
+dialog. A process that answers while the report is written is reported as responsive before its
+dialog exists: AppErrors.handleDismissAnrDialogs finds nothing to dismiss, and the dialog comes up
+for a process that is fine. Nothing ever takes it down either. "Wait" posts it again five seconds
+later (AppNotRespondingDialog, isContinuousAnr) unless the process is reported as responsive in
+between, and that report has already been made, so the dialog came back after every "Wait" until
+Android was restarted. Seen for the system process itself, whose input waits at the end of a boot.
+
+The process now keeps whether its input is waited for (ProcessErrorStateRecord.mDsaInputWaiting):
+set when the input dispatcher reports it, cleared when it is reported as responsive. A dialog for
+input that is no longer waited for is not shown, at first or again. A process that is still not
+answering gets its dialog, and gets it again after "Wait", as before. The dialogs of other ANRs (a
+service, a broadcast) are unchanged.
+
+Applies to frameworks/base at 45034f0663f960d9ee5fb0a101a4732b71f6e2f4 (Android 16), after 0032.
+---
+diff --git a/services/core/java/com/android/server/am/ActivityManagerService.java b/services/core/java/com/android/server/am/ActivityManagerService.java
+index fddcefd..dbae987 100644
+--- a/services/core/java/com/android/server/am/ActivityManagerService.java
++++ b/services/core/java/com/android/server/am/ActivityManagerService.java
+@@ -18397,6 +18397,7 @@
+                         return true;
+                     }
+                 }
++                proc.mErrorState.mDsaInputWaiting = true;
+                 mAnrHelper.appNotResponding(proc, activityShortComponentName, aInfo,
+                         parentShortComponentName, parentProcess, aboveSystem, timeoutRecord,
+                         /*isContinuousAnr*/ true);
+diff --git a/services/core/java/com/android/server/am/AppErrors.java b/services/core/java/com/android/server/am/AppErrors.java
+index e150ebf..dc4f77c 100644
+--- a/services/core/java/com/android/server/am/AppErrors.java
++++ b/services/core/java/com/android/server/am/AppErrors.java
+@@ -1115,6 +1115,13 @@
+         }
+         synchronized (mProcLock) {
+             final ProcessErrorStateRecord errState = proc.mErrorState;
++            if (data.isContinuousAnr && !errState.mDsaInputWaiting) {
++                // It answered while the report was written, or since "Wait".
++                Slog.i(TAG, "No ANR dialog: " + proc + " has answered its input");
++                errState.setNotResponding(false);
++                errState.setNotRespondingReport(null);
++                return;
++            }
+             errState.setAnrData(data);
+             if (!proc.isPersistent()) {
+                 packageList = proc.getPackageListWithVersionCode();
+@@ -1170,6 +1177,7 @@
+     void handleDismissAnrDialogs(ProcessRecord proc) {
+         synchronized (mProcLock) {
+             final ProcessErrorStateRecord errState = proc.mErrorState;
++            errState.mDsaInputWaiting = false;
+ 
+             // Cancel any rescheduled ANR dialogs
+             mService.mUiHandler.removeMessages(
+diff --git a/services/core/java/com/android/server/am/ProcessErrorStateRecord.java b/services/core/java/com/android/server/am/ProcessErrorStateRecord.java
+index 14a1b0e..40e57bf 100644
+--- a/services/core/java/com/android/server/am/ProcessErrorStateRecord.java
++++ b/services/core/java/com/android/server/am/ProcessErrorStateRecord.java
+@@ -141,6 +141,13 @@
+      */
+     @CompositeRWLock({"mService", "mProcLock"})
+     private AppNotRespondingDialog.Data mAnrData;
++
++    /**
++     * Whether the input dispatcher waits for this process: set when it reports that the process
++     * did not answer in time, cleared when it reports that the process has answered. Both come
++     * from the dispatcher's one thread, in that order.
++     */
++    volatile boolean mDsaInputWaiting;
+ 
+     /**
+      * Annotation from process killed due to an ANR.

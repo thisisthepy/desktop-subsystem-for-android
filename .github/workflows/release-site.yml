@@ -8,11 +8,11 @@
 #               packages of a GitHub pre-release go to the pre-release channel only (the apt
 #               suite prerelease and rpm-prerelease/), the others to both channels
 #
-# It runs when the guidebook or the guides change on main (the release sync brings it there), by hand, and
-# from "Linux repository release" after the packages of a version are attached to its
-# release. Like every release it publishes only from main or develop
-# (.github/scripts/release/release-branch-channel.sh); on any other branch or a tag it fails
-# before building anything. The repositories need these repository secrets; without them the site carries the
+# It runs only by hand, and from "Linux repository release" after the packages of a version
+# are attached to its release; nothing starts it on a push. Publish the guidebook from
+# release once the release sync has brought a change there. Like every release it publishes
+# only from release or preview (.github/scripts/release/release-branch-channel.sh); on main,
+# develop, any other branch or a tag it fails before building anything. The repositories need these repository secrets; without them the site carries the
 # guidebook alone:
 #   DSA_REPO_GPG_KEY          the ASCII-armored secret GPG key that signs the repositories
 #   DSA_REPO_GPG_PASSPHRASE   its passphrase, if it has one
@@ -21,12 +21,6 @@
 name: Site release
 
 on:
-  push:
-    branches: [main]
-    paths:
-      - docs/site/**
-      - docs/guides/**
-      - .github/workflows/release-site.yml
   workflow_dispatch:
   workflow_call:
     secrets:
@@ -55,8 +49,8 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
-      # The site carries the package repositories, so it is published only from main or
-      # develop, like every release; a run on another branch or a tag fails here.
+      # The site carries the package repositories, so it is published only from release or
+      # preview, like every release; a run on any other branch or a tag fails here.
       - name: Check the branch
         env:
           REF: ${{ github.ref }}

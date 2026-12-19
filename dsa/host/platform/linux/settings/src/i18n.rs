@@ -31,6 +31,56 @@ pub fn tr(text: &str) -> String {
     }
 }
 
+fn is_hangul(c: char) -> bool {
+    matches!(u32::from(c), 0xAC00..=0xD7A3 | 0x1100..=0x11FF | 0x3130..=0x318F)
+}
+
+/// Pango markup that draws `text` with its Korean words kept whole, or `None` when `text` has
+/// no Hangul. Each run of word characters that has Hangul goes in a span that allows no line
+/// break, so a line ends only at a space or punctuation, as CSS `word-break: keep-all` does.
+/// The text itself is escaped, so what a screen reader or a copy gets is `text` as it is: the
+/// strings `tr` returns stay plain, and only what a row draws carries the markup.
+pub fn korean_words_markup(text: &str) -> Option<String> {
+    if !text.chars().any(is_hangul) {
+        return None;
+    }
+    let escape = |c: char, out: &mut String| match c {
+        '&' => out.push_str("&amp;"),
+        '<' => out.push_str("&lt;"),
+        '>' => out.push_str("&gt;"),
+        '\'' => out.push_str("&#39;"),
+        '"' => out.push_str("&quot;"),
+        c => out.push(c),
+    };
+    let word = |c: char| is_hangul(c) || c.is_alphanumeric();
+    let mut out = String::with_capacity(text.len() * 2);
+    let chars: Vec<char> = text.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        if word(chars[i]) {
+            let start = i;
+            while i < chars.len() && word(chars[i]) {
+                i += 1;
+            }
+            let run = &chars[start..i];
+            let keep = run.len() > 1 && run.iter().any(|&c| is_hangul(c));
+            if keep {
+                out.push_str("<span allow_breaks=\"false\">");
+            }
+            for &c in run {
+                escape(c, &mut out);
+            }
+            if keep {
+                out.push_str("</span>");
+            }
+        } else {
+            escape(chars[i], &mut out);
+            i += 1;
+        }
+    }
+    Some(out)
+}
+
 /// `template` with `{0}` replaced by the first of `values`, `{1}` by the second, and so on.
 pub fn fill(template: &str, values: &[&str]) -> String {
     let mut out = template.to_string();

@@ -154,6 +154,17 @@ class TaskArranger(
         }
         display = size
         if (size != null) {
+            // A task larger than the display (the area tasks may cover) on either side, as one
+            // the framework opened at the whole display's size, is made to fit: no task may
+            // cover the strip outside it, where the guest's mouse pointer parks.
+            for ((taskId, bounds) in current) {
+                if (bounds.isEmpty() || taskId in wanted || taskId in pending || taskId in stuck) continue
+                val width = bounds.right - bounds.left
+                val height = bounds.bottom - bounds.top
+                if (width > size.width || height > size.height) {
+                    wanted[taskId] = Wanted(size = Size(minOf(width, size.width), minOf(height, size.height)))
+                }
+            }
             val layout = LinkedHashMap(expected(current))
             val resized = LinkedHashMap<Int, Wanted>()
             for ((taskId, want) in wanted.entries.toList()) {

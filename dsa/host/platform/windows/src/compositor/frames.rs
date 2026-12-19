@@ -4,13 +4,122 @@
 //! goes; the UI thread tells it which window shows each display, from
 //! `TaskWindows::routes`. A display without a window gets no texture, so its frames are
 //! dropped before they are copied anywhere.
+//!
+//! A renderer whose Vulkan driver refuses the windows' textures reads the frames back to
+//! memory instead: the router then hands it a section to write each frame into
+//! ([`DisplaySink::pixel_target`]) and writes the frame into the window's texture when it is
+//! there.
 
-use std::collections::HashMap;
-use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::collections::{HashMap, HashSet};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use dsa_host_core::queue::Bell;
+use dsa_host_core::still_frames::{StillFired, StillFrames};
+use windows_sys::Win32::System::Threading::{
+    CloseThreadpoolTimer, CreateThreadpoolTimer, SetThreadpoolTimer,
+    WaitForThreadpoolTimerCallbacks, PTP_CALLBACK_INSTANCE, PTP_TIMER,
+};
+
+use dsa_host_core::compositor::frame_buffers::image_bytes;
+
 use super::adapter::DisplaySink;
+use super::frame_section::FrameSection;
+
+/// The frames' clock and when the last came, shared by the frame path and the alarm's
+/// callback.
+struct FrameClock {
+    start: Instant,
+    still: StillFrames,
+}
+
+impl FrameClock {
+    fn now_ms(&self) -> u64 {
+        self.start.elapsed().as_millis() as u64
+    }
+}
+
+/// What the alarm's callback reads: the bell it rings and the frames' clock.
+struct AlarmContext {
+    bell: Bell,
+    clock: Arc<FrameClock>,
+}
+
+/// Rings a bell once no frame has come for a while ([`StillFrames`]): a thread pool timer armed
+/// once when the frames start, which on firing either rings or arms itself again for what
+/// remains of the quiet span after the last frame. A frame only notes its time; no thread of
+/// this process waits for the timer.
+struct QuietAlarm {
+    timer: PTP_TIMER,
+    /// What the timer's callback reads, freed after the timer.
+    context: *mut AlarmContext,
+}
+
+// SAFETY: a thread pool timer may be set and closed from any thread; the context is Send +
+// Sync and only read by the callback.
+unsafe impl Send for QuietAlarm {}
+unsafe impl Sync for QuietAlarm {}
+
+/// Sets `timer` to fire once, `after` from now, in place of whatever it was set to.
+fn set_timer(timer: PTP_TIMER, after: Duration) {
+    // Relative due times are negative, in units of 100 ns.
+    let due = -((after.as_nanos() / 100) as i64);
+    let due = windows_sys::Win32::Foundation::FILETIME {
+        dwLowDateTime: due as u32,
+        dwHighDateTime: (due >> 32) as u32,
+    };
+    // SAFETY: a timer made by `QuietAlarm::new` and not yet closed; a one-shot timer (no
+    // period), which may fire up to a tenth of a second late so the system can group it with
+    // other timers. Setting a timer from its own callback is allowed.
+    unsafe { SetThreadpoolTimer(timer, &due, 0, 100) };
+}
+
+unsafe extern "system" fn quiet_heard(
+    _instance: PTP_CALLBACK_INSTANCE,
+    context: *mut std::ffi::c_void,
+    timer: PTP_TIMER,
+) {
+    // SAFETY: the context `QuietAlarm::new` boxed, which lives until every callback is done.
+    let context = unsafe { &*(context as *const AlarmContext) };
+    match context.clock.still.fired(context.clock.now_ms()) {
+        StillFired::Ring => context.bell.ring(),
+        StillFired::Rearm(left) => set_timer(timer, left),
+        StillFired::Nothing => {}
+    }
+}
+
+impl QuietAlarm {
+    fn new(bell: &Bell, clock: &Arc<FrameClock>) -> Option<QuietAlarm> {
+        let context = Box::into_raw(Box::new(AlarmContext {
+            bell: bell.clone(),
+            clock: Arc::clone(clock),
+        }));
+        // SAFETY: a callback with the right signature and a context freed only after the
+        // timer is closed and its callbacks are done; the process's default pool.
+        let timer =
+            unsafe { CreateThreadpoolTimer(Some(quiet_heard), context.cast(), std::ptr::null()) };
+        if timer == 0 {
+            // SAFETY: nothing else holds the context when the timer was not made.
+            drop(unsafe { Box::from_raw(context) });
+            return None;
+        }
+        Some(QuietAlarm { timer, context })
+    }
+}
+
+impl Drop for QuietAlarm {
+    fn drop(&mut self) {
+        // SAFETY: the timer this value made: cancelled, its callbacks waited for, closed; the
+        // context is then no one's.
+        unsafe {
+            SetThreadpoolTimer(self.timer, std::ptr::null(), 0, 0);
+            WaitForThreadpoolTimerCallbacks(self.timer, 1);
+            CloseThreadpoolTimer(self.timer);
+            drop(Box::from_raw(self.context));
+        }
+    }
+}
 
 /// A window that frames can be copied into.
 pub trait FrameTarget: Send + Sync {
@@ -24,6 +133,14 @@ pub trait FrameTarget: Send + Sync {
 
     /// The shared handle the renderer opens `texture` by.
     fn handle(texture: &Self::Texture) -> isize;
+
+    /// A texture at least `width` x `height` pixels for the next frame read back to memory,
+    /// or `None` when the window cannot show one. The texture is kept while such frames fit.
+    fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<Self::Texture>>;
+
+    /// Writes a frame of `size` pixels, RGBA rows from the top with no padding, into the
+    /// top-left corner of `texture`. False when it could not.
+    fn upload(&self, texture: &Self::Texture, rgba: &[u8], size: (u32, u32)) -> bool;
 
     /// Shows the frame that was copied into `texture`, which fills its top-left `content`
     /// pixels.
@@ -39,17 +156,32 @@ pub struct FrameRouter<T: FrameTarget> {
     /// kept open while the renderer may still write it: until it is given something else for
     /// that display, or the display loses its window.
     given: Mutex<HashMap<u32, Given<T>>>,
+    /// The section each display's read-back frames come in, for a renderer whose driver
+    /// refused the textures; reused while a frame fits, and dropped with the display's route.
+    sections: Mutex<HashMap<u32, FrameSection>>,
+    /// Makes a section of the given size: `FrameSection::new`, or a failing one in a test.
+    make_section: fn(usize) -> Result<FrameSection, String>,
+    /// The displays whose section could not be made, said once until one is made again.
+    section_refused: Mutex<HashSet<u32>>,
+    /// Where the router's own lines go: the window manager's log.
+    #[allow(clippy::type_complexity)]
+    note: Mutex<Option<Box<dyn Fn(&str) + Send + Sync>>>,
     /// Told of each display that lost its window, so the renderer lets go of its copy of the
     /// display's texture at once rather than when a frame that never comes would replace it.
     #[allow(clippy::type_complexity)]
     forget: Mutex<Option<Box<dyn Fn(u32) + Send + Sync>>>,
-    /// When the last frame arrived, in milliseconds after `start`: the idle memory trim
-    /// gives the GPU driver's spare memory back while shown windows have nothing new to show.
-    start: Instant,
-    last_frame_ms: AtomicU64,
+    /// When the last frame arrived: the idle memory trim gives the GPU driver's spare memory
+    /// back while shown windows have nothing new to show.
+    clock: Arc<FrameClock>,
     /// How many frames were shown in a window: after a GPU reset, a guest that draws none
     /// has a compositor that did not recover.
     frames_shown: AtomicU64,
+    /// Rung by the next frame once, when the trim asked for it ([`FrameRouter::wake_on_next_frame`]).
+    next_frame: Mutex<Option<dsa_host_core::queue::Bell>>,
+    /// Whether `next_frame` waits for a frame, so the frames in between cost one load.
+    next_frame_wanted: AtomicBool,
+    /// Rings the trim once the frames have stopped for a while ([`FrameRouter::ring_when_still`]).
+    still: OnceLock<QuietAlarm>,
 }
 
 impl<T: FrameTarget> Default for FrameRouter<T> {
@@ -57,10 +189,19 @@ impl<T: FrameTarget> Default for FrameRouter<T> {
         FrameRouter {
             routes: Mutex::new(HashMap::new()),
             given: Mutex::new(HashMap::new()),
+            sections: Mutex::new(HashMap::new()),
+            make_section: FrameSection::new,
+            section_refused: Mutex::new(HashSet::new()),
+            note: Mutex::new(None),
             forget: Mutex::new(None),
-            start: Instant::now(),
-            last_frame_ms: AtomicU64::new(0),
+            clock: Arc::new(FrameClock {
+                start: Instant::now(),
+                still: StillFrames::new(dsa_host_core::memory::QUIET_TRIM_DELAY),
+            }),
             frames_shown: AtomicU64::new(0),
+            next_frame: Mutex::new(None),
+            next_frame_wanted: AtomicBool::new(false),
+            still: OnceLock::new(),
         }
     }
 }
@@ -72,13 +213,56 @@ impl<T: FrameTarget> FrameRouter<T> {
 
     /// How long ago the last frame arrived (since the router was made, before any frame).
     pub fn quiet_for(&self) -> Duration {
-        let last = Duration::from_millis(self.last_frame_ms.load(Ordering::Relaxed));
-        self.start.elapsed().saturating_sub(last)
+        let last = Duration::from_millis(self.clock.still.last_ms());
+        self.clock.start.elapsed().saturating_sub(last)
+    }
+
+    /// Rings `bell` when the next frame arrives, once: the trim, which has given back what a
+    /// still screen did not need, learns of the end of the quiet that way and not by looking.
+    pub fn wake_on_next_frame(&self, bell: &dsa_host_core::queue::Bell) {
+        *self.next_frame.lock().unwrap_or_else(|e| e.into_inner()) = Some(bell.clone());
+        self.next_frame_wanted.store(true, Ordering::SeqCst);
+    }
+
+    /// Rings `bell` once no frame has come for the quiet span
+    /// ([`dsa_host_core::memory::QUIET_TRIM_DELAY`]): once when the frames stop, and once the
+    /// span from now passes if none comes. The trim learns that the shown windows are still
+    /// this way, and is not woken while they draw; a frame costs no call to Windows
+    /// ([`StillFrames`]). The first bell given stays.
+    pub fn ring_when_still(&self, bell: &Bell) {
+        if self.still.get().is_some() {
+            return;
+        }
+        if let Some(alarm) = QuietAlarm::new(bell, &self.clock) {
+            let timer = alarm.timer;
+            if self.still.set(alarm).is_ok() {
+                // Armed for the whole span whether or not a frame before the alarm marked it
+                // armed: such a frame had no timer to set.
+                self.clock.still.start(self.clock.now_ms());
+                set_timer(timer, self.clock.still.after());
+            }
+        }
+    }
+
+    /// Whether a bell rings when the frames stop ([`FrameRouter::ring_when_still`]).
+    pub fn rings_when_still(&self) -> bool {
+        self.still.get().is_some()
     }
 
     /// How many frames have been shown in a window so far.
     pub fn frames_shown(&self) -> u64 {
         self.frames_shown.load(Ordering::Relaxed)
+    }
+
+    /// Sets where the router's own lines go (the window manager's log).
+    pub fn on_note(&self, note: Box<dyn Fn(&str) + Send + Sync>) {
+        *self.note.lock().unwrap_or_else(|e| e.into_inner()) = Some(note);
+    }
+
+    fn say(&self, line: &str) {
+        if let Some(note) = self.note.lock().unwrap_or_else(|e| e.into_inner()).as_ref() {
+            note(line);
+        }
     }
 
     /// Sets what is told of each display that lost its window.
@@ -107,6 +291,10 @@ impl<T: FrameTarget> FrameRouter<T> {
             }
             gone
         };
+        {
+            let mut sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+            sections.retain(|display, _| routed.contains(display));
+        }
         if gone.is_empty() {
             return;
         }
@@ -134,6 +322,31 @@ impl<T: FrameTarget> FrameRouter<T> {
         displays.sort_unstable();
         displays
     }
+
+    /// The window of `display_id` and a texture of it a read-back frame of `width` x `height`
+    /// pixels fits, kept as the one the display's frames go to; `None` drops the frame.
+    fn give_pixel_texture(&self, display_id: u32, width: u32, height: u32) -> Option<Given<T>> {
+        let window = self
+            .routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&display_id)
+            .cloned();
+        let given = window.and_then(|window| {
+            let texture = window.pixel_texture(width, height)?;
+            Some((window, texture))
+        });
+        let mut all = self.given.lock().unwrap_or_else(|e| e.into_inner());
+        match &given {
+            Some(given) => {
+                all.insert(display_id, given.clone());
+            }
+            None => {
+                all.remove(&display_id);
+            }
+        }
+        given
+    }
 }
 
 impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
@@ -149,6 +362,10 @@ impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
             Some((window, texture))
         });
         let handle = given.as_ref().map(|(_, texture)| T::handle(texture));
+        self.sections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&display_id);
         let mut all = self.given.lock().unwrap_or_else(|e| e.into_inner());
         match given {
             Some(given) => {
@@ -162,8 +379,24 @@ impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
     }
 
     fn frame(&self, display_id: u32, content: (u32, u32)) {
-        self.last_frame_ms
-            .store(self.start.elapsed().as_millis() as u64, Ordering::Relaxed);
+        // Only the first frame after the alarm rang arms its timer; the others note their time.
+        if self.clock.still.frame(self.clock.now_ms()) {
+            if let Some(alarm) = self.still.get() {
+                set_timer(alarm.timer, self.clock.still.after());
+            }
+        }
+        if self.next_frame_wanted.load(Ordering::Relaxed)
+            && self.next_frame_wanted.swap(false, Ordering::SeqCst)
+        {
+            if let Some(bell) = self
+                .next_frame
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .take()
+            {
+                bell.ring();
+            }
+        }
         let given = self
             .given
             .lock()
@@ -171,9 +404,77 @@ impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
             .get(&display_id)
             .cloned();
         if let Some((window, texture)) = given {
+            // A frame read back to memory is in the display's section: it goes into the
+            // window's texture first.
+            {
+                let sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(section) = sections.get(&display_id) {
+                    let len = image_bytes(content) as usize;
+                    let Some(rgba) = section.read(len) else {
+                        return;
+                    };
+                    if !window.upload(&texture, rgba, content) {
+                        return;
+                    }
+                }
+            }
             window.present(&texture, content);
             self.frames_shown.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        // The renderer runs in this process: the frame goes straight into the texture.
+        let Some((window, texture)) = self.give_pixel_texture(display_id, width, height) else {
+            return;
+        };
+        if window.upload(&texture, rgba, (width, height)) {
+            self.frame(display_id, (width, height));
+        }
+    }
+
+    fn pixel_target(&self, display_id: u32, width: u32, height: u32) -> Option<isize> {
+        let given = self.give_pixel_texture(display_id, width, height);
+        let mut sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+        if given.is_none() {
+            sections.remove(&display_id);
+            return None;
+        }
+        let bytes = image_bytes((width, height)) as usize;
+        if sections
+            .get(&display_id)
+            .is_none_or(|section| section.bytes() < bytes)
+        {
+            // Made at the frame's size; a larger frame makes a larger one. The renderer keeps
+            // its view of the old one until it is handed the new one.
+            match (self.make_section)(bytes) {
+                Ok(section) => {
+                    sections.insert(display_id, section);
+                    self.section_refused
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .remove(&display_id);
+                }
+                Err(why) => {
+                    sections.remove(&display_id);
+                    drop(sections);
+                    let first = self
+                        .section_refused
+                        .lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .insert(display_id);
+                    if first {
+                        self.say(&format!(
+                            "display {display_id}'s read-back frame of {width}x{height} \
+                             ({bytes} bytes) has no memory to cross into: {why}; its window \
+                             keeps its last frame"
+                        ));
+                    }
+                    return None;
+                }
+            }
+        }
+        sections.get(&display_id).map(FrameSection::handle)
     }
 }
 
@@ -203,6 +504,8 @@ mod tests {
         current: Mutex<Option<Arc<Texture>>>,
         /// Each frame shown: the texture's handle, its size, and the frame's content size.
         shown: Mutex<Vec<Shown>>,
+        /// Each frame written by the CPU: the texture's handle and the pixels.
+        uploaded: Mutex<Vec<(isize, Vec<u8>)>>,
         dropped: Arc<AtomicUsize>,
     }
 
@@ -212,6 +515,7 @@ mod tests {
                 base,
                 current: Mutex::new(None),
                 shown: Mutex::new(Vec::new()),
+                uploaded: Mutex::new(Vec::new()),
                 dropped: Arc::new(AtomicUsize::new(0)),
             })
         }
@@ -229,6 +533,30 @@ mod tests {
                 }));
             }
             current.clone()
+        }
+        fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<Texture>> {
+            let mut current = self.current.lock().unwrap();
+            let fits = current.as_ref().is_some_and(|t| {
+                dsa_host_core::compositor::frame_buffers::pixel_texture_fits(
+                    t.size,
+                    (width, height),
+                )
+            });
+            if !fits {
+                *current = Some(Arc::new(Texture {
+                    handle: self.base + width as isize,
+                    size: (width, height),
+                    dropped: Arc::clone(&self.dropped),
+                }));
+            }
+            current.clone()
+        }
+        fn upload(&self, texture: &Texture, rgba: &[u8], _: (u32, u32)) -> bool {
+            self.uploaded
+                .lock()
+                .unwrap()
+                .push((texture.handle, rgba.to_vec()));
+            true
         }
         fn handle(texture: &Texture) -> isize {
             texture.handle
@@ -351,5 +679,73 @@ mod tests {
             ]
         );
         assert_eq!(clock.dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn pr3_a_driver_that_refuses_the_window_texture_falls_back_to_reading_frames_back() {
+        use super::super::frame_section::FrameView;
+
+        let router = FrameRouter::new();
+        let clock = Window::new(1000);
+        router.set_routes([(3, Arc::clone(&clock))]);
+
+        // The renderer asks where a read-back frame of 2x1 pixels goes, and writes it there.
+        let section = router
+            .pixel_target(3, 2, 1)
+            .expect("a section for the frame");
+        let frame = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        assert!(FrameView::map(section).unwrap().write(&frame));
+        router.frame(3, (2, 1));
+        assert_eq!(
+            *clock.uploaded.lock().unwrap(),
+            vec![(1002, frame.to_vec())]
+        );
+        assert_eq!(*clock.shown.lock().unwrap(), vec![(1002, (2, 1), (2, 1))]);
+
+        // A smaller frame keeps the section and the texture; a larger one gets new ones.
+        assert_eq!(router.pixel_target(3, 1, 1), Some(section));
+        router.frame(3, (1, 1));
+        assert_eq!(clock.shown.lock().unwrap()[1], (1002, (2, 1), (1, 1)));
+        assert_eq!(clock.uploaded.lock().unwrap()[1].1, vec![1, 2, 3, 4]);
+        let larger = router.pixel_target(3, 64, 64).expect("a larger section");
+        router.frame(3, (64, 64));
+        assert_eq!(clock.shown.lock().unwrap()[2], (1064, (64, 64), (64, 64)));
+        let _ = larger;
+
+        // A display without a window gets nothing, and a closed window's section goes.
+        assert_eq!(router.pixel_target(9, 2, 1), None);
+        router.set_routes(std::iter::empty::<(u32, Arc<Window>)>());
+        assert!(router.sections.lock().unwrap().is_empty());
+
+        // A renderer in this process hands the pixels straight over.
+        router.set_routes([(3, Arc::clone(&clock))]);
+        router.pixels(3, 2, 1, &frame);
+        assert_eq!(
+            clock.uploaded.lock().unwrap().last().unwrap().1,
+            frame.to_vec()
+        );
+        assert_eq!(clock.shown.lock().unwrap().len(), 4);
+    }
+
+    #[test]
+    fn pr3_a_read_back_frame_without_memory_is_said_once_not_dropped_silently() {
+        let mut router = FrameRouter::new();
+        router.make_section = |_| Err("Not enough memory resources (os error 8)".into());
+        let said = Arc::new(Mutex::new(Vec::new()));
+        let into = Arc::clone(&said);
+        router.on_note(Box::new(move |line: &str| {
+            into.lock().unwrap().push(line.to_string())
+        }));
+        let clock = Window::new(1000);
+        router.set_routes([(3, Arc::clone(&clock))]);
+        assert_eq!(router.pixel_target(3, 640, 480), None);
+        assert_eq!(router.pixel_target(3, 640, 480), None);
+        let said = said.lock().unwrap();
+        assert_eq!(said.len(), 1, "said once for the display");
+        assert!(said[0].contains("display 3"));
+        assert!(said[0].contains("640x480"));
+        assert!(said[0].contains("1228800 bytes"));
+        assert!(said[0].contains("os error 8"));
+        assert!(said[0].contains("keeps its last frame"));
     }
 }

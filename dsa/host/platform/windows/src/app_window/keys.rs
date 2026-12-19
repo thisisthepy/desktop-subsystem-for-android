@@ -7,37 +7,46 @@
 //! hands each event to a channel; the rules (what is held, repeats, modifiers) are the
 //! mapper's.
 //!
-//! A key that types a character goes to the guest as that character, as text (see
-//! [`super::ime`]), so every keyboard layout types what its keys show; its press is not also
-//! sent as a key event. The window tells such a key by the WM_CHAR (or the WM_DEADCHAR of a
-//! dead key) that TranslateMessage has already queued for it when its WM_KEYDOWN arrives. A
-//! key that types a control character (Enter, Tab, Backspace, Escape, Ctrl with a letter) or
-//! nothing at all (arrows, function keys, the modifiers) goes as a key event, and so does
-//! every key with Alt, which comes as WM_SYSKEYDOWN. A release whose press went as text is
-//! dropped by the mapper, which never saw it held. A key the input method is composing with
-//! arrives as VK_PROCESSKEY; that key belongs to the input method, so it is left to Windows
-//! and never reaches the guest.
+//! While the guest reports an editor that takes text, a key that types a character goes to the
+//! guest as that character, as text (see [`super::ime`]), so every keyboard layout types what
+//! its keys show; its press is not also sent as a key event. Where no editor takes text (a
+//! game's own view), a key the guest has a code for goes as a key event, pressed and released
+//! when the key is, and [`translate`] never makes its character: each character that does
+//! arrive belongs to no key event, and goes as text. That is the character of a key the guest
+//! has no code for (the key beside the left Shift of a European keyboard, say), one a program
+//! sends without a key, and one a dead key began that went as text. In an editor the window
+//! tells a key that types by the WM_CHAR (or the WM_DEADCHAR of a dead key) that
+//! TranslateMessage has already queued for it when its WM_KEYDOWN arrives. A key that types a
+//! control character (Enter, Tab, Backspace, Escape, Ctrl with a letter) or nothing at all
+//! (arrows, function keys, the modifiers) goes as a key event, and so does every key with Alt,
+//! which comes as WM_SYSKEYDOWN. A release whose press went as text is dropped by the mapper,
+//! which never saw it held. A key the input method is composing with arrives as VK_PROCESSKEY;
+//! that key belongs to the input method, so it is left to Windows and never reaches the guest.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::collections::BTreeMap;
+use std::rc::Rc;
 use std::sync::mpsc::Sender;
 
 use dsa_host_core::input::InputEvent;
-use dsa_host_core::keys::{keycode, meta, KeyInput, KeyMapper};
+use dsa_host_core::keys::{
+    chord_events, keycode, meta, press_makes_character, KeyInput, KeyMapper, KeyPress,
+};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    GetKeyState, VIRTUAL_KEY, VK_0, VK_9, VK_A, VK_ADD, VK_APPS, VK_BACK, VK_BROWSER_BACK,
-    VK_CANCEL, VK_CAPITAL, VK_CLEAR, VK_CONTROL, VK_DECIMAL, VK_DELETE, VK_DIVIDE, VK_DOWN, VK_END,
-    VK_ESCAPE, VK_F1, VK_F12, VK_F4, VK_HOME, VK_INSERT, VK_LCONTROL, VK_LEFT, VK_LMENU, VK_LSHIFT,
-    VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU,
-    VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0, VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3,
-    VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA, VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS,
-    VK_PAUSE, VK_PRIOR, VK_PROCESSKEY, VK_RCONTROL, VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT,
-    VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SNAPSHOT, VK_SPACE, VK_SUBTRACT, VK_TAB, VK_UP,
-    VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Z,
+    GetKeyState, MapVirtualKeyW, MAPVK_VK_TO_CHAR, VIRTUAL_KEY, VK_0, VK_9, VK_A, VK_ADD, VK_APPS,
+    VK_BACK, VK_BROWSER_BACK, VK_CANCEL, VK_CAPITAL, VK_CLEAR, VK_CONTROL, VK_DECIMAL, VK_DELETE,
+    VK_DIVIDE, VK_DOWN, VK_END, VK_ESCAPE, VK_F1, VK_F12, VK_F4, VK_HOME, VK_INSERT, VK_LCONTROL,
+    VK_LEFT, VK_LMENU, VK_LSHIFT, VK_LWIN, VK_MEDIA_NEXT_TRACK, VK_MEDIA_PLAY_PAUSE,
+    VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP, VK_MENU, VK_MULTIPLY, VK_NEXT, VK_NUMLOCK, VK_NUMPAD0,
+    VK_NUMPAD9, VK_OEM_1, VK_OEM_2, VK_OEM_3, VK_OEM_4, VK_OEM_5, VK_OEM_6, VK_OEM_7, VK_OEM_COMMA,
+    VK_OEM_MINUS, VK_OEM_PERIOD, VK_OEM_PLUS, VK_PAUSE, VK_PRIOR, VK_PROCESSKEY, VK_RCONTROL,
+    VK_RETURN, VK_RIGHT, VK_RMENU, VK_RSHIFT, VK_RWIN, VK_SCROLL, VK_SHIFT, VK_SNAPSHOT, VK_SPACE,
+    VK_SUBTRACT, VK_TAB, VK_UP, VK_VOLUME_DOWN, VK_VOLUME_MUTE, VK_VOLUME_UP, VK_Z,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetMessageTime, PeekMessageW, MSG, PM_NOREMOVE, PM_NOYIELD, WM_CHAR, WM_DEADCHAR, WM_KEYDOWN,
-    WM_KEYUP, WM_KILLFOCUS, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
+    GetMessageTime, PeekMessageW, TranslateMessage, MSG, PM_NOREMOVE, PM_NOYIELD, WM_CHAR,
+    WM_DEADCHAR, WM_KEYDOWN, WM_KEYUP, WM_KILLFOCUS, WM_SYSCHAR, WM_SYSKEYDOWN, WM_SYSKEYUP,
 };
 
 /// The scan code of the right Shift key, which shares its virtual key with the left one.
@@ -150,6 +159,77 @@ unsafe fn key_types_text(hwnd: HWND, scan: u32) -> bool {
         && types_text(next.message, next.wParam as u16)
 }
 
+thread_local! {
+    /// Whether the guest reports an editor that takes text in each window with key input on
+    /// this thread.
+    static EDITORS: RefCell<BTreeMap<isize, Rc<Cell<bool>>>> = const { RefCell::new(BTreeMap::new()) };
+    /// Whether a dead key has begun a character on this thread that no key has completed yet.
+    /// Windows keeps the dead key itself for the thread, not for a window.
+    static DEAD_KEY: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Follows a character message this thread's loop took, before anything handles it: a dead
+/// key's begins a character, and the next one completes it.
+pub fn follow_character(message: &MSG) {
+    match message.message {
+        WM_DEADCHAR => DEAD_KEY.with(|dead| dead.set(true)),
+        WM_CHAR => DEAD_KEY.with(|dead| dead.set(false)),
+        _ => {}
+    }
+}
+
+/// Makes the character of a key message this thread's loop took, as TranslateMessage does,
+/// unless the key goes to the guest as a key event: its character is then never made.
+///
+/// # Safety
+///
+/// `message` was just taken from this thread's queue, and is dispatched next.
+pub unsafe fn translate(message: &MSG) {
+    if message.message == WM_KEYDOWN {
+        let vk = message.wParam as VIRTUAL_KEY;
+        let editor = EDITORS.with(|editors| {
+            let editors = editors.try_borrow().ok()?;
+            Some(editors.get(&(message.hwnd as isize))?.get())
+        });
+        // A window of another kind (an input method's) translates every key. So does a key
+        // the input method composes with, which only TranslateMessage gives it.
+        if let (Some(editor_takes_text), true) = (editor, vk != VK_PROCESSKEY) {
+            let (scan, extended) = scan_and_extended(message.lParam);
+            if !makes_character(vk, scan, extended, editor_takes_text) {
+                return;
+            }
+        }
+    }
+    TranslateMessage(message);
+}
+
+/// Whether the key pressed may make a character, rather than go as a key event alone.
+unsafe fn makes_character(
+    vk: VIRTUAL_KEY,
+    scan: u32,
+    extended: bool,
+    editor_takes_text: bool,
+) -> bool {
+    press_makes_character(KeyPress {
+        has_key_code: guest_key(vk, scan, extended).is_some(),
+        editor_takes_text,
+        completes_dead_key: DEAD_KEY.with(Cell::get) && types_character(vk),
+    })
+}
+
+/// Whether the keyboard layout gives the key a character, with the modifiers held now. Enter,
+/// an arrow or Ctrl with a letter does not complete a dead key's character.
+unsafe fn types_character(vk: VIRTUAL_KEY) -> bool {
+    let held = |vk: VIRTUAL_KEY| GetKeyState(i32::from(vk)) < 0;
+    // Ctrl with Alt is AltGr, which types.
+    if held(VK_CONTROL) && !held(VK_MENU) {
+        return false;
+    }
+    // The low half is the character without modifiers; a dead key also has the top bit set.
+    let unit = MapVirtualKeyW(u32::from(vk), MAPVK_VK_TO_CHAR) & 0xffff;
+    unit != 0 && types_text(WM_CHAR, unit as u16)
+}
+
 /// The locks on now, as the guest's meta state bits.
 unsafe fn locks() -> u32 {
     let on = |vk: VIRTUAL_KEY| GetKeyState(i32::from(vk)) & 1 != 0;
@@ -219,6 +299,10 @@ pub unsafe fn other_modifiers_held() -> bool {
 pub struct KeyWindow {
     mapper: RefCell<KeyMapper>,
     events: Sender<InputEvent>,
+    /// Whether the guest reports an editor that takes text in the task now. Until it does, a
+    /// key that types a character goes as a key event, as a game reads it. Shared with
+    /// [`translate`] once the window exists.
+    editor_takes_text: Rc<Cell<bool>>,
 }
 
 impl KeyWindow {
@@ -226,7 +310,22 @@ impl KeyWindow {
         KeyWindow {
             mapper: RefCell::new(KeyMapper::new(task_id)),
             events,
+            editor_takes_text: Rc::new(Cell::new(false)),
         }
+    }
+
+    /// The window `hwnd` exists, on its thread: [`translate`] knows its keys from now on.
+    pub fn attach(&self, hwnd: HWND) {
+        EDITORS.with(|editors| {
+            editors
+                .borrow_mut()
+                .insert(hwnd as isize, Rc::clone(&self.editor_takes_text))
+        });
+    }
+
+    /// The window `hwnd` is gone.
+    pub fn detach(&self, hwnd: HWND) {
+        EDITORS.with(|editors| editors.borrow_mut().remove(&(hwnd as isize)));
     }
 
     /// Handles a key message, or the loss of the keyboard focus. `None` for any other
@@ -256,7 +355,10 @@ impl KeyWindow {
                 let (scan, extended) = scan_and_extended(lparam);
                 let key_code = guest_key(vk, scan, extended)?;
                 // Its character goes as text, which the window's WM_CHAR sends.
-                if message == WM_KEYDOWN && key_types_text(hwnd, scan) {
+                if message == WM_KEYDOWN
+                    && makes_character(vk, scan, extended, self.editor_takes_text.get())
+                    && key_types_text(hwnd, scan)
+                {
                     return Some(0);
                 }
                 let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
@@ -287,6 +389,22 @@ impl KeyWindow {
                 None
             }
             _ => None,
+        }
+    }
+
+    /// The guest described the task's focused editor: whether it takes text decides how a key
+    /// that types a character goes from now on.
+    pub fn set_editor_takes_text(&self, takes_text: bool) {
+        self.editor_takes_text.set(takes_text);
+    }
+
+    /// Keys `dsa key` presses in the window (`down`), or releases, while no key map runs on the
+    /// window's thread: they go to the app as key events, with the modifiers among them held.
+    pub fn press_chord(&self, task_id: i32, key_codes: &[u32], down: bool) {
+        // SAFETY: GetTickCount only reads the system's clock.
+        let time = unsafe { windows_sys::Win32::System::SystemInformation::GetTickCount() };
+        for event in chord_events(task_id, key_codes, down, time) {
+            let _ = self.events.send(InputEvent::Key(event));
         }
     }
 

@@ -86,6 +86,7 @@ set_source_files_properties(${PLATFORM_SOURCES} ${AIDL_SOURCES} PROPERTIES COMPI
 
 add_executable(dsa-codec2
     src/main.cpp
+    ${REPO_DIR}/dsa/guest/device_ports/system_port_news.cpp
     src/store.cpp
     src/component.cpp
     src/decoder_interface.cpp
@@ -94,6 +95,7 @@ add_executable(dsa-codec2
     src/video_messages.cpp
     src/picture_copy.cpp
     src/output_buffer.cpp
+    src/mapped_buffers.cpp
     src/output_gate.cpp
     src/send_queue.cpp
     src/message_reader.cpp
@@ -107,7 +109,7 @@ add_executable(dsa-codec2
     ${PROTOCOL_CPP}/control.pb.cc
 )
 
-target_include_directories(dsa-codec2 PRIVATE src)
+target_include_directories(dsa-codec2 PRIVATE src ${REPO_DIR}/dsa/guest/device_ports)
 # The shims go first, so they stand in for the platform libraries' headers.
 target_include_directories(dsa-codec2 SYSTEM BEFORE PRIVATE ${CMAKE_CURRENT_SOURCE_DIR}/shim)
 target_include_directories(dsa-codec2 SYSTEM PRIVATE

@@ -2,9 +2,11 @@
 # Fetches what the DSA power and health HALs build against, at pinned revisions, into
 # .scratch/:
 #
-# - the frozen AIDL definitions of the HALs they serve (power version 5 and health version 3,
-#   the versions the compatibility matrix of every supported image accepts) and the packages
-#   they import;
+# - the frozen AIDL definitions of the HALs they serve (power version 5, health version 3,
+#   fingerprint version 4 and shared secret version 1, the versions the compatibility matrix of
+#   every supported image accepts) and the packages they import;
+# - BoringSSL's headers, for the platform's libcrypto, which the fingerprint HAL links for
+#   KeyMint's shared HMAC key;
 # - libbinder_ndk's C++ headers, which the NDK does not ship;
 # - the protobuf-lite runtime matching the protoc that generated dsa/protocol/cpp/generated.
 #
@@ -30,7 +32,11 @@ git -C "$interfaces_dir" sparse-checkout set --no-cone \
     'power/aidl/aidl_api/android.hardware.power/5/' \
     'health/aidl/aidl_api/android.hardware.health/3/' \
     'common/aidl/aidl_api/android.hardware.common/2/' \
-    'common/fmq/aidl/aidl_api/android.hardware.common.fmq/1/'
+    'common/fmq/aidl/aidl_api/android.hardware.common.fmq/1/' \
+    'biometrics/fingerprint/aidl/aidl_api/android.hardware.biometrics.fingerprint/4/' \
+    'biometrics/common/aidl/aidl_api/android.hardware.biometrics.common/4/' \
+    'keymaster/aidl/aidl_api/android.hardware.keymaster/4/' \
+    'security/sharedsecret/aidl/aidl_api/android.hardware.security.sharedsecret/1/'
 git -C "$interfaces_dir" fetch --depth=1 --no-tags origin "$interfaces_revision"
 git -C "$interfaces_dir" checkout --detach "$interfaces_revision"
 git -C "$interfaces_dir" reset --hard "$interfaces_revision"
@@ -57,3 +63,18 @@ fi
 git -C "$protobuf_dir" fetch --depth=1 --no-tags origin "$protobuf_revision"
 git -C "$protobuf_dir" checkout --detach "$protobuf_revision"
 git -C "$protobuf_dir" reset --hard "$protobuf_revision"
+
+# android-16.0.0_r1's external/boringssl (the commit the framework lock pins for Android 16):
+# only the headers, as for the Bluetooth HAL. The fingerprint HAL calls functions whose
+# signatures both supported releases' libcrypto share, and the vendor partition of each
+# carries libcrypto.so.
+boringssl_dir="$scratch/boringssl"
+boringssl_revision="1e3b727981831886a0910cd9e82d5bbee4cc7029"
+if [[ ! -d "$boringssl_dir/.git" ]]; then
+    git clone --filter=blob:none --no-checkout \
+        https://android.googlesource.com/platform/external/boringssl "$boringssl_dir"
+fi
+git -C "$boringssl_dir" sparse-checkout set --no-cone 'src/include/'
+git -C "$boringssl_dir" fetch --depth=1 --no-tags origin "$boringssl_revision"
+git -C "$boringssl_dir" checkout --detach "$boringssl_revision"
+git -C "$boringssl_dir" reset --hard "$boringssl_revision"

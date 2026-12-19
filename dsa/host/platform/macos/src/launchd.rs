@@ -29,6 +29,36 @@ pub const WM_LABEL: &str = "io.github.thisisthepy.dsa.wm";
 /// The device lender agent's launchd label.
 pub const DEVICES_LABEL: &str = "io.github.thisisthepy.dsa.devices";
 
+/// The menu bar item's launchd label: DSA's own item with [Stop all] and [Start], an agent of
+/// its own so it outlives the window manager it ends.
+pub const TRAY_LABEL: &str = "io.github.thisisthepy.dsa.tray";
+
+/// Where the menu bar item agent's property list goes, below the user's home.
+pub fn tray_plist_path(home: &Path) -> PathBuf {
+    home.join("Library")
+        .join("LaunchAgents")
+        .join(format!("{TRAY_LABEL}.plist"))
+}
+
+/// The menu bar item agent's service target.
+pub fn tray_service_target(uid: u32) -> String {
+    format!("{}/{TRAY_LABEL}", domain(uid))
+}
+
+/// The menu bar item agent's property list: `program`, started at login and restarted when it
+/// ends with an error, its output appended to `log`.
+pub fn tray_plist(program: &Path, log: &Path) -> String {
+    let arguments = [program.to_string_lossy().into_owned()];
+    agent_plist(TRAY_LABEL, &arguments, None, log)
+}
+
+/// The menu bar item's program in an installation: `dsa-tray` in DSA.app's helper bundle
+/// `Contents/Helpers/DSA Tray.app`, else beside `dsa-hostd`, as in a development build.
+pub fn tray_beside(hostd: &Path) -> Option<PathBuf> {
+    use crate::app_layout::{helper_program, TRAY_HELPER, TRAY_PROGRAM};
+    helper_program(hostd, TRAY_HELPER, TRAY_PROGRAM)
+}
+
 /// The bundle identifier of DSA.app. Each agent names it, so macOS shows the agents as DSA,
 /// with its icon, in the notice of new login items and in Login Items settings, rather than
 /// by their programs' file names.
@@ -121,6 +151,17 @@ pub fn wm_plist(program: &Path, log: &Path) -> String {
     agent_plist(WM_LABEL, &arguments, Some(WM_LABEL), log)
 }
 
+/// How long launchd waits for the host's agent to end before it kills it, as it logs the user
+/// out or shuts the Mac down: longer than the 20 s it gives an agent by itself, as Android shuts
+/// down first, which a hung one is given 45 s for. The other agents end at once.
+pub(crate) fn exit_timeout(hostd: bool) -> &'static str {
+    if hostd {
+        "\t<key>ExitTimeOut</key>\n\t<integer>90</integer>\n"
+    } else {
+        ""
+    }
+}
+
 fn agent_plist(label: &str, arguments: &[String], mach: Option<&str>, log: &Path) -> String {
     let arguments: String = arguments
         .iter()
@@ -136,6 +177,7 @@ fn agent_plist(label: &str, arguments: &[String], mach: Option<&str>, log: &Path
         ),
         None => String::new(),
     };
+    let exit = exit_timeout(label == LABEL);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -159,6 +201,7 @@ fn agent_plist(label: &str, arguments: &[String], mach: Option<&str>, log: &Path
          \t\t<key>SuccessfulExit</key>\n\
          \t\t<false/>\n\
          \t</dict>\n\
+         {exit}\
          \t<key>LimitLoadToSessionType</key>\n\
          \t<string>Aqua</string>\n\
          \t<key>ProcessType</key>\n\
@@ -275,6 +318,29 @@ pub fn install(
     if let Some(devices) = devices_beside(program) {
         install_devices(home, uid, &devices)?;
     }
+    if let Some(tray) = tray_beside(program) {
+        install_tray(home, uid, &tray)?;
+    }
+    Ok(path)
+}
+
+/// Writes the menu bar item agent's property list for the user whose home is `home` and
+/// loads it, which shows the item.
+#[cfg(target_os = "macos")]
+pub fn install_tray(home: &Path, uid: u32, program: &Path) -> Result<PathBuf, String> {
+    let path = tray_plist_path(home);
+    let log = crate::host_config::user_root_in(home)
+        .join("logs")
+        .join("dsa-tray.log");
+    for dir in [path.parent(), log.parent()].into_iter().flatten() {
+        std::fs::create_dir_all(dir).map_err(|e| format!("creating {}: {e}", dir.display()))?;
+    }
+    std::fs::write(&path, tray_plist(program, &log))
+        .map_err(|e| format!("writing {}: {e}", path.display()))?;
+    // There may be no earlier copy to unload.
+    let _ = launchctl(&["bootout".to_string(), tray_service_target(uid)]);
+    let plist = path.to_string_lossy().into_owned();
+    reload(&["bootstrap".to_string(), domain(uid), plist])?;
     Ok(path)
 }
 
@@ -327,10 +393,12 @@ pub fn uninstall(home: &Path, uid: u32) -> Result<(), String> {
     }
     let _ = launchctl(&["bootout".to_string(), wm_service_target(uid)]);
     let _ = launchctl(&["bootout".to_string(), devices_service_target(uid)]);
+    let _ = launchctl(&["bootout".to_string(), tray_service_target(uid)]);
     for path in [
         plist_path(home),
         wm_plist_path(home),
         devices_plist_path(home),
+        tray_plist_path(home),
     ] {
         match std::fs::remove_file(&path) {
             Ok(()) => {}

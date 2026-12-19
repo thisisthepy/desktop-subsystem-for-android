@@ -35,6 +35,17 @@ mkdir -p "$out"
     "$here/readback_latency_test.cpp" -o "$out/readback_latency_test"
 "$out/readback_latency_test"
 
+# The guest stream the render thread reads and answers itself (host patch 0053).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/direct_stream_test.cpp" -o "$out/direct_stream_test"
+"$out/direct_stream_test"
+
+# Which grants of the shared graphics memory need no flush or invalidate (host patch 0054,
+# guest/mesa 0020).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/shared_coherence_test.cpp" -o "$out/shared_coherence_test"
+"$out/shared_coherence_test"
+
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
     "$here/shadow_memory_test.cpp" -o "$out/shadow_memory_test"
 "$out/shadow_memory_test"
@@ -78,6 +89,11 @@ mkdir -p "$out"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \
     "$here/frame_crop_test.cpp" -o "$out/frame_crop_test"
+
+# Why a task window's texture could not be imported, and the switch to reading frames back.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \
+    "$here/window_import_test.cpp" -o "$out/window_import_test"
+"$out/window_import_test"
 "$out/frame_crop_test"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \
@@ -97,11 +113,28 @@ mkdir -p "$out"
     "$here/color_buffer_tiling_test.cpp" -o "$out/color_buffer_tiling_test"
 "$out/color_buffer_tiling_test"
 
+# Which query a ColorBuffer format is made with where the driver refuses gfxstream's own (patch
+# 0056).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/color_buffer_formats_test.cpp" -o "$out/color_buffer_formats_test"
+"$out/color_buffer_formats_test"
+
+# Which guest physical device is the renderer's, with or without a device UUID (patch 0057).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/device_match_test.cpp" -o "$out/device_match_test"
+"$out/device_match_test"
+
 # The graphics memory the host shares with the guest: the renderer's grants and the guest
 # kernel's side of them, over a fake region (patch 0037, guest/mesa 0015).
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$here/../include" \
     "$here/graphics_memory_test.cpp" -o "$out/graphics_memory_test"
 "$out/graphics_memory_test"
+
+# How a guest's buffer is made where its memory may be a grant of the shared graphics memory:
+# with the host-allocation handle type only where that costs it no memory type (patch 0055).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/buffer_import_test.cpp" -o "$out/buffer_import_test"
+"$out/buffer_import_test"
 
 # The guest driver's own line for each grant over 16 MiB (guest/mesa 0019).
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
@@ -118,10 +151,39 @@ mkdir -p "$out"
     "$here/device_gone_trim_test.cpp" -o "$out/device_gone_trim_test"
 "$out/device_gone_trim_test"
 
+# When the renderer's trim thread looks: with no new work it sleeps with no time limit
+# (dsa_trim_wake.h, dsa_gfx_memory.cpp).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -pthread -I"$here/../include" \
+    "$here/trim_wake_test.cpp" -o "$out/trim_wake_test"
+"$out/trim_wake_test"
+
+# The memory heaps and types the host renderer reports to the guest (patch 0051).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/host_memory_view_test.cpp" -o "$out/host_memory_view_test"
+"$out/host_memory_view_test"
+
 # What an app's window surface costs in stencil on the GPU, for the renderer's log.
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
     "$here/stencil_format_test.cpp" -o "$out/stencil_format_test"
 "$out/stencil_format_test"
+
+# What the renderer does when the GPU driver refuses a guest's pipeline: made again without the
+# app's pipeline cache, or the app's device reported lost, and one log line per process.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/pipeline_failure_test.cpp" -o "$out/pipeline_failure_test"
+"$out/pipeline_failure_test"
+
+# The YCbCr conversions and samplers of a guest app, fitted to what the host GPU offers for both
+# tilings (the renderer's wrapper of every device's table).
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/ycbcr_conversion_test.cpp" -o "$out/ycbcr_conversion_test"
+"$out/ycbcr_conversion_test"
+
+# The shaders of a guest app that Intel's Windows driver refuses beside a video sampler, changed
+# to fetch texels without a sampler.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../include" \
+    "$here/texel_fetch_test.cpp" -o "$out/texel_fetch_test"
+"$out/texel_fetch_test"
 
 # The upstream headers are not ours to warn about.
 upstream=(

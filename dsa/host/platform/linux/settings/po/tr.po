@@ -63,8 +63,17 @@ msgstr "Grafik işleyici"
 msgid "App window"
 msgstr "Uygulama penceresi"
 
+msgid "Service"
+msgstr "Hizmet"
+
+msgid "Other process"
+msgstr "Diğer işlem"
+
 msgid "Process {0}, {1} private"
 msgstr "İşlem {0}, {1} özel"
+
+msgid "Process {0}, {1} private. Shared by every user of this computer."
+msgstr "İşlem {0}, {1} özel. Bu bilgisayarın tüm kullanıcıları tarafından paylaşılır."
 
 msgid "Apps and system"
 msgstr "Uygulamalar ve sistem"
@@ -249,8 +258,8 @@ msgstr "Desteklenmiyor: {0} {1} kapalı."
 msgid "Supported by {0} {1} ({2}), the translator that comes with this Android."
 msgstr "{0} {1} ({2}) ile destekleniyor. Bu, Android ile birlikte gelen çevirmendir."
 
-msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android."
-msgstr "{0} {1} ({2}) bu Android ile birlikte gelir. Başka bir çevirmen yüklemediğiniz sürece kullanılır.\nOna geri dönmek, yerine geçen paketi Android'in bir sonraki başlatılmasından itibaren kaldırır."
+msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android."
+msgstr "{0} {1} ({2}) bu Android ile birlikte gelir. Başka bir çevirmen yüklemediğiniz sürece kullanılır. Ona geri dönmek, yerine geçen paketi Android'in bir sonraki başlatılmasından itibaren kaldırır."
 
 msgid "Use the default translator"
 msgstr "Varsayılan çevirmeni kullan"
@@ -381,8 +390,8 @@ msgstr "Android günlüğü"
 msgid "About"
 msgstr "Hakkında"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "Bu bilgisayardaki Android uygulamaları. Açın, Uygulama bilgisi bölümünde değiştirin ya da yüklediklerinizi kaldırın.\nBu sayfayı açtığınızda Android başlar."
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "Bu bilgisayardaki Android uygulamaları. Açın, Uygulama bilgisi bölümünde değiştirin ya da yüklediklerinizi kaldırın."
 
 msgid "Manage apps"
 msgstr "Uygulamaları yönet"
@@ -450,8 +459,14 @@ msgstr "Bu uygulamanın pencerelerinin yeniden boyutlandırılıp büyütülebil
 msgid "Start below the title bar"
 msgstr "Başlık çubuğunun altından başlat"
 
-msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens."
-msgstr "Üst çubuğu başlık çubuğunun altında sıkışan veya gizlenen uygulamalar içindir.\nUygulama, başlık çubuğunun arkasına çizmek yerine onun altından başlar.\nUygulamanın penceresi bir sonraki açılışında geçerli olur."
+msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens."
+msgstr "Üst çubuğu başlık çubuğunun altında sıkışan veya gizlenen uygulamalar içindir.\nUygulama, başlık çubuğunun arkasına çizmek yerine onun altından başlar. Uygulamanın penceresi bir sonraki açılışında geçerli olur."
+
+msgid "Draw in the title bar"
+msgstr "Başlık çubuğuna çiz"
+
+msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens."
+msgstr "Tarayıcı gibi üstte sekmeleri veya araç çubuğu olan uygulamalar içindir.\nUygulamanın üst çubuğu başlık çubuğuna çıkar ve boş alanını sürüklemek pencereyi taşır. Uygulamanın penceresi bir sonraki açılışında geçerli olur."
 
 msgid "Window size when it opens"
 msgstr "Açılırken pencere boyutu"
@@ -480,8 +495,8 @@ msgstr "Kaldırılmadı"
 msgid "{0} was not uninstalled: {1} ({2})"
 msgstr "{0} kaldırılmadı: {1} ({2})"
 
-msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used."
-msgstr "Bu Android uygulamaları müzik çalmak, dosya indirmek, VPN'i açık tutmak veya başka işler için pencereleri kapandıktan sonra da çalışır.\nHer birinin üst çubukta bir göstergesi de vardır.\nBir uygulamayı durdurmak yaptığı işi sonlandırır ve kullandığı belleği boşaltır."
+msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used."
+msgstr "Bu Android uygulamaları müzik çalmak, dosya indirmek, VPN'i açık tutmak veya başka işler için pencereleri kapandıktan sonra da çalışır. Her birinin üst çubukta bir göstergesi de vardır. Bir uygulamayı durdurmak yaptığı işi sonlandırır ve kullandığı belleği boşaltır."
 
 msgid "Stopping apps"
 msgstr "Uygulamaları durdurma"
@@ -516,8 +531,8 @@ msgstr "{0} durduruldu."
 msgid "On your desktop"
 msgstr "Masaüstünüzde"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "Android uygulamalarınızın sunduğu widget'ları masaüstünüze yerleştirin. Her widget, diğer pencerelerin altında kendi penceresini alır.\nBir widget'ı düzenlemek için basılı tutun: taşımak için sürükleyin, yeniden boyutlandırmak için tutamaçlarını sürükleyin.\nAyarları, boyutları ve Kaldır için bir widget'a sağ tıklayın. Bu sayfayı açtığınızda Android başlar."
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove."
+msgstr "Android uygulamalarınızın sunduğu widget'ları masaüstünüze yerleştirin. Her widget, diğer pencerelerin altında kendi penceresini alır. Bir widget'ı düzenlemek için basılı tutun: taşımak için sürükleyin, yeniden boyutlandırmak için tutamaçlarını sürükleyin. Ayarları, boyutları ve Kaldır için bir widget'a sağ tıklayın."
 
 msgid "Widgets your apps offer"
 msgstr "Uygulamalarınızın sunduğu widget'lar"
@@ -546,6 +561,15 @@ msgstr "kurulum yapmanızı ister"
 msgid "Add to desktop"
 msgstr "Masaüstüne ekle"
 
+msgid "Choose a widget to add to the stack. It takes the stack's size."
+msgstr "Yığına eklenecek bir pencere öğesi seçin. Öğe yığının boyutunu alır."
+
+msgid "Add to stack"
+msgstr "Yığına ekle"
+
+msgid "{0} was added to the widget stack."
+msgstr "{0} pencere öğesi yığınına eklendi."
+
 msgid "{0} is on your desktop."
 msgstr "{0} masaüstünüzde."
 
@@ -558,8 +582,8 @@ msgstr "Klasör açılamadı"
 msgid "{0} does not exist yet, or you may not open it."
 msgstr "{0} henüz yok ya da açma izniniz yok."
 
-msgid "Android sends its log only while this page is open, and nothing is written to disk.\nSave diagnostics gathers what a problem report needs into one zip file."
-msgstr "Android günlüğünü yalnızca bu sayfa açıkken gönderir ve diske hiçbir şey yazılmaz.\nTanılama bilgilerini kaydet, bir sorun raporunun ihtiyaç duyduğu her şeyi tek bir zip dosyasında toplar."
+msgid "Android sends its log only while this page is open, and nothing is written to disk. Save diagnostics gathers what a problem report needs into one zip file."
+msgstr "Android günlüğünü yalnızca bu sayfa açıkken gönderir ve diske hiçbir şey yazılmaz. Tanılama bilgilerini kaydet, bir sorun raporunun ihtiyaç duyduğu her şeyi tek bir zip dosyasında toplar."
 
 msgid "Filter by tag or text"
 msgstr "Etikete veya metne göre süz"
@@ -657,8 +681,8 @@ msgstr "Bu bilgisayarda"
 msgid "In use on this computer"
 msgstr "Bu bilgisayarda kullanımda"
 
-msgid "The RAM the virtual machine, the window manager and the app windows hold now."
-msgstr "Sanal makinenin, pencere yöneticisinin ve uygulama pencerelerinin şu anda tuttuğu RAM."
+msgid "The RAM the virtual machine, the window manager, the graphics renderer, the app windows and the service hold now."
+msgstr "Sanal makinenin, pencere yöneticisinin, grafik işleyicinin, uygulama pencerelerinin ve hizmetin şu anda tuttuğu RAM."
 
 msgid "Android's VM now"
 msgstr "Şu anki Android VM'si"
@@ -681,8 +705,8 @@ msgstr "En büyük işlemler"
 msgid "Memory limit"
 msgstr "Bellek sınırı"
 
-msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."
-msgstr "Android'in büyüyebileceği en fazla bellek. Android yalnızca ihtiyacı kadarını alır ve gerisini hemen geri verir.\nOtomatik, sabit bir sınır koymaz: en fazla bu bilgisayarın belleği eksi Linux'un ayırdığı kısım.\nAndroid bir sonraki başladığında geçerli olur."
+msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."
+msgstr "Android'in büyüyebileceği en fazla bellek. Android yalnızca ihtiyacı kadarını alır ve gerisini hemen geri verir. Otomatik, sabit bir sınır koymaz: en fazla bu bilgisayarın belleği eksi Linux'un ayırdığı kısım. Android bir sonraki başladığında geçerli olur."
 
 msgid "The memory could not be measured"
 msgstr "Bellek ölçülemedi"
@@ -705,8 +729,8 @@ msgstr "{1} içinden {0} kullanılabilir"
 msgid "Render GPU"
 msgstr "İşleme GPU'su"
 
-msgid "The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
-msgstr "Android uygulamalarını çizen GPU.\nVarsayılan olan birincil monitörün GPU'su, kareleri tek GPU'da tutar ve dizüstü bilgisayarın harici GPU'sunun uyumasını sağlar."
+msgid "The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
+msgstr "Android uygulamalarını çizen GPU. Varsayılan olan birincil monitörün GPU'su, kareleri tek GPU'da tutar ve dizüstü bilgisayarın harici GPU'sunun uyumasını sağlar."
 
 msgid "A new render GPU takes effect when the window manager starts again: at the next sign-in, or when you restart it below."
 msgstr "Yeni işleme GPU'su pencere yöneticisi yeniden başlayınca geçerli olur: sonraki oturum açışta ya da aşağıdan yeniden başlattığınızda."
@@ -750,8 +774,8 @@ msgstr "Güvenlik yaması düzeyi"
 msgid "Changing the Android version"
 msgstr "Android sürümünü değiştirme"
 
-msgid "Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps."
-msgstr "Bu bilgisayarın tüm kullanıcıları aynı Android sürümünü çalıştırır, bu yüzden değiştirmek için yönetici gerekir.\nSeçilen sürüm güvenlik güncellemeleri almaya devam eder.\nDesteği sona erdiğinde DSA sonraki sürüme geçer ve uygulamalarınızı korur."
+msgid "Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps."
+msgstr "Bu bilgisayarın tüm kullanıcıları aynı Android sürümünü çalıştırır, bu yüzden değiştirmek için yönetici gerekir. Seçilen sürüm güvenlik güncellemeleri almaya devam eder. Desteği sona erdiğinde DSA sonraki sürüme geçer ve uygulamalarınızı korur."
 
 msgid "Version to use"
 msgstr "Kullanılacak sürüm"
@@ -783,8 +807,8 @@ msgstr "Android {0}, şu anda çalışan Android {1} sürümünden daha eski. An
 msgid "Erase data and change"
 msgstr "Verileri sil ve değiştir"
 
-msgid "New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository."
-msgstr "DSA'nın yeni sürümleri, diğer güncellemelerle birlikte sistemin paket yöneticisi ve yazılım merkezi üzerinden gelir.\nDSA yüklenirken imzalı paket deposu da eklendi."
+msgid "New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository."
+msgstr "DSA'nın yeni sürümleri, diğer güncellemelerle birlikte sistemin paket yöneticisi ve yazılım merkezi üzerinden gelir. DSA yüklenirken imzalı paket deposu da eklendi."
 
 msgid "Open software updates"
 msgstr "Yazılım güncellemelerini aç"
@@ -828,8 +852,8 @@ msgstr "Android, Android {0} ile yeniden başlar.\n\nUygulama pencereleri kapan�
 msgid "Restart Android into updates by itself"
 msgstr "Güncellemeler için Android'i kendiliğinden yeniden başlat"
 
-msgid "On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."
-msgstr "Varsayılan olarak açık. Açık uygulama penceresi yokken Android indirilen bir güncellemeyle hemen yeniden başlar.\nPencereler açıkken DSA önce sorar ya da siz kapatana kadar bekler.\nKapalıyken güncelleme, Android'i bir sonraki başlatışınızda kullanılır."
+msgid "On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."
+msgstr "Varsayılan olarak açık. Açık uygulama penceresi yokken Android indirilen bir güncellemeyle hemen yeniden başlar. Pencereler açıkken DSA önce sorar ya da siz kapatana kadar bekler. Kapalıyken güncelleme, Android'i bir sonraki başlatışınızda kullanılır."
 
 msgid "Version it follows"
 msgstr "İzlediği sürüm"
@@ -852,8 +876,8 @@ msgstr "Bildirilmedi"
 msgid "Get pre-release versions"
 msgstr "Ön sürümleri al"
 
-msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."
-msgstr "Henüz tamamlanmakta olan sürümleri de yükler. 1.0'dan önceki her sürüm bir ön sürümdür.\nPaket yöneticisi bu durumda DSA'nın ön sürüm deposunu okur.\nBunu kapatmak DSA'yı asla geri götürmez: yüklü olandan daha yeni bir kararlı sürümü bekler."
+msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."
+msgstr "Henüz tamamlanmakta olan sürümleri de yükler. 1.0'dan önceki her sürüm bir ön sürümdür. Paket yöneticisi bu durumda DSA'nın ön sürüm deposunu okur. Bunu kapatmak DSA'yı asla geri götürmez: yüklü olandan daha yeni bir kararlı sürümü bekler."
 
 msgid "This installation does not follow a release channel."
 msgstr "Bu kurulum bir sürüm kanalını izlemiyor."
@@ -861,8 +885,8 @@ msgstr "Bu kurulum bir sürüm kanalını izlemiyor."
 msgid "Update the Android image automatically"
 msgstr "Android görüntüsünü otomatik olarak güncelle"
 
-msgid "Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."
-msgstr "İmzalı güvenlik güncellemelerini ve Android'in yeni sürümlerini indir.\nBunlar, yukarıdaki Android güncelleme ayarlarına göre Android yeniden başladığında uygulanır."
+msgid "Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."
+msgstr "İmzalı güvenlik güncellemelerini ve Android'in yeni sürümlerini indir. Bunlar, yukarıdaki Android güncelleme ayarlarına göre Android yeniden başladığında uygulanır."
 
 msgid "This installation does not offer image updates."
 msgstr "Bu kurulum görüntü güncellemeleri sunmuyor."
@@ -894,20 +918,26 @@ msgstr "DSA, Apache License 2.0 ile lisanslanmıştır. Birlikte gelen tüm bile
 msgid "Source code"
 msgstr "Kaynak kodu"
 
-msgid "Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."
-msgstr "Desktop Subsystem for Android bağımsız bir açık kaynak projesidir.\nMicrosoft veya Google ile bağlantılı değildir, onlar tarafından onaylanmamış veya desteklenmemektedir."
+msgid "Show boot animation"
+msgstr "Açılış animasyonunu göster"
+
+msgid "Plays the animation shown while Android starts, until you close it. Android does not start."
+msgstr "Android başlarken görünen animasyonu siz kapatana kadar oynatır. Android başlatılmaz."
+
+msgid "Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."
+msgstr "Desktop Subsystem for Android bağımsız bir açık kaynak projesidir. Microsoft veya Google ile bağlantılı değildir, onlar tarafından onaylanmamış veya desteklenmemektedir."
 
 msgid "Android is a trademark of Google LLC."
 msgstr "Android, Google LLC'nin ticari markasıdır."
 
-msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android."
-msgstr "Android'in uygulamalara bildirdiği adlar ve derleme parmak izi. Gösterilen değeri korumak için kutuyu boş bırakın.\nDeğişiklikler Android'in bir sonraki başlatılmasından itibaren uygulanır."
+msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android."
+msgstr "Android'in uygulamalara bildirdiği adlar ve derleme parmak izi. Gösterilen değeri korumak için kutuyu boş bırakın. Değişiklikler Android'in bir sonraki başlatılmasından itibaren uygulanır."
 
 msgid "Apps may notice"
 msgstr "Uygulamalar fark edebilir"
 
-msgid "Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."
-msgstr "Modeli veya parmak izini değiştirmek uygulamaların davranışını değiştirebilir.\nBazıları çalışmadan önce cihazı denetler; ödeme ve bütünlük denetimleri başarısız olabilir."
+msgid "Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."
+msgstr "Modeli veya parmak izini değiştirmek uygulamaların davranışını değiştirebilir. Bazıları çalışmadan önce cihazı denetler; ödeme ve bütünlük denetimleri başarısız olabilir."
 
 msgid "Build fingerprint"
 msgstr "Derleme parmak izi"
@@ -978,20 +1008,20 @@ msgstr "Değişiklik Android bir sonraki başladığında uygulanır. Genel sayf
 msgid "Advanced networking"
 msgstr "Gelişmiş ağ"
 
-msgid "Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."
-msgstr "Varsayılan olarak kapalı. Açıkken Android, bu bilgisayarın ağına ayrı bir cihaz olarak katılır.\nBöylece ağdaki diğer cihazlar ve Android uygulamaları birbirine doğrudan erişebilir.\nBu bilgisayardaki programlar, Android'deki bir sunucuya her zaman yukarıdaki adresten erişebilir."
+msgid "Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."
+msgstr "Varsayılan olarak kapalı. Açıkken Android, bu bilgisayarın ağına ayrı bir cihaz olarak katılır. Böylece ağdaki diğer cihazlar ve Android uygulamaları birbirine doğrudan erişebilir. Bu bilgisayardaki programlar, Android'deki bir sunucuya her zaman yukarıdaki adresten erişebilir."
 
 msgid "Trusted certificates"
 msgstr "Güvenilen sertifikalar"
 
-msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own."
-msgstr "Sizin veya bir yöneticinin bu bilgisayara eklediği kök sertifikalar, örneğin bir şirketin veya bir güvenlik programının.\nSistemin kendi sertifikaları listelenmez: Android'in kendi sertifikaları vardır."
+msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own."
+msgstr "Sizin veya bir yöneticinin bu bilgisayara eklediği kök sertifikalar, örneğin bir şirketin veya bir güvenlik programının. Sistemin kendi sertifikaları listelenmez: Android'in kendi sertifikaları vardır."
 
 msgid "Trust certificates added to this computer"
 msgstr "Bu bilgisayara eklenen sertifikalara güven"
 
-msgid "On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."
-msgstr "Varsayılan olarak açık. Android uygulamaları aşağıdaki sertifikalara Android'in kendi sertifikaları gibi güvenir.\nBöylece bu bilgisayarın güvendiği siteler ve sunucular Android'de de açılır. Değişiklik hemen uygulanır."
+msgid "On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."
+msgstr "Varsayılan olarak açık. Android uygulamaları aşağıdaki sertifikalara Android'in kendi sertifikaları gibi güvenir. Böylece bu bilgisayarın güvendiği siteler ve sunucular Android'de de açılır. Değişiklik hemen uygulanır."
 
 msgid "This computer's trusted root certificates"
 msgstr "Bu bilgisayarın güvenilen kök sertifikaları"
@@ -1038,8 +1068,8 @@ msgstr "Bir Android uygulamasına dosya göndermek için onu dosya yöneticisind
 msgid "Share folders with Android"
 msgstr "Klasörleri Android ile paylaş"
 
-msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."
-msgstr "Varsayılan olarak açık. Aşağıda seçilen klasörler Android'in paylaşılan depolamasında görünür; uygulamalar orada dosya açıp kaydeder.\nUygulamaların Android'in depolama iznine ihtiyacı vardır ve yalnızca kendi hesabınızın yapabildiklerini yapabilirler."
+msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."
+msgstr "Varsayılan olarak açık. Aşağıda seçilen klasörler Android'in paylaşılan depolamasında görünür; uygulamalar orada dosya açıp kaydeder. Uygulamaların Android'in depolama iznine ihtiyacı vardır ve yalnızca kendi hesabınızın yapabildiklerini yapabilirler."
 
 msgid "Shared folders"
 msgstr "Paylaşılan klasörler"
@@ -1050,14 +1080,14 @@ msgstr "İşaretini kaldırdığınız klasör Android'den hemen kaldırılır."
 msgid "Android files"
 msgstr "Android dosyaları"
 
-msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."
-msgstr "Android'in paylaşılan depolamasını dosya yöneticisinde açar: fotoğraflar gibi Android uygulamalarının kaydettiği dosyalar.\nAndroid çalışmıyorsa başlar. Uygulama ızgarasındaki DSA Files da aynısını yapar."
+msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."
+msgstr "Android'in paylaşılan depolamasını dosya yöneticisinde açar: fotoğraflar gibi Android uygulamalarının kaydettiği dosyalar. Android çalışmıyorsa başlar. Uygulama ızgarasındaki DSA Files da aynısını yapar."
 
 msgid "Open web links in Android apps"
 msgstr "Web bağlantılarını Android uygulamalarında aç"
 
-msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."
-msgstr "Varsayılan olarak kapalı: bir Android uygulamasında dokunduğunuz web bağlantısı bu bilgisayardaki varsayılan tarayıcınızda açılır.\nAçıkken, telefondaki gibi bir Android uygulamasında açılır.\nYüklü bir uygulamanın kendine ait olarak doğruladığı bağlantı her iki durumda da o uygulamada açılır."
+msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."
+msgstr "Varsayılan olarak kapalı: bir Android uygulamasında dokunduğunuz web bağlantısı bu bilgisayardaki varsayılan tarayıcınızda açılır. Açıkken, telefondaki gibi bir Android uygulamasında açılır. Yüklü bir uygulamanın kendine ait olarak doğruladığı bağlantı her iki durumda da o uygulamada açılır."
 
 msgid "ARM apps"
 msgstr "ARM uygulamaları"
@@ -1065,8 +1095,8 @@ msgstr "ARM uygulamaları"
 msgid "Run apps built only for ARM"
 msgstr "Yalnızca ARM için derlenmiş uygulamaları çalıştır"
 
-msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."
-msgstr "Birçok Android uygulamasında yalnızca ARM işlemciler için kod bulunur. Bunlar burada yalnızca bir ARM çevirmeniyle çalışır.\nAndroid, siz başka bir çevirmen (dsa arm-translation install) veya Google'ınkini yüklemedikçe kendi açık kaynak çevirmenini kullanır.\nKapalıyken Android hiç çevirmen kullanmaz. Değişiklikler Android'in bir sonraki başlatılmasından itibaren uygulanır.\nYalnızca 64 bit ARM uygulamaları (arm64-v8a) çalışabilir."
+msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."
+msgstr "Birçok Android uygulamasında yalnızca ARM işlemciler için kod bulunur. Bunlar burada yalnızca bir ARM çevirmeniyle çalışır. Android, siz başka bir çevirmen (dsa arm-translation install) veya Google'ınkini yüklemedikçe kendi açık kaynak çevirmenini kullanır. Kapalıyken Android hiç çevirmen kullanmaz. Değişiklikler Android'in bir sonraki başlatılmasından itibaren uygulanır. Yalnızca 64 bit ARM uygulamaları (arm64-v8a) çalışabilir."
 
 msgid "Status"
 msgstr "Durum"
@@ -1086,14 +1116,14 @@ msgstr "Geliştirici"
 msgid "Developer mode"
 msgstr "Geliştirici modu"
 
-msgid "Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."
-msgstr "Varsayılan olarak kapalı. Açıkken bu bilgisayardaki adb, Android'de sormadan Android'e bağlanır.\nBağlantı noktasına yalnızca bu bilgisayardan erişilebilir. İşiniz bitince kapatın."
+msgid "Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."
+msgstr "Varsayılan olarak kapalı. Açıkken bu bilgisayardaki adb, Android'de sormadan Android'e bağlanır. Bağlantı noktasına yalnızca bu bilgisayardan erişilebilir. İşiniz bitince kapatın."
 
 msgid "Connect adb automatically"
 msgstr "adb'yi otomatik bağla"
 
-msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."
-msgstr "Varsayılan olarak açık. Geliştirici modu açıkken Android, adb connect olmadan adb devices ve Android Studio'da görünür.\nadb disconnect sonrasında adb sunucusu yeniden başlayana kadar kapalı kalır."
+msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."
+msgstr "Varsayılan olarak açık. Geliştirici modu açıkken Android, adb connect olmadan adb devices ve Android Studio'da görünür. adb disconnect sonrasında adb sunucusu yeniden başlayana kadar kapalı kalır."
 
 msgid "Automatic connection"
 msgstr "Otomatik bağlantı"
@@ -1125,32 +1155,32 @@ msgstr "Bağlantı noktası"
 msgid "Share the clipboard with Android"
 msgstr "Panoyu Android ile paylaş"
 
-msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."
-msgstr "Varsayılan olarak açık: bu bilgisayarda kopyalanan metin Android uygulamalarına yapıştırılabilir, tersi de geçerlidir.\nGörüntüler kopyalandıkları yerde kalır."
+msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."
+msgstr "Varsayılan olarak açık: bu bilgisayarda kopyalanan metin Android uygulamalarına yapıştırılabilir, tersi de geçerlidir. Görüntüler kopyalandıkları yerde kalır."
 
 msgid "Freeze Android when idle"
 msgstr "Boştayken Android'i dondur"
 
-msgid "Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."
-msgstr "Varsayılan olarak kapalı: boştaki Android Doze moduna girer ve bildirim almaya devam eder.\nDondurulduğunda CPU kullanmaz, ancak siz bir uygulama açana kadar hiçbir şey almaz."
+msgid "Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."
+msgstr "Varsayılan olarak kapalı: boştaki Android Doze moduna girer ve bildirim almaya devam eder. Dondurulduğunda CPU kullanmaz, ancak siz bir uygulama açana kadar hiçbir şey almaz."
 
 msgid "Diagnostics"
 msgstr "Tanılama"
 
-msgid "The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission."
-msgstr "İzlemeler aşağıdaki DSA günlüklerini büyütür, bu yüzden onları yalnızca bir sorunu bildirmek için açın.\nBu bilgisayarın tüm kullanıcılarına uygulanırlar, bu yüzden değiştirmek yönetici izni ister."
+msgid "The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission."
+msgstr "İzlemeler aşağıdaki DSA günlüklerini büyütür, bu yüzden onları yalnızca bir sorunu bildirmek için açın. Bu bilgisayarın tüm kullanıcılarına uygulanırlar, bu yüzden değiştirmek yönetici izni ister."
 
 msgid "Input trace"
 msgstr "Giriş izleme"
 
-msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."
-msgstr "Görüntüye kadar olan gecikmeyi ölçmek için her DSA işlemi her dokunma, tıklama ve tuşun kendisine ne zaman ulaştığını kaydeder.\nVarsayılan olarak kapalı."
+msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."
+msgstr "Görüntüye kadar olan gecikmeyi ölçmek için her DSA işlemi her dokunma, tıklama ve tuşun kendisine ne zaman ulaştığını kaydeder. Varsayılan olarak kapalı."
 
 msgid "Resize trace"
 msgstr "Yeniden boyutlandırma izleme"
 
-msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."
-msgstr "Nerede yavaşladığını veya titrediğini bulmak için her DSA işlemi, her pencere yeniden boyutlandırmasının her aşamasını kaydeder.\nVarsayılan olarak kapalı."
+msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."
+msgstr "Nerede yavaşladığını veya titrediğini bulmak için her DSA işlemi, her pencere yeniden boyutlandırmasının her aşamasını kaydeder. Varsayılan olarak kapalı."
 
 msgid "Logs"
 msgstr "Günlükler"
@@ -1182,8 +1212,8 @@ msgstr "Sıfırla"
 msgid "Reset Android's data"
 msgstr "Android'in verilerini sıfırla"
 
-msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."
-msgstr "Yüklediğiniz her uygulamayı, hesaplarınızı ve her uygulamanın verilerini siler. Android ilk yüklendiği gibi başlar.\nAndroid görüntüsü ve bu ayarlar korunur."
+msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."
+msgstr "Yüklediğiniz her uygulamayı, hesaplarınızı ve her uygulamanın verilerini siler. Android ilk yüklendiği gibi başlar. Android görüntüsü ve bu ayarlar korunur."
 
 msgid "Reset Android's data?"
 msgstr "Android'in verileri sıfırlansın mı?"
@@ -1224,8 +1254,8 @@ msgstr "Kopyala"
 msgid "Google Play"
 msgstr "Google Play"
 
-msgid "Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before."
-msgstr "Google Play hizmetleri ve Play Store, DSA'nın parçası değildir.\nİstediğinizde DSA, Google uygulamalarının herkese açık bir paketi olan LiteGapps Core'u indirir ve Android'inize yükler.\nBu paket olmadan da DSA'nın geri kalanı eskisi gibi çalışır."
+msgid "Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before."
+msgstr "Google Play hizmetleri ve Play Store, DSA'nın parçası değildir. İstediğinizde DSA, Google uygulamalarının herkese açık bir paketi olan LiteGapps Core'u indirir ve Android'inize yükler. Bu paket olmadan da DSA'nın geri kalanı eskisi gibi çalışır."
 
 msgid "LiteGapps {0} {1} for Android {2} ({3})"
 msgstr "Android {2} için LiteGapps {0} {1} ({3})"
@@ -1239,8 +1269,8 @@ msgstr "Kaldırıldı. Google uygulamaları, Android yeniden başlayana kadar An
 msgid "Installed: {0}."
 msgstr "Yüklendi: {0}."
 
-msgid "{0} was installed by an older DSA and is no longer used, so Android starts without Google's apps. Install Google Play again."
-msgstr "{0} eski bir DSA sürümünce yüklendi, artık kullanılmıyor; Android Google uygulamaları olmadan başlar. Google Play'i yeniden yükleyin."
+msgid "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now."
+msgstr "{0} görüntüsünün yeniden oluşturulması gerekiyor, bu nedenle Android Google uygulamaları olmadan başlıyor. DSA bunun için paketleri yeniden indiremedi ve daha sonra tekrar deneyecek. Bunu şimdi yapmak için Google Play'i yeniden yükleyin."
 
 msgid "Not installed."
 msgstr "Yüklü değil."
@@ -1248,14 +1278,20 @@ msgstr "Yüklü değil."
 msgid "Downloaded from the LiteGapps project: {0}"
 msgstr "LiteGapps projesinden indirildi: {0}"
 
+msgid "Google Play services {0} from the LiteGapps package for Android {1}: {2}"
+msgstr "Android {1} için LiteGapps paketinden Google Play hizmetleri {0}: {2}"
+
+msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made."
+msgstr "Bu paketteki Google Play hizmetleri bu Android'de çalışmadığı için Google ile oturum açma başarısız oluyor. Android bir sonraki başlatılışında DSA, bu Android ve sonraki Android sürümü için paketleri yeniden indirir ve hizmetleri ikincisinden alır. Bunu şimdi yapmak için Google Play'i yeniden yükleyin. O zamana kadar görüntü kullanılmaya devam eder; DSA indiremezse daha sonra tekrar dener. DSA indirilen hiçbir paketi saklamaz: görüntü oluşturulur oluşturulmaz onları siler."
+
 msgid "Downloading and installing Google Play. This can take several minutes."
 msgstr "Google Play indiriliyor ve yükleniyor. Bu işlem birkaç dakika sürebilir."
 
 msgid "Enter this number on Google's registration page."
 msgstr "Bu numarayı Google'ın kayıt sayfasına girin."
 
-msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."
-msgstr "Android kimliği henüz kullanılamıyor. Google Play Hizmetleri, bu cihaz Google'a ilk kez giriş yaptığında (check-in) kimliği oluşturur.\nBunun için Google Play'in yüklü, Android'in onunla başlatılmış ve bir ağ bağlantısının olması gerekir.\nBirkaç dakika sonra hâlâ boşsa Android'i yeniden başlatın.\nKimlik, Google'ın kayıt sayfasının kabul ettiği biçimde, ondalık bir sayıdır."
+msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."
+msgstr "Android kimliği henüz kullanılamıyor. Google Play Hizmetleri, bu cihaz Google'a ilk kez giriş yaptığında (check-in) kimliği oluşturur. Bunun için Google Play'in yüklü, Android'in onunla başlatılmış ve bir ağ bağlantısının olması gerekir. Birkaç dakika sonra hâlâ boşsa Android'i yeniden başlatın. Kimlik, Google'ın kayıt sayfasının kabul ettiği biçimde, ondalık bir sayıdır."
 
 msgid "Android started before this change. Stop and start Android for Google Play to follow it."
 msgstr "Android bu değişiklikten önce başladı. Google Play'in buna uyması için Android'i durdurup yeniden başlatın."
@@ -1263,8 +1299,8 @@ msgstr "Android bu değişiklikten önce başladı. Google Play'in buna uyması 
 msgid "Install Google Play"
 msgstr "Google Play'i yükle"
 
-msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."
-msgstr "Android sürümünüz için LiteGapps Core'u (yaklaşık 120 ila 260 MB) LiteGapps projesinden indirir, denetler ve yükler.\nAndroid çalışmıyorsa başlar. Google Play, Android'in bir sonraki başlatılmasından itibaren hazırdır."
+msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."
+msgstr "Android sürümünüz için LiteGapps Core'u (yaklaşık 120 ila 260 MB) LiteGapps projesinden indirir, denetler ve yükler. Android çalışmıyorsa başlar. Google Play, Android'in bir sonraki başlatılmasından itibaren hazırdır."
 
 msgid "Install"
 msgstr "Yükle"
@@ -1281,8 +1317,8 @@ msgstr "Google'ın koşulları"
 msgid "Google's ARM translator"
 msgstr "Google'ın ARM çevirmeni"
 
-msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."
-msgstr "ARM çevirmenini, Google'ın bu Android sürümü için sunduğu Android öykünücü görüntüsünden yükler.\nGoogle'dan, Google'ın Android SDK Lisansı kapsamında yaklaşık 2 GB indirir ve yalnızca çevirmeni tutar.\nSiz kabul edene kadar hiçbir şey indirilmez. DSA, Google'ın çevirmenini içermez veya başkalarına aktarmaz.\nDigitalis gibi başka bir çevirmenden derlenmiş bir paket de aynı işi görür."
+msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."
+msgstr "ARM çevirmenini, Google'ın bu Android sürümü için sunduğu Android öykünücü görüntüsünden yükler. Google'dan, Google'ın Android SDK Lisansı kapsamında yaklaşık 2 GB indirir ve yalnızca çevirmeni tutar. Siz kabul edene kadar hiçbir şey indirilmez. DSA, Google'ın çevirmenini içermez veya başkalarına aktarmaz. Digitalis gibi başka bir çevirmenden derlenmiş bir paket de aynı işi görür."
 
 msgid "Get"
 msgstr "Al"
@@ -1305,14 +1341,14 @@ msgstr "DSA, bu Android sürümü için Google'ın Android öykünücü görünt
 msgid "Downloading about 2 GB from Google and taking out the translator. It takes minutes."
 msgstr "Google'dan yaklaşık 2 GB indiriliyor ve çevirmen çıkarılıyor. Birkaç dakika sürer."
 
-msgid "Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."
-msgstr "Google'ın uygulamaları Google'a aittir ve Google'ın koşullarına tabidir.\nDSA bunları dağıtmaz: istediğinizde herkese açık LiteGapps paketini indirir."
+msgid "Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."
+msgstr "Google'ın uygulamaları Google'a aittir ve Google'ın koşullarına tabidir. DSA bunları dağıtmaz: istediğinizde herkese açık LiteGapps paketini indirir."
 
 msgid "Register this device with Google"
 msgstr "Bu cihazı Google'a kaydet"
 
-msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."
-msgstr "Google bu Android'i onaylamadı, bu yüzden siz onu kaydedene kadar Google oturum açmanızı reddedebilir.\nGoogle'ın kayıt sayfasını açın, Google hesabınızla oturum açın ve aşağıdaki Android ID'yi girin."
+msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."
+msgstr "Google bu Android'i onaylamadı, bu yüzden siz onu kaydedene kadar Google oturum açmanızı reddedebilir. Google'ın kayıt sayfasını açın, Google hesabınızla oturum açın ve aşağıdaki Android ID'yi girin."
 
 msgid "Android ID"
 msgstr "Android ID"
@@ -1392,8 +1428,8 @@ msgstr "Bu bilgisayar belirtmiyor; Android kendi değerini korur."
 msgid "From this computer"
 msgstr "Bu bilgisayardan"
 
-msgid "These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it."
-msgstr "Bunlar bu bilgisayarı izler ve Android her başladığında yeniden okunur.\nAndroid'in Ayarlar uygulaması cihaz adını ve yongayı gösterir.\nModel adı yalnızca burada görünür, çünkü Android'in Ayarlar uygulamasında bunun için bir yer yok."
+msgid "These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it."
+msgstr "Bunlar bu bilgisayarı izler ve Android her başladığında yeniden okunur. Android'in Ayarlar uygulaması cihaz adını ve yongayı gösterir. Model adı yalnızca burada görünür, çünkü Android'in Ayarlar uygulamasında bunun için bir yer yok."
 
 msgid "Model name"
 msgstr "Model adı"
@@ -1425,11 +1461,11 @@ msgstr "Kullanılamıyor"
 msgid "Not changed"
 msgstr "Değiştirilmedi"
 
-msgid "Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."
-msgstr "İzin verilmiyor, su'yu uygulamadan gizler.\nHer seferinde sor, her istek için bir yöneticiye sorar, ardından 15 dakika boyunca yeniden sormaz.\nHatırla, sormadan onaylar. Bunu seçmek için yönetici onayı gerekir."
+msgid "Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."
+msgstr "İzin verilmiyor, su'yu uygulamadan gizler. Her seferinde sor, her istek için bir yöneticiye sorar, ardından 15 dakika boyunca yeniden sormaz. Hatırla, sormadan onaylar. Bunu seçmek için yönetici onayı gerekir."
 
-msgid "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su."
-msgstr "Kullanıcı kimliğini {0} ile paylaşır, bu yüzden Android bunları birbirinden ayıramaz.\nKök erişimleri tek bir ayardır: burada yapılan değişiklik hepsine uygulanır.\nHerhangi biri İzin verilmiyor olarak ayarlanmışsa hiçbiri su kullanamaz."
+msgid "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su."
+msgstr "Kullanıcı kimliğini {0} ile paylaşır, bu yüzden Android bunları birbirinden ayıramaz. Kök erişimleri tek bir ayardır: burada yapılan değişiklik hepsine uygulanır. Herhangi biri İzin verilmiyor olarak ayarlanmışsa hiçbiri su kullanamaz."
 
 msgid "Root access is off for this computer. An administrator turns it on under Advanced."
 msgstr "Kök erişimi bu bilgisayar için kapalı. Bir yönetici bunu Gelişmiş bölümünde açar."
@@ -1455,17 +1491,17 @@ msgstr "Her istek uygulama, saat, onaylanıp onaylanmadığı ve komutla birlikt
 msgid "Each request is kept in the service log with the app, the time, whether it was approved and the command."
 msgstr "Her istek uygulama, saat, onaylanıp onaylanmadığı ve komutla birlikte hizmet günlüğüne kaydedilir."
 
-msgid "Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."
-msgstr "Kök erişimi bu bilgisayar için kapalı, bu yüzden hiçbir uygulama su kullanamaz.\nBir yönetici bunu Gelişmiş bölümünde açar. Ardından her uygulamanın düzeyini burada seçersiniz."
+msgid "Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."
+msgstr "Kök erişimi bu bilgisayar için kapalı, bu yüzden hiçbir uygulama su kullanamaz. Bir yönetici bunu Gelişmiş bölümünde açar. Ardından her uygulamanın düzeyini burada seçersiniz."
 
-msgid "This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps."
-msgstr "Bu ayar bu bilgisayarın tüm kullanıcılarına uygulanır, bu yüzden değiştirmek yönetici izni ister.\nHer uygulamanın düzeyini Uygulamalar bölümünde seçin."
+msgid "This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps."
+msgstr "Bu ayar bu bilgisayarın tüm kullanıcılarına uygulanır, bu yüzden değiştirmek yönetici izni ister. Her uygulamanın düzeyini Uygulamalar bölümünde seçin."
 
 msgid "Let Android apps ask for root"
 msgstr "Android uygulamalarının kök erişimi istemesine izin ver"
 
-msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."
-msgstr "Varsayılan olarak kapalı. Uygulamalar bölümünde izin verilen uygulama, yönetici onaylayınca sudo'daki gibi kök olarak komut çalıştırır.\nAndroid görüntüsü, derleme özellikleri ve SELinux olduğu gibi kalır."
+msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."
+msgstr "Varsayılan olarak kapalı. Uygulamalar bölümünde izin verilen uygulama, yönetici onaylayınca sudo'daki gibi kök olarak komut çalıştırır. Android görüntüsü, derleme özellikleri ve SELinux olduğu gibi kalır."
 
 msgid "Root access changes from the next start of Android. Stop Android on the General page, then open an app."
 msgstr "Kök erişimi Android'in sonraki başlatılışında değişir. Genel sayfasında Android'i durdurun, ardından bir uygulama açın."
@@ -1527,14 +1563,14 @@ msgstr "Sistem (zorunlu)"
 msgid "System (forced), not available yet"
 msgstr "Sistem (zorunlu), henüz kullanılamıyor"
 
-msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System."
-msgstr "Sistem (zorunlu), uygulama ölçek değişikliğini işlediğini belirtmese bile ona yeni ölçeği yeniden başlatmadan verir.\nHenüz kullanılamıyor: bu derlemede gereken Android değişikliği yok. O zamana kadar Sistem gibi çalışır."
+msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System."
+msgstr "Sistem (zorunlu), uygulama ölçek değişikliğini işlediğini belirtmese bile ona yeni ölçeği yeniden başlatmadan verir. Henüz kullanılamıyor: bu derlemede gereken Android değişikliği yok. O zamana kadar Sistem gibi çalışır."
 
 msgid "System (recommended for this app)"
 msgstr "Sistem (bu uygulama için önerilen)"
 
-msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app."
-msgstr "Uygulama: pencere yeni monitöre ulaşır ulaşmaz uygulama o monitörün ölçeğini alır ve o ölçekte yeniden çizer, böylece metin keskin kalır.\nBunu işlediğini belirtmeyen bir uygulama durumu korunarak yeniden oluşturulur, bu yüzden kısa bir süre yeniden çizilebilir.\nSistem: DSA pencereyi aynı fiziksel boyuta ölçekler. Metin biraz bulanık görünebilir.\nOtomatik, YouTube gibi çalışırken ölçeği değişince bozulan uygulamalar için Sistem'i seçer;\ndiğer uygulamalarda bunu işlediğini belirtiyorsa Uygulama'yı, belirtmiyorsa Sistem'i seçer.\nOtomatik ve Sistem uygulamayı hiçbir zaman yeniden başlatmaz."
+msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app."
+msgstr "Uygulama: pencere yeni monitöre ulaşır ulaşmaz uygulama o monitörün ölçeğini alır ve o ölçekte yeniden çizer, böylece metin keskin kalır.\nBunu işlediğini belirtmeyen bir uygulama durumu korunarak yeniden oluşturulur, bu yüzden kısa bir süre yeniden çizilebilir. Sistem: DSA pencereyi aynı fiziksel boyuta ölçekler. Metin biraz bulanık görünebilir. Otomatik, YouTube gibi çalışırken ölçeği değişince bozulan uygulamalar için Sistem'i seçer; diğer uygulamalarda bunu işlediğini belirtiyorsa Uygulama'yı, belirtmiyorsa Sistem'i seçer. Otomatik ve Sistem uygulamayı hiçbir zaman yeniden başlatmaz."
 
 msgid "Getting the update ready"
 msgstr "Güncelleme hazırlanıyor"
@@ -1572,8 +1608,8 @@ msgstr "DSA güncellemesi"
 msgid "Backup"
 msgstr "Yedekleme"
 
-msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring."
-msgstr "DSA, Android uygulamalarınızın verilerinin şifreli bir yedeğini ana klasörünüzdeki bir klasörde tutar.\nUygulamalar ve verileri, Android'in verileri sıfırlandıktan sonra veya başka bir bilgisayarda geri gelebilir.\nOnu açan anahtar anahtarlığınızda tutulur."
+msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring."
+msgstr "DSA, Android uygulamalarınızın verilerinin şifreli bir yedeğini ana klasörünüzdeki bir klasörde tutar. Uygulamalar ve verileri, Android'in verileri sıfırlandıktan sonra veya başka bir bilgisayarda geri gelebilir. Onu açan anahtar anahtarlığınızda tutulur."
 
 msgid "Folder"
 msgstr "Klasör"
@@ -1692,8 +1728,8 @@ msgstr "Kurtarma anahtarını girin."
 msgid "The key was not used: {0}"
 msgstr "Anahtar kullanılmadı: {0}"
 
-msgid "Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on."
-msgstr "Android uygulamalarınızın kullanıcı verilerinin şifreli ikinci bir kopyasını bu bilgisayarda tutar.\nVeriler sıfırlandıktan sonra veya başka bir bilgisayarda geri yüklenebilir. Siz açana kadar kapalıdır."
+msgid "Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on."
+msgstr "Android uygulamalarınızın kullanıcı verilerinin şifreli ikinci bir kopyasını bu bilgisayarda tutar. Veriler sıfırlandıktan sonra veya başka bir bilgisayarda geri yüklenebilir. Siz açana kadar kapalıdır."
 
 msgid "Earlier backups of {0} apps ({1}) are still kept in your DSA Backup folder."
 msgstr "{0} uygulamanın önceki yedekleri ({1}) DSA Backup klasörünüzde hâlâ duruyor."
@@ -1713,11 +1749,11 @@ msgstr "Yedekleme kapalı. Şimdiye kadar alınan yedekler saklanıyor."
 msgid "Android's keys get their protection the first time Android starts."
 msgstr "Android'in anahtarları, Android ilk başladığında korumalarını alır."
 
-msgid "Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
-msgstr "Bu bilgisayarın TPM'i ile mühürlendi.\nAndroid diskinin bir kopyası, uygulamaların anahtarlarını veya Android'in şifreli depolamasını başka hiçbir yerde açamaz."
+msgid "Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
+msgstr "Bu bilgisayarın TPM'i ile mühürlendi. Android diskinin bir kopyası, uygulamaların anahtarlarını veya Android'in şifreli depolamasını başka hiçbir yerde açamaz."
 
-msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."
-msgstr "Bu bilgisayarda kullanılabilecek bir TPM 2.0 olmadığı için yalnızca anahtarlığınızda tutuluyor.\nBiri çalıştığında DSA anahtarları onunla mühürler."
+msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."
+msgstr "Bu bilgisayarda kullanılabilecek bir TPM 2.0 olmadığı için yalnızca anahtarlığınızda tutuluyor. Biri çalıştığında DSA anahtarları onunla mühürler."
 
 msgid "Protected by {0}."
 msgstr "{0} ile korunuyor."
@@ -1758,8 +1794,8 @@ msgstr "Yedekleri sil"
 msgid "Protected content"
 msgstr "Korumalı içerik"
 
-msgid "Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
-msgstr "Widevine, akış uygulamalarının korumalı video oynatmasını sağlar.\nDSA, Widevine'ı içermez veya aktarmaz. İstediğinizde bilgisayarınız onu Google'ın öykünücü görüntüsünden değiştirmeden alır."
+msgid "Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
+msgstr "Widevine, akış uygulamalarının korumalı video oynatmasını sağlar. DSA, Widevine'ı içermez veya aktarmaz. İstediğinizde bilgisayarınız onu Google'ın öykünücü görüntüsünden değiştirmeden alır."
 
 msgid "Android started before this change. Stop and start Android for Widevine to follow it."
 msgstr "Android bu değişiklikten önce başladı. Widevine'ın buna uyması için Android'i durdurup yeniden başlatın."
@@ -1767,14 +1803,14 @@ msgstr "Android bu değişiklikten önce başladı. Widevine'ın buna uyması i�
 msgid "Standard definition only"
 msgstr "Yalnızca standart çözünürlük"
 
-msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app."
-msgstr "Buradaki Widevine güvenlik düzeyi L3'tür, bu yüzden akış hizmetleri en fazla standart çözünürlük (SD) gönderir.\nYüksek çözünürlükte izlemek için bu bilgisayarın kendi tarayıcısını veya uygulamasını kullanın."
+msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app."
+msgstr "Buradaki Widevine güvenlik düzeyi L3'tür, bu yüzden akış hizmetleri en fazla standart çözünürlük (SD) gönderir. Yüksek çözünürlükte izlemek için bu bilgisayarın kendi tarayıcısını veya uygulamasını kullanın."
 
 msgid "Get Widevine"
 msgstr "Widevine'ı al"
 
-msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."
-msgstr "Google'dan, Google'ın Android SDK Lisansı kapsamında yaklaşık 2 GB indirir ve yalnızca Widevine'ı tutar.\nSiz kabul edene kadar hiçbir şey indirilmez. Widevine, Android'in bir sonraki başlatılmasından itibaren hazırdır."
+msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."
+msgstr "Google'dan, Google'ın Android SDK Lisansı kapsamında yaklaşık 2 GB indirir ve yalnızca Widevine'ı tutar. Siz kabul edene kadar hiçbir şey indirilmez. Widevine, Android'in bir sonraki başlatılmasından itibaren hazırdır."
 
 msgid "Remove Widevine"
 msgstr "Widevine'ı kaldır"
@@ -1851,6 +1887,12 @@ msgstr "Alternatif mağazalar"
 msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there."
 msgstr "DSA bir mağazayı resmi sitesinden indirir, kimin imzaladığını denetler ve diğer uygulamalar gibi yükler. DSA bu mağazaları içermez ve her ad kendi sahibinin ticari markasıdır. Yüklenen mağazalar diğer uygulamalar gibi uygulama listesinde görünür ve oradan kaldırılır."
 
+msgid "Not available while Google Play is installed: microG takes the same package names. Remove Google Play first."
+msgstr "Google Play yüklüyken kullanılamaz: microG aynı paket adlarını kullanır. Önce Google Play'i kaldırın."
+
+msgid "Not available while microG is installed: Google Play takes the same package names. Uninstall microG first."
+msgstr "microG yüklüyken kullanılamaz: Google Play aynı paket adlarını kullanır. Önce microG'yi kaldırın."
+
 msgid "Installed, version {0}"
 msgstr "Yüklü, sürüm {0}"
 
@@ -1877,3 +1919,231 @@ msgstr "Çekirdeğin ve sürücülerinin ayırdığı büyük arabellekler; graf
 
 msgid "Data the kernel keeps once for each processor core. Its size is fixed when Android starts."
 msgstr "Çekirdeğin her işlemci çekirdeği için birer tane tuttuğu veriler. Boyutu Android başlarken belirlenir."
+
+msgid "Games"
+msgstr "Oyunlar"
+
+msgid "Game convenience"
+msgstr "Oyun kolaylığı"
+
+msgid "Keep game focus"
+msgstr "Oyun odağını koru"
+
+msgid "The list shows your games and the apps you add with Add app. Apps turned on below keep running when you click another window, so a game that pauses without focus plays on. Keys and typing still go only to the window you are using."
+msgstr "Liste oyunlarınızı ve Uygulama ekle ile eklediğiniz uygulamaları gösterir. Aşağıda açılan uygulamalar başka bir pencereye tıkladığınızda da çalışmaya devam eder, odak kaybında duran oyunlar bile. Tuşlar ve yazılanlar yine yalnızca kullandığınız pencereye gider."
+
+msgid "Add app"
+msgstr "Uygulama ekle"
+
+msgid "Select all"
+msgstr "Tümünü seç"
+
+msgid "Add"
+msgstr "Ekle"
+
+msgid "Choose the apps to add"
+msgstr "Eklenecek uygulamaları seçin"
+
+msgid "Every installed app is on the list already."
+msgstr "Yüklü uygulamaların hepsi zaten listede."
+
+msgid "No app matches the search."
+msgstr "Aramayla eşleşen uygulama yok."
+
+msgid "No game is installed in Android. Use Add app to put other apps on the list."
+msgstr "Android'de yüklü oyun yok. Başka uygulamaları listeye koymak için Uygulama ekle'yi kullanın."
+
+msgid "Game · {0}"
+msgstr "Oyun · {0}"
+
+msgid "Added · {0}"
+msgstr "Eklendi · {0}"
+
+msgid "The game settings could not be read or changed"
+msgstr "Oyun ayarları okunamadı veya değiştirilemedi"
+
+msgid "Game controllers"
+msgstr "Oyun kumandaları"
+
+msgid "Controllers Linux sees. Each one connected to Android reaches the app of the window you are using."
+msgstr "Linux'un tanıdığı kumandalar. Android'e bağlananlar, kullandığınız penceredeki uygulamaya gider."
+
+msgid "No game controller is connected."
+msgstr "Bağlı oyun kumandası yok."
+
+msgid "Controllers are read once you are signed in to your desktop."
+msgstr "Kumandalar masaüstünüzde oturum açtığınızda okunur."
+
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+msgid "Battery about {0}%"
+msgstr "Pil yaklaşık %{0}"
+
+msgid "Wired"
+msgstr "Kablolu"
+
+msgid "Wireless"
+msgstr "Kablosuz"
+
+msgid "Bluetooth"
+msgstr "Bluetooth"
+
+msgid "Connection unknown"
+msgstr "Bağlantı bilinmiyor"
+
+msgid "Connect to Android"
+msgstr "Android'e bağla"
+
+msgid "Input test"
+msgstr "Giriş testi"
+
+msgid "Buttons: {0}\nLeft stick {1}, {2} · Right stick {3}, {4}\nTriggers {5}, {6}"
+msgstr "Düğmeler: {0}\nSol çubuk {1}, {2} · Sağ çubuk {3}, {4}\nTetikler {5}, {6}"
+
+msgid "none"
+msgstr "yok"
+
+msgid "Vibrate"
+msgstr "Titreşim"
+
+msgid "Keyboard to touch mapping"
+msgstr "Klavyeden dokunmaya eşleme"
+
+msgid "Key maps"
+msgstr "Tuş eşlemeleri"
+
+msgid "Play games that only take touch with the keyboard and mouse. Open a game and press Ctrl+Shift+E, or choose Key mapping in its window menu. While you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints. Ctrl+Shift+M turns the mouse view on or off."
+msgstr "Yalnızca dokunma alan oyunları klavye ve fareyle oynayın. Bir oyun açıp Ctrl+Shift+E'ye basın ya da pencere menüsünden Tuş eşleme'yi seçin. Oyunda Ctrl+Shift+K eşlemeyi açıp kapatır, Ctrl+Shift+H tuş ipuçlarını gösterir veya gizler. Ctrl+Shift+M fareyle bakışı açar veya kapatır."
+
+msgid "Import"
+msgstr "İçe aktar"
+
+msgid "Export"
+msgstr "Dışa aktar"
+
+msgid "Delete"
+msgstr "Sil"
+
+msgid "No game has a key map yet."
+msgstr "Henüz tuş eşlemesi olan oyun yok."
+
+msgid "{0} controls: {1}"
+msgstr "{0} denetim: {1}"
+
+msgid "Mouse view ({0}, sensitivity {1})"
+msgstr "Fareyle bakış ({0}, hassasiyet {1})"
+
+msgid "{0} (only while the mouse view is on)"
+msgstr "{0} (yalnızca fareyle bakış açıkken)"
+
+msgid "Left out {0} controls with no key or mouse button, which would do nothing."
+msgstr "Tuşu veya fare düğmesi olmayan {0} denetim, hiçbir şey yapmayacağı için alınmadı."
+
+msgid "Export the key map"
+msgstr "Tuş eşlemesini dışa aktar"
+
+msgid "Import a key map"
+msgstr "Tuş eşlemesi içe aktar"
+
+msgid "DSA key maps (*.json)"
+msgstr "DSA tuş eşlemeleri (*.json)"
+
+msgid "Who approves root requests"
+msgstr "Root isteklerini kim onaylar"
+
+msgid "Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."
+msgstr "Hesabınıza ait bir ayar. Her isteği bir yönetici onaylar; başka bir hesap onayladıysa ardından kendi parolanız gelir. Yalnızca siz seçeneğinde yalnızca kendi parolanız siz olduğunuzu doğrular. Yalnızca siz seçeneğine geçmek için bir kez yönetici onayı gerekir; geri dönmek için gerekmez."
+
+msgid "An administrator (default)"
+msgstr "Bir yönetici (varsayılan)"
+
+msgid "Only you"
+msgstr "Yalnızca siz"
+
+msgid "polkit does not record the approving administrator"
+msgstr "polkit onaylayan yöneticiyi kaydetmez"
+
+msgid "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
+msgstr "Bu bilgisayarın polkit'i bir root isteğini hangi yöneticinin onayladığını kaydetmez. Kaydetmek için polkit'in günlük düzeyini INFO'ya düşürün; bu, polkit yeniden başlayana kadar geçerlidir: {0}"
+
+msgid "Managed by your organization"
+msgstr "Kuruluşunuz tarafından yönetiliyor"
+
+msgid "Open (default)"
+msgstr "Açık (varsayılan)"
+
+msgid "Every install goes through, as on any Android."
+msgstr "Her Android'de olduğu gibi her yüklemeye izin verilir."
+
+msgid "Block external APKs"
+msgstr "Dış APK'leri engelle"
+
+msgid "Installs from a store app go through, and so do APKs signed by a certificate on the allowlist."
+msgstr "Bir mağaza uygulamasından yapılan yüklemelere ve izin listesindeki bir sertifikayla imzalanmış APK'lere izin verilir."
+
+msgid "Allowlist only"
+msgstr "Yalnızca izin listesi"
+
+msgid "Only APKs signed by a certificate on the allowlist install, even from a store app."
+msgstr "Yalnızca izin listesindeki bir sertifikayla imzalanmış APK'ler yüklenir, mağaza uygulamasından olsa bile."
+
+msgid "Any app this certificate signs"
+msgstr "Bu sertifikanın imzaladığı her uygulama"
+
+msgid "Management"
+msgstr "Yönetim"
+
+msgid "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not."
+msgstr "Android'in hangi uygulamaları yükleyebileceği. Bu, bu bilgisayarın tüm kullanıcıları için geçerlidir. Gevşetmek bir yöneticinin iznini ister; sıkılaştırmak istemez."
+
+msgid "The install policy was not changed"
+msgstr "Yükleme ilkesi değiştirilmedi"
+
+msgid "Install allowlist"
+msgstr "Yükleme izin listesi"
+
+msgid "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app."
+msgstr "Listedeki bir sertifikayla imzalanmış uygulamalar her modda yüklenebilir. Sertifikanın SHA-256 değerini girin; yalnızca bir uygulamaya izin vermek için bir boşluktan sonra paket adını ekleyin."
+
+msgid "Add a certificate"
+msgstr "Sertifika ekle"
+
+msgid "The allowlist was not changed"
+msgstr "İzin listesi değiştirilmedi"
+
+msgid "The allowlist is empty."
+msgstr "İzin listesi boş."
+
+msgid "Android is not running. Start Android on the General page to view and manage installed apps."
+msgstr "Android çalışmıyor. Yüklü uygulamaları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+
+msgid "Android is not running. Start Android on the General page to view and manage widgets."
+msgstr "Android çalışmıyor. Widget'ları görüntülemek ve yönetmek için Genel sayfasında Android'i başlatın."
+
+msgid "Sign-in"
+msgstr "Oturum açma"
+
+msgid "Start Android at sign-in"
+msgstr "Oturum açılınca Android'i başlat"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "Oturum açtığınızda Android'i arka planda başlatır, böylece uygulamalar beklemeden açılır. Kapalıysa Android, bir uygulama açtığınızda veya Başlat'a bastığınızda başlar. Bildirimler ve widget'lar yalnızca Android başladıktan sonra çalışır."
+
+msgid "Key map design"
+msgstr "Tuş eşleme tasarımı"
+
+msgid "Default design"
+msgstr "Varsayılan tasarım"
+
+msgid "Games without their own design use this one."
+msgstr "Kendi tasarımı olmayan oyunlar bunu kullanır."
+
+msgid "Key hints"
+msgstr "İpuçlarını göster"
+
+msgid "Press effects"
+msgstr "Basma efektleri"
+
+msgid "Design"
+msgstr "Bu uygulamanın tasarımı"

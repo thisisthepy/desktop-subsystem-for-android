@@ -52,6 +52,51 @@ pub fn starting_android(language: UiLanguage) -> &'static str {
     }
 }
 
+/// The title of the window shown while an app waits for Android to start, in `language`: what
+/// its title bar band, its taskbar or Dock item and the window switcher show. The window closes
+/// when the app's own window opens, so it names neither the app nor its icon; it says that
+/// Android is starting.
+pub fn starting_android_title(language: UiLanguage) -> &'static str {
+    match language {
+        UiLanguage::English => "Starting Android",
+        UiLanguage::Korean => "Android 시작 중",
+        UiLanguage::Japanese => "Android を起動中",
+        UiLanguage::ChineseSimplified => "正在启动 Android",
+        UiLanguage::ChineseTraditional => "正在啟動 Android",
+        UiLanguage::Spanish => "Iniciando Android",
+        UiLanguage::French => "Démarrage d'Android",
+        UiLanguage::German => "Android wird gestartet",
+        UiLanguage::PortugueseBrazil => "Iniciando o Android",
+        UiLanguage::Russian => "Запуск Android",
+        UiLanguage::Italian => "Avvio di Android",
+        UiLanguage::Vietnamese => "Đang khởi động Android",
+        UiLanguage::Indonesian => "Memulai Android",
+        UiLanguage::Turkish => "Android başlatılıyor",
+    }
+}
+
+/// The name of the window that plays the boot animation on its own, opened from the settings
+/// app's About page, in `language`: its title and what it says to a screen reader. It starts
+/// nothing, so it does not say that Android is starting.
+pub fn boot_animation_preview(language: UiLanguage) -> &'static str {
+    match language {
+        UiLanguage::English => "Boot animation",
+        UiLanguage::Korean => "부팅 애니메이션",
+        UiLanguage::Japanese => "起動アニメーション",
+        UiLanguage::ChineseSimplified => "启动动画",
+        UiLanguage::ChineseTraditional => "開機動畫",
+        UiLanguage::Spanish => "Animación de arranque",
+        UiLanguage::French => "Animation de démarrage",
+        UiLanguage::German => "Startanimation",
+        UiLanguage::PortugueseBrazil => "Animação de inicialização",
+        UiLanguage::Russian => "Анимация загрузки",
+        UiLanguage::Italian => "Animazione di avvio",
+        UiLanguage::Vietnamese => "Hoạt ảnh khởi động",
+        UiLanguage::Indonesian => "Animasi booting",
+        UiLanguage::Turkish => "Açılış animasyonu",
+    }
+}
+
 /// The title bar buttons' names in `language`, as Windows names its own caption buttons:
 /// Back, System menu, Minimize, Maximize, Restore and Close.
 pub fn caption_names(language: UiLanguage) -> [&'static str; 6] {
@@ -168,6 +213,10 @@ pub fn caption_name(kind: CaptionKind, maximized: bool, language: UiLanguage) ->
     match kind {
         CaptionKind::Back => back,
         CaptionKind::SystemMenu => system_menu,
+        CaptionKind::KeyMapSwitch => crate::ui_text::key_map::hud_text(language).switch_name,
+        CaptionKind::KeyMapHints => crate::ui_text::key_map::hud_text(language).hints_name,
+        CaptionKind::KeyMapEdit => crate::ui_text::key_map::hud_text(language).edit_name,
+        CaptionKind::KeyMapHelp => crate::ui_text::key_map_theme::theme_text(language).help,
         CaptionKind::Minimize => minimize,
         CaptionKind::Maximize if maximized => restore,
         CaptionKind::Maximize => maximize,
@@ -227,6 +276,26 @@ mod tests {
     }
 
     #[test]
+    fn fr44_the_key_map_cells_are_named_as_the_hud_names_them() {
+        for language in UiLanguage::ALL {
+            let words = crate::ui_text::key_map::hud_text(language);
+            for (kind, name) in [
+                (CaptionKind::KeyMapSwitch, words.switch_name),
+                (CaptionKind::KeyMapHints, words.hints_name),
+                (CaptionKind::KeyMapEdit, words.edit_name),
+                (
+                    CaptionKind::KeyMapHelp,
+                    crate::ui_text::key_map_theme::theme_text(language).help,
+                ),
+            ] {
+                assert_eq!(caption_name(kind, false, language), name);
+                assert_eq!(caption_name(kind, true, language), name);
+                assert!(!name.trim().is_empty(), "{kind:?} in {language:?}");
+            }
+        }
+    }
+
+    #[test]
     fn fr7_boot_splash_keeps_saying_android_is_starting_to_screen_readers() {
         for language in UiLanguage::ALL {
             let name = starting_android(language);
@@ -236,6 +305,20 @@ mod tests {
                 "the starting window's name",
                 starting_android(UiLanguage::English),
                 name,
+            ) {
+                panic!("{wrong}");
+            }
+        }
+    }
+
+    #[test]
+    fn fr17_boot_animation_preview_is_named_in_every_ui_language() {
+        for language in UiLanguage::ALL {
+            if let Some(wrong) = problem(
+                language,
+                "the boot animation window's name",
+                boot_animation_preview(UiLanguage::English),
+                boot_animation_preview(language),
             ) {
                 panic!("{wrong}");
             }

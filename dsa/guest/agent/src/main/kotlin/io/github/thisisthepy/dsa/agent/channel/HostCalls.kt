@@ -9,7 +9,8 @@ import java.util.concurrent.atomic.AtomicLong
 
 /**
  * Requests to the host that a framework service makes on its own thread and waits for: the
- * backup transport's uploads and reads, and the credential provider's passkey requests. The
+ * backup transport's uploads and reads, the credential provider's passkey requests, and
+ * Android's lock and the checks of the user ([io.github.thisisthepy.dsa.agent.lock.HostLock]). The
  * backup manager and the credential manager call the agent's services on their binder threads
  * and expect an answer from the call, so each request blocks its caller until the host's
  * answer (matched by its request number) comes, or the wait runs out.
@@ -58,6 +59,8 @@ class HostCalls(
             Envelope.BodyCase.BACKUP_CONTENTS -> envelope.backupContents.requestId
             Envelope.BodyCase.BACKUP_FETCH_DATA -> envelope.backupFetchData.requestId
             Envelope.BodyCase.PASSKEY_RESPONSE -> envelope.passkeyResponse.requestId
+            Envelope.BodyCase.HOST_LOCK -> envelope.hostLock.requestId
+            Envelope.BodyCase.USER_AUTH_RESULT -> envelope.userAuthResult.requestId
             else -> return false
         }
         val queue = waiting[id]

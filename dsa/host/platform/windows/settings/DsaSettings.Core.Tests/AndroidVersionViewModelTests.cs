@@ -154,6 +154,23 @@ public class AndroidVersionViewModelTests
     }
 
     [Fact]
+    public async Task Fr2_start_at_sign_in_is_on_by_default_and_turned_off_through_the_service()
+    {
+        const string Settings = "{\"render_gpu\":\"display\",\"version\":\"0.0.9\"}";
+        var cli = new FakeCli()
+            .Answer("settings --json", Settings)
+            .Fail("gpus --json", "dsa: no GPU list")
+            .Answer("settings set start-at-sign-in off --json",
+                "{\"render_gpu\":\"display\",\"version\":\"0.0.9\",\"start_at_sign_in\":false}");
+        var vm = new SettingsViewModel(new DsaService(cli), new KeyText());
+        await vm.LoadAsync();
+        Assert.True(vm.StartAtSignIn, "on when the service does not say");
+        await vm.SetStartAtSignInAsync(false);
+        Assert.Contains("settings set start-at-sign-in off --json", cli.Calls);
+        Assert.False(vm.StartAtSignIn);
+    }
+
+    [Fact]
     public async Task Fr14_check_now_asks_for_the_version_already_followed()
     {
         var pinned = Running17.Replace("\"channel\":\"latest\"", "\"channel\":\"17\"");

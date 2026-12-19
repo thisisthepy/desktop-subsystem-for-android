@@ -90,7 +90,7 @@ public sealed class WidgetAppRow : ObservableObject
     private void Apply(bool expanded, int shown)
     {
         _expanded = expanded;
-        _shown = Math.Clamp(shown, 0, _all.Count);
+        _shown = Math.Min(Math.Max(shown, 0), _all.Count);
         // One list for as long as the page shows the same cards, so the grid is not drawn anew
         // each time something else about the app changes.
         _cards = _expanded ? _all.Take(_shown).ToList() : Array.Empty<WidgetCard>();
@@ -202,7 +202,7 @@ public sealed class WidgetPreviewCache
 /// by the app that offers them, one entry per app, each opened and closed on its own; an open
 /// app shows its widgets as a grid of cards, a page at a time, and only then asks Android to
 /// draw their previews, so an app with hundreds of widgets costs nothing until it is opened.
-/// Listing them starts Android when it is not running. While the page watches, a widget
+/// Listing them does not start Android when it is stopped. While the page watches, a widget
 /// placed or removed anywhere (its window's menu, dsa) shows here at once.</summary>
 public sealed class WidgetsViewModel : ObservableObject
 {
@@ -235,6 +235,7 @@ public sealed class WidgetsViewModel : ObservableObject
     private string? _error;
     private string? _message;
     private bool _busy;
+    private bool _androidNotRunning;
 
     public WidgetsViewModel(DsaService service, ITextSource text, ILogStream? stream = null)
     {
@@ -249,9 +250,29 @@ public sealed class WidgetsViewModel : ObservableObject
     public bool HasError => _error is not null;
     public string Message => _message ?? "";
     public bool HasMessage => _message is not null;
-    public bool Loaded => _placed is not null;
-    public bool HasNoOffers => _placed is not null && _apps.Count == 0;
-    public bool HasNoPlaced => _placed is { Count: 0 };
+    public bool AndroidNotRunning => _androidNotRunning;
+
+    private int _stackWith;
+
+    /// <summary>The widget whose stack the next widget placed joins, when a widget's Create
+    /// widget stack opened this page as the widget picker; 0 for none. The page says so until a
+    /// widget joins or the user cancels.</summary>
+    public int StackWith
+    {
+        get => _stackWith;
+        set
+        {
+            _stackWith = value > 0 ? value : 0;
+            Changed(nameof(StackWith));
+            Changed(nameof(IsPickingForStack));
+        }
+    }
+
+    /// <summary>Whether the page is the picker of a widget for a widget stack.</summary>
+    public bool IsPickingForStack => _stackWith > 0;
+    public bool Loaded => !_androidNotRunning && _placed is not null;
+    public bool HasNoOffers => !_androidNotRunning && _placed is not null && _apps.Count == 0;
+    public bool HasNoPlaced => !_androidNotRunning && _placed is { Count: 0 };
 
     /// <summary>The apps that offer widgets, in name order, each with its widgets.</summary>
     public IReadOnlyList<WidgetAppRow> Apps => _apps;
@@ -322,8 +343,9 @@ public sealed class WidgetsViewModel : ObservableObject
         {
             _message = await work().ConfigureAwait(true);
             var gallery = await _service.WidgetGalleryAsync().ConfigureAwait(true);
+            _androidNotRunning = !gallery.Running;
             _placed = gallery.Placed;
-            _apps = Rows(gallery);
+            _apps = gallery.Running ? Rows(gallery) : Array.Empty<WidgetAppRow>();
             _error = null;
         }
         catch (Exception e)
@@ -335,7 +357,10 @@ public sealed class WidgetsViewModel : ObservableObject
             _busy = false;
         }
         ChangedAll();
-        await LoadPreviewsAsync().ConfigureAwait(true);
+        if (!_androidNotRunning)
+        {
+            await LoadPreviewsAsync().ConfigureAwait(true);
+        }
     }
 
     /// <summary>Reads the widgets on offer and the ones placed, and the previews of the open
@@ -461,11 +486,17 @@ public sealed class WidgetsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Places a widget of <paramref name="provider"/> on the desktop.</summary>
+    /// <summary>Places a widget of <paramref name="provider"/> on the desktop: in the widget
+    /// stack of <see cref="StackWith"/> while the page is that stack's picker, which it then is
+    /// no longer. A widget the stack refuses leaves the page the picker, so another can be
+    /// chosen.</summary>
     public Task AddAsync(string provider) => Run(async () =>
     {
-        var placed = await _service.AddWidgetAsync(provider).ConfigureAwait(true);
-        return string.Format(CultureInfo.CurrentCulture, _text.Get("Widgets_Placed"),
+        var stackWith = _stackWith;
+        var placed = await _service.AddWidgetAsync(provider, stackWith).ConfigureAwait(true);
+        _stackWith = 0;
+        return string.Format(CultureInfo.CurrentCulture,
+            _text.Get(stackWith > 0 ? "Widgets_AddedToStack" : "Widgets_Placed"),
             placed.Label.Length > 0 ? placed.Label : placed.Provider);
     });
 
@@ -476,6 +507,19 @@ public sealed class WidgetsViewModel : ObservableObject
         await _service.RemoveWidgetAsync(id).ConfigureAwait(true);
         return string.Format(CultureInfo.CurrentCulture, _text.Get("Widgets_Removed"), label);
     });
+
+    /// <summary>Whether <paramref name="news"/> moved Android between stopped and running,
+    /// so the page should read the gallery again without starting Android.</summary>
+    public bool ShouldRefreshFor(StatusNews news)
+    {
+        if (news.Kind != StatusNewsKind.Status || news.Status is null)
+        {
+            return false;
+        }
+        var running = news.Status.State is SessionState.Active or SessionState.Dozing or SessionState.Frozen;
+        return (running && _androidNotRunning)
+            || (news.Status.State == SessionState.Stopped && !_androidNotRunning && _placed is not null);
+    }
 
     /// <summary>Applies a change that came while watching to the placed widgets shown. The
     /// widgets on offer stay as they were read.</summary>
@@ -527,13 +571,14 @@ public sealed class WidgetsViewModel : ObservableObject
         }
     }
 
-    /// <summary>Watches the placed widgets until <paramref name="cancel"/> stops it, watching
-    /// again after <paramref name="retry"/> whenever the watch ends, as it does when Android
-    /// stops.</summary>
-    public async Task WatchAsync(TimeSpan retry, CancellationToken cancel)
+    /// <summary>Watches the placed widgets until <paramref name="cancel"/> stops it. When the
+    /// watch ends, as it does when Android stops or the service restarts, it watches again once
+    /// <paramref name="turns"/> says a status, not on a timer.</summary>
+    public async Task WatchAsync(StatusTurns turns, CancellationToken cancel)
     {
         while (!cancel.IsCancellationRequested)
         {
+            var seen = turns.Count;
             try
             {
                 await WatchOnceAsync(cancel).ConfigureAwait(true);
@@ -549,7 +594,7 @@ public sealed class WidgetsViewModel : ObservableObject
             }
             try
             {
-                await Task.Delay(retry, cancel).ConfigureAwait(true);
+                await turns.AfterAsync(seen, cancel).ConfigureAwait(true);
             }
             catch (OperationCanceledException)
             {

@@ -30,6 +30,11 @@ pub const MAX_LINE_CHARS: usize = 256;
 /// centre shows a few lines of it.
 pub const MAX_TEXT_CHARS: usize = 4096;
 
+/// The largest big picture the host takes, in bytes of JPEG. The agent draws it at most 720
+/// pixels on a side, the width a notification centre gives it at 200 %; a larger one is left
+/// out and the notification still shows.
+pub const MAX_PICTURE_BYTES: usize = 512 * 1024;
+
 /// The largest icon the host takes, in bytes of PNG. The agent draws icons at 96 pixels on a
 /// side, which takes far less; a larger icon is left out and the notification still shows.
 pub const MAX_ICON_BYTES: usize = 64 * 1024;
@@ -83,15 +88,87 @@ pub struct Notification {
     pub when_millis: i64,
     /// Its action buttons, in the app's order, at most [`MAX_BUTTONS`].
     pub buttons: Vec<NotificationButton>,
+    /// How far its work has come; `None` when it shows no progress.
+    pub progress: Option<Progress>,
+    /// The app's own icon, a PNG image, for the host to show the app by; empty for none.
+    /// `icon_png` is the notification's own large icon only.
+    pub app_icon_png: Vec<u8>,
+    /// The line Android shows beside the app's name (an account); empty for none.
+    pub sub_text: String,
+    /// A new version of it replaces the old one without a sound or a pop-up.
+    pub alert_once: bool,
+    /// The app's group of notifications and the group's title; empty for none.
+    pub group: String,
+    pub group_title: String,
+    /// A big picture, a JPEG image; empty for none.
+    pub picture_jpeg: Vec<u8>,
+    /// Whether `icon_png` is a person's picture, which is shown round.
+    pub icon_is_person: bool,
+    /// Whether the app keeps it until its work ends.
+    pub ongoing: bool,
+    /// Whether Android's Do Not Disturb holds it back: no sound and no pop-up.
+    pub silenced: bool,
+    /// What it is about, as Android names it ("call", "alarm", "msg"); empty for none.
+    pub category: String,
+}
+
+/// How far a notification's work has come (a download, an install).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub struct Progress {
+    /// `value` of `max`, with `0 <= value <= max`; both 0 when indeterminate.
+    pub value: i32,
+    pub max: i32,
+    /// The work goes on with no known end.
+    pub indeterminate: bool,
+}
+
+impl Progress {
+    /// The progress Android's fields describe, or `None` when they describe none: no
+    /// maximum, and not indeterminate. A value past the ends is held to them.
+    pub fn of(value: i32, max: i32, indeterminate: bool) -> Option<Progress> {
+        if indeterminate {
+            return Some(Progress {
+                value: 0,
+                max: 0,
+                indeterminate: true,
+            });
+        }
+        if max <= 0 {
+            return None;
+        }
+        Some(Progress {
+            value: value.clamp(0, max),
+            max,
+            indeterminate: false,
+        })
+    }
+
+    /// The part done, from 0.0 to 1.0; `None` when indeterminate.
+    pub fn fraction(&self) -> Option<f64> {
+        (!self.indeterminate).then(|| f64::from(self.value) / f64::from(self.max))
+    }
+
+    /// The part done in whole percent, rounded down, so 100 shows only when it is done.
+    pub fn percent(&self) -> Option<u8> {
+        (!self.indeterminate).then(|| (i64::from(self.value) * 100 / i64::from(self.max)) as u8)
+    }
 }
 
 /// A change to the guest's notifications, as a watcher hears it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum NotificationEvent {
-    /// A notification is new, or replaces the one with its key.
-    Posted(Notification),
+    /// A notification is new, or replaces the one with its key. Boxed, as a notification is
+    /// far larger than a removal and most events of a busy watch are small.
+    Posted(Box<Notification>),
     /// The notification with this key is gone.
     Removed { key: String },
+}
+
+impl NotificationEvent {
+    /// The event that `notification` is new, or replaces the one with its key.
+    pub fn posted(notification: Notification) -> NotificationEvent {
+        NotificationEvent::Posted(Box::new(notification))
+    }
 }
 
 /// What the user did with a notification on the host.
@@ -201,7 +278,208 @@ pub fn checked(message: control::GuestNotification) -> Result<Notification, Stri
         clearable: message.clearable,
         when_millis: message.when_millis,
         buttons: checked_buttons(message.buttons),
+        progress: Progress::of(
+            message.progress,
+            message.progress_max,
+            message.progress_indeterminate,
+        ),
+        app_icon_png: if message.app_icon_png.len() > MAX_ICON_BYTES {
+            Vec::new()
+        } else {
+            message.app_icon_png
+        },
+        sub_text: cut(message.sub_text, MAX_LINE_CHARS),
+        alert_once: message.alert_once,
+        group: cut(message.group, MAX_LINE_CHARS),
+        group_title: cut(message.group_title, MAX_LINE_CHARS),
+        picture_jpeg: if message.picture_jpeg.len() > MAX_PICTURE_BYTES
+            || !message.picture_jpeg.starts_with(&[0xFF, 0xD8])
+        {
+            Vec::new()
+        } else {
+            message.picture_jpeg
+        },
+        icon_is_person: message.icon_is_person,
+        ongoing: message.ongoing,
+        silenced: message.silenced,
+        category: cut(message.category, MAX_LINE_CHARS),
     })
+}
+
+/// The product's name as a notification names who brought it, the way a notification centre
+/// shows the program between an app and the user. It is a name, so it is the same in every
+/// language; the trademark sign marks Android's name the first time a person sees it there.
+pub const ATTRIBUTION: &str = "Desktop Subsystem for Android\u{2122}";
+
+/// The line that says who brought the notification: Android's sub text (an account) when the
+/// app gave one, then the product's name.
+pub fn attribution(notification: &Notification) -> String {
+    let sub = notification.sub_text.trim();
+    if sub.is_empty() {
+        ATTRIBUTION.to_string()
+    } else {
+        format!("{sub} \u{00B7} {ATTRIBUTION}")
+    }
+}
+
+/// The title a notification is shown with: its own, else its app's name, else its package.
+pub fn shown_title(notification: &Notification) -> &str {
+    if !notification.title.trim().is_empty() {
+        &notification.title
+    } else if !notification.app_label.trim().is_empty() {
+        &notification.app_label
+    } else {
+        &notification.package_name
+    }
+}
+
+/// The words beside a progress bar: the notification's text ("36 seconds left"), which
+/// Android shows under the bar too.
+pub fn progress_status(notification: &Notification) -> &str {
+    notification.text.trim()
+}
+
+/// The progress as words, for a notification centre that draws no bar: "28%", or nothing for
+/// work with no known end, whose text already says what goes on.
+pub fn progress_text(progress: &Progress) -> String {
+    progress
+        .percent()
+        .map(|percent| format!("{percent}%"))
+        .unwrap_or_default()
+}
+
+/// The body for a notification centre that has no progress bar: the text, with the progress
+/// after it ("36 seconds left \u{00B7} 28%").
+pub fn body_with_progress(notification: &Notification) -> String {
+    let Some(progress) = &notification.progress else {
+        return notification.text.clone();
+    };
+    let percent = progress_text(progress);
+    match (notification.text.trim().is_empty(), percent.is_empty()) {
+        (_, true) => notification.text.clone(),
+        (true, false) => percent,
+        (false, false) => format!("{} \u{00B7} {percent}", notification.text.trim()),
+    }
+}
+
+/// Whether `next`, which replaces `shown`, should sound and pop up, as Android decides for a
+/// notification posted again: not when Do Not Disturb holds it back, not when its app asked
+/// for it to alert only once, and not when only its progress moved, which Android redraws in
+/// place, or only the title of its group, which comes when the group's summary does. A
+/// notification shown for the first time alerts unless Do Not Disturb holds it.
+pub fn alerts(shown: Option<&Notification>, next: &Notification) -> bool {
+    if next.silenced {
+        return false;
+    }
+    let Some(shown) = shown else {
+        return true;
+    };
+    if next.alert_once {
+        return false;
+    }
+    // Ongoing work (a download, an install) is one notification that alerts once, when it
+    // starts: every later version, whatever changed, is the same work moving on.
+    if is_ongoing_work(shown) && is_ongoing_work(next) {
+        return false;
+    }
+    let calm = |n: &Notification| Notification {
+        group_title: String::new(),
+        ..n.clone()
+    };
+    let (before, after) = (calm(shown), calm(next));
+    if moves_in_place(&before, &after) {
+        return false;
+    }
+    // Only the group's title came: nothing else the person sees changed.
+    !(before == after && shown.group_title != next.group_title)
+}
+
+/// Whether `notification` is ongoing work with a bar (a download, an install, an upload),
+/// which the host shows as one notification moved in place, as WSA showed the Play Store's
+/// install, until the work is cancelled or done.
+pub fn is_ongoing_work(notification: &Notification) -> bool {
+    notification.ongoing && notification.progress.is_some()
+}
+
+/// Whether `next` differs from `shown` only in its progress, its title and the words beside
+/// the bar, so the host may change those in the notification it shows instead of showing a
+/// new one.
+pub fn moves_in_place(shown: &Notification, next: &Notification) -> bool {
+    if shown.progress.is_none() || next.progress.is_none() {
+        return false;
+    }
+    let same = |n: &Notification| Notification {
+        progress: None,
+        title: String::new(),
+        text: String::new(),
+        when_millis: 0,
+        ..n.clone()
+    };
+    same(shown) == same(next)
+}
+
+/// The words on the button that opens Android's settings of the app's notifications, as
+/// WSA's notifications had it, in `language`.
+pub fn manage_label(language: crate::ui_language::UiLanguage) -> &'static str {
+    use crate::ui_language::UiLanguage;
+    match language {
+        UiLanguage::English => "Manage notifications",
+        UiLanguage::Korean => "알림 관리",
+        UiLanguage::Japanese => "通知の管理",
+        UiLanguage::ChineseSimplified => "管理通知",
+        UiLanguage::ChineseTraditional => "管理通知",
+        UiLanguage::Spanish => "Administrar notificaciones",
+        UiLanguage::French => "Gérer les notifications",
+        UiLanguage::German => "Benachrichtigungen verwalten",
+        UiLanguage::PortugueseBrazil => "Gerenciar notificações",
+        UiLanguage::Russian => "Управление уведомлениями",
+        UiLanguage::Italian => "Gestisci notifiche",
+        UiLanguage::Vietnamese => "Quản lý thông báo",
+        UiLanguage::Indonesian => "Kelola notifikasi",
+        UiLanguage::Turkish => "Bildirimleri yönet",
+    }
+}
+
+/// Whether a notification of the user's Android gets the button that opens its app's
+/// notification settings: one of an app (not DSA's own news), with room left beside the
+/// app's own buttons.
+pub fn offers_settings(notification: &Notification) -> bool {
+    !notification.key.starts_with(HOST_KEY_PREFIX)
+        && !notification.package_name.is_empty()
+        && notification
+            .buttons
+            .iter()
+            .filter(|button| !button.title.trim().is_empty())
+            .count()
+            < MAX_BUTTONS
+}
+
+/// The moment `millis` since the Unix epoch as an ISO 8601 time in UTC
+/// ("2026-12-14T09:30:00Z"), as a notification centre takes the time a notification was
+/// posted; `None` for no time (0 or before 1970).
+pub fn iso_time(millis: i64) -> Option<String> {
+    if millis <= 0 {
+        return None;
+    }
+    let secs = millis / 1000;
+    let days = secs.div_euclid(86_400);
+    let rest = secs.rem_euclid(86_400);
+    // Howard Hinnant's days-to-civil algorithm.
+    let z = days + 719_468;
+    let era = z.div_euclid(146_097);
+    let doe = z - era * 146_097;
+    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
+    let mp = (5 * doy + 2) / 153;
+    let day = doy - (153 * mp + 2) / 5 + 1;
+    let month = if mp < 10 { mp + 3 } else { mp - 9 };
+    let year = yoe + era * 400 + i64::from(month <= 2);
+    Some(format!(
+        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}Z",
+        rest / 3600,
+        rest % 3600 / 60,
+        rest % 60
+    ))
 }
 
 /// How many notifications reach the host at once before the rest wait.
@@ -296,6 +574,17 @@ impl RateLimit {
         due
     }
 
+    /// When [`RateLimit::due`] next has a notification to hand on: `None` while none waits.
+    pub fn next_due(&self) -> Option<Instant> {
+        if self.waiting.is_empty() {
+            None
+        } else if self.tokens > 0 {
+            Some(self.refilled)
+        } else {
+            self.refilled.checked_add(REFILL)
+        }
+    }
+
     /// Forgets every waiting notification, as when the guest stops.
     pub fn clear(&mut self) {
         self.waiting.clear();
@@ -324,6 +613,222 @@ mod tests {
         };
         assert!(checked(message("dsa:run-as-arm:offer:com.example.game")).is_err());
         assert!(checked(message("0|com.example.game|1|null|10100")).is_ok());
+    }
+
+    fn download(value: i32, text: &str) -> Notification {
+        Notification {
+            key: "0|com.android.vending|1|null|10050".into(),
+            package_name: "com.android.vending".into(),
+            app_label: "Google Play Store".into(),
+            title: "Game".into(),
+            text: text.into(),
+            progress: Progress::of(value, 100, false),
+            buttons: vec![NotificationButton {
+                title: "Cancel".into(),
+                ..NotificationButton::default()
+            }],
+            ..Notification::default()
+        }
+    }
+
+    #[test]
+    fn fr8_progress_carries_from_the_guest_and_is_held_to_its_ends() {
+        let kept = checked(control::GuestNotification {
+            key: "0|com.android.vending|1|null|10050".into(),
+            progress: 28,
+            progress_max: 100,
+            ..Default::default()
+        })
+        .expect("kept");
+        let progress = kept.progress.expect("progress");
+        assert_eq!(progress.percent(), Some(28));
+        assert_eq!(progress_text(&progress), "28%");
+        assert_eq!(Progress::of(150, 100, false).unwrap().value, 100);
+        assert_eq!(Progress::of(5, 0, false), None);
+        let spinning = Progress::of(0, 0, true).unwrap();
+        assert!(spinning.indeterminate);
+        assert_eq!(spinning.fraction(), None);
+        assert_eq!(progress_text(&spinning), "");
+    }
+
+    #[test]
+    fn fr8_a_progress_update_moves_the_bar_without_alerting_again() {
+        let first = download(10, "1 minute left");
+        let next = download(28, "36 seconds left");
+        assert!(alerts(None, &first));
+        assert!(moves_in_place(&first, &next));
+        assert!(!alerts(Some(&first), &next));
+        let renamed = Notification {
+            title: "Other".into(),
+            ..next.clone()
+        };
+        // A new title moves in place too: it is bound like the bar.
+        assert!(moves_in_place(&first, &renamed));
+        let renamed = Notification {
+            buttons: Vec::new(),
+            ..renamed
+        };
+        assert!(!moves_in_place(&first, &renamed));
+        assert!(alerts(Some(&first), &renamed));
+        let once = Notification {
+            alert_once: true,
+            ..renamed
+        };
+        assert!(!alerts(Some(&first), &once));
+        // The group's title arriving with its summary changes nothing the person hears.
+        let titled = Notification {
+            group: "g".into(),
+            group_title: "Family".into(),
+            ..first.clone()
+        };
+        let untitled = Notification {
+            group_title: String::new(),
+            ..titled.clone()
+        };
+        assert!(!alerts(Some(&untitled), &titled));
+        // An app that posts the same message again alerts again, as in Android.
+        let message = Notification {
+            progress: None,
+            ..untitled
+        };
+        assert!(alerts(Some(&message), &message));
+        assert_eq!(body_with_progress(&next), "36 seconds left \u{00B7} 28%");
+    }
+
+    #[test]
+    fn fr8_ongoing_work_is_one_toast_that_never_alerts_again() {
+        let work = |value: i32, title: &str, buttons: &[&str]| Notification {
+            ongoing: true,
+            title: title.into(),
+            buttons: buttons
+                .iter()
+                .map(|title| NotificationButton {
+                    title: (*title).into(),
+                    ..NotificationButton::default()
+                })
+                .collect(),
+            ..download(value, "")
+        };
+        let started = work(0, "Downloading Game", &["Cancel"]);
+        assert!(is_ongoing_work(&started));
+        // It alerts once, when it starts.
+        assert!(alerts(None, &started));
+        // Whatever changes after, it never alerts again: the title, the buttons, a bar that
+        // stops knowing its end.
+        let installing = work(60, "Installing Game", &[]);
+        assert!(!alerts(Some(&started), &installing));
+        let waiting = Notification {
+            progress: Progress::of(0, 0, true),
+            ..installing.clone()
+        };
+        assert!(is_ongoing_work(&waiting));
+        assert!(!alerts(Some(&installing), &waiting));
+        // A notification that is not ongoing, or has no bar, is not such work.
+        assert!(!is_ongoing_work(&download(10, "")));
+        let music = Notification {
+            progress: None,
+            ..started.clone()
+        };
+        assert!(!is_ongoing_work(&music));
+        // Work that ended and is posted again as news ("Game installed") alerts.
+        let done = Notification {
+            ongoing: false,
+            progress: None,
+            title: "Game installed".into(),
+            ..started.clone()
+        };
+        assert!(alerts(Some(&installing), &done));
+    }
+
+    #[test]
+    fn fr8_do_not_disturb_in_android_keeps_a_notification_quiet() {
+        let held = Notification {
+            silenced: true,
+            ..download(0, "")
+        };
+        assert!(!alerts(None, &held));
+    }
+
+    #[test]
+    fn fr8_the_attribution_names_the_product_and_the_apps_sub_text() {
+        let plain = download(1, "x");
+        assert_eq!(attribution(&plain), "Desktop Subsystem for Android\u{2122}");
+        let account = Notification {
+            sub_text: "ann@example.com".into(),
+            ..plain
+        };
+        assert_eq!(
+            attribution(&account),
+            "ann@example.com \u{00B7} Desktop Subsystem for Android\u{2122}"
+        );
+        assert!(!attribution(&account).contains("Windows"));
+    }
+
+    #[test]
+    fn fr8_manage_notifications_is_offered_in_every_language_when_there_is_room() {
+        use crate::ui_language::UiLanguage;
+        for language in [
+            UiLanguage::English,
+            UiLanguage::Korean,
+            UiLanguage::Japanese,
+            UiLanguage::ChineseSimplified,
+            UiLanguage::ChineseTraditional,
+            UiLanguage::Spanish,
+            UiLanguage::French,
+            UiLanguage::German,
+            UiLanguage::PortugueseBrazil,
+            UiLanguage::Russian,
+            UiLanguage::Italian,
+            UiLanguage::Vietnamese,
+            UiLanguage::Indonesian,
+            UiLanguage::Turkish,
+        ] {
+            assert!(!manage_label(language).is_empty());
+        }
+        assert_eq!(manage_label(UiLanguage::Korean), "알림 관리");
+        assert!(offers_settings(&download(1, "")));
+        let full = Notification {
+            buttons: vec![
+                NotificationButton {
+                    title: "b".into(),
+                    ..NotificationButton::default()
+                };
+                MAX_BUTTONS
+            ],
+            ..download(1, "")
+        };
+        assert!(!offers_settings(&full));
+        let ours = Notification {
+            key: format!("{HOST_KEY_PREFIX}update:android"),
+            ..download(1, "")
+        };
+        assert!(!offers_settings(&ours));
+    }
+
+    #[test]
+    fn fr8_a_timestamp_is_an_iso_time_in_utc() {
+        assert_eq!(iso_time(0), None);
+        assert_eq!(iso_time(1_000).as_deref(), Some("1970-01-01T00:00:01Z"));
+        assert_eq!(
+            iso_time(1_797_240_600_000).as_deref(),
+            Some("2026-12-14T09:30:00Z")
+        );
+    }
+
+    #[test]
+    fn nfr5_a_picture_that_is_not_a_jpeg_or_too_large_is_left_out() {
+        let with = |picture: Vec<u8>| {
+            checked(control::GuestNotification {
+                key: "0|com.example|1|null|10001".into(),
+                picture_jpeg: picture,
+                ..Default::default()
+            })
+            .unwrap()
+            .picture_jpeg
+        };
+        assert!(with(b"\x89PNG".to_vec()).is_empty());
+        assert!(with(vec![0xFF; MAX_PICTURE_BYTES + 1]).is_empty());
+        assert_eq!(with(vec![0xFF, 0xD8, 0xFF]).len(), 3);
     }
 
     #[test]

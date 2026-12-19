@@ -1,6 +1,7 @@
 <Page
     x:Class="Dsa.Settings.Pages.AppsPage"
     ScrollViewer.CanContentScroll="False"
+    l:SmoothScroll.IsEnabled="True"
     xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -42,6 +43,9 @@
                             IsOpen="{Binding HasError, Mode=OneWay}" Message="{Binding Error, Mode=OneWay}" />
                 <ui:InfoBar Title="{l:Text AppsDoneBar.Title}" Severity="Success" IsClosable="False"
                             IsOpen="{Binding HasMessage, Mode=OneWay}" Message="{Binding Message, Mode=OneWay}" />
+                <ui:InfoBar Title="{l:Text AppsNotRunningBar.Title}" Message="{l:Text AppsNotRunningBar.Message}"
+                            Severity="Informational" IsClosable="False"
+                            IsOpen="{Binding AndroidNotRunning, Mode=OneWay}" />
 
                 <!-- Android's own list of apps, as WSA's "Manage apps" opened it. -->
                 <ui:CardAction Icon="{ui:SymbolIcon AppsList24}" Click="OnManage"
@@ -83,13 +87,23 @@
                                 Icon="{ui:SymbolIcon Search24}" IconPlacement="Right" ClearButtonEnabled="True"
                                 Text="{Binding Search, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                                 AutomationProperties.Name="{l:Text AppsSearch.PlaceholderText}" />
-                    <TextBlock Grid.Column="1" Text="{Binding Count, Mode=OneWay}" Style="{StaticResource CardDescription}"
+                    <TextBlock Grid.Column="1" l:Words.Text="{Binding Count, Mode=OneWay}" Style="{StaticResource CardDescription}"
                                HorizontalAlignment="Right" VerticalAlignment="Center" />
                 </Grid>
-                <TextBlock Text="{l:Text AppsNone.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNoApps, Converter={StaticResource Visible}}" />
-                <TextBlock Text="{l:Text AppsNoMatch.Text}" Style="{StaticResource Note}"
-                           Visibility="{Binding HasNoMatches, Converter={StaticResource Visible}}" />
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text AppsNone.Text}"
+                                Visibility="{Binding HasNoApps, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text AppsNone.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
+                <!-- An empty-list message is a row of the list, like the cards it stands in for. -->
+                <ui:CardControl AutomationProperties.Name="{l:Text AppsNoMatch.Text}"
+                                Visibility="{Binding HasNoMatches, Converter={StaticResource Visible}}">
+                    <ui:CardControl.Header>
+                        <TextBlock Text="{l:Text AppsNoMatch.Text}" Style="{StaticResource CardDescription}" />
+                    </ui:CardControl.Header>
+                </ui:CardControl>
                 <l:RowList x:Name="AppList" ItemsSource="{Binding Rows, Mode=OneWay}">
                     <l:RowList.ItemTemplate>
                         <DataTemplate>
@@ -129,18 +143,18 @@
                                                 <TextBlock Text="{Binding Label}" Style="{StaticResource CardTitle}"
                                                            Foreground="{DynamicResource TextFillColorPrimaryBrush}"
                                                            TextTrimming="CharacterEllipsis" />
-                                                <TextBlock Text="{Binding Detail}" Style="{StaticResource CardDescription}" />
+                                                <TextBlock l:Words.Text="{Binding Detail}" Style="{StaticResource CardDescription}" />
                                             </StackPanel>
-                                            <TextBlock Grid.Column="2" Text="{Binding Size}" Style="{StaticResource CardDescription}"
+                                            <TextBlock Grid.Column="2" l:Words.Text="{Binding Size}" Style="{StaticResource CardDescription}"
                                                        VerticalAlignment="Center" Margin="16,0,0,0" />
                                             <WrapPanel Grid.Row="1" Grid.ColumnSpan="3" Margin="0,4,0,0" HorizontalAlignment="Right">
                                                 <!-- Every card repeats these controls, so each one's name
                                                      says whose it is: "Open, Notes", not "Open". -->
                                                 <ui:Button Content="{l:Text AppsOpenButton.Content}" Tag="{Binding Package}" Click="OnOpen"
-                                                           Icon="{ui:SymbolIcon Open24}" Margin="8,4,0,0"
+                                                           Icon="{ui:SymbolIcon Open24}" IsEnabled="{Binding CanUseAndroid}" Margin="8,4,0,0"
                                                            AutomationProperties.Name="{l:ItemName AppsOpenButton.Content}" />
                                                 <ui:Button Content="{l:Text AppsInfoButton.Content}" Tag="{Binding Package}" Click="OnInfo"
-                                                           Icon="{ui:SymbolIcon Info24}" Margin="8,4,0,0"
+                                                           Icon="{ui:SymbolIcon Info24}" IsEnabled="{Binding CanUseAndroid}" Margin="8,4,0,0"
                                                            AutomationProperties.Name="{l:ItemName AppsInfoButton.Content}" />
                                                 <ui:Button Content="{l:Text AppsDesktopShortcutButton.Content}" Tag="{Binding Package}" Click="OnDesktopShortcut"
                                                            Icon="{ui:SymbolIcon Desktop24}" Margin="8,4,0,0"
@@ -186,6 +200,21 @@
                                                                  ToolTip="{l:Text AppsBelowTitleBar.ToolTip}"
                                                                  AutomationProperties.Name="{l:ItemName AppsBelowTitleBar.Content}"
                                                                  AutomationProperties.HelpText="{l:Text AppsBelowTitleBar.ToolTip}" />
+                                            </l:OptionRow>
+                                        </Border>
+                                        <!-- For an app whose top bar belongs in the title bar row, such as
+                                             a browser's tabs: the app draws in the title bar. -->
+                                        <Border Style="{StaticResource AppOption}">
+                                            <l:OptionRow>
+                                                <StackPanel>
+                                                    <TextBlock Text="{l:Text AppsTitleBarContract.Content}" Style="{StaticResource CardTitle}" />
+                                                    <TextBlock Text="{l:Text AppsTitleBarContract.ToolTip, FirstLine=True}" Style="{StaticResource CardDescription}" />
+                                                </StackPanel>
+                                                <ui:ToggleSwitch Tag="{Binding Package}"
+                                                                 IsChecked="{Binding TitleBarContract, Mode=OneWay}" Click="OnTitleBarContract"
+                                                                 ToolTip="{l:Text AppsTitleBarContract.ToolTip}"
+                                                                 AutomationProperties.Name="{l:ItemName AppsTitleBarContract.Content}"
+                                                                 AutomationProperties.HelpText="{l:Text AppsTitleBarContract.ToolTip}" />
                                             </l:OptionRow>
                                         </Border>
                                         <Border Style="{StaticResource AppOption}">
@@ -260,13 +289,31 @@
                                                           AutomationProperties.HelpText="{l:Text AppsImmersive.ToolTip}" />
                                             </l:OptionRow>
                                         </Border>
+                                        <!-- Whether the pointer at the top edge brings out the app's full
+                                             screen title bar, or the Display page's switch decides. -->
+                                        <Border Style="{StaticResource AppOption}">
+                                            <l:OptionRow>
+                                                <StackPanel>
+                                                    <TextBlock Text="{l:Text AppsTopEdgeReveal.Name}" Style="{StaticResource CardTitle}" />
+                                                    <TextBlock Text="{l:Text AppsTopEdgeReveal.ToolTip}" Style="{StaticResource CardDescription}" />
+                                                </StackPanel>
+                                                <ComboBox Tag="{Binding Package}" MinWidth="240" MaxWidth="320"
+                                                          ItemsSource="{Binding DataContext.TopEdgeRevealChoices, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                                          DisplayMemberPath="Label"
+                                                          SelectedIndex="{Binding TopEdgeRevealIndex, Mode=OneWay}"
+                                                          SelectionChanged="OnTopEdgeReveal"
+                                                          ToolTip="{l:Text AppsTopEdgeReveal.ToolTip}"
+                                                          AutomationProperties.Name="{l:ItemName AppsTopEdgeReveal.Name}"
+                                                          AutomationProperties.HelpText="{l:Text AppsTopEdgeReveal.ToolTip}" />
+                                            </l:OptionRow>
+                                        </Border>
                                         <!-- Whether the app runs its ARM code through the translator,
                                              and, when it cannot be changed, why, under its name. -->
                                         <Border Style="{StaticResource AppOption}">
                                             <l:OptionRow>
                                                 <StackPanel>
                                                     <TextBlock Text="{l:Text AppsRunAsArm.Content}" Style="{StaticResource CardTitle}" />
-                                                    <TextBlock Text="{Binding RunAsArmTip}" Style="{StaticResource CardDescription}"
+                                                    <TextBlock l:Words.Text="{Binding RunAsArmTip}" Style="{StaticResource CardDescription}"
                                                                Visibility="{Binding HasRunAsArmTip, Converter={StaticResource Visible}}" />
                                                 </StackPanel>
                                                 <ui:ToggleSwitch Tag="{Binding Package}"
@@ -286,9 +333,9 @@
                                             <l:OptionRow>
                                                 <StackPanel>
                                                     <TextBlock Text="{l:Text AppsRoot.Name}" Style="{StaticResource CardTitle}" />
-                                                    <TextBlock Text="{Binding RootTip}" Style="{StaticResource CardDescription}"
+                                                    <TextBlock l:Words.Text="{Binding RootTip}" Style="{StaticResource CardDescription}"
                                                                Visibility="{Binding HasRootTip, Converter={StaticResource Visible}}" />
-                                                    <TextBlock Text="{Binding RootGroupNote}" Style="{StaticResource CardDescription}"
+                                                    <TextBlock l:Words.Text="{Binding RootGroupNote}" Style="{StaticResource CardDescription}"
                                                                Visibility="{Binding HasRootGroupNote, Converter={StaticResource Visible}}" />
                                                 </StackPanel>
                                                 <ComboBox Tag="{Binding Package}" MinWidth="240" MaxWidth="320"

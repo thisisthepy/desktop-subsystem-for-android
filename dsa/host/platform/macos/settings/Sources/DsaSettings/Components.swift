@@ -121,6 +121,11 @@ struct BannerSection: View {
 }
 
 /// A row's title with the line that explains it below, as System Settings shows them.
+/// How wide a description or a note may grow: about 90 Latin letters or 45 Hangul syllables
+/// in the callout font, so a line stays short enough to follow in a wide window. Text wraps by
+/// its container below that, never by line breaks in the string.
+let descriptionMaxWidth: CGFloat = 560
+
 struct RowLabel: View {
     let title: String
     var detail: String = ""
@@ -129,10 +134,14 @@ struct RowLabel: View {
         VStack(alignment: .leading, spacing: 2) {
             Text(title)
             if !detail.isEmpty {
-                Text(detail)
+                // Drawn with Korean words kept whole; VoiceOver reads the plain text.
+                Text(KoreanWords.keep(detail))
+                    .accessibilityLabel(detail)
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .multilineTextAlignment(.leading)
                     .fixedSize(horizontal: false, vertical: true)
+                    .frame(maxWidth: descriptionMaxWidth, alignment: .leading)
             }
         }
     }
@@ -166,17 +175,44 @@ struct Note: View {
 
     var body: some View {
         if selectable {
-            styled.textSelection(.enabled)
+            // A note that can be copied draws the plain text, so a copy has no word joiners.
+            styled(text).textSelection(.enabled)
         } else {
-            styled
+            // Drawn with Korean words kept whole; VoiceOver reads the plain text.
+            styled(KoreanWords.keep(text)).accessibilityLabel(text)
         }
     }
 
-    private var styled: some View {
-        Text(text)
+    private func styled(_ shown: String) -> some View {
+        Text(shown)
             .font(.callout)
             .foregroundStyle(.secondary)
+            .multilineTextAlignment(.leading)
             .fixedSize(horizontal: false, vertical: true)
+            .frame(maxWidth: descriptionMaxWidth, alignment: .leading)
+    }
+}
+
+/// What a setting the organization's policy decides shows by its control, which does not move:
+/// a lock and the words that say who decides it, then, when given, what that means here.
+/// VoiceOver reads it as one line.
+struct ManagedNote: View {
+    var detail = ""
+
+    var body: some View {
+        HStack(alignment: .firstTextBaseline, spacing: 6) {
+            Image(systemName: "lock.fill")
+                .foregroundStyle(.secondary)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 2) {
+                Note(text: T("ManagedByOrganization.Text"))
+                if !detail.isEmpty {
+                    Note(text: detail)
+                }
+            }
+        }
+        .accessibilityElement(children: .combine)
+        .help(T("ManagedByOrganization.Text"))
     }
 }
 

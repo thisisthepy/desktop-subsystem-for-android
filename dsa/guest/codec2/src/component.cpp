@@ -3,8 +3,14 @@
 
 #include "component.h"
 
+#include <dlfcn.h>
+#include <fcntl.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
 #include <sys/mman.h>
 #include <unistd.h>
+
+#include <cerrno>
 
 #include <algorithm>
 #include <atomic>
@@ -12,6 +18,7 @@
 #include <cstring>
 
 #include <android/hardware_buffer_aidl.h>
+#include <cutils/native_handle.h>
 
 #include <C2ParamDef.h>
 #include <SimpleC2Interface.h>
@@ -171,6 +178,52 @@ bool readInput(const WorkBundle& bundle, const FrameData& input, std::vector<uin
     return true;
 }
 
+// libnativewindow's AHardwareBuffer_getNativeHandle: an LLNDK call the NDK headers leave out.
+using GetNativeHandle = const native_handle_t* (*)(const AHardwareBuffer*);
+GetNativeHandle nativeHandleCall() {
+    static const GetNativeHandle call = [] {
+        void* library = dlopen("libnativewindow.so", RTLD_NOW | RTLD_NOLOAD);
+        if (library == nullptr) {
+            library = dlopen("libnativewindow.so", RTLD_NOW);
+        }
+        return library == nullptr
+                   ? nullptr
+                   : reinterpret_cast<GetNativeHandle>(dlsym(library, "AHardwareBuffer_getNativeHandle"));
+    }();
+    return call;
+}
+
+// Brackets the CPU's writes into a mapped dma-buf, as its exporter asks.
+bool syncDmaBuf(int fd, uint64_t flags) {
+    dma_buf_sync sync{};
+    sync.flags = flags | DMA_BUF_SYNC_WRITE;
+    while (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
+        if (errno != EINTR && errno != EAGAIN) {
+            return false;
+        }
+    }
+    return true;
+}
+
+void unmapBuffer(const MappedBuffer& mapped) {
+    if (mapped.base != nullptr) {
+        munmap(mapped.base, mapped.size);
+    }
+    if (mapped.fd >= 0) {
+        close(mapped.fd);
+    }
+}
+
+// Whether `plane`, `rows` rows of `samples` samples, lies inside a mapping of `size` bytes.
+bool planeFits(const MappedPlane& plane, uint32_t samples, uint32_t rows, size_t size) {
+    if (rows == 0 || samples == 0 || plane.pixelStride == 0) {
+        return false;
+    }
+    const uint64_t last = plane.offset + static_cast<uint64_t>(rows - 1) * plane.rowStride +
+                          static_cast<uint64_t>(samples - 1) * plane.pixelStride;
+    return last < size;
+}
+
 Work workFor(const c2aidl::WorkOrdinal& ordinal, int32_t inputFlags) {
     Work work;
     work.input.ordinal = ordinal;
@@ -230,7 +283,8 @@ Component::Component(const DecoderInfo& info, const std::shared_ptr<C2ComponentI
       mParams(params),
       mListener(listener),
       mInterface(ndk::SharedRefBase::make<ComponentInterface>(intf)),
-      mArrivals(std::make_shared<ArrivalQueue>(kWaitingPictures, kWaitingBytes)) {
+      mArrivals(std::make_shared<ArrivalQueue>(kWaitingPictures, kWaitingBytes)),
+      mMapped(unmapBuffer) {
     // Closed until a start opens a queue of its own.
     mArrivals->close();
 }
@@ -526,8 +580,84 @@ void Component::discard(AHardwareBuffer* buffer, const std::shared_ptr<IGraphicB
     AHardwareBuffer_release(buffer);
 }
 
+std::optional<MappedBuffer> Component::mappingOf(AHardwareBuffer* buffer, const IGraphicBufferAllocator* from) {
+    const GetNativeHandle getHandle = nativeHandleCall();
+    const native_handle_t* handle = getHandle != nullptr ? getHandle(buffer) : nullptr;
+    if (handle == nullptr) {
+        return std::nullopt;
+    }
+    const std::optional<GrallocLayout> layout = grallocLayout(handle->data, handle->numFds, handle->numInts);
+    if (!layout) {
+        return std::nullopt;
+    }
+    AHardwareBuffer_Desc desc{};
+    AHardwareBuffer_describe(buffer, &desc);
+    std::lock_guard<std::mutex> lock(mMappedLock);
+    if (from != mMappedFrom || desc.width != mMappedWidth || desc.height != mMappedHeight) {
+        // Another surface, or buffers of another size: the old ones are on their way out.
+        mMapped.clear();
+        mMappedFrom = from;
+        mMappedWidth = desc.width;
+        mMappedHeight = desc.height;
+    }
+    if (const MappedBuffer* mapped = mMapped.handedOut(layout->id)) {
+        return *mapped;
+    }
+    // The first time this buffer comes: one gralloc lock says where its planes lie, relative
+    // to its first plane, which the handle places in the dma-buf.
+    AHardwareBuffer_Planes planes{};
+    if (AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr, &planes) != 0) {
+        return std::nullopt;
+    }
+    MappedBuffer mapped;
+    bool placed = planes.planeCount >= 3;
+    MappedPlane* const targets[3] = {&mapped.y, &mapped.u, &mapped.v};
+    for (uint32_t i = 0; placed && i < 3; ++i) {
+        const int64_t offset = static_cast<int64_t>(layout->firstPlaneOffset) +
+                               (static_cast<const uint8_t*>(planes.planes[i].data) -
+                                static_cast<const uint8_t*>(planes.planes[0].data));
+        placed = offset >= 0 && static_cast<uint64_t>(offset) < layout->planeBytes;
+        *targets[i] = MappedPlane{static_cast<uint64_t>(offset), planes.planes[i].pixelStride,
+                                  planes.planes[i].rowStride};
+    }
+    AHardwareBuffer_unlock(buffer, nullptr);
+    mapped.size = static_cast<size_t>(layout->planeBytes);
+    const uint32_t chromaWidth = (desc.width + 1) / 2;
+    const uint32_t chromaHeight = (desc.height + 1) / 2;
+    if (!placed || !planeFits(mapped.y, desc.width, desc.height, mapped.size) ||
+        !planeFits(mapped.u, chromaWidth, chromaHeight, mapped.size) ||
+        !planeFits(mapped.v, chromaWidth, chromaHeight, mapped.size)) {
+        return std::nullopt;
+    }
+    mapped.fd = fcntl(layout->fd, F_DUPFD_CLOEXEC, 0);
+    if (mapped.fd < 0) {
+        return std::nullopt;
+    }
+    void* base = mmap(nullptr, mapped.size, PROT_READ | PROT_WRITE, MAP_SHARED, mapped.fd, 0);
+    if (base == MAP_FAILED) {
+        close(mapped.fd);
+        return std::nullopt;
+    }
+    mapped.base = static_cast<uint8_t*>(base);
+    mMapped.add(layout->id, mapped);
+    return mapped;
+}
+
+void Component::forgetMapping(AHardwareBuffer* buffer) {
+    const GetNativeHandle getHandle = nativeHandleCall();
+    const native_handle_t* handle = getHandle != nullptr ? getHandle(buffer) : nullptr;
+    if (handle == nullptr) {
+        return;
+    }
+    if (const std::optional<GrallocLayout> layout = grallocLayout(handle->data, handle->numFds, handle->numInts)) {
+        std::lock_guard<std::mutex> lock(mMappedLock);
+        mMapped.forget(layout->id);
+    }
+}
+
 AHardwareBuffer* Component::allocate(uint32_t width, uint32_t height, uint64_t ticket,
-                                     std::shared_ptr<IGraphicBufferAllocator>* from) {
+                                     std::shared_ptr<IGraphicBufferAllocator>* from, SurfaceAnswer* answer) {
+    *answer = SurfaceAnswer::Waited;
     std::shared_ptr<IGraphicBufferAllocator> igba;
     int waitable = -1;
     {
@@ -575,11 +705,13 @@ AHardwareBuffer* Component::allocate(uint32_t width, uint32_t height, uint64_t t
                                        mInfo.name, failures);
                         }
                         discard(buffer, igba);
+                        *answer = SurfaceAnswer::Late;
                         return nullptr;
                     }
                 }
                 mAllocateFailures.reset();
                 *from = igba;
+                *answer = SurfaceAnswer::Given;
                 return buffer;
             }
             if (peerIsGone(result.getExceptionCode(), result.getStatus())) {
@@ -593,6 +725,7 @@ AHardwareBuffer* Component::allocate(uint32_t width, uint32_t height, uint64_t t
                 case AllocateFailure::Stopped:
                     return nullptr;
                 case AllocateFailure::Failed:
+                    *answer = SurfaceAnswer::Refused;
                     if (mAllocateFailures.shouldLog(&failures)) {
                         CODEC_LOGE("%s: the surface gave no %ux%u buffer (%u in a row): %s", mInfo.name, width,
                                    height, failures, result.getDescription().c_str());
@@ -631,6 +764,7 @@ AHardwareBuffer* Component::allocate(uint32_t width, uint32_t height, uint64_t t
     desc.usage = usage | AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN;
     AHardwareBuffer* buffer = nullptr;
     if (AHardwareBuffer_allocate(&desc, &buffer) != 0) {
+        *answer = SurfaceAnswer::Refused;
         if (mAllocateFailures.shouldLog(&failures)) {
             CODEC_LOGE("%s: cannot allocate a %ux%u picture buffer (%u in a row)", mInfo.name, width, height,
                        failures);
@@ -638,6 +772,7 @@ AHardwareBuffer* Component::allocate(uint32_t width, uint32_t height, uint64_t t
         return nullptr;
     }
     mAllocateFailures.reset();
+    *answer = SurfaceAnswer::Given;
     return buffer;
 }
 
@@ -656,7 +791,8 @@ void Component::picture(const Frame& frame, uint64_t ticket, Clock::time_point a
     times.queued = since(arrived, begun);
     const PictureSize bufferSize = bufferSizeFor(frame.width, frame.height);
     std::shared_ptr<IGraphicBufferAllocator> from;
-    AHardwareBuffer* buffer = allocate(bufferSize.width, bufferSize.height, ticket, &from);
+    SurfaceAnswer answer = SurfaceAnswer::Waited;
+    AHardwareBuffer* buffer = allocate(bufferSize.width, bufferSize.height, ticket, &from, &answer);
     const Clock::time_point allocated = Clock::now();
     times.buffer = since(begun, allocated);
     const bool gotBuffer = buffer != nullptr;
@@ -665,12 +801,28 @@ void Component::picture(const Frame& frame, uint64_t ticket, Clock::time_point a
         // of it is written, so none is left as zeros (green) or as an older picture.
         AHardwareBuffer_Desc desc{};
         AHardwareBuffer_describe(buffer, &desc);
-        // From the message, or from the memory shared with the host: a single copy either way,
-        // and a picture in shared memory gives its slot back once the frame is gone.
-        const WriteResult written = writePicture(
-            pictureBytes(frame), pictureSize(frame), frame.width, frame.height,
-            frame.stride, BufferSize{desc.width, desc.height},
-            [buffer](YuvPlanes* yuv, uint32_t* planeCount) {
+        // Into the buffer's lasting mapping where it has one; otherwise through a gralloc
+        // lock, which maps and unmaps the buffer around each picture.
+        const std::optional<MappedBuffer> mapped = mappingOf(buffer, from.get());
+        LockPlanes lockPlanes;
+        UnlockPlanes unlockPlanes;
+        if (mapped) {
+            lockPlanes = [&mapped](YuvPlanes* yuv, uint32_t* planeCount) {
+                if (!syncDmaBuf(mapped->fd, DMA_BUF_SYNC_START)) {
+                    return false;
+                }
+                const auto plane = [&mapped](const MappedPlane& at) {
+                    return Plane{mapped->base + at.offset, at.pixelStride, at.rowStride};
+                };
+                yuv->y = plane(mapped->y);
+                yuv->u = plane(mapped->u);
+                yuv->v = plane(mapped->v);
+                *planeCount = 3;
+                return true;
+            };
+            unlockPlanes = [&mapped] { return syncDmaBuf(mapped->fd, DMA_BUF_SYNC_END); };
+        } else {
+            lockPlanes = [buffer](YuvPlanes* yuv, uint32_t* planeCount) {
                 AHardwareBuffer_Planes planes{};
                 if (AHardwareBuffer_lockPlanes(buffer, AHARDWAREBUFFER_USAGE_CPU_WRITE_OFTEN, -1, nullptr,
                                                &planes) != 0) {
@@ -686,8 +838,19 @@ void Component::picture(const Frame& frame, uint64_t ticket, Clock::time_point a
                                    planes.planes[2].rowStride};
                 }
                 return true;
-            },
-            [buffer] { return AHardwareBuffer_unlock(buffer, nullptr) == 0; });
+            };
+            unlockPlanes = [buffer] { return AHardwareBuffer_unlock(buffer, nullptr) == 0; };
+        }
+        // From the message, or from the memory shared with the host: a single copy either way,
+        // and a picture in shared memory gives its slot back once the frame is gone.
+        const WriteResult written =
+            writePicture(pictureBytes(frame), pictureSize(frame), frame.width, frame.height, frame.stride,
+                         BufferSize{desc.width, desc.height}, lockPlanes, unlockPlanes);
+        if (mapped && (written == WriteResult::NotLocked || written == WriteResult::NotUnlocked ||
+                       written == WriteResult::BadPlanes)) {
+            // The mapping itself failed: the next time this buffer comes, it is mapped again.
+            forgetMapping(buffer);
+        }
         if (written != WriteResult::Written) {
             uint32_t failures = 0;
             if (mWriteFailures.shouldLog(&failures)) {
@@ -754,13 +917,16 @@ void Component::picture(const Frame& frame, uint64_t ticket, Clock::time_point a
         mStarvation.reset();
     } else {
         mStats.dropped(handed, gotBuffer ? Drop::NotWritten : Drop::NoBuffer);
-        if (!gotBuffer && mStarvation.noBuffer(handed)) {
-            // The surface has given no buffer back for any picture in a long while. The screen
-            // keeps the last picture shown, as no unwritten buffer ever goes out; the session
-            // is reported broken so the app makes a new decoder and surface buffers, as it
-            // does for any codec error, instead of showing that one picture for minutes.
-            CODEC_LOGE("%s: the surface has given no buffer back for 10 s or more; the decoder reports an error "
-                       "so the app starts it again",
+        if (gotBuffer) {
+            // A buffer came and only its write failed: the surface is alive.
+            mStarvation.reset();
+        } else if (mStarvation.dropped(answer, handed)) {
+            // The surface's allocator has refused every ask for a buffer in a long while: the
+            // surface is gone, not slow. The screen keeps the last picture shown, as no
+            // unwritten buffer ever goes out; the session is reported broken so the app makes a
+            // new decoder and surface, as it does for any codec error.
+            CODEC_LOGE("%s: the surface has refused every buffer for 10 s or more; the decoder reports an "
+                       "error so the app starts it again",
                        mInfo.name);
             if (mListener && !mPeerGone.load()) {
                 Status starved;
@@ -947,6 +1113,10 @@ ndk::ScopedAStatus Component::stop() {
     arrivals()->close();
     closeHost();
     stopWorker();
+    {
+        std::lock_guard<std::mutex> mappedLock(mMappedLock);
+        mMapped.clear();
+    }
     std::lock_guard<std::mutex> lock(mLock);
     mPending.clear();
     return ndk::ScopedAStatus::ok();
@@ -960,6 +1130,10 @@ ndk::ScopedAStatus Component::reset() {
     arrivals()->close();
     closeHost();
     stopWorker();
+    {
+        std::lock_guard<std::mutex> mappedLock(mMappedLock);
+        mMapped.clear();
+    }
     std::lock_guard<std::mutex> lock(mLock);
     mPending.clear();
     mPools.clear();

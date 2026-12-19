@@ -214,4 +214,32 @@ bool UploadTally::uploaded(uint64_t nowNs, const dsa::UploadLayout& layout, std:
     return true;
 }
 
+const BufferMappings::Mapping* BufferMappings::of(uint32_t id, const Map& map) {
+    auto found = mMappings.find(id);
+    if (found != mMappings.end()) {
+        return &found->second;
+    }
+    const Mapping mapping = map();
+    if (mapping.base == nullptr) {
+        return nullptr;
+    }
+    return &mMappings.emplace(id, mapping).first->second;
+}
+
+void BufferMappings::forget(uint32_t id) {
+    auto found = mMappings.find(id);
+    if (found == mMappings.end()) {
+        return;
+    }
+    mUnmap(found->second);
+    mMappings.erase(found);
+}
+
+void BufferMappings::clear() {
+    for (const auto& [id, mapping] : mMappings) {
+        mUnmap(mapping);
+    }
+    mMappings.clear();
+}
+
 }  // namespace dsa::hwc

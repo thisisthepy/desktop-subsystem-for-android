@@ -38,12 +38,15 @@ fun decode(frame: ByteArray): Envelope = Envelope.parseFrom(frame)
 
 /** A single thread in a test: work runs when the test says, delayed work when time passes. */
 class FakeScheduler : Scheduler {
-    private data class Item(val at: Long, val order: Long, val work: () -> Unit)
+    private data class Item(val at: Long, val order: Long, val work: () -> Unit, val token: Any? = null)
 
     private val queue = mutableListOf<Item>()
     private var order = 0L
     var now = 0L
         private set
+
+    /** The work posted and not run yet, delayed work included. */
+    val waiting: Int get() = queue.size
 
     override fun post(work: () -> Unit) {
         queue += Item(now, order++, work)
@@ -51,6 +54,14 @@ class FakeScheduler : Scheduler {
 
     override fun postDelayed(delayMillis: Long, work: () -> Unit) {
         queue += Item(now + delayMillis, order++, work)
+    }
+
+    override fun postDelayed(delayMillis: Long, token: Any, work: () -> Unit) {
+        queue += Item(now + delayMillis, order++, work, token)
+    }
+
+    override fun cancel(token: Any) {
+        queue.removeAll { it.token === token }
     }
 
     /** Ahead of everything waiting, in the order such work was posted. */
@@ -94,18 +105,43 @@ class RecordingLog : Log {
 /** The control daemon's side of one connection. */
 class FakeEndpoint : ChannelEndpoint {
     val sent = mutableListOf<ByteArray>()
+
+    /** The key map's touches given to the daemon's touchscreen: pointer, action, x and y. */
+    val touches = mutableListOf<List<Number>>()
     var subscriber: ((ByteArray) -> Unit)? = null
+    var propertySubscriber: ((String, String) -> Unit)? = null
     private var gone: (() -> Unit)? = null
     var dead = false
+
+    override val alive: Boolean get() = !dead
 
     override fun send(frame: ByteArray) {
         if (dead) throw IllegalStateException("dead object")
         sent += frame
     }
 
-    override fun subscribe(onFrame: (ByteArray) -> Unit) {
+    override fun subscribe(onFrame: (ByteArray) -> Unit, onProperty: (String, String) -> Unit) {
         if (dead) throw IllegalStateException("dead object")
         subscriber = onFrame
+        propertySubscriber = onProperty
+    }
+
+    /** The daemon telling the agent a property it watches for it holds [value] now. */
+    fun property(name: String, value: String) {
+        propertySubscriber!!.invoke(name, value)
+    }
+
+    override fun touch(pointerId: Int, action: Int, x: Float, y: Float) {
+        if (dead) throw IllegalStateException("dead object")
+        touches += listOf(pointerId, action, x, y)
+    }
+
+    /** The mouse calls given to the daemon's mouse: kind, x, y, buttons, wheel and hwheel. */
+    val mouseCalls = mutableListOf<List<Number>>()
+
+    override fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int) {
+        if (dead) throw IllegalStateException("dead object")
+        mouseCalls += listOf(kind, x, y, buttons, wheel, hwheel)
     }
 
     override fun onGone(onGone: () -> Unit) {
@@ -128,14 +164,35 @@ class FakeEndpoint : ChannelEndpoint {
     val connectionsAnnounced: Int get() = sent.map(::decode).count { it.hasAgentConnected() }
 }
 
-/** The service manager: the daemon's service is there once [up] is set. */
+/**
+ * The service manager: setting [up] registers the daemon's service, as init starting the daemon
+ * does, and the client asked to hear of it is told. It is told at once of one already up.
+ */
 class FakeLocator : ChannelLocator {
-    var up: FakeEndpoint? = null
-    var lookups = 0
+    private var onRegistered: ((ChannelEndpoint) -> Unit)? = null
 
-    override fun find(): ChannelEndpoint? {
-        lookups++
-        return up
+    /** How often the client asked to hear of the daemon. */
+    var watches = 0
+
+    /** What the service manager throws instead, as for a process SELinux keeps from the service. */
+    var refusal: Exception? = null
+
+    var up: FakeEndpoint? = null
+        set(daemon) {
+            field = daemon
+            if (daemon != null) onRegistered?.invoke(daemon)
+        }
+
+    override fun watch(onRegistered: (ChannelEndpoint) -> Unit) {
+        watches++
+        refusal?.let { throw it }
+        this.onRegistered = onRegistered
+        up?.let(onRegistered)
+    }
+
+    /** The service manager reports [daemon] again, as it does once when asked and once as it registers. */
+    fun reportAgain(daemon: FakeEndpoint) {
+        onRegistered?.invoke(daemon)
     }
 }
 
@@ -204,6 +261,17 @@ class FakePinRequest(
 }
 
 class FakeActions : TaskActions {
+    /** Whether the framework can give a task its turned size, and each size it was given. */
+    var turnSizes: Boolean = false
+    val turned = mutableListOf<Triple<Int, Int, Int>>()
+
+    override fun turnSizeSupported(): Boolean = turnSizes
+
+    override fun setTurnSize(taskId: Int, width: Int, height: Int): Boolean {
+        turned += Triple(taskId, width, height)
+        return true
+    }
+
     /** Each change of windowing mode asked for: the task, and its freeform bounds (null for fullscreen). */
     val windowing = mutableListOf<Pair<Int, TaskBounds?>>()
 
@@ -318,15 +386,20 @@ class FakeActions : TaskActions {
     /** Whether each of [captionInsets] was for an app that starts below the title bar. */
     val captionOpaque = mutableListOf<Boolean>()
 
+    /** Whether each of [captionInsets] was a status bar inset too. */
+    val captionStatusBar = mutableListOf<Boolean>()
+
     override fun setCaptionInset(
         taskId: Int,
         frame: TaskBounds?,
         boundingRects: List<TaskBounds>,
         opaque: Boolean,
+        statusBar: Boolean,
     ): Boolean {
         captionInsets += taskId to frame
         captionBoundingRects += boundingRects
         captionOpaque += opaque
+        captionStatusBar += statusBar
         return insetsTaken
     }
 
@@ -353,6 +426,23 @@ class FakeActions : TaskActions {
         return marksTaken
     }
 
+    /** Whether the framework tells a task's windows their title bar band. */
+    var captionBand = true
+    var captionBandAsked = 0
+
+    /** Each band given, as the task and its height. */
+    val captionBands = mutableListOf<Pair<Int, Int>>()
+
+    override fun captionBandSupported(): Boolean {
+        captionBandAsked++
+        return captionBand
+    }
+
+    override fun setCaptionBand(taskId: Int, height: Int): Boolean {
+        captionBands += taskId to height
+        return captionBand
+    }
+
     /** Whether the framework can keep an app's focus, and how often that was asked. */
     var keepFocus = false
     var keepFocusAsked = 0
@@ -369,6 +459,14 @@ class FakeActions : TaskActions {
     override fun setKeepFocus(packages: Set<String>): Boolean {
         keepFocusLists += packages
         return keepFocusTaken
+    }
+
+    /** Each system dialog given the keys, in order: its window's name, or null for none. */
+    val dialogFocus = mutableListOf<String?>()
+
+    override fun setDialogFocus(window: String?): Boolean {
+        dialogFocus += window
+        return true
     }
 
     /** Whether the framework can give an overlay window a density, and how often that was asked. */
@@ -400,8 +498,21 @@ class FakeWindowing(var acceptAfter: Int = 0) : WindowingControl {
     var sets = 0
     var size: Size? = Size(1920, 1080)
 
+    /** The display's user rotation and auto-rotation, as the settings say. */
+    var userRotation = 0
+    var autoRotation = false
+    var keptUnturned = false
+    var unturnFails = false
+
     override fun enableFreeform() {
         freeformEnabled = true
+    }
+
+    override fun keepDisplayUnturned() {
+        if (unturnFails) throw SecurityException("the settings cannot be written")
+        userRotation = 0
+        autoRotation = false
+        keptUnturned = true
     }
 
     override fun displayWindowingMode() = mode
@@ -443,6 +554,11 @@ class FakeInjector : InputInjector {
     var clock = 1000L
     var refuse = false
 
+    /** The guest's keyboard's input device ID, as the framework lists it; null for none. */
+    var guestKeyboard: Int? = null
+
+    override fun keyboardDevice(): Int? = guestKeyboard
+
     private val hovering = HashMap<Int, MutableSet<Int>>()
     private val touching = HashMap<Int, MutableSet<Int>>()
 
@@ -459,19 +575,31 @@ class FakeInjector : InputInjector {
         return true
     }
 
-    /** Applies [motion] to the device's state; the reason it is refused, or null. */
+    /**
+     * Applies [motion] to the device's state; the reason it is refused, or null. As the
+     * framework's input dispatcher does, every injected event is one device's, the virtual
+     * keyboard's (-1), whatever device ID the event names: the guest's log shows a touch the
+     * agent named 0x44534102 refused for "pointers: {0, 2, 1} for device DeviceId(-1)".
+     */
     private fun verify(motion: InjectedMotion): String? {
-        val device = motion.deviceId
+        // As the framework's input verifier, which skips a source that is not a pointer's, such
+        // as a captured mouse's (SOURCE_MOUSE_RELATIVE).
+        if (motion.source and android.view.InputDevice.SOURCE_CLASS_POINTER == 0) return null
+        val device = INJECTED_DEVICE
         val ids = motion.pointers.map { it.id }.toSet()
         val down = touching[device].orEmpty()
         val index = (motion.action and android.view.MotionEvent.ACTION_POINTER_INDEX_MASK) shr
             android.view.MotionEvent.ACTION_POINTER_INDEX_SHIFT
         when (motion.action and android.view.MotionEvent.ACTION_MASK) {
             android.view.MotionEvent.ACTION_HOVER_ENTER -> {
+                if (touching.containsKey(device)) return "Invalid HOVER_ENTER event - pointers are down for device $device"
                 if (hovering.containsKey(device)) return "Invalid HOVER_ENTER event - pointers already hovering for device $device"
                 hovering[device] = ids.toMutableSet()
             }
-            android.view.MotionEvent.ACTION_HOVER_MOVE -> hovering[device] = ids.toMutableSet()
+            android.view.MotionEvent.ACTION_HOVER_MOVE -> {
+                if (touching.containsKey(device)) return "Invalid HOVER_MOVE event - pointers are down for device $device"
+                hovering[device] = ids.toMutableSet()
+            }
             android.view.MotionEvent.ACTION_HOVER_EXIT -> {
                 if (hovering.remove(device) == null) return "Invalid HOVER_EXIT event - no pointers hovering for device $device"
             }
@@ -511,7 +639,13 @@ class FakeInjector : InputInjector {
     private companion object {
         /** MotionEvent.FLAG_CANCELED. */
         const val CANCELED = 0x20
+
+        /** The device the framework counts every injected event as (the virtual keyboard's). */
+        const val INJECTED_DEVICE = -1
     }
+
+    /** Whether the framework holds a pointer down or hovering for the injected events. */
+    val holdsAnything: Boolean get() = touching.isNotEmpty() || hovering.isNotEmpty()
 
     val keys = mutableListOf<InjectedKey>()
 
@@ -520,4 +654,51 @@ class FakeInjector : InputInjector {
         keys += key
         return true
     }
+}
+
+/**
+ * The control daemon's mouse, as the guest's mouse device takes it: the pointer's place in whole
+ * pixels once it is known, the buttons down, and every call it took. A move to a place before
+ * the place is known is refused with IllegalStateException, as the daemon refuses it; captured
+ * motion forgets the place.
+ */
+class FakeMouseChannel : io.github.thisisthepy.dsa.agent.input.MouseChannel {
+    data class Call(val kind: Int, val x: Float, val y: Float, val buttons: Int, val wheel: Int, val hwheel: Int)
+
+    val calls = mutableListOf<Call>()
+
+    /** Where the device has moved the framework's pointer; null while the daemon does not know. */
+    var place: Pair<Int, Int>? = null
+    var buttons = 0
+
+    /** False as when the daemon is not connected. */
+    var connected = true
+
+    /** The relative motion reported on the device, in order. */
+    val motion = mutableListOf<Pair<Int, Int>>()
+
+    override fun mouse(kind: Int, x: Float, y: Float, buttons: Int, wheel: Int, hwheel: Int): Boolean {
+        if (!connected) return false
+        when (kind) {
+            io.github.thisisthepy.dsa.agent.input.MouseChannel.MOVE_TO -> {
+                val (fromX, fromY) = place ?: throw IllegalStateException("the guest's pointer has no known place")
+                val target = Math.round(x) to Math.round(y)
+                if (target != Pair(fromX, fromY)) motion += (target.first - fromX) to (target.second - fromY)
+                place = target
+            }
+            io.github.thisisthepy.dsa.agent.input.MouseChannel.PLACE -> place = Math.round(x) to Math.round(y)
+            else -> {
+                place = null
+                if (x != 0f || y != 0f) motion += x.toInt() to y.toInt()
+            }
+        }
+        this.buttons = buttons
+        calls += Call(kind, x, y, buttons, wheel, hwheel)
+        return true
+    }
+
+    /** The calls that moved the pointer to a place, as (x, y, buttons). */
+    fun moves(): List<Triple<Float, Float, Int>> =
+        calls.filter { it.kind == io.github.thisisthepy.dsa.agent.input.MouseChannel.MOVE_TO }
+            .map { Triple(it.x, it.y, it.buttons) }
 }

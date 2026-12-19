@@ -21,6 +21,9 @@ pub struct Ctx {
     /// The app whose row the Apps page opens and brings into view the next time it lists the
     /// apps, as `--app` asks.
     pub focus_app: RefCell<Option<String>>,
+    /// The widget whose stack the next widget the Widgets page places joins, as a widget's
+    /// Create widget stack asks (`--stack-with`); 0 for none.
+    pub stack_with: std::cell::Cell<i32>,
 }
 
 pub type Shared = Rc<Ctx>;
@@ -155,9 +158,11 @@ fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) {
     };
     if title.accessible_role() == gtk::AccessibleRole::Heading {
         title.update_property(&[gtk::accessible::Property::Level(2)]);
+        set_label_words(&title, text);
         return;
     }
     let Some(parent) = title.parent().and_then(|p| p.downcast::<gtk::Box>().ok()) else {
+        set_label_words(&title, text);
         return;
     };
     let heading = heading_label(text, 2);
@@ -170,6 +175,8 @@ fn mark_group_heading(group: &adw::PreferencesGroup, text: &str) {
     heading.set_css_classes(&classes);
     parent.insert_child_after(&heading, title.prev_sibling().as_ref());
     title.set_visible(false);
+    // Korean words in the title stay whole when it wraps.
+    set_label_words(&heading, text);
 }
 
 /// The title of a page in its header bar, which a screen reader lists as the page's first
@@ -252,6 +259,128 @@ impl Page {
     }
 }
 
+// Korean words stay whole when a text wraps. Pango, like UAX #14, allows a line break between
+// any two Hangul syllables; Korean puts spaces between words, and a reader expects a line to
+// end only at one, as CSS `word-break: keep-all` does. Every row title, row subtitle, group
+// title and group description goes through the helpers below, which draw Korean text as Pango
+// markup ([`crate::i18n::korean_words_markup`]) with each word in a span that allows no
+// break, and escape it otherwise. The text itself stays plain: a screen reader, a selection
+// and a copy get it as written.
+
+/// `text` as markup: Korean words kept whole, every other text escaped.
+fn words_markup(text: &str) -> String {
+    crate::i18n::korean_words_markup(text)
+        .unwrap_or_else(|| glib::markup_escape_text(text).to_string())
+}
+
+/// Shows `text` in `label`, as markup when it has Korean words to keep whole.
+pub fn set_label_words(label: &gtk::Label, text: &str) {
+    match crate::i18n::korean_words_markup(text) {
+        Some(markup) => {
+            label.set_use_markup(true);
+            label.set_label(&markup);
+        }
+        None => {
+            label.set_use_markup(false);
+            label.set_label(text);
+        }
+    }
+}
+
+/// Sets a row's title and subtitle so that Korean words stay whole when they wrap. Once a row
+/// has Korean text it takes markup ([`PreferencesRowExt::set_use_markup`] covers the title and
+/// the subtitle), its other text is escaped, and every later text is escaped too.
+pub trait RowWords {
+    fn set_title_words(&self, text: &str);
+    fn set_subtitle_words(&self, text: &str);
+    /// The title as written, without the markup a row with Korean text draws it with.
+    fn title_text(&self) -> String;
+    /// The subtitle as written, or an empty text for a row without one.
+    fn subtitle_text(&self) -> String;
+}
+
+/// `text` without its markup when `markup` is on.
+fn plain(text: &str, markup: bool) -> String {
+    if !markup {
+        return text.to_string();
+    }
+    gtk::pango::parse_markup(text, '\0')
+        .map(|(_, plain, _)| plain.to_string())
+        .unwrap_or_else(|_| text.to_string())
+}
+
+/// Turns `row` to markup, escaping the title and subtitle it already has.
+fn row_to_markup(row: &adw::PreferencesRow) {
+    if row.uses_markup() {
+        return;
+    }
+    let title = row.title();
+    let subtitle: Option<String> = row
+        .find_property("subtitle")
+        .and_then(|_| row.property::<Option<String>>("subtitle"));
+    row.set_use_markup(true);
+    row.set_title(&glib::markup_escape_text(&title));
+    if let Some(subtitle) = subtitle {
+        row.set_property("subtitle", glib::markup_escape_text(&subtitle).to_string());
+    }
+}
+
+impl<T: IsA<adw::PreferencesRow>> RowWords for T {
+    fn set_title_words(&self, text: &str) {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        if crate::i18n::korean_words_markup(text).is_some() {
+            row_to_markup(row);
+        }
+        if row.uses_markup() {
+            row.set_title(&words_markup(text));
+        } else {
+            row.set_title(text);
+        }
+    }
+
+    fn set_subtitle_words(&self, text: &str) {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        if row.find_property("subtitle").is_none() {
+            return;
+        }
+        if crate::i18n::korean_words_markup(text).is_some() {
+            row_to_markup(row);
+        }
+        let shown = if row.uses_markup() {
+            words_markup(text)
+        } else {
+            text.to_string()
+        };
+        row.set_property("subtitle", shown);
+    }
+
+    fn title_text(&self) -> String {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        plain(&row.title(), row.uses_markup())
+    }
+
+    fn subtitle_text(&self) -> String {
+        let row = self.upcast_ref::<adw::PreferencesRow>();
+        let subtitle: Option<String> = row
+            .find_property("subtitle")
+            .and_then(|_| row.property::<Option<String>>("subtitle"));
+        plain(&subtitle.unwrap_or_default(), row.uses_markup())
+    }
+}
+
+/// Sets `group`'s description so that Korean words stay whole when it wraps. libadwaita's
+/// description label is found by its text and shown through [`set_label_words`].
+pub fn set_group_description(group: &adw::PreferencesGroup, description: Option<&str>) {
+    group.set_description(description);
+    if let Some(text) = description {
+        if crate::i18n::korean_words_markup(text).is_some() {
+            if let Some(label) = find_label(group.upcast_ref(), text) {
+                set_label_words(&label, text);
+            }
+        }
+    }
+}
+
 pub fn group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
     let group = adw::PreferencesGroup::new();
     if !title.is_empty() {
@@ -259,18 +388,16 @@ pub fn group(title: &str, description: Option<&str>) -> adw::PreferencesGroup {
         mark_group_heading(&group, title);
     }
     if let Some(description) = description {
-        group.set_description(Some(description));
+        set_group_description(&group, Some(description));
     }
     group
 }
 
 pub fn action_row(title: &str, subtitle: &str) -> adw::ActionRow {
-    let row = adw::ActionRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build();
+    let row = adw::ActionRow::builder().use_markup(false).build();
+    row.set_title_words(title);
     if !subtitle.is_empty() {
-        row.set_subtitle(subtitle);
+        row.set_subtitle_words(subtitle);
     }
     row
 }
@@ -286,20 +413,17 @@ pub fn property_row(title: &str) -> adw::ActionRow {
 
 /// A row with a box to type a value in.
 pub fn entry_row(title: &str) -> adw::EntryRow {
-    adw::EntryRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build()
+    let row = adw::EntryRow::builder().use_markup(false).build();
+    row.set_title_words(title);
+    row
 }
 
 /// A row that opens to show more rows under it.
 pub fn expander_row(title: &str, subtitle: &str) -> adw::ExpanderRow {
-    let row = adw::ExpanderRow::builder()
-        .title(title)
-        .use_markup(false)
-        .build();
+    let row = adw::ExpanderRow::builder().use_markup(false).build();
+    row.set_title_words(title);
     if !subtitle.is_empty() {
-        row.set_subtitle(subtitle);
+        row.set_subtitle_words(subtitle);
     }
     row
 }
@@ -310,6 +434,17 @@ pub fn heading_block() -> gtk::Box {
     let block = gtk::Box::new(gtk::Orientation::Vertical, 4);
     block.set_margin_bottom(6);
     block
+}
+
+/// The content of a window a page opens, such as a picker: a column spaced from the window's
+/// edges and between its parts as libadwaita's dialogs are.
+pub fn dialog_content() -> gtk::Box {
+    let content = gtk::Box::new(gtk::Orientation::Vertical, 12);
+    content.set_margin_top(12);
+    content.set_margin_bottom(12);
+    content.set_margin_start(12);
+    content.set_margin_end(12);
+    content
 }
 
 /// A row that shows a value on its right, which can be selected and copied.
@@ -407,12 +542,10 @@ pub struct Switch {
 
 impl Switch {
     pub fn new(title: &str, subtitle: &str, changed: impl Fn(bool) + 'static) -> Switch {
-        let row = adw::SwitchRow::builder()
-            .title(title)
-            .use_markup(false)
-            .build();
+        let row = adw::SwitchRow::builder().use_markup(false).build();
+        row.set_title_words(title);
         if !subtitle.is_empty() {
-            row.set_subtitle(subtitle);
+            row.set_subtitle_words(subtitle);
         }
         let quiet = Rc::new(Cell::new(false));
         let q = quiet.clone();
@@ -441,12 +574,10 @@ pub struct Combo {
 
 impl Combo {
     pub fn new(title: &str, subtitle: &str, changed: impl Fn(u32) + 'static) -> Combo {
-        let row = adw::ComboRow::builder()
-            .title(title)
-            .use_markup(false)
-            .build();
+        let row = adw::ComboRow::builder().use_markup(false).build();
+        row.set_title_words(title);
         if !subtitle.is_empty() {
-            row.set_subtitle(subtitle);
+            row.set_subtitle_words(subtitle);
         }
         let quiet = Rc::new(Cell::new(false));
         let q = quiet.clone();
@@ -466,6 +597,124 @@ impl Combo {
         self.row.set_selected(selected);
         self.quiet.set(false);
     }
+}
+
+/// The lock GNOME shows on what cannot be changed, named for a screen reader and with a tool
+/// tip that says the organization manages it.
+pub fn lock_icon() -> gtk::Image {
+    let icon = gtk::Image::from_icon_name("changes-prevent-symbolic");
+    let text = view::managed_text();
+    icon.set_tooltip_text(Some(&text));
+    accessible_name(&icon, &text);
+    icon
+}
+
+/// A row that says, with the lock, that the organization manages the settings of its group;
+/// hidden until it does. A group of several rows shows it once instead of a lock on each.
+pub fn managed_row() -> adw::ActionRow {
+    let row = action_row(&view::managed_text(), "");
+    row.add_prefix(&lock_icon());
+    row.set_visible(false);
+    row
+}
+
+/// The organization's lock on one row: while the setting is managed, the row shows the lock
+/// before its title and "Managed by your organization" above its own subtitle. Whether the row
+/// can be used is up to its page, which knows what else keeps it from being used.
+#[derive(Clone)]
+pub struct Lock {
+    row: adw::ActionRow,
+    icon: gtk::Image,
+    subtitle: Rc<RefCell<String>>,
+    managed: Rc<Cell<bool>>,
+}
+
+impl Lock {
+    pub fn new(row: &impl IsA<adw::ActionRow>) -> Lock {
+        let row: adw::ActionRow = row.clone().upcast();
+        let icon = lock_icon();
+        icon.set_visible(false);
+        row.add_prefix(&icon);
+        let subtitle = row.subtitle_text();
+        Lock {
+            row,
+            icon,
+            subtitle: Rc::new(RefCell::new(subtitle)),
+            managed: Rc::default(),
+        }
+    }
+
+    /// Shows the lock while `managed`, and takes it away when the policy no longer decides it.
+    pub fn set(&self, managed: bool) {
+        self.managed.set(managed);
+        self.icon.set_visible(managed);
+        self.show();
+    }
+
+    /// Changes what the row says under its title, keeping the lock's words above it.
+    pub fn set_subtitle_words(&self, subtitle: &str) {
+        *self.subtitle.borrow_mut() = subtitle.to_string();
+        self.show();
+    }
+
+    fn show(&self) {
+        let text = view::managed_subtitle(&self.subtitle.borrow(), self.managed.get());
+        self.row.set_subtitle_words(&text);
+    }
+}
+
+/// Reads the settings again each time the service's watch says they changed (a save, or a
+/// change of the organization's policy), while `widget` is in a window, and hands them to
+/// `apply`. A change told while a read is under way is read once more after it, so the last
+/// one is never missed. Nothing is asked on a timer.
+pub fn follow_settings(
+    widget: &impl IsA<gtk::Widget>,
+    ctx: &Shared,
+    apply: impl Fn(crate::model::Settings) + 'static,
+) {
+    struct Reads {
+        asking: Cell<bool>,
+        again: Cell<bool>,
+    }
+    fn read(ctx: &Shared, reads: Rc<Reads>, apply: Rc<dyn Fn(crate::model::Settings)>) {
+        reads.asking.set(true);
+        let again = ctx.clone();
+        request(
+            ctx,
+            |c| c.settings(),
+            move |r| {
+                reads.asking.set(false);
+                if let Ok(now) = r {
+                    apply(now);
+                }
+                if reads.again.replace(false) {
+                    read(&again, reads, apply);
+                }
+            },
+        );
+    }
+    let reads = Rc::new(Reads {
+        asking: Cell::new(false),
+        again: Cell::new(false),
+    });
+    let apply: Rc<dyn Fn(crate::model::Settings)> = Rc::new(apply);
+    let shown = widget.upcast_ref::<gtk::Widget>().downgrade();
+    let ctx = ctx.clone();
+    follow_status(widget, move |news| {
+        if !matches!(news, News::Settings) {
+            return;
+        }
+        // A page the window no longer shows reads nothing; the page built in its place reads
+        // the settings when it is made.
+        if !shown.upgrade().is_some_and(|w| w.root().is_some()) {
+            return;
+        }
+        if reads.asking.get() {
+            reads.again.set(true);
+            return;
+        }
+        read(&ctx, reads.clone(), apply.clone());
+    });
 }
 
 /// Rows added to a group that are replaced together.
@@ -583,4 +832,263 @@ pub fn start_program(command: &[&str]) -> Result<(), String> {
         .spawn()
         .map(|_| ())
         .map_err(|e| format!("{program}: {e}"))
+}
+
+/// What the service's watch of the status says, for the pages that follow it
+/// ([`follow_status`]).
+pub enum News {
+    /// The status as it is: when a watch begins, and at each change.
+    Status(crate::model::Status),
+    /// Settings were saved, or where adb auto-connect stands moved.
+    Settings,
+    /// The Android versions changed.
+    AndroidVersions,
+    /// The service cannot be reached until it starts listening again.
+    Unreachable,
+}
+
+/// What a page does with each piece of news.
+type Told = Rc<dyn Fn(&News)>;
+
+/// A page's widget and what it does with the news, while the widget lives.
+type Follower = (glib::WeakRef<gtk::Widget>, Told);
+
+thread_local! {
+    static FOLLOWERS: RefCell<Vec<Follower>> = RefCell::default();
+    static WATCHING: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Tells `told`, on the main thread, what the service's watch of the status says, for as long
+/// as `widget` lives. One thread follows the watch for the whole app, started by the first
+/// page that follows it (`dsa_cli::follow_status_json`): it says the status at once and again
+/// at each change, and waits for the service to start listening between watches, so no page
+/// asks on a timer.
+pub fn follow_status(widget: &impl IsA<gtk::Widget>, told: impl Fn(&News) + 'static) {
+    FOLLOWERS.with(|followers| {
+        followers.borrow_mut().push((
+            widget.upcast_ref::<gtk::Widget>().downgrade(),
+            Rc::new(told),
+        ))
+    });
+    if WATCHING.replace(true) {
+        return;
+    }
+    let context = glib::MainContext::default();
+    let started = std::thread::Builder::new()
+        .name("dsa-settings-watch".into())
+        .spawn(move || {
+            let mut connector = match dsa_cli::connector(None) {
+                Ok(connector) => connector,
+                Err(why) => {
+                    let line = serde_json::json!({ "event": "unreachable", "reason": why });
+                    context.invoke(move || tell_followers(&line));
+                    return;
+                }
+            };
+            dsa_cli::follow_status_json(None, &mut *connector, |line| {
+                context.invoke(move || tell_followers(&line));
+            });
+        });
+    if started.is_err() {
+        WATCHING.set(false);
+    }
+}
+
+/// Hands one line of the watch to every page that follows it.
+fn tell_followers(line: &serde_json::Value) {
+    let news = match line["event"].as_str() {
+        Some("status") => News::Status(crate::model::Status::read(line)),
+        Some("settings") => News::Settings,
+        Some("android_versions") => News::AndroidVersions,
+        Some("unreachable") => News::Unreachable,
+        _ => return,
+    };
+    let followers: Vec<Told> = FOLLOWERS.with(|followers| {
+        let mut followers = followers.borrow_mut();
+        followers.retain(|(widget, _)| widget.upgrade().is_some());
+        followers.iter().map(|(_, told)| Rc::clone(told)).collect()
+    });
+    for told in followers {
+        told(&news);
+    }
+}
+
+/// Keeps a page of live numbers current while it is seen ([`view::LiveRefresh`]): `start`
+/// starts the page's watch (a `dsa ... --watch` that says each change as it comes) when
+/// `widget` is mapped in a window that is not suspended, and the watch is ended the moment the
+/// widget is unmapped or its window is suspended (minimised, hidden or fully covered; GTK's
+/// `GtkWindow:suspended`). The widget's and its window's own signals drive it; no timer does.
+pub fn live(widget: &impl IsA<gtk::Widget>, start: Rc<dyn Fn() -> Option<std::process::Child>>) {
+    struct Live {
+        rule: view::LiveRefresh,
+        watch: Option<std::process::Child>,
+        window: Option<(glib::WeakRef<gtk::Window>, glib::SignalHandlerId)>,
+    }
+    let state = Rc::new(RefCell::new(Live {
+        rule: view::LiveRefresh::default(),
+        watch: None,
+        window: None,
+    }));
+    let widget = widget.upcast_ref::<gtk::Widget>().clone();
+
+    let update: Rc<dyn Fn(&gtk::Widget)> = {
+        let (state, start) = (state.clone(), start.clone());
+        Rc::new(move |widget: &gtk::Widget| {
+            let suspended = widget
+                .root()
+                .and_downcast::<gtk::Window>()
+                .is_none_or(|w| w.is_suspended());
+            let step = state.borrow_mut().rule.seen(widget.is_mapped(), suspended);
+            match step {
+                view::LiveStep::Start => {
+                    let watch = start();
+                    state.borrow_mut().watch = watch;
+                }
+                view::LiveStep::Stop => {
+                    if let Some(mut watch) = state.borrow_mut().watch.take() {
+                        let _ = watch.kill();
+                        let _ = watch.wait();
+                    }
+                }
+                view::LiveStep::Keep => {}
+            }
+        })
+    };
+
+    {
+        let (state, update) = (state.clone(), update.clone());
+        widget.connect_map(move |widget| {
+            if let Some(window) = widget.root().and_downcast::<gtk::Window>() {
+                let weak = widget.downgrade();
+                let update = update.clone();
+                let handler = window.connect_suspended_notify(move |_| {
+                    if let Some(widget) = weak.upgrade() {
+                        update(&widget);
+                    }
+                });
+                if let Some((old, handler)) = state
+                    .borrow_mut()
+                    .window
+                    .replace((window.downgrade(), handler))
+                {
+                    if let Some(old) = old.upgrade() {
+                        old.disconnect(handler);
+                    }
+                }
+            }
+            update(widget);
+        });
+    }
+    widget.connect_unmap(move |widget| {
+        if let Some((window, handler)) = state.borrow_mut().window.take() {
+            if let Some(window) = window.upgrade() {
+                window.disconnect(handler);
+            }
+        }
+        update(widget);
+    });
+}
+
+/// What the main thread does with the lines a `dsa` watch queued since it last looked; it
+/// returns whether the watch should go on.
+type Batch = Box<dyn Fn(Vec<Result<String, crate::api::Failure>>) -> bool>;
+
+/// What the main thread does with the lines of one `dsa` watch ([`line_sink`]).
+struct LineHandler {
+    items: std::sync::mpsc::Receiver<Result<String, crate::api::Failure>>,
+    pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    batch: Batch,
+    ended: Option<Box<dyn FnOnce()>>,
+}
+
+thread_local! {
+    static LINE_HANDLERS: RefCell<std::collections::HashMap<u64, LineHandler>> =
+        RefCell::default();
+    static NEXT_LINES: Cell<u64> = const { Cell::new(0) };
+}
+
+/// The end of a [`line_sink`] that the reading thread holds: it queues each line and wakes the
+/// main thread once for all that queued until the main thread takes them.
+struct LineSink {
+    id: u64,
+    items: std::sync::mpsc::Sender<Result<String, crate::api::Failure>>,
+    pending: std::sync::Arc<std::sync::atomic::AtomicBool>,
+    context: glib::MainContext,
+}
+
+impl LineSink {
+    fn send(&self, item: Result<String, crate::api::Failure>) -> bool {
+        use std::sync::atomic::Ordering;
+        if self.items.send(item).is_err() {
+            return false;
+        }
+        if !self.pending.swap(true, Ordering::SeqCst) {
+            let id = self.id;
+            self.context.invoke(move || take_lines(id, false));
+        }
+        true
+    }
+}
+
+impl Drop for LineSink {
+    fn drop(&mut self) {
+        let id = self.id;
+        self.context.invoke(move || take_lines(id, true));
+    }
+}
+
+/// On the main thread: hands what queued for watch `id` to its handler in one batch, and
+/// when the watch `ended`, runs its end and forgets it.
+fn take_lines(id: u64, ended: bool) {
+    use std::sync::atomic::Ordering;
+    let Some(mut handler) = LINE_HANDLERS.with(|handlers| handlers.borrow_mut().remove(&id)) else {
+        return;
+    };
+    // Cleared before the queue is read, so a line queued meanwhile wakes the thread again.
+    handler.pending.store(false, Ordering::SeqCst);
+    let lines: Vec<_> = handler.items.try_iter().collect();
+    let listening = lines.is_empty() || (handler.batch)(lines);
+    if ended {
+        if let Some(end) = handler.ended.take() {
+            end();
+        }
+    } else if listening {
+        LINE_HANDLERS.with(|handlers| handlers.borrow_mut().insert(id, handler));
+    }
+}
+
+/// What to give [`crate::api::spawn_lines`] so its lines reach `batch` on the main thread as
+/// they come. The thread that reads them wakes the main thread when a line is queued and none
+/// is waiting to be taken, and `batch` gets everything queued by then: a busy watch costs one
+/// call per wake, and a quiet one wakes nothing. No other thread waits. `batch` returns false
+/// to stop listening; when the reading thread ends, `ended` runs.
+pub fn line_sink(
+    batch: impl Fn(Vec<Result<String, crate::api::Failure>>) -> bool + 'static,
+    ended: impl FnOnce() + 'static,
+) -> impl FnMut(Result<String, crate::api::Failure>) -> bool + Send + 'static {
+    let (sender, items) = std::sync::mpsc::channel();
+    let pending = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let id = NEXT_LINES.with(|next| {
+        let id = next.get().wrapping_add(1);
+        next.set(id);
+        id
+    });
+    LINE_HANDLERS.with(|handlers| {
+        handlers.borrow_mut().insert(
+            id,
+            LineHandler {
+                items,
+                pending: std::sync::Arc::clone(&pending),
+                batch: Box::new(batch),
+                ended: Some(Box::new(ended)),
+            },
+        )
+    });
+    let sink = LineSink {
+        id,
+        items: sender,
+        pending,
+        context: glib::MainContext::default(),
+    };
+    move |item| sink.send(item)
 }

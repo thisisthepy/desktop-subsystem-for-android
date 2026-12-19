@@ -1,0 +1,38 @@
+Subject: Draw the system process's windows in software
+
+The system process draws a window only for a few small dialogs: an app not responding (ANR), an
+app that keeps stopping, a few alerts. The first of them opens the process's GPU renderer, which
+in the guest is ANGLE on Vulkan through the host's graphics. On 2026-12-14 that took ten seconds
+on a busy guest (logcat: "Slow dispatch took 10120ms android.ui", the render thread between
+"MESA: The render node is vgem" and "ANGLE: Version"), while the android.ui thread waited for it
+in HardwareRenderer.setStopped. The same thread takes the default display's pointer events for
+the window manager (PointerEventDispatcher0, a spy window on the display), so the input
+dispatcher held every app's input for five seconds and then reported the system itself as not
+responding, which showed a second ANR dialog.
+
+ThreadedRenderer.initForSystemProcess now turns the renderer off for the system process on
+every device, as Android already does on a low-memory one. Its dialogs are drawn in software, at
+once, and the process keeps no GPU context, so the memory such a renderer holds is never taken.
+Opening the renderer at boot instead would keep that memory for good. Apps, the agent and the
+other processes are unchanged.
+
+Applies to frameworks/base at 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (Android 17), after 0029.
+---
+diff --git a/core/java/android/view/ThreadedRenderer.java b/core/java/android/view/ThreadedRenderer.java
+index 7452d51..fc99d68 100644
+--- a/core/java/android/view/ThreadedRenderer.java
++++ b/core/java/android/view/ThreadedRenderer.java
+@@ -222,6 +222,13 @@ public final class ThreadedRenderer extends HardwareRenderer {
+         if (!ActivityManager.isHighEndGfx()) {
+             sRendererEnabled = false;
+         }
++        // DSA: the system process draws in software. Its windows are a few small dialogs (an
++        // app not responding, an app that keeps stopping), and the first of them would open the
++        // GPU renderer of the process: ANGLE on Vulkan, through the host's graphics. That took
++        // ten seconds on a busy guest, on the android.ui thread, which also takes the display's
++        // pointer events for the window manager (PointerEventDispatcher), so no app got input
++        // until it was done. A renderer kept open from boot would hold that memory for good.
++        sRendererEnabled = false;
+         setIsSystemOrPersistent();
+     }
+ 

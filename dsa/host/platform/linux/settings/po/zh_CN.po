@@ -63,8 +63,17 @@ msgstr "图形渲染器"
 msgid "App window"
 msgstr "应用窗口"
 
+msgid "Service"
+msgstr "服务"
+
+msgid "Other process"
+msgstr "其他进程"
+
 msgid "Process {0}, {1} private"
 msgstr "进程 {0}，专用 {1}"
+
+msgid "Process {0}, {1} private. Shared by every user of this computer."
+msgstr "进程 {0}，专用 {1}。此计算机的所有用户共用。"
 
 msgid "Apps and system"
 msgstr "应用和系统"
@@ -249,8 +258,8 @@ msgstr "不支持：{0} {1} 已关闭。"
 msgid "Supported by {0} {1} ({2}), the translator that comes with this Android."
 msgstr "由 {0} {1}（{2}）支持，这是此 Android 自带的转译器。"
 
-msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android."
-msgstr "{0} {1}（{2}）随此 Android 提供。除非您安装其他转译器，否则将使用它。\n切换回它会移除替代它的包，从下次启动 Android 时生效。"
+msgid "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android."
+msgstr "{0} {1}（{2}）随此 Android 提供。除非您安装其他转译器，否则将使用它。切换回它会移除替代它的包，从下次启动 Android 时生效。"
 
 msgid "Use the default translator"
 msgstr "使用默认转译器"
@@ -381,8 +390,8 @@ msgstr "Android 日志"
 msgid "About"
 msgstr "关于"
 
-msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page."
-msgstr "此计算机上的 Android 应用。可以打开它们、在“应用信息”中更改，或卸载您安装的应用。\n打开此页面时 Android 会启动。"
+msgid "The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed."
+msgstr "此计算机上的 Android 应用。可以打开它们、在“应用信息”中更改，或卸载您安装的应用。"
 
 msgid "Manage apps"
 msgstr "管理应用"
@@ -450,8 +459,14 @@ msgstr "是否可以调整此应用窗口的大小并将其最大化。关闭后
 msgid "Start below the title bar"
 msgstr "从标题栏下方开始"
 
-msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens."
-msgstr "适用于顶部栏被标题栏挤压或遮挡的应用。\n应用从标题栏下方开始显示，而不是绘制在标题栏后面。\n下次打开该应用的窗口时生效。"
+msgid "For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens."
+msgstr "适用于顶部栏被标题栏挤压或遮挡的应用。\n应用从标题栏下方开始显示，而不是绘制在标题栏后面。下次打开该应用的窗口时生效。"
+
+msgid "Draw in the title bar"
+msgstr "在标题栏中绘制"
+
+msgid "For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens."
+msgstr "适用于顶部有标签页或工具栏的应用，例如浏览器。\n应用的顶部栏会移到标题栏中，拖动其空白处即可移动窗口。下次打开该应用的窗口时生效。"
 
 msgid "Window size when it opens"
 msgstr "打开时的窗口大小"
@@ -480,8 +495,8 @@ msgstr "未卸载"
 msgid "{0} was not uninstalled: {1} ({2})"
 msgstr "未卸载 {0}：{1}（{2}）"
 
-msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used."
-msgstr "这些 Android 应用在窗口关闭后仍继续运行，用于播放音乐、下载文件、保持 VPN 连接或执行其他工作。\n每个应用在顶栏中也有一个指示器。\n停止应用会结束其正在进行的工作，并释放它占用的内存。"
+msgid "These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used."
+msgstr "这些 Android 应用在窗口关闭后仍继续运行，用于播放音乐、下载文件、保持 VPN 连接或执行其他工作。每个应用在顶栏中也有一个指示器。停止应用会结束其正在进行的工作，并释放它占用的内存。"
 
 msgid "Stopping apps"
 msgstr "停止应用"
@@ -516,8 +531,8 @@ msgstr "已停止 {0}。"
 msgid "On your desktop"
 msgstr "在桌面上"
 
-msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page."
-msgstr "将 Android 应用提供的小部件放到桌面上。每个小部件都有自己的窗口，位于其他窗口下方。\n长按小部件即可编辑：拖动以移动，拖动其控制柄以调整大小。\n右键单击小部件可打开其设置、尺寸和“移除”。打开此页面时 Android 会启动。"
+msgid "Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove."
+msgstr "将 Android 应用提供的小部件放到桌面上。每个小部件都有自己的窗口，位于其他窗口下方。长按小部件即可编辑：拖动以移动，拖动其控制柄以调整大小。右键单击小部件可打开其设置、尺寸和“移除”。"
 
 msgid "Widgets your apps offer"
 msgstr "应用提供的小部件"
@@ -546,6 +561,15 @@ msgstr "需要您进行设置"
 msgid "Add to desktop"
 msgstr "添加到桌面"
 
+msgid "Choose a widget to add to the stack. It takes the stack's size."
+msgstr "选择要加入堆叠的小组件。它会调整为堆叠的大小。"
+
+msgid "Add to stack"
+msgstr "加入堆叠"
+
+msgid "{0} was added to the widget stack."
+msgstr "已将 {0} 加入小组件堆叠。"
+
 msgid "{0} is on your desktop."
 msgstr "{0} 已放到桌面上。"
 
@@ -558,8 +582,8 @@ msgstr "无法打开文件夹"
 msgid "{0} does not exist yet, or you may not open it."
 msgstr "{0} 尚不存在，或者您无权打开它。"
 
-msgid "Android sends its log only while this page is open, and nothing is written to disk.\nSave diagnostics gathers what a problem report needs into one zip file."
-msgstr "Android 仅在此页面打开时发送日志，且不会向磁盘写入任何内容。\n“保存诊断信息”会将问题报告所需的内容收集到一个 zip 文件中。"
+msgid "Android sends its log only while this page is open, and nothing is written to disk. Save diagnostics gathers what a problem report needs into one zip file."
+msgstr "Android 仅在此页面打开时发送日志，且不会向磁盘写入任何内容。“保存诊断信息”会将问题报告所需的内容收集到一个 zip 文件中。"
 
 msgid "Filter by tag or text"
 msgstr "按标签或文本筛选"
@@ -657,8 +681,8 @@ msgstr "在此计算机上"
 msgid "In use on this computer"
 msgstr "在此计算机上使用中"
 
-msgid "The RAM the virtual machine, the window manager and the app windows hold now."
-msgstr "虚拟机、窗口管理器和应用窗口当前占用的 RAM。"
+msgid "The RAM the virtual machine, the window manager, the graphics renderer, the app windows and the service hold now."
+msgstr "虚拟机、窗口管理器、图形渲染器、应用窗口和服务当前占用的 RAM。"
 
 msgid "Android's VM now"
 msgstr "当前的 Android 虚拟机"
@@ -681,8 +705,8 @@ msgstr "占用最多的进程"
 msgid "Memory limit"
 msgstr "内存限制"
 
-msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once.\nAutomatic sets no fixed limit: up to this computer's memory less what Linux keeps.\nTakes effect the next time Android starts."
-msgstr "Android 可以增长到的最大内存。Android 只占用所需的内存，并立即归还其余部分。\n“自动”不设固定限制：最多为此计算机的内存减去 Linux 保留的部分。\n下次启动 Android 时生效。"
+msgid "The most memory Android may grow to. Android takes only what it needs and returns the rest at once. Automatic sets no fixed limit: up to this computer's memory less what Linux keeps. Takes effect the next time Android starts."
+msgstr "Android 可以增长到的最大内存。Android 只占用所需的内存，并立即归还其余部分。“自动”不设固定限制：最多为此计算机的内存减去 Linux 保留的部分。下次启动 Android 时生效。"
 
 msgid "The memory could not be measured"
 msgstr "无法测量内存"
@@ -705,8 +729,8 @@ msgstr "{0} 可用，共 {1}"
 msgid "Render GPU"
 msgstr "渲染 GPU"
 
-msgid "The GPU that draws Android apps.\nThe default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
-msgstr "绘制 Android 应用的 GPU。\n默认使用主显示器的 GPU，使帧保留在同一个 GPU 上，并让笔记本电脑的独立 GPU 休眠。"
+msgid "The GPU that draws Android apps. The default, the primary monitor's GPU, keeps frames on one GPU and lets a laptop's discrete GPU sleep."
+msgstr "绘制 Android 应用的 GPU。默认使用主显示器的 GPU，使帧保留在同一个 GPU 上，并让笔记本电脑的独立 GPU 休眠。"
 
 msgid "A new render GPU takes effect when the window manager starts again: at the next sign-in, or when you restart it below."
 msgstr "新的渲染 GPU 在窗口管理器再次启动时生效：下次登录时，或在下方重启窗口管理器时。"
@@ -750,8 +774,8 @@ msgstr "安全补丁级别"
 msgid "Changing the Android version"
 msgstr "更改 Android 版本"
 
-msgid "Every user of this computer runs the same Android version, so changing it needs an administrator.\nThe chosen version keeps getting security updates.\nWhen its support ends, DSA moves to the next version and keeps your apps."
-msgstr "此计算机的所有用户运行同一个 Android 版本，因此更改它需要管理员。\n所选版本会持续获得安全更新。\n其支持结束时，DSA 会升级到下一个版本并保留您的应用。"
+msgid "Every user of this computer runs the same Android version, so changing it needs an administrator. The chosen version keeps getting security updates. When its support ends, DSA moves to the next version and keeps your apps."
+msgstr "此计算机的所有用户运行同一个 Android 版本，因此更改它需要管理员。所选版本会持续获得安全更新。其支持结束时，DSA 会升级到下一个版本并保留您的应用。"
 
 msgid "Version to use"
 msgstr "要使用的版本"
@@ -783,8 +807,8 @@ msgstr "Android {0} 比当前运行的 Android {1} 旧。Android 无法读取较
 msgid "Erase data and change"
 msgstr "清除数据并更改"
 
-msgid "New versions of DSA come through the system's package manager and software center, with the other updates.\nInstalling DSA added its signed package repository."
-msgstr "DSA 的新版本通过系统的软件包管理器和软件中心提供，与其他更新一起。\nDSA 安装时添加了其签名的软件包仓库。"
+msgid "New versions of DSA come through the system's package manager and software center, with the other updates. Installing DSA added its signed package repository."
+msgstr "DSA 的新版本通过系统的软件包管理器和软件中心提供，与其他更新一起。DSA 安装时添加了其签名的软件包仓库。"
 
 msgid "Open software updates"
 msgstr "打开软件更新"
@@ -828,8 +852,8 @@ msgstr "Android 将重启到 Android {0}。\n\n其应用窗口会关闭。启动
 msgid "Restart Android into updates by itself"
 msgstr "自动重启 Android 以应用更新"
 
-msgid "On by default. With no app window open, Android restarts into a downloaded update at once.\nWith windows open, DSA asks first or waits until you close them.\nOff, an update is used the next time you start Android."
-msgstr "默认开启。没有打开的应用窗口时，Android 会立即重启以应用已下载的更新。\n有窗口打开时，DSA 会先询问，或等待您关闭它们。\n关闭此项时，更新将在您下次启动 Android 时应用。"
+msgid "On by default. With no app window open, Android restarts into a downloaded update at once. With windows open, DSA asks first or waits until you close them. Off, an update is used the next time you start Android."
+msgstr "默认开启。没有打开的应用窗口时，Android 会立即重启以应用已下载的更新。有窗口打开时，DSA 会先询问，或等待您关闭它们。关闭此项时，更新将在您下次启动 Android 时应用。"
 
 msgid "Version it follows"
 msgstr "跟随的版本"
@@ -852,8 +876,8 @@ msgstr "未报告"
 msgid "Get pre-release versions"
 msgstr "获取预发布版本"
 
-msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release.\nThe package manager then reads DSA's pre-release repository.\nTurning this off never moves DSA back: it waits for a stable release newer than the one installed."
-msgstr "也安装仍在完善中的版本。1.0 之前的每个版本都是预发布版本。\n然后软件包管理器会读取 DSA 的预发布仓库。\n关闭此项绝不会让 DSA 降级：它会等待比已安装版本更新的稳定版本。"
+msgid "Also install versions that are still being finished. Every release before 1.0 is a pre-release. The package manager then reads DSA's pre-release repository. Turning this off never moves DSA back: it waits for a stable release newer than the one installed."
+msgstr "也安装仍在完善中的版本。1.0 之前的每个版本都是预发布版本。然后软件包管理器会读取 DSA 的预发布仓库。关闭此项绝不会让 DSA 降级：它会等待比已安装版本更新的稳定版本。"
 
 msgid "This installation does not follow a release channel."
 msgstr "此安装不跟随发布渠道。"
@@ -861,8 +885,8 @@ msgstr "此安装不跟随发布渠道。"
 msgid "Update the Android image automatically"
 msgstr "自动更新 Android 映像"
 
-msgid "Download signed security updates and new versions of Android.\nThey apply when Android restarts, as the Android update settings above say."
-msgstr "下载已签名的安全更新和新的 Android 版本。\n它们会在 Android 重启时应用，具体按上方的 Android 更新设置。"
+msgid "Download signed security updates and new versions of Android. They apply when Android restarts, as the Android update settings above say."
+msgstr "下载已签名的安全更新和新的 Android 版本。它们会在 Android 重启时应用，具体按上方的 Android 更新设置。"
 
 msgid "This installation does not offer image updates."
 msgstr "此安装不提供映像更新。"
@@ -894,20 +918,26 @@ msgstr "DSA 采用 Apache License 2.0 许可。打开它附带的所有组件的
 msgid "Source code"
 msgstr "源代码"
 
-msgid "Desktop Subsystem for Android is an independent open source project.\nIt is not affiliated with, endorsed by or sponsored by Microsoft or Google."
-msgstr "Desktop Subsystem for Android 是一个独立的开源项目。\n它与 Microsoft 或 Google 无关联，也未获得其认可或赞助。"
+msgid "Show boot animation"
+msgstr "查看启动动画"
+
+msgid "Plays the animation shown while Android starts, until you close it. Android does not start."
+msgstr "播放 Android 启动时显示的动画，直到你关闭它。不会启动 Android。"
+
+msgid "Desktop Subsystem for Android is an independent open source project. It is not affiliated with, endorsed by or sponsored by Microsoft or Google."
+msgstr "Desktop Subsystem for Android 是一个独立的开源项目。它与 Microsoft 或 Google 无关联，也未获得其认可或赞助。"
 
 msgid "Android is a trademark of Google LLC."
 msgstr "Android 是 Google LLC 的商标。"
 
-msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown.\nChanges apply from the next start of Android."
-msgstr "Android 向应用报告的名称和构建指纹。将某个框留空即保留显示的值。\n更改从下次启动 Android 时生效。"
+msgid "The names and build fingerprint Android reports to apps. Leave a box empty to keep the value shown. Changes apply from the next start of Android."
+msgstr "Android 向应用报告的名称和构建指纹。将某个框留空即保留显示的值。更改从下次启动 Android 时生效。"
 
 msgid "Apps may notice"
 msgstr "应用可能会察觉"
 
-msgid "Changing the model or the fingerprint can change how apps behave.\nSome check the device before they run, and payment and integrity checks may fail."
-msgstr "更改型号或指纹可能会改变应用的行为。\n有些应用会在运行前检查设备，支付和完整性检查可能会失败。"
+msgid "Changing the model or the fingerprint can change how apps behave. Some check the device before they run, and payment and integrity checks may fail."
+msgstr "更改型号或指纹可能会改变应用的行为。有些应用会在运行前检查设备，支付和完整性检查可能会失败。"
 
 msgid "Build fingerprint"
 msgstr "构建指纹"
@@ -978,20 +1008,20 @@ msgstr "更改将在下次 Android 启动时生效。请在“常规”页面停
 msgid "Advanced networking"
 msgstr "高级网络"
 
-msgid "Off by default. When on, Android joins this computer's network as a device of its own.\nOther devices on the network and Android apps can then reach each other directly.\nPrograms on this computer can always reach a server in Android at the address above."
-msgstr "默认关闭。开启后，Android 会作为独立设备加入此计算机的网络。\n网络中的其他设备与 Android 应用之后可以直接互相访问。\n此计算机上的程序始终可以通过上方的地址访问 Android 中的服务器。"
+msgid "Off by default. When on, Android joins this computer's network as a device of its own. Other devices on the network and Android apps can then reach each other directly. Programs on this computer can always reach a server in Android at the address above."
+msgstr "默认关闭。开启后，Android 会作为独立设备加入此计算机的网络。网络中的其他设备与 Android 应用之后可以直接互相访问。此计算机上的程序始终可以通过上方的地址访问 Android 中的服务器。"
 
 msgid "Trusted certificates"
 msgstr "受信任的证书"
 
-msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's.\nThe system's own certificates are not listed: Android has its own."
-msgstr "您或管理员添加到此计算机的根证书，例如公司或安全程序的证书。\n系统自带的证书不会列出：Android 有自己的证书。"
+msgid "Root certificates you or an administrator added to this computer, such as a company's or a security program's. The system's own certificates are not listed: Android has its own."
+msgstr "您或管理员添加到此计算机的根证书，例如公司或安全程序的证书。系统自带的证书不会列出：Android 有自己的证书。"
 
 msgid "Trust certificates added to this computer"
 msgstr "信任添加到此计算机的证书"
 
-msgid "On by default. Android apps trust the certificates listed below as they trust Android's own.\nSites and servers this computer trusts then open in Android too. The change applies at once."
-msgstr "默认开启。Android 应用会像信任 Android 自带证书一样信任下方列出的证书。\n此计算机信任的网站和服务器随后也能在 Android 中打开。更改立即生效。"
+msgid "On by default. Android apps trust the certificates listed below as they trust Android's own. Sites and servers this computer trusts then open in Android too. The change applies at once."
+msgstr "默认开启。Android 应用会像信任 Android 自带证书一样信任下方列出的证书。此计算机信任的网站和服务器随后也能在 Android 中打开。更改立即生效。"
 
 msgid "This computer's trusted root certificates"
 msgstr "此计算机受信任的根证书"
@@ -1038,8 +1068,8 @@ msgstr "要向 Android 应用发送文件，请将其从文件管理器拖到应
 msgid "Share folders with Android"
 msgstr "与 Android 共享文件夹"
 
-msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files.\nApps need Android's storage permission, and can do only what your own account may do."
-msgstr "默认开启。下方选择的文件夹会显示在 Android 的共享存储中，供 Android 应用打开和保存文件。\n应用需要 Android 的存储权限，并且只能执行您自己的账户被允许的操作。"
+msgid "On by default. The folders chosen below show in Android's shared storage, for Android apps to open and save files. Apps need Android's storage permission, and can do only what your own account may do."
+msgstr "默认开启。下方选择的文件夹会显示在 Android 的共享存储中，供 Android 应用打开和保存文件。应用需要 Android 的存储权限，并且只能执行您自己的账户被允许的操作。"
 
 msgid "Shared folders"
 msgstr "共享的文件夹"
@@ -1050,14 +1080,14 @@ msgstr "取消勾选的文件夹会立即从 Android 中移除。"
 msgid "Android files"
 msgstr "Android 文件"
 
-msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos.\nAndroid starts if it is not running. DSA Files in the app grid does the same."
-msgstr "在文件管理器中打开 Android 的共享存储：Android 应用保存的文件，例如照片。\nAndroid 未运行时会启动它。应用网格中的“DSA 文件”也有同样作用。"
+msgid "Opens Android's shared storage in the file manager: the files Android apps saved, such as photos. Android starts if it is not running. DSA Files in the app grid does the same."
+msgstr "在文件管理器中打开 Android 的共享存储：Android 应用保存的文件，例如照片。Android 未运行时会启动它。应用网格中的“DSA 文件”也有同样作用。"
 
 msgid "Open web links in Android apps"
 msgstr "在 Android 应用中打开网页链接"
 
-msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer.\nOn, it opens in an Android app, as on a phone.\nA link an installed app has verified as its own opens in that app either way."
-msgstr "默认关闭：在 Android 应用中点按的网页链接会在此计算机的默认浏览器中打开。\n开启后，它会像在手机上一样在 Android 应用中打开。\n已安装的应用验证为自己所有的链接，无论哪种设置都会在该应用中打开。"
+msgid "Off by default: a web link you tap in an Android app opens in your default browser on this computer. On, it opens in an Android app, as on a phone. A link an installed app has verified as its own opens in that app either way."
+msgstr "默认关闭：在 Android 应用中点按的网页链接会在此计算机的默认浏览器中打开。开启后，它会像在手机上一样在 Android 应用中打开。已安装的应用验证为自己所有的链接，无论哪种设置都会在该应用中打开。"
 
 msgid "ARM apps"
 msgstr "ARM 应用"
@@ -1065,8 +1095,8 @@ msgstr "ARM 应用"
 msgid "Run apps built only for ARM"
 msgstr "运行仅为 ARM 构建的应用"
 
-msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator.\nAndroid uses its own open source translator, unless you install another (dsa arm-translation install) or Google's.\nOff, Android uses no translator at all. Changes apply from the next start of Android.\nOnly 64-bit ARM apps (arm64-v8a) can run."
-msgstr "许多 Android 应用只有适用于 ARM 处理器的代码。它们只能通过 ARM 转译器在这里运行。\n除非您安装其他转译器（dsa arm-translation install）或 Google 的转译器，否则 Android 使用自带的开源转译器。\n关闭后，Android 不使用任何转译器。更改从下次启动 Android 时生效。\n只有 64 位 ARM 应用（arm64-v8a）可以运行。"
+msgid "Many Android apps have code only for ARM processors. They run here only through an ARM translator. Android uses its own open source translator, unless you install another (dsa arm-translation install) or Google's. Off, Android uses no translator at all. Changes apply from the next start of Android. Only 64-bit ARM apps (arm64-v8a) can run."
+msgstr "许多 Android 应用只有适用于 ARM 处理器的代码。它们只能通过 ARM 转译器在这里运行。除非您安装其他转译器（dsa arm-translation install）或 Google 的转译器，否则 Android 使用自带的开源转译器。关闭后，Android 不使用任何转译器。更改从下次启动 Android 时生效。只有 64 位 ARM 应用（arm64-v8a）可以运行。"
 
 msgid "Status"
 msgstr "状态"
@@ -1086,14 +1116,14 @@ msgstr "开发者"
 msgid "Developer mode"
 msgstr "开发者模式"
 
-msgid "Off by default. When on, adb on this computer connects to Android without asking in Android.\nThe port is reachable only from this computer. Turn it off when you are done."
-msgstr "默认关闭。开启后，此计算机上的 adb 无需在 Android 中确认即可连接到 Android。\n该端口只能从此计算机访问。使用完毕后请将其关闭。"
+msgid "Off by default. When on, adb on this computer connects to Android without asking in Android. The port is reachable only from this computer. Turn it off when you are done."
+msgstr "默认关闭。开启后，此计算机上的 adb 无需在 Android 中确认即可连接到 Android。该端口只能从此计算机访问。使用完毕后请将其关闭。"
 
 msgid "Connect adb automatically"
 msgstr "自动连接 adb"
 
-msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect.\nAfter adb disconnect, it stays off until the adb server restarts."
-msgstr "默认开启。开发者模式开启期间，Android 无需 adb connect 即可显示在 adb devices 和 Android Studio 中。\n执行 adb disconnect 后，它会保持断开，直到 adb 服务器重启。"
+msgid "On by default. While developer mode is on, Android shows in adb devices and Android Studio without adb connect. After adb disconnect, it stays off until the adb server restarts."
+msgstr "默认开启。开发者模式开启期间，Android 无需 adb connect 即可显示在 adb devices 和 Android Studio 中。执行 adb disconnect 后，它会保持断开，直到 adb 服务器重启。"
 
 msgid "Automatic connection"
 msgstr "自动连接"
@@ -1125,32 +1155,32 @@ msgstr "端口"
 msgid "Share the clipboard with Android"
 msgstr "与 Android 共享剪贴板"
 
-msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round.\nImages stay where they were copied."
-msgstr "默认开启：在此计算机上复制的文本可以粘贴到 Android 应用中，反之亦然。\n图片只保留在复制它的一侧。"
+msgid "On by default: text copied on this computer can be pasted in Android apps, and the other way round. Images stay where they were copied."
+msgstr "默认开启：在此计算机上复制的文本可以粘贴到 Android 应用中，反之亦然。图片只保留在复制它的一侧。"
 
 msgid "Freeze Android when idle"
 msgstr "空闲时冻结 Android"
 
-msgid "Off by default: an idle Android dozes and still receives notifications.\nFrozen, it uses no CPU but receives nothing until you open an app."
-msgstr "默认关闭：空闲的 Android 会进入 Doze，仍能接收通知。\n冻结后，它不占用 CPU，但在您打开应用之前不会接收任何内容。"
+msgid "Off by default: an idle Android dozes and still receives notifications. Frozen, it uses no CPU but receives nothing until you open an app."
+msgstr "默认关闭：空闲的 Android 会进入 Doze，仍能接收通知。冻结后，它不占用 CPU，但在您打开应用之前不会接收任何内容。"
 
 msgid "Diagnostics"
 msgstr "诊断"
 
-msgid "The traces make the DSA logs below grow, so turn them on only to report a problem.\nThey apply to every user of this computer, so changing them asks for an administrator's permission."
-msgstr "跟踪会使下方的 DSA 日志变大，因此只在报告问题时开启。\n它们适用于此计算机的所有用户，因此更改它们需要管理员权限。"
+msgid "The traces make the DSA logs below grow, so turn them on only to report a problem. They apply to every user of this computer, so changing them asks for an administrator's permission."
+msgstr "跟踪会使下方的 DSA 日志变大，因此只在报告问题时开启。它们适用于此计算机的所有用户，因此更改它们需要管理员权限。"
 
 msgid "Input trace"
 msgstr "输入跟踪"
 
-msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture.\nOff by default."
-msgstr "每个 DSA 进程都会记录每次触摸、点击和按键到达它的时间，以测量到画面显示的延迟。\n默认关闭。"
+msgid "Every DSA process records when each touch, click and key reaches it, to measure the delay to the picture. Off by default."
+msgstr "每个 DSA 进程都会记录每次触摸、点击和按键到达它的时间，以测量到画面显示的延迟。默认关闭。"
 
 msgid "Resize trace"
 msgstr "调整大小跟踪"
 
-msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers.\nOff by default."
-msgstr "每个 DSA 进程都会记录每次窗口调整大小的每个阶段，以找出变慢或闪烁的位置。\n默认关闭。"
+msgid "Every DSA process records each stage of each window resize, to find where it is slow or flickers. Off by default."
+msgstr "每个 DSA 进程都会记录每次窗口调整大小的每个阶段，以找出变慢或闪烁的位置。默认关闭。"
 
 msgid "Logs"
 msgstr "日志"
@@ -1182,8 +1212,8 @@ msgstr "重置"
 msgid "Reset Android's data"
 msgstr "重置 Android 的数据"
 
-msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed.\nThe Android image and these settings stay."
-msgstr "清除您安装的所有应用、您的账号以及所有应用的数据。Android 会以初次安装时的状态启动。\nAndroid 映像和这些设置会保留。"
+msgid "Erases every app you installed, your accounts and every app's data. Android starts as it was first installed. The Android image and these settings stay."
+msgstr "清除您安装的所有应用、您的账号以及所有应用的数据。Android 会以初次安装时的状态启动。Android 映像和这些设置会保留。"
 
 msgid "Reset Android's data?"
 msgstr "要重置 Android 的数据吗？"
@@ -1224,8 +1254,8 @@ msgstr "复制"
 msgid "Google Play"
 msgstr "Google Play"
 
-msgid "Google Play services and the Play Store are not part of DSA.\nWhen you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android.\nWithout it, the rest of DSA works as before."
-msgstr "Google Play 服务和 Play 商店不属于 DSA。\n在您要求时，DSA 会下载 Google 应用的公开软件包 LiteGapps Core，并将其安装到您的 Android 中。\n没有它，DSA 的其余部分照常工作。"
+msgid "Google Play services and the Play Store are not part of DSA. When you ask, DSA downloads LiteGapps Core, a public package of Google's apps, and installs it in your Android. Without it, the rest of DSA works as before."
+msgstr "Google Play 服务和 Play 商店不属于 DSA。在您要求时，DSA 会下载 Google 应用的公开软件包 LiteGapps Core，并将其安装到您的 Android 中。没有它，DSA 的其余部分照常工作。"
 
 msgid "LiteGapps {0} {1} for Android {2} ({3})"
 msgstr "适用于 Android {2} 的 LiteGapps {0} {1}（{3}）"
@@ -1239,8 +1269,8 @@ msgstr "已移除。在 Android 重启之前，Google 应用仍保留在 Android
 msgid "Installed: {0}."
 msgstr "已安装：{0}。"
 
-msgid "{0} was installed by an older DSA and is no longer used, so Android starts without Google's apps. Install Google Play again."
-msgstr "{0} 由旧版 DSA 安装，现已不再使用，因此 Android 启动时不带 Google 应用。请重新安装 Google Play。"
+msgid "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now."
+msgstr "需要重新制作 {0} 的映像，因此 Android 启动时没有 Google 应用。DSA 无法重新下载制作映像所需的软件包，稍后会再试。要立即完成，请重新安装 Google Play。"
 
 msgid "Not installed."
 msgstr "未安装。"
@@ -1248,14 +1278,20 @@ msgstr "未安装。"
 msgid "Downloaded from the LiteGapps project: {0}"
 msgstr "从 LiteGapps 项目下载：{0}"
 
+msgid "Google Play services {0} from the LiteGapps package for Android {1}: {2}"
+msgstr "来自 Android {1} 版 LiteGapps 软件包的 Google Play 服务 {0}：{2}"
+
+msgid "The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made."
+msgstr "此软件包中的 Google Play 服务无法在此 Android 上运行，因此 Google 登录会失败。下次 Android 启动时， DSA 会重新下载适用于此 Android 和下一个 Android 版本的软件包，并从后者获取服务。要立即完成，请重新安装 Google Play。在此之前仍使用现有映像；如果 DSA 无法下载，会稍后再试。DSA 不保留任何已下载的软件包：映像制作完成后立即删除。"
+
 msgid "Downloading and installing Google Play. This can take several minutes."
 msgstr "正在下载并安装 Google Play。这可能需要几分钟。"
 
 msgid "Enter this number on Google's registration page."
 msgstr "请在 Google 的注册页面上输入此号码。"
 
-msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."
-msgstr "Android ID 暂时不可用。Google Play 服务会在此设备首次向 Google 签到时生成它。\n这需要已安装 Google Play、Android 带着它启动，并且网络已连接。\n如果几分钟后仍为空，请重新启动 Android。\n该 ID 是十进制数字，是 Google 注册页面接受的格式。"
+msgid "The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."
+msgstr "Android ID 暂时不可用。Google Play 服务会在此设备首次向 Google 签到时生成它。这需要已安装 Google Play、Android 带着它启动，并且网络已连接。如果几分钟后仍为空，请重新启动 Android。该 ID 是十进制数字，是 Google 注册页面接受的格式。"
 
 msgid "Android started before this change. Stop and start Android for Google Play to follow it."
 msgstr "Android 在此更改之前已启动。停止并重新启动 Android，Google Play 才会遵循此更改。"
@@ -1263,8 +1299,8 @@ msgstr "Android 在此更改之前已启动。停止并重新启动 Android，Go
 msgid "Install Google Play"
 msgstr "安装 Google Play"
 
-msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it.\nAndroid starts if it is not running. Google Play is there from the next start of Android."
-msgstr "从 LiteGapps 项目下载适用于您的 Android 版本的 LiteGapps Core（约 120 到 260 MB），检查后进行安装。\nAndroid 未运行时会启动它。Google Play 从下次启动 Android 时起可用。"
+msgid "Downloads LiteGapps Core for your Android version (about 120 to 260 MB) from the LiteGapps project, checks it and installs it. Android starts if it is not running. Google Play is there from the next start of Android."
+msgstr "从 LiteGapps 项目下载适用于您的 Android 版本的 LiteGapps Core（约 120 到 260 MB），检查后进行安装。Android 未运行时会启动它。Google Play 从下次启动 Android 时起可用。"
 
 msgid "Install"
 msgstr "安装"
@@ -1281,8 +1317,8 @@ msgstr "Google 的条款"
 msgid "Google's ARM translator"
 msgstr "Google 的 ARM 转译器"
 
-msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version.\nDownloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator.\nNothing is downloaded until you agree. DSA does not include or pass on Google's translator.\nA package built from another translator, such as Digitalis, does the same job."
-msgstr "从 Google 为此 Android 版本提供的 Android 模拟器映像中安装 ARM 转译器。\n根据 Google 的 Android SDK 许可协议，从 Google 下载约 2 GB，只保留转译器。\n在您同意之前不会下载任何内容。DSA 不包含也不再分发 Google 的转译器。\n用其他转译器（例如 Digitalis）构建的包也能完成同样的工作。"
+msgid "Installs the ARM translator from the Android emulator image Google offers for this Android version. Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only the translator. Nothing is downloaded until you agree. DSA does not include or pass on Google's translator. A package built from another translator, such as Digitalis, does the same job."
+msgstr "从 Google 为此 Android 版本提供的 Android 模拟器映像中安装 ARM 转译器。根据 Google 的 Android SDK 许可协议，从 Google 下载约 2 GB，只保留转译器。在您同意之前不会下载任何内容。DSA 不包含也不再分发 Google 的转译器。用其他转译器（例如 Digitalis）构建的包也能完成同样的工作。"
 
 msgid "Get"
 msgstr "获取"
@@ -1305,14 +1341,14 @@ msgstr "DSA 会下载 Google 为此 Android 版本提供的 Android 模拟器映
 msgid "Downloading about 2 GB from Google and taking out the translator. It takes minutes."
 msgstr "正在从 Google 下载约 2 GB 并取出转译器。这需要几分钟。"
 
-msgid "Google's apps belong to Google and follow Google's terms.\nDSA does not distribute them: it downloads the public LiteGapps package when you ask."
-msgstr "Google 的应用属于 Google，并遵循 Google 的条款。\nDSA 不分发这些应用：它仅在您要求时下载公开的 LiteGapps 软件包。"
+msgid "Google's apps belong to Google and follow Google's terms. DSA does not distribute them: it downloads the public LiteGapps package when you ask."
+msgstr "Google 的应用属于 Google，并遵循 Google 的条款。DSA 不分发这些应用：它仅在您要求时下载公开的 LiteGapps 软件包。"
 
 msgid "Register this device with Google"
 msgstr "向 Google 注册此设备"
 
-msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it.\nOpen Google's registration page, sign in with your Google account and enter the Android ID below."
-msgstr "Google 尚未认证此 Android，因此在您注册之前，Google 可能会拒绝您登录。\n打开 Google 的注册页面，使用您的 Google 账号登录，然后输入下方的 Android ID。"
+msgid "Google has not certified this Android, so Google may refuse to sign you in until you register it. Open Google's registration page, sign in with your Google account and enter the Android ID below."
+msgstr "Google 尚未认证此 Android，因此在您注册之前，Google 可能会拒绝您登录。打开 Google 的注册页面，使用您的 Google 账号登录，然后输入下方的 Android ID。"
 
 msgid "Android ID"
 msgstr "Android ID"
@@ -1392,8 +1428,8 @@ msgstr "此计算机未提供；Android 保留自己的值。"
 msgid "From this computer"
 msgstr "来自此计算机"
 
-msgid "These follow this computer and are read again each time Android starts.\nAndroid's Settings shows the device name and the chip.\nThe model name shows only here, as Android's Settings has no place for it."
-msgstr "这些值跟随此计算机，每次 Android 启动时都会重新读取。\nAndroid 的设置中显示设备名称和芯片。\n型号名称只在这里显示，因为 Android 的设置中没有显示它的位置。"
+msgid "These follow this computer and are read again each time Android starts. Android's Settings shows the device name and the chip. The model name shows only here, as Android's Settings has no place for it."
+msgstr "这些值跟随此计算机，每次 Android 启动时都会重新读取。Android 的设置中显示设备名称和芯片。型号名称只在这里显示，因为 Android 的设置中没有显示它的位置。"
 
 msgid "Model name"
 msgstr "型号名称"
@@ -1425,11 +1461,11 @@ msgstr "不可用"
 msgid "Not changed"
 msgstr "未更改"
 
-msgid "Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."
-msgstr "“不允许”会对应用隐藏 su。\n“每次询问”会就每个请求询问管理员，之后 15 分钟内不再询问。\n“记住”会直接批准而不询问。选择此项需要管理员批准。"
+msgid "Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."
+msgstr "“不允许”会对应用隐藏 su。“每次询问”会就每个请求询问管理员，之后 15 分钟内不再询问。“记住”会直接批准而不询问。选择此项需要管理员批准。"
 
-msgid "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su."
-msgstr "与 {0} 共用用户 ID，因此 Android 无法区分它们。\n它们的 root 访问权限是同一个设置：在此处的更改适用于所有这些应用。\n只要其中任何一个设置为“不允许”，它们都不能使用 su。"
+msgid "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su."
+msgstr "与 {0} 共用用户 ID，因此 Android 无法区分它们。它们的 root 访问权限是同一个设置：在此处的更改适用于所有这些应用。只要其中任何一个设置为“不允许”，它们都不能使用 su。"
 
 msgid "Root access is off for this computer. An administrator turns it on under Advanced."
 msgstr "此计算机已关闭 root 访问权限。管理员可在“高级”中开启。"
@@ -1455,17 +1491,17 @@ msgstr "每个请求都会连同应用、时间、是否获批和命令记录在
 msgid "Each request is kept in the service log with the app, the time, whether it was approved and the command."
 msgstr "每个请求都会连同应用、时间、是否获批和命令记录在服务日志中。"
 
-msgid "Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."
-msgstr "此计算机已关闭 root 访问权限，因此任何应用都不能使用 su。\n管理员可在“高级”中开启。然后您可以在此为每个应用选择级别。"
+msgid "Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."
+msgstr "此计算机已关闭 root 访问权限，因此任何应用都不能使用 su。管理员可在“高级”中开启。然后您可以在此为每个应用选择级别。"
 
-msgid "This applies to every user of this computer, so changing it asks for an administrator's permission.\nChoose each app's level under Apps."
-msgstr "此项适用于此计算机的所有用户，因此更改它需要管理员权限。\n请在“应用”中为每个应用选择级别。"
+msgid "This applies to every user of this computer, so changing it asks for an administrator's permission. Choose each app's level under Apps."
+msgstr "此项适用于此计算机的所有用户，因此更改它需要管理员权限。请在“应用”中为每个应用选择级别。"
 
 msgid "Let Android apps ask for root"
 msgstr "允许 Android 应用请求 root"
 
-msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo.\nThe Android image, its build properties and SELinux stay as they are."
-msgstr "默认关闭。您在“应用”中允许的应用，在管理员批准后可以像 sudo 一样以 root 身份运行命令。\nAndroid 映像、其构建属性和 SELinux 保持不变。"
+msgid "Off by default. An app you allow under Apps can run commands as root once an administrator approves, as with sudo. The Android image, its build properties and SELinux stay as they are."
+msgstr "默认关闭。您在“应用”中允许的应用，在管理员批准后可以像 sudo 一样以 root 身份运行命令。Android 映像、其构建属性和 SELinux 保持不变。"
 
 msgid "Root access changes from the next start of Android. Stop Android on the General page, then open an app."
 msgstr "root 访问权限的更改从下次启动 Android 时生效。请在“常规”页面停止 Android，然后打开一个应用。"
@@ -1527,14 +1563,14 @@ msgstr "系统（强制）"
 msgid "System (forced), not available yet"
 msgstr "系统（强制），尚不可用"
 
-msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System."
-msgstr "“系统（强制）”会在不重启的情况下向应用提供新的缩放比例，即使它未声明能处理缩放变化。\n它尚不可用：此版本缺少所需的 Android 更改。在此之前，它的效果与“系统”相同。"
+msgid "System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System."
+msgstr "“系统（强制）”会在不重启的情况下向应用提供新的缩放比例，即使它未声明能处理缩放变化。它尚不可用：此版本缺少所需的 Android 更改。在此之前，它的效果与“系统”相同。"
 
 msgid "System (recommended for this app)"
 msgstr "系统（推荐用于此应用）"
 
-msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app."
-msgstr "应用：窗口到达新显示器时，应用立即采用该显示器的缩放比例并按此比例重绘，文字保持清晰。\n没有声明自行处理缩放变化的应用会在保留状态的情况下重新创建，因此可能会短暂重绘。\n系统：DSA 将窗口缩放到相同的物理尺寸。文字可能略显模糊。\n“自动”会为运行中缩放比例变化就会出问题的应用（例如 YouTube）选择“系统”；\n对其他应用，若其声明自行处理则选择“应用”，否则选择“系统”。\n“自动”和“系统”不会重启应用。"
+msgid "App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app."
+msgstr "应用：窗口到达新显示器时，应用立即采用该显示器的缩放比例并按此比例重绘，文字保持清晰。\n没有声明自行处理缩放变化的应用会在保留状态的情况下重新创建，因此可能会短暂重绘。系统：DSA 将窗口缩放到相同的物理尺寸。文字可能略显模糊。“自动”会为运行中缩放比例变化就会出问题的应用（例如 YouTube）选择“系统”；对其他应用，若其声明自行处理则选择“应用”，否则选择“系统”。“自动”和“系统”不会重启应用。"
 
 msgid "Getting the update ready"
 msgstr "正在准备更新"
@@ -1572,8 +1608,8 @@ msgstr "DSA 更新"
 msgid "Backup"
 msgstr "备份"
 
-msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder.\nThe apps and their data can come back after Android's data is reset, or on another computer.\nThe key that opens it is kept in your keyring."
-msgstr "DSA 会将您的 Android 应用数据加密备份到主文件夹中的一个文件夹里。\n在 Android 数据重置后或在其他计算机上，都可以恢复应用及其数据。\n用于打开备份的密钥保存在您的密钥环中。"
+msgid "DSA keeps an encrypted backup of your Android apps' data in a folder of your home folder. The apps and their data can come back after Android's data is reset, or on another computer. The key that opens it is kept in your keyring."
+msgstr "DSA 会将您的 Android 应用数据加密备份到主文件夹中的一个文件夹里。在 Android 数据重置后或在其他计算机上，都可以恢复应用及其数据。用于打开备份的密钥保存在您的密钥环中。"
 
 msgid "Folder"
 msgstr "文件夹"
@@ -1692,8 +1728,8 @@ msgstr "请输入恢复密钥。"
 msgid "The key was not used: {0}"
 msgstr "未使用该密钥：{0}"
 
-msgid "Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on."
-msgstr "在此计算机上保留一份加密的 Android 应用用户数据副本。\n可在数据重置后或在其他计算机上恢复。在您开启之前保持关闭。"
+msgid "Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on."
+msgstr "在此计算机上保留一份加密的 Android 应用用户数据副本。可在数据重置后或在其他计算机上恢复。在您开启之前保持关闭。"
 
 msgid "Earlier backups of {0} apps ({1}) are still kept in your DSA Backup folder."
 msgstr "之前 {0} 个应用的备份（{1}）仍保留在您的 DSA Backup 文件夹中。"
@@ -1713,11 +1749,11 @@ msgstr "备份已关闭。目前为止的备份会保留。"
 msgid "Android's keys get their protection the first time Android starts."
 msgstr "Android 的密钥在 Android 首次启动时获得保护。"
 
-msgid "Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
-msgstr "由此计算机的 TPM 密封。\nAndroid 磁盘的副本无法在其他任何地方打开应用的密钥或 Android 的加密存储。"
+msgid "Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."
+msgstr "由此计算机的 TPM 密封。Android 磁盘的副本无法在其他任何地方打开应用的密钥或 Android 的加密存储。"
 
-msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."
-msgstr "仅由您的密钥环保存，因为此计算机没有可用的 TPM 2.0。\n一旦有可用的 TPM，DSA 就会用它密封密钥。"
+msgid "Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."
+msgstr "仅由您的密钥环保存，因为此计算机没有可用的 TPM 2.0。一旦有可用的 TPM，DSA 就会用它密封密钥。"
 
 msgid "Protected by {0}."
 msgstr "由 {0} 保护。"
@@ -1758,8 +1794,8 @@ msgstr "删除备份"
 msgid "Protected content"
 msgstr "受保护的内容"
 
-msgid "Widevine lets streaming apps play protected video.\nDSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
-msgstr "Widevine 让流媒体应用能够播放受保护的视频。\nDSA 不包含也不再分发 Widevine。在您要求时，您的计算机会从 Google 的模拟器映像中原样取出它。"
+msgid "Widevine lets streaming apps play protected video. DSA does not include or pass on Widevine. When you ask, your computer takes it unchanged from Google's emulator image."
+msgstr "Widevine 让流媒体应用能够播放受保护的视频。DSA 不包含也不再分发 Widevine。在您要求时，您的计算机会从 Google 的模拟器映像中原样取出它。"
 
 msgid "Android started before this change. Stop and start Android for Widevine to follow it."
 msgstr "Android 在此更改之前已启动。停止并重新启动 Android，Widevine 才会遵循此更改。"
@@ -1767,14 +1803,14 @@ msgstr "Android 在此更改之前已启动。停止并重新启动 Android，Wi
 msgid "Standard definition only"
 msgstr "仅限标清"
 
-msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app."
-msgstr "此处的 Widevine 安全级别为 L3，因此流媒体服务最多只提供标清（SD）画质。\n要观看高清内容，请使用此计算机自己的浏览器或应用。"
+msgid "Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app."
+msgstr "此处的 Widevine 安全级别为 L3，因此流媒体服务最多只提供标清（SD）画质。要观看高清内容，请使用此计算机自己的浏览器或应用。"
 
 msgid "Get Widevine"
 msgstr "获取 Widevine"
 
-msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine.\nNothing is downloaded until you agree. Widevine is there from the next start of Android."
-msgstr "根据 Google 的 Android SDK 许可协议，从 Google 下载约 2 GB，只保留 Widevine。\n在您同意之前不会下载任何内容。Widevine 从下次启动 Android 时起可用。"
+msgid "Downloads about 2 GB from Google, under Google's Android SDK License, and keeps only Widevine. Nothing is downloaded until you agree. Widevine is there from the next start of Android."
+msgstr "根据 Google 的 Android SDK 许可协议，从 Google 下载约 2 GB，只保留 Widevine。在您同意之前不会下载任何内容。Widevine 从下次启动 Android 时起可用。"
 
 msgid "Remove Widevine"
 msgstr "移除 Widevine"
@@ -1851,6 +1887,12 @@ msgstr "其他应用商店"
 msgid "DSA downloads a store from its official site, checks who signed it, and installs it like any other app. DSA does not ship these stores, and each name is a trademark of its owner. Installed stores appear in the app list like any other app, and you uninstall them there."
 msgstr "DSA 从官方网站下载应用商店，确认签名者后，像其他应用一样安装。DSA 不附带这些应用商店，各名称是其所有者的商标。已安装的应用商店会像其他应用一样显示在应用列表中，卸载也在应用列表中进行。"
 
+msgid "Not available while Google Play is installed: microG takes the same package names. Remove Google Play first."
+msgstr "已安装 Google Play 时不可用：microG 使用相同的软件包名称。请先移除 Google Play。"
+
+msgid "Not available while microG is installed: Google Play takes the same package names. Uninstall microG first."
+msgstr "已安装 microG 时不可用：Google Play 使用相同的软件包名称。请先卸载 microG。"
+
 msgid "Installed, version {0}"
 msgstr "已安装，版本 {0}"
 
@@ -1877,3 +1919,231 @@ msgstr "内核及其驱动预留的大块缓冲区，用于图形等。不再需
 
 msgid "Data the kernel keeps once for each processor core. Its size is fixed when Android starts."
 msgstr "内核为每个处理器核心各保留一份的数据。大小在 Android 启动时确定。"
+
+msgid "Games"
+msgstr "游戏"
+
+msgid "Game convenience"
+msgstr "游戏便利"
+
+msgid "Keep game focus"
+msgstr "保持游戏焦点"
+
+msgid "The list shows your games and the apps you add with Add app. Apps turned on below keep running when you click another window, so a game that pauses without focus plays on. Keys and typing still go only to the window you are using."
+msgstr "列表显示游戏和你用“添加应用”加入的应用。下方打开的应用在你点击其他窗口时仍会继续运行，失去焦点就会暂停的游戏也会继续。按键和文字输入仍只发送到你正在使用的窗口。"
+
+msgid "Add app"
+msgstr "添加应用"
+
+msgid "Select all"
+msgstr "全选"
+
+msgid "Add"
+msgstr "添加"
+
+msgid "Choose the apps to add"
+msgstr "选择要添加的应用"
+
+msgid "Every installed app is on the list already."
+msgstr "所有已安装的应用都已在列表中。"
+
+msgid "No app matches the search."
+msgstr "没有与搜索匹配的应用。"
+
+msgid "No game is installed in Android. Use Add app to put other apps on the list."
+msgstr "Android 中没有安装游戏。可以用“添加应用”把其他应用放进列表。"
+
+msgid "Game · {0}"
+msgstr "游戏 · {0}"
+
+msgid "Added · {0}"
+msgstr "已添加 · {0}"
+
+msgid "The game settings could not be read or changed"
+msgstr "无法读取或更改游戏设置"
+
+msgid "Game controllers"
+msgstr "游戏控制器"
+
+msgid "Controllers Linux sees. Each one connected to Android reaches the app of the window you are using."
+msgstr "Linux 识别到的控制器。连接到 Android 的控制器会输入到你正在使用的窗口的应用。"
+
+msgid "No game controller is connected."
+msgstr "未连接游戏控制器。"
+
+msgid "Controllers are read once you are signed in to your desktop."
+msgstr "登录桌面后即可读取控制器。"
+
+msgid "{0} · {1}"
+msgstr "{0} · {1}"
+
+msgid "Battery about {0}%"
+msgstr "电量约 {0}%"
+
+msgid "Wired"
+msgstr "有线"
+
+msgid "Wireless"
+msgstr "无线"
+
+msgid "Bluetooth"
+msgstr "蓝牙"
+
+msgid "Connection unknown"
+msgstr "连接方式未知"
+
+msgid "Connect to Android"
+msgstr "连接到 Android"
+
+msgid "Input test"
+msgstr "输入测试"
+
+msgid "Buttons: {0}\nLeft stick {1}, {2} · Right stick {3}, {4}\nTriggers {5}, {6}"
+msgstr "按钮: {0}\n左摇杆 {1}, {2} · 右摇杆 {3}, {4}\n扳机 {5}, {6}"
+
+msgid "none"
+msgstr "无"
+
+msgid "Vibrate"
+msgstr "振动"
+
+msgid "Keyboard to touch mapping"
+msgstr "键盘触控映射"
+
+msgid "Key maps"
+msgstr "按键映射"
+
+msgid "Play games that only take touch with the keyboard and mouse. Open a game and press Ctrl+Shift+E, or choose Key mapping in its window menu. While you play, Ctrl+Shift+K turns the map on or off and Ctrl+Shift+H shows or hides the key hints. Ctrl+Shift+M turns the mouse view on or off."
+msgstr "用键盘和鼠标玩只支持触控的游戏。打开游戏后按 Ctrl+Shift+E，或在窗口菜单中选择按键映射。游戏时按 Ctrl+Shift+K 开启或关闭映射，按 Ctrl+Shift+H 显示或隐藏按键提示。鼠标视角用 Ctrl+Shift+M 开启或关闭。"
+
+msgid "Import"
+msgstr "导入"
+
+msgid "Export"
+msgstr "导出"
+
+msgid "Delete"
+msgstr "删除"
+
+msgid "No game has a key map yet."
+msgstr "还没有游戏设置按键映射。"
+
+msgid "{0} controls: {1}"
+msgstr "{0} 个控件: {1}"
+
+msgid "Mouse view ({0}, sensitivity {1})"
+msgstr "鼠标视角（{0}，灵敏度 {1}）"
+
+msgid "{0} (only while the mouse view is on)"
+msgstr "{0}（仅在鼠标视角开启时）"
+
+msgid "Left out {0} controls with no key or mouse button, which would do nothing."
+msgstr "已略过 {0} 个未分配按键或鼠标按钮的控件，它们不会起作用。"
+
+msgid "Export the key map"
+msgstr "导出按键映射"
+
+msgid "Import a key map"
+msgstr "导入按键映射"
+
+msgid "DSA key maps (*.json)"
+msgstr "DSA 按键映射 (*.json)"
+
+msgid "Who approves root requests"
+msgstr "由谁批准 root 请求"
+
+msgid "Your own setting. An administrator approves each request, and your own password follows when another account approved. With Only you, your own password alone checks that it is you. Switching to Only you needs an administrator's approval once; switching back needs none."
+msgstr "这是你自己的设置。每次请求都由管理员批准，如果是其他帐户批准，随后用你自己的密码验证。选择仅限本人时，只用你自己的密码验证是你本人。切换为仅限本人需要管理员批准一次，切换回来则不需要。"
+
+msgid "An administrator (default)"
+msgstr "管理员 (默认)"
+
+msgid "Only you"
+msgstr "仅限本人"
+
+msgid "polkit does not record the approving administrator"
+msgstr "polkit 不记录批准的管理员"
+
+msgid "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}"
+msgstr "此电脑的 polkit 不会记录批准 root 请求的管理员。要记录它，请将 polkit 的日志级别降低到 INFO，此设置在 polkit 重新启动前有效：{0}"
+
+msgid "Managed by your organization"
+msgstr "由您的组织管理"
+
+msgid "Open (default)"
+msgstr "不限制 (默认)"
+
+msgid "Every install goes through, as on any Android."
+msgstr "与任何 Android 一样，允许所有安装。"
+
+msgid "Block external APKs"
+msgstr "阻止外部 APK"
+
+msgid "Installs from a store app go through, and so do APKs signed by a certificate on the allowlist."
+msgstr "只允许通过商店应用安装，以及由允许列表中的证书签名的 APK。"
+
+msgid "Allowlist only"
+msgstr "仅限允许列表"
+
+msgid "Only APKs signed by a certificate on the allowlist install, even from a store app."
+msgstr "只有由允许列表中的证书签名的 APK 才能安装，来自商店应用也一样。"
+
+msgid "Any app this certificate signs"
+msgstr "此证书签名的所有应用"
+
+msgid "Management"
+msgstr "管理"
+
+msgid "Which apps Android may install. This applies to every user of this computer. Loosening it asks for an administrator's permission; tightening it does not."
+msgstr "决定 Android 可以安装哪些应用。此设置适用于这台电脑的所有用户。放宽限制时会请求管理员权限，收紧限制则不会。"
+
+msgid "The install policy was not changed"
+msgstr "安装策略未更改"
+
+msgid "Install allowlist"
+msgstr "安装允许列表"
+
+msgid "Apps signed by a certificate on the list may install in every mode. Enter the certificate's SHA-256, then a package name after a space to allow only that app."
+msgstr "由列表中的证书签名的应用在任何模式下都可以安装。请输入证书的 SHA-256。如只允许某个应用，请在空格后加上其软件包名称。"
+
+msgid "Add a certificate"
+msgstr "添加证书"
+
+msgid "The allowlist was not changed"
+msgstr "允许列表未更改"
+
+msgid "The allowlist is empty."
+msgstr "允许列表为空。"
+
+msgid "Android is not running. Start Android on the General page to view and manage installed apps."
+msgstr "Android 未运行。在“常规”页面启动 Android 以查看和管理已安装的应用。"
+
+msgid "Android is not running. Start Android on the General page to view and manage widgets."
+msgstr "Android 未运行。在“常规”页面启动 Android 以查看和管理小部件。"
+
+msgid "Sign-in"
+msgstr "登录"
+
+msgid "Start Android at sign-in"
+msgstr "登录时启动 Android"
+
+msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
+msgstr "登录时在后台启动 Android，打开应用无需等待。关闭后，Android 会在你打开应用或按“启动”时启动。通知和小组件只在 Android 启动后运行。"
+
+msgid "Key map design"
+msgstr "按键映射设计"
+
+msgid "Default design"
+msgstr "默认设计"
+
+msgid "Games without their own design use this one."
+msgstr "没有自己设计的游戏使用此设计。"
+
+msgid "Key hints"
+msgstr "显示提示"
+
+msgid "Press effects"
+msgstr "按下效果"
+
+msgid "Design"
+msgstr "此应用的设计"

@@ -2,16 +2,21 @@
 //! absorbs late deliveries, and the conversion to the output device's format.
 //!
 //! The guest's audio HAL opens one connection to the audio port for each output stream. It
-//! sends sound in the one format the guest uses (48 kHz, stereo, 16-bit), paced by its own
-//! clock, and never waits for the host. The host keeps a short queue of it ([`JitterBuffer`]),
-//! so a delivery that comes a little late still plays on time, and the platform's player pulls
-//! from that queue at the device's pace through a [`Renderer`], which converts to the device's
-//! format. When the queue runs dry the device plays silence; nothing ever waits on the guest.
+//! sends sound at 48 kHz in 16-bit samples, one for each speaker of the layout the host gave it
+//! (stereo up to 7.1), paced by its own clock, and never waits for the host. The host keeps a
+//! short queue of it ([`JitterBuffer`]), so a delivery that comes a little late still plays on
+//! time, and the platform's player pulls from that queue at the device's pace through a
+//! [`Renderer`], which converts to the device's format. When the queue runs dry the device plays
+//! silence; nothing ever waits on the guest.
 //!
 //! The same port carries the microphone. A connection that opens with AudioInputOpen is an
 //! input stream: the host opens the default capture device for as long as the connection is
 //! open, and sends what it records to the guest as it comes ([`serve_stream`]). When the host
 //! lets no program record, the guest is told why and the stream does not open.
+//!
+//! A connection that opens with AudioLayoutWatch tells the audio module the speakers its
+//! outputs play: the default output device's, up to 7.1 ([`SpeakerLayout::for_guest`]), now
+//! and each time the platform reports that the device or its format changed.
 //!
 //! The guest sends every output at full scale, whatever Android's media volume is; the host's
 //! volume is the only one applied (see [`crate::app_audio`]). Nothing here changes a sample's
@@ -21,19 +26,19 @@
 //! [`AudioDevice`].
 
 use std::collections::VecDeque;
-use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, MutexGuard};
 use std::thread;
 use std::time::Duration;
 
 use dsa_protocol::control::envelope::Body;
 use dsa_protocol::control::{
-    AudioInputOpen, AudioInputOpened, AudioOutputCommand, AudioOutputOpen, AudioOutputReady,
-    AudioPcm, AudioSampleFormat, Envelope, Role,
+    AudioInputOpen, AudioInputOpened, AudioOutputCommand, AudioOutputLayout, AudioOutputOpen,
+    AudioOutputReady, AudioPcm, AudioSampleFormat, Envelope, Role,
 };
 use dsa_protocol::handshake::{host_accept_open, local_hello};
 use dsa_protocol::{decode, encode};
-use dsa_transport::{Connection, Listener, TransportError};
+use dsa_transport::{Connection, FrameSender, Listener, Stop, TransportError};
 
 /// The vsock port the guest's audio HAL connects to.
 pub const AUDIO_PORT: u32 = 5568;
@@ -41,11 +46,97 @@ pub const AUDIO_PORT: u32 = 5568;
 /// The one rate the guest sends, in frames per second.
 pub const SAMPLE_RATE: u32 = 48_000;
 
-/// The one channel count the guest sends (left, right).
+/// The channels of the guest's microphone, and of an output whose layout is stereo (left,
+/// right).
 pub const CHANNELS: u16 = 2;
 
-/// Bytes in one frame of the guest's format (two 16-bit samples).
+/// Bytes in one frame of the guest's stereo format (two 16-bit samples).
 pub const BYTES_PER_FRAME: usize = 4;
+
+/// The most channels a guest output carries: 7.1.
+pub const MAX_CHANNELS: usize = 8;
+
+/// The speakers of an output, one bit per speaker, in the order of `WAVEFORMATEXTENSIBLE`'s
+/// `dwChannelMask` and of Android's `AudioChannelLayout`. A frame carries one sample for each
+/// speaker, in the order of their bits, lowest first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct SpeakerLayout(u32);
+
+impl SpeakerLayout {
+    pub const FRONT_LEFT: u32 = 0x1;
+    pub const FRONT_RIGHT: u32 = 0x2;
+    pub const FRONT_CENTER: u32 = 0x4;
+    pub const LOW_FREQUENCY: u32 = 0x8;
+    pub const BACK_LEFT: u32 = 0x10;
+    pub const BACK_RIGHT: u32 = 0x20;
+    pub const FRONT_LEFT_OF_CENTER: u32 = 0x40;
+    pub const FRONT_RIGHT_OF_CENTER: u32 = 0x80;
+    pub const BACK_CENTER: u32 = 0x100;
+    pub const SIDE_LEFT: u32 = 0x200;
+    pub const SIDE_RIGHT: u32 = 0x400;
+
+    /// One speaker in front.
+    pub const MONO: SpeakerLayout = SpeakerLayout(Self::FRONT_CENTER);
+    /// Front left and right.
+    pub const STEREO: SpeakerLayout = SpeakerLayout(Self::FRONT_LEFT | Self::FRONT_RIGHT);
+    /// Stereo, center, low frequency, back left and right.
+    pub const SURROUND_5_1: SpeakerLayout = SpeakerLayout(0x3f);
+    /// 5.1 and side left and right: the most the guest plays.
+    pub const SURROUND_7_1: SpeakerLayout = SpeakerLayout(0x63f);
+
+    /// The speakers `mask` names, as it is.
+    pub const fn from_mask(mask: u32) -> SpeakerLayout {
+        SpeakerLayout(mask)
+    }
+
+    pub const fn mask(self) -> u32 {
+        self.0
+    }
+
+    /// Channels in a frame: one for each speaker.
+    pub const fn channels(self) -> usize {
+        self.0.count_ones() as usize
+    }
+
+    /// Each speaker's bit, in the order its sample has in a frame.
+    pub fn speakers(self) -> impl Iterator<Item = u32> {
+        (0..32)
+            .map(|bit| 1u32 << bit)
+            .filter(move |b| self.0 & b != 0)
+    }
+
+    /// The speakers of a device that says only how many channels it has: mono, stereo, 5.1
+    /// and 7.1 by their usual layouts, any other count the speakers of the lowest bits.
+    pub fn positional(channels: u16) -> SpeakerLayout {
+        match channels {
+            1 => Self::MONO,
+            2 => Self::STEREO,
+            6 => Self::SURROUND_5_1,
+            8 => Self::SURROUND_7_1,
+            n if n >= 32 => SpeakerLayout(u32::MAX),
+            n => SpeakerLayout((1u32 << n) - 1),
+        }
+    }
+
+    /// The layout the guest's outputs play for a device with `device`'s speakers: those of
+    /// them within 7.1, which is as far as Android's mixer goes. Stereo when the device has no
+    /// front left and right (mono, or a layout not known): the host then mixes stereo down,
+    /// and a device with fewer than two front speakers gains nothing from more channels.
+    pub fn for_guest(device: SpeakerLayout) -> SpeakerLayout {
+        let within = device.0 & Self::SURROUND_7_1.0;
+        if within & Self::STEREO.0 != Self::STEREO.0 {
+            Self::STEREO
+        } else {
+            SpeakerLayout(within)
+        }
+    }
+
+    /// Whether the guest may open an output with this layout: front left and right, and
+    /// nothing past 7.1.
+    pub fn is_guest_layout(self) -> bool {
+        self.0 & !Self::SURROUND_7_1.0 == 0 && self.0 & Self::STEREO.0 == Self::STEREO.0
+    }
+}
 
 /// How much sound the host queues before it starts playing, and again after the queue ran
 /// dry: 40 ms. The guest sends 20 ms at a time on its own clock, so a delivery may come up to
@@ -91,7 +182,9 @@ pub struct BufferStats {
 /// short silence instead of a crackle on every burst after it.
 #[derive(Debug)]
 pub struct JitterBuffer {
-    /// Interleaved left, right samples.
+    /// The speakers of each frame.
+    layout: SpeakerLayout,
+    /// Interleaved samples, one for each speaker of the layout.
     samples: VecDeque<i16>,
     target_frames: usize,
     max_frames: usize,
@@ -111,11 +204,23 @@ impl Default for JitterBuffer {
 }
 
 impl JitterBuffer {
-    /// A queue that starts playing at `target_frames` and holds at most `max_frames`
-    /// (at least the target).
+    /// A queue of stereo sound that starts playing at `target_frames` and holds at most
+    /// `max_frames` (at least the target).
     pub fn new(target_frames: usize, max_frames: usize) -> JitterBuffer {
+        JitterBuffer::for_layout(SpeakerLayout::STEREO, target_frames, max_frames)
+    }
+
+    /// A queue of sound with `layout`'s speakers, as [`JitterBuffer::new`].
+    pub fn for_layout(
+        layout: SpeakerLayout,
+        target_frames: usize,
+        max_frames: usize,
+    ) -> JitterBuffer {
         JitterBuffer {
-            samples: VecDeque::with_capacity(max_frames.max(target_frames) * CHANNELS as usize),
+            layout,
+            samples: VecDeque::with_capacity(
+                max_frames.max(target_frames) * layout.channels().max(1),
+            ),
             target_frames,
             max_frames: max_frames.max(target_frames),
             playing: false,
@@ -125,6 +230,20 @@ impl JitterBuffer {
         }
     }
 
+    /// The speakers of each frame.
+    pub fn layout(&self) -> SpeakerLayout {
+        self.layout
+    }
+
+    fn channels(&self) -> usize {
+        self.layout.channels().max(1)
+    }
+
+    /// Bytes in one frame: a 16-bit sample for each speaker.
+    pub fn frame_bytes(&self) -> usize {
+        self.channels() * 2
+    }
+
     /// The frames queued before playing starts.
     pub fn target(&self) -> usize {
         self.target_frames
@@ -132,7 +251,7 @@ impl JitterBuffer {
 
     /// The frames queued now.
     pub fn buffered_frames(&self) -> usize {
-        self.samples.len() / CHANNELS as usize
+        self.samples.len() / self.channels()
     }
 
     /// What happened so far.
@@ -145,15 +264,15 @@ impl JitterBuffer {
         self.playing
     }
 
-    /// Queues the frames of `pcm` (whole frames of little-endian 16-bit stereo), which start
-    /// at `position` in the stream. Frames the guest skipped since the last push become
-    /// silence; frames it sends again are dropped. Returns false, queuing nothing, when `pcm`
-    /// is not whole frames.
+    /// Queues the frames of `pcm` (whole frames of little-endian 16-bit samples, one for each
+    /// speaker), which start at `position` in the stream. Frames the guest skipped since the
+    /// last push become silence; frames it sends again are dropped. Returns false, queuing
+    /// nothing, when `pcm` is not whole frames.
     pub fn push(&mut self, position: u64, pcm: &[u8]) -> bool {
-        if pcm.len() % BYTES_PER_FRAME != 0 {
+        if pcm.len() % self.frame_bytes() != 0 {
             return false;
         }
-        let mut frames = pcm.len() / BYTES_PER_FRAME;
+        let mut frames = pcm.len() / self.frame_bytes();
         let mut skip = 0usize;
         if let Some(next) = self.next_position {
             if position > next {
@@ -161,7 +280,7 @@ impl JitterBuffer {
                 // than the queue can hold.
                 let gap = ((position - next) as usize).min(self.max_frames);
                 self.samples
-                    .resize(self.samples.len() + gap * CHANNELS as usize, 0);
+                    .resize(self.samples.len() + gap * self.channels(), 0);
                 self.stats.gap_frames += gap as u64;
             } else if position < next {
                 // Frames already queued, sent again.
@@ -172,9 +291,9 @@ impl JitterBuffer {
         let end = position + frames as u64;
         self.next_position = Some(self.next_position.map_or(end, |next| next.max(end)));
         frames -= skip;
-        let start = skip * BYTES_PER_FRAME;
+        let start = skip * self.frame_bytes();
         let mut peak = self.stats.peak;
-        for sample in pcm[start..start + frames * BYTES_PER_FRAME].chunks_exact(2) {
+        for sample in pcm[start..start + frames * self.frame_bytes()].chunks_exact(2) {
             let value = i16::from_le_bytes([sample[0], sample[1]]);
             peak = peak.max(value.unsigned_abs());
             self.samples.push_back(value);
@@ -183,7 +302,7 @@ impl JitterBuffer {
         let queued = self.buffered_frames();
         if queued > self.max_frames {
             let drop = queued - self.target_frames;
-            self.samples.drain(..drop * CHANNELS as usize);
+            self.samples.drain(..drop * self.channels());
             self.stats.dropped_frames += drop as u64;
         }
         if self.buffered_frames() >= self.target_frames {
@@ -192,10 +311,10 @@ impl JitterBuffer {
         true
     }
 
-    /// Fills `out` (interleaved stereo) with the next frames to play. Whatever the queue
-    /// cannot give is silence; this never waits.
+    /// Fills `out` (interleaved, a sample for each speaker) with the next frames to play.
+    /// Whatever the queue cannot give is silence; this never waits.
     pub fn pull(&mut self, out: &mut [i16]) {
-        let wanted = out.len() / CHANNELS as usize;
+        let wanted = out.len() / self.channels();
         if !self.playing || !self.primed {
             out.fill(0);
             return;
@@ -203,11 +322,11 @@ impl JitterBuffer {
         let have = self.buffered_frames().min(wanted);
         for (slot, sample) in out
             .iter_mut()
-            .zip(self.samples.drain(..have * CHANNELS as usize))
+            .zip(self.samples.drain(..have * self.channels()))
         {
             *slot = sample;
         }
-        out[have * CHANNELS as usize..].fill(0);
+        out[have * self.channels()..].fill(0);
         if have < wanted {
             self.stats.underrun_frames += (wanted - have) as u64;
             self.primed = false;
@@ -281,16 +400,23 @@ impl DeviceFormat {
     }
 }
 
-/// Converts the guest's stereo 16-bit 48 kHz sound into the device's format as the device
-/// asks for it: to its rate (linear interpolation), its channels (left and right go to the
-/// first two, a single channel gets their mean, any others are silent) and its sample type.
+/// Converts the guest's 16-bit 48 kHz sound, with the speakers of its queue's layout, into the
+/// device's format as the device asks for it: to its rate (linear interpolation), its speakers
+/// and its sample type. Each speaker of the sound goes to the same speaker of the device. A
+/// speaker the device lacks is folded into the nearest ones it has (see [`mix_matrix`]), so no
+/// sound is lost; a speaker of the device the sound lacks is silent. A device with a single
+/// channel gets the mean of every speaker but the low frequency one.
 #[derive(Debug)]
 pub struct Renderer {
     format: DeviceFormat,
     source: SharedBuffer,
-    /// The source frames being interpolated between, as left, right.
-    previous: [i16; 2],
-    next: [i16; 2],
+    /// The source's channels in a frame.
+    source_channels: usize,
+    /// For each device channel, the weight of each source channel.
+    matrix: Vec<[f32; MAX_CHANNELS]>,
+    /// The source frames being interpolated between.
+    previous: [i16; MAX_CHANNELS],
+    next: [i16; MAX_CHANNELS],
     /// How far the output is from `previous` toward `next`, in units of 1/device rate.
     phase: u64,
     /// Frames pulled from the source and not yet used.
@@ -301,21 +427,117 @@ pub struct Renderer {
 /// Frames the renderer takes from the queue at a time: 5 ms.
 const PULL_FRAMES: usize = (SAMPLE_RATE as usize) / 200;
 
+/// The weight of a speaker shared between two others: -3 dB each, so its power stays the
+/// same.
+const HALF_POWER: f32 = std::f32::consts::FRAC_1_SQRT_2;
+
+/// The device speakers a source speaker the device lacks goes to, and each one's weight.
+fn fold(speaker: u32, device: SpeakerLayout) -> Vec<(u32, f32)> {
+    use SpeakerLayout as S;
+    let has = |s: u32| device.mask() & s != 0;
+    let first = |options: &[u32]| options.iter().copied().find(|&s| has(s));
+    let pair = |pairs: &[(u32, u32)]| {
+        pairs
+            .iter()
+            .find(|(l, r)| has(*l) && has(*r))
+            .map(|&(l, r)| vec![(l, HALF_POWER), (r, HALF_POWER)])
+    };
+    let front = || pair(&[(S::FRONT_LEFT, S::FRONT_RIGHT)]);
+    let folded = match speaker {
+        S::FRONT_LEFT => first(&[S::FRONT_CENTER]).map(|s| vec![(s, 1.0)]),
+        S::FRONT_RIGHT => first(&[S::FRONT_CENTER]).map(|s| vec![(s, 1.0)]),
+        S::FRONT_CENTER => front(),
+        // Low frequencies come from every speaker, at half the level of the front pair.
+        S::LOW_FREQUENCY => pair(&[(S::FRONT_LEFT, S::FRONT_RIGHT)])
+            .map(|v| v.into_iter().map(|(s, _)| (s, 0.5)).collect()),
+        S::BACK_LEFT => first(&[S::SIDE_LEFT, S::FRONT_LEFT]).map(|s| vec![(s, 1.0)]),
+        S::BACK_RIGHT => first(&[S::SIDE_RIGHT, S::FRONT_RIGHT]).map(|s| vec![(s, 1.0)]),
+        S::SIDE_LEFT => first(&[S::BACK_LEFT, S::FRONT_LEFT]).map(|s| vec![(s, 1.0)]),
+        S::SIDE_RIGHT => first(&[S::BACK_RIGHT, S::FRONT_RIGHT]).map(|s| vec![(s, 1.0)]),
+        S::FRONT_LEFT_OF_CENTER => first(&[S::FRONT_LEFT]).map(|s| vec![(s, 1.0)]),
+        S::FRONT_RIGHT_OF_CENTER => first(&[S::FRONT_RIGHT]).map(|s| vec![(s, 1.0)]),
+        S::BACK_CENTER => pair(&[
+            (S::BACK_LEFT, S::BACK_RIGHT),
+            (S::SIDE_LEFT, S::SIDE_RIGHT),
+            (S::FRONT_LEFT, S::FRONT_RIGHT),
+        ]),
+        _ => front(),
+    };
+    // A device with none of those speakers: its first one.
+    folded.unwrap_or_else(|| {
+        device
+            .speakers()
+            .next()
+            .map(|s| vec![(s, 1.0)])
+            .unwrap_or_default()
+    })
+}
+
+/// For each of the device's `channels` channels (with `device`'s speakers, lowest bit first),
+/// the weight of each channel of sound with `source`'s speakers.
+pub fn mix_matrix(
+    source: SpeakerLayout,
+    device: SpeakerLayout,
+    channels: usize,
+) -> Vec<[f32; MAX_CHANNELS]> {
+    let mut matrix = vec![[0.0f32; MAX_CHANNELS]; channels];
+    let sources: Vec<u32> = source.speakers().take(MAX_CHANNELS).collect();
+    if channels == 1 {
+        let heard: Vec<usize> = (0..sources.len())
+            .filter(|&i| sources[i] != SpeakerLayout::LOW_FREQUENCY)
+            .collect();
+        for &i in &heard {
+            matrix[0][i] = 1.0 / heard.len() as f32;
+        }
+        return matrix;
+    }
+    let targets: Vec<u32> = device.speakers().take(channels).collect();
+    let index_of = |speaker: u32| targets.iter().position(|&s| s == speaker);
+    for (i, &speaker) in sources.iter().enumerate() {
+        if let Some(d) = index_of(speaker) {
+            matrix[d][i] += 1.0;
+            continue;
+        }
+        let device_heard = SpeakerLayout::from_mask(targets.iter().fold(0, |m, s| m | s));
+        for (to, weight) in fold(speaker, device_heard) {
+            if let Some(d) = index_of(to) {
+                matrix[d][i] += weight;
+            }
+        }
+    }
+    matrix
+}
+
 impl Renderer {
-    /// A renderer for `format` playing what `source` holds. Fails for a format it cannot
-    /// play: no channels or no rate.
+    /// A renderer for `format` playing what `source` holds, on a device whose channels are
+    /// the usual speakers for their count ([`SpeakerLayout::positional`]). Fails for a format
+    /// it cannot play: no channels or no rate.
     pub fn new(format: DeviceFormat, source: SharedBuffer) -> Result<Renderer, String> {
+        Renderer::with_speakers(format, SpeakerLayout::positional(format.channels), source)
+    }
+
+    /// A renderer for `format`, whose channels are `speakers`, lowest bit first, playing what
+    /// `source` holds. A channel past the speakers' count is silent.
+    pub fn with_speakers(
+        format: DeviceFormat,
+        speakers: SpeakerLayout,
+        source: SharedBuffer,
+    ) -> Result<Renderer, String> {
         if format.channels == 0 || format.sample_rate == 0 {
             return Err(format!(
                 "the output device's format has {} channels at {} Hz, which cannot be played",
                 format.channels, format.sample_rate
             ));
         }
+        let layout = source.lock().layout();
+        let source_channels = layout.channels().clamp(1, MAX_CHANNELS);
         Ok(Renderer {
             format,
             source,
-            previous: [0; 2],
-            next: [0; 2],
+            source_channels,
+            matrix: mix_matrix(layout, speakers, usize::from(format.channels)),
+            previous: [0; MAX_CHANNELS],
+            next: [0; MAX_CHANNELS],
             phase: 0,
             pending: Vec::new(),
             pending_at: 0,
@@ -327,19 +549,19 @@ impl Renderer {
         self.format
     }
 
-    fn next_source_frame(&mut self) -> [i16; 2] {
+    fn next_source_frame(&mut self) -> [i16; MAX_CHANNELS] {
+        let channels = self.source_channels;
         if self.pending_at >= self.pending.len() {
             // Enough for the device's frames at its rate, in pieces no larger than a few
             // milliseconds so the queue does not lose its margin all at once.
-            self.pending.resize(PULL_FRAMES * CHANNELS as usize, 0);
+            self.pending.resize(PULL_FRAMES * channels, 0);
             self.source.lock().pull(&mut self.pending);
             self.pending_at = 0;
         }
-        let frame = [
-            self.pending[self.pending_at],
-            self.pending[self.pending_at + 1],
-        ];
-        self.pending_at += CHANNELS as usize;
+        let mut frame = [0; MAX_CHANNELS];
+        frame[..channels]
+            .copy_from_slice(&self.pending[self.pending_at..self.pending_at + channels]);
+        self.pending_at += channels;
         frame
     }
 
@@ -348,18 +570,15 @@ impl Renderer {
     pub fn render(&mut self, out: &mut [u8]) {
         let frame_bytes = self.format.bytes_per_frame();
         let rate = self.format.sample_rate as u64;
+        let mut sound = [0.0f32; MAX_CHANNELS];
         for frame in out.chunks_exact_mut(frame_bytes) {
-            let [left, right] = if self.phase == 0 {
-                self.previous.map(f32::from)
-            } else {
-                let t = self.phase as f32 / rate as f32;
-                [0, 1].map(|c| {
-                    let a = f32::from(self.previous[c]);
-                    let b = f32::from(self.next[c]);
-                    a + (b - a) * t
-                })
-            };
-            self.write_frame(frame, left, right);
+            let t = self.phase as f32 / rate as f32;
+            for (c, value) in sound.iter_mut().enumerate().take(self.source_channels) {
+                let a = f32::from(self.previous[c]);
+                let b = f32::from(self.next[c]);
+                *value = if self.phase == 0 { a } else { a + (b - a) * t };
+            }
+            self.write_frame(frame, &sound);
             self.phase += SAMPLE_RATE as u64;
             while self.phase >= rate {
                 self.phase -= rate;
@@ -369,15 +588,14 @@ impl Renderer {
         }
     }
 
-    fn write_frame(&self, frame: &mut [u8], left: f32, right: f32) {
-        let channels = self.format.channels as usize;
-        for channel in 0..channels {
-            let value = match (channels, channel) {
-                (1, _) => (left + right) / 2.0,
-                (_, 0) => left,
-                (_, 1) => right,
-                _ => 0.0,
-            };
+    fn write_frame(&self, frame: &mut [u8], sound: &[f32; MAX_CHANNELS]) {
+        for (channel, weights) in self.matrix.iter().enumerate() {
+            let value: f32 = weights
+                .iter()
+                .zip(sound.iter())
+                .take(self.source_channels)
+                .map(|(w, s)| w * s)
+                .sum();
             match self.format.sample {
                 SampleType::F32 => {
                     let v = (value / 32768.0).to_le_bytes();
@@ -428,7 +646,33 @@ pub trait AudioDevice: Send + Sync {
         let _ = (name, sink);
         Err("this host has no capture device".into())
     }
+
+    /// The speakers of the user's default output device. Stereo on a host that cannot read
+    /// them.
+    fn output_speakers(&self) -> SpeakerLayout {
+        SpeakerLayout::STEREO
+    }
+
+    /// Calls `changed` with the default output device's speakers each time the host reports
+    /// that the default device or its format changed, until the returned watch is dropped. The
+    /// host's own report of the change, never a timer. A host that cannot read the speakers
+    /// has nothing to report: its watch never calls.
+    fn watch_output(&self, changed: SpeakerSink) -> Result<Box<dyn OutputWatch>, String> {
+        let _ = changed;
+        Ok(Box::new(NoOutputChanges))
+    }
 }
+
+/// Takes the default output device's speakers each time they may have changed.
+pub type SpeakerSink = Box<dyn Fn(SpeakerLayout) + Send + Sync>;
+
+/// A watch of the default output device; dropping it ends it.
+pub trait OutputWatch: Send {}
+
+/// The watch of a host that cannot read its output device's speakers.
+struct NoOutputChanges;
+
+impl OutputWatch for NoOutputChanges {}
 
 /// How one stream on the audio port ended.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -438,6 +682,41 @@ pub struct StreamEnd {
     pub stats: BufferStats,
     /// Why it ended, in words for the log.
     pub reason: String,
+}
+
+/// The speakers an output stream's format names, or why the host does not play it: a rate or
+/// sample format other than the guest's, speakers past 7.1 or without front left and right,
+/// or a channel count that is not one for each speaker. A mask of 0 is stereo.
+pub fn output_layout(open: &AudioOutputOpen) -> Result<SpeakerLayout, String> {
+    let layout = if open.channel_mask == 0 {
+        SpeakerLayout::STEREO
+    } else {
+        SpeakerLayout::from_mask(open.channel_mask)
+    };
+    if open.sample_rate != SAMPLE_RATE || open.format != AudioSampleFormat::S16le as i32 {
+        return Err(format!(
+            "the guest asked for {} Hz, sample format {}; the host takes only {SAMPLE_RATE} Hz, \
+             16-bit",
+            open.sample_rate, open.format
+        ));
+    }
+    if !layout.is_guest_layout() {
+        return Err(format!(
+            "the guest asked for the speakers {:#x}; the host plays front left and right and \
+             at most the speakers of 7.1 ({:#x})",
+            layout.mask(),
+            SpeakerLayout::SURROUND_7_1.mask()
+        ));
+    }
+    if open.channel_count as usize != layout.channels() {
+        return Err(format!(
+            "the guest asked for {} channels with the speakers {:#x}, which are {} channels",
+            open.channel_count,
+            layout.mask(),
+            layout.channels()
+        ));
+    }
+    Ok(layout)
 }
 
 fn refuse_format(sample_rate: u32, channel_count: u32, format: i32) -> Option<String> {
@@ -482,12 +761,113 @@ pub fn serve_stream(
         Ok(Ok(Envelope {
             body: Some(Body::AudioInputOpen(open)),
         })) => serve_input(connection, open, device, log),
+        Ok(Ok(Envelope {
+            body: Some(Body::AudioLayoutWatch(_)),
+        })) => serve_layout(connection, device, log),
         Ok(_) => {
             connection.close();
             Err("the audio stream did not start with its format".into())
         }
         Err(e) => Err(format!("the audio stream ended before its format: {e}")),
     }
+}
+
+/// What a layout watch sent last, and where it sends.
+struct LayoutSender {
+    sent: Option<SpeakerLayout>,
+    out: Box<dyn FrameSender>,
+    failed: bool,
+}
+
+impl LayoutSender {
+    /// Sends the guest's layout for a device with `device`'s speakers, unless it is the one
+    /// sent last.
+    fn offer(&mut self, device: SpeakerLayout) {
+        let layout = SpeakerLayout::for_guest(device);
+        if self.failed || self.sent == Some(layout) {
+            return;
+        }
+        let frame = encode(&Envelope {
+            body: Some(Body::AudioOutputLayout(AudioOutputLayout {
+                channel_mask: layout.mask(),
+            })),
+        });
+        match self.out.send(&frame) {
+            Ok(()) => self.sent = Some(layout),
+            // The connection is gone; the thread that serves it notices on its own.
+            Err(_) => self.failed = true,
+        }
+    }
+}
+
+/// A layout watch: tells the guest's audio module the speakers its outputs play, now and
+/// after each change of the default output device that changes them, until the guest closes
+/// the connection. The device's own report of a change sends it; nothing here wakes on a
+/// timer.
+fn serve_layout(
+    connection: &mut dyn Connection,
+    device: &dyn AudioDevice,
+    log: &dyn Fn(&str),
+) -> Result<StreamEnd, String> {
+    let name = "layout".to_string();
+    let Some(out) = connection.try_clone_sender() else {
+        connection.close();
+        return Err("the audio port's connection cannot carry a layout watch".into());
+    };
+    let sender = Arc::new(Mutex::new(LayoutSender {
+        sent: None,
+        out,
+        failed: false,
+    }));
+    // The watch starts before the first look, so a change between the two is not missed.
+    let watch = {
+        let sender = Arc::clone(&sender);
+        device.watch_output(Box::new(move |speakers| {
+            sender
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .offer(speakers)
+        }))
+    };
+    let watch = match watch {
+        Ok(watch) => watch,
+        Err(e) => {
+            connection.close();
+            return Err(format!(
+                "the output device's speakers cannot be watched: {e}"
+            ));
+        }
+    };
+    let now = device.output_speakers();
+    sender.lock().unwrap_or_else(|e| e.into_inner()).offer(now);
+    log(&format!(
+        "audio layout watch opened: the guest plays {:#x}",
+        SpeakerLayout::for_guest(now).mask()
+    ));
+    // The guest sends nothing more; this only waits for it to close.
+    let reason = loop {
+        match connection.recv(None) {
+            Ok(frame) => match decode(&frame) {
+                Ok(Envelope { body: Some(other) }) => log(&format!(
+                    "audio layout watch: ignored a message that is not for it ({})",
+                    body_name(&other)
+                )),
+                Ok(Envelope { body: None }) => {}
+                Err(e) => break e.to_string(),
+            },
+            Err(TransportError::Timeout) => {}
+            Err(TransportError::Closed) => break "the guest closed it".to_string(),
+            Err(e) => break e.to_string(),
+        }
+    };
+    drop(watch);
+    connection.close();
+    log(&format!("audio layout watch closed ({reason})"));
+    Ok(StreamEnd {
+        name,
+        stats: BufferStats::default(),
+        reason,
+    })
 }
 
 /// How long the input stream waits for the capture device before it looks at the connection.
@@ -616,12 +996,20 @@ fn serve_output(
     device: &dyn AudioDevice,
     log: &dyn Fn(&str),
 ) -> Result<StreamEnd, String> {
-    if let Some(why) = refuse_format(open.sample_rate, open.channel_count, open.format) {
-        connection.close();
-        return Err(why);
-    }
+    let layout = match output_layout(&open) {
+        Ok(layout) => layout,
+        Err(why) => {
+            connection.close();
+            return Err(why);
+        }
+    };
     let name = stream_name(&open.name);
-    let source = SharedBuffer::default();
+    let source = SharedBuffer::new(JitterBuffer::for_layout(
+        layout,
+        TARGET_BUFFER_FRAMES,
+        MAX_BUFFER_FRAMES,
+    ));
+    let frame_bytes = layout.channels() * 2;
     let mut playback: Option<Box<dyn Playback>> = None;
     let mut device_frames = 0;
     // The frames received when the stream last went idle, so each idle is logged once.
@@ -635,7 +1023,10 @@ fn serve_output(
             body: Some(Body::AudioOutputReady(ready)),
         }))
         .map_err(|e| format!("audio stream {name}: {e}"))?;
-    log(&format!("audio stream {name} opened"));
+    log(&format!(
+        "audio stream {name} opened with the speakers {:#x}",
+        layout.mask()
+    ));
     let reason = loop {
         let frame = match connection.recv(None) {
             Ok(frame) => frame,
@@ -650,7 +1041,7 @@ fn serve_output(
         };
         match body {
             Body::AudioPcm(pcm) => {
-                if pcm.data.len() > MAX_PCM_FRAMES * BYTES_PER_FRAME {
+                if pcm.data.len() > MAX_PCM_FRAMES * frame_bytes {
                     break format!("a piece of {} bytes is too large", pcm.data.len());
                 }
                 if !source.lock().push(pcm.position, &pcm.data) {
@@ -730,62 +1121,72 @@ fn body_name(body: &Body) -> &'static str {
         Body::AudioInputOpen(_) => "AudioInputOpen",
         Body::AudioPcm(_) => "AudioPcm",
         Body::AudioOutputControl(_) => "AudioOutputControl",
+        Body::AudioLayoutWatch(_) => "AudioLayoutWatch",
+        Body::AudioOutputLayout(_) => "AudioOutputLayout",
         _ => "another message",
     }
 }
 
 /// The streams that may play at once. Each one costs a thread, and a device stream while it
 /// plays. The guest opens its shared output, one output for each app with a window (eight)
-/// and the microphone's input; more is a misbehaving process in the guest.
+/// and the microphone's input, and the
+/// audio module's layout watch; more is a misbehaving process in the guest.
 pub const MAX_STREAMS: usize = 16;
 
 /// Serves the audio port until `stop` is set: each connection is a stream, served on a
 /// thread of its own by [`serve_stream`], so the platform's mixer sums them. A connection
-/// past [`MAX_STREAMS`] is closed at once, and the streams already playing go on.
+/// past [`MAX_STREAMS`] is closed at once, and the streams already playing go on. A listener
+/// that fails sleeps until it can accept again ([`accept_wait::accept_until_stopped`]): for the
+/// guest's VM, until the VM changes; otherwise until one of its streams ends.
 pub fn serve_port(
     listener: &mut dyn Listener,
     device: Arc<dyn AudioDevice>,
     build: &str,
-    stop: &AtomicBool,
+    stop: &Stop,
     log: Arc<dyn Fn(&str) + Send + Sync>,
 ) {
     let active = Arc::new(AtomicUsize::new(0));
-    while !stop.load(Ordering::Relaxed) {
-        match listener.accept(Duration::from_millis(100)) {
-            Ok(mut connection) => {
-                if active.load(Ordering::SeqCst) >= MAX_STREAMS {
-                    log(&format!(
-                        "audio port: refused a stream, {MAX_STREAMS} already play"
-                    ));
-                    connection.close();
-                    continue;
-                }
-                active.fetch_add(1, Ordering::SeqCst);
-                let device = Arc::clone(&device);
-                let stream_log = Arc::clone(&log);
-                let stream_active = Arc::clone(&active);
-                let build = build.to_string();
-                let spawned = thread::Builder::new()
-                    .name("dsa-audio-stream".into())
-                    .spawn(move || {
-                        if let Err(e) =
-                            serve_stream(connection.as_mut(), &*device, &build, &*stream_log)
-                        {
-                            stream_log(&e);
-                        }
-                        stream_active.fetch_sub(1, Ordering::SeqCst);
-                    });
-                if let Err(e) = spawned {
-                    // The connection went with the closure; the guest connects again.
-                    active.fetch_sub(1, Ordering::SeqCst);
-                    log(&format!("audio port: no thread for a stream: {e}"));
-                }
+    let ended = crate::accept_wait::accept_until_stopped(
+        listener,
+        stop,
+        |e| log(&format!("audio port: {e}")),
+        |mut connection, hold| {
+            if active.load(Ordering::SeqCst) >= MAX_STREAMS {
+                log(&format!(
+                    "audio port: refused a stream, {MAX_STREAMS} already play"
+                ));
+                connection.close();
+                return;
             }
-            Err(TransportError::Timeout) => {}
-            Err(e) => {
-                log(&format!("audio port: {e}"));
-                thread::sleep(Duration::from_millis(50));
+            active.fetch_add(1, Ordering::SeqCst);
+            let device = Arc::clone(&device);
+            let stream_log = Arc::clone(&log);
+            let stream_active = Arc::clone(&active);
+            let build = build.to_string();
+            let spawned = thread::Builder::new()
+                .name("dsa-audio-stream".into())
+                .spawn(move || {
+                    // Dropped after the connection, which gives back what it held first.
+                    let _hold = hold;
+                    let mut connection = connection;
+                    if let Err(e) =
+                        serve_stream(connection.as_mut(), &*device, &build, &*stream_log)
+                    {
+                        stream_log(&e);
+                    }
+                    stream_active.fetch_sub(1, Ordering::SeqCst);
+                });
+            if let Err(e) = spawned {
+                // The connection went with the closure; the guest connects again.
+                active.fetch_sub(1, Ordering::SeqCst);
+                log(&format!("audio port: no thread for a stream: {e}"));
             }
-        }
+        },
+    );
+    if let Err(e) = ended {
+        log(&format!(
+            "audio port: takes no more streams: none is open whose end could give back what it \
+             lacks ({e})"
+        ));
     }
 }

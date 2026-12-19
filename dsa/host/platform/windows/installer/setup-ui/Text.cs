@@ -54,7 +54,11 @@ namespace Dsa.Setup
             "Desktop Subsystem for Android™ Kurulumu");
         public const string Title = "Desktop Subsystem for Android™";
         public const string Publisher = "ThisIsThePy";
-        public const string Architecture = "x64";
+        /// <summary>The architecture chip: the platform of the package this setup carries, as the
+        /// bundle names it (x64 or arm64). The setup program itself is always x64, so its own
+        /// process cannot tell.</summary>
+        public static string Architecture(string packageArchitecture) =>
+            string.Equals(packageArchitecture, "arm64", System.StringComparison.OrdinalIgnoreCase) ? "ARM64" : "x64";
         public static string VersionChip => Pick(
             "Version {0}",
             "버전 {0}",
@@ -257,20 +261,20 @@ namespace Dsa.Setup
             "Folder untuk image, pengaturan, dan log Android",
             "Android görüntüleri, ayarları ve günlükleri için klasör");
         public static string OptionsDataNote => Pick(
-            "Each user's Android data is kept in their own profile, under AppData\\Local\\DSA.",
-            "사용자마다 Android 데이터는 각자의 프로필 아래 AppData\\Local\\DSA에 보관됩니다.",
-            "各ユーザーの Android データは、そのユーザーのプロファイルの AppData\\Local\\DSA に保存されます。",
-            "每个用户的 Android 数据保存在其个人配置文件的 AppData\\Local\\DSA 下。",
-            "每位使用者的 Android 資料保存在其設定檔的 AppData\\Local\\DSA 下。",
-            "Los datos de Android de cada usuario se guardan en su propio perfil, en AppData\\Local\\DSA.",
-            "Les données Android de chaque utilisateur sont conservées dans son propre profil, sous AppData\\Local\\DSA.",
-            "Die Android-Daten jedes Benutzers liegen in seinem eigenen Profil unter AppData\\Local\\DSA.",
-            "Os dados do Android de cada usuário ficam no próprio perfil, em AppData\\Local\\DSA.",
-            "Данные Android каждого пользователя хранятся в его собственном профиле, в папке AppData\\Local\\DSA.",
-            "I dati di Android di ogni utente sono conservati nel suo profilo, in AppData\\Local\\DSA.",
-            "Dữ liệu Android của từng người dùng được lưu trong hồ sơ riêng của họ, tại AppData\\Local\\DSA.",
-            "Data Android setiap pengguna disimpan di profilnya sendiri, di AppData\\Local\\DSA.",
-            "Her kullanıcının Android verileri kendi profilinde, AppData\\Local\\DSA altında tutulur.");
+            "A folder in your own profile becomes each user's own. Any other folder gets one private folder per user. Changing it later moves everyone's data there.",
+            "내 프로필 안의 폴더는 사용자마다 각자의 폴더가 됩니다. 다른 폴더에는 사용자마다 그 사용자만 여는 폴더가 생깁니다. 나중에 바꾸면 모두의 데이터가 그곳으로 옮겨집니다.",
+            "自分のプロファイル内のフォルダーは、ユーザーごとにそれぞれのフォルダーになります。ほかのフォルダーには、ユーザーごとに本人だけが開けるフォルダーが作られます。あとで変更すると、全員のデータがそこへ移動します。",
+            "你个人配置文件中的文件夹会成为每个用户各自的文件夹。其他文件夹中会为每个用户创建仅本人可访问的文件夹。以后更改时，所有人的数据都会移到那里。",
+            "你設定檔中的資料夾會成為每位使用者各自的資料夾。其他資料夾中會為每位使用者建立僅本人可存取的資料夾。之後變更時，所有人的資料都會移到那裡。",
+            "Una carpeta de su propio perfil pasa a ser la de cada usuario. En cualquier otra carpeta, cada usuario tiene una carpeta privada. Si la cambia más adelante, los datos de todos se mueven allí.",
+            "Un dossier de votre profil devient celui de chaque utilisateur. Tout autre dossier reçoit un dossier privé par utilisateur. Le changer plus tard y déplace les données de tous.",
+            "Ein Ordner in Ihrem eigenen Profil wird für jeden Benutzer zu dessen eigenem. Jeder andere Ordner erhält einen privaten Ordner pro Benutzer. Eine spätere Änderung verschiebt die Daten aller dorthin.",
+            "Uma pasta no seu próprio perfil passa a ser a de cada usuário. Qualquer outra pasta recebe uma pasta privada por usuário. Alterá-la depois move os dados de todos para lá.",
+            "Папка в вашем профиле становится собственной папкой каждого пользователя. В любой другой папке у каждого пользователя будет своя закрытая папка. При последующем изменении данные всех перемещаются туда.",
+            "Una cartella nel tuo profilo diventa quella di ogni utente. Qualsiasi altra cartella riceve una cartella privata per utente. Se la cambi in seguito, i dati di tutti vengono spostati lì.",
+            "Thư mục trong hồ sơ của bạn sẽ trở thành thư mục riêng của từng người dùng. Thư mục khác sẽ có một thư mục riêng cho mỗi người dùng. Đổi sau này sẽ chuyển dữ liệu của mọi người sang đó.",
+            "Folder di profil Anda sendiri menjadi folder milik setiap pengguna. Folder lain mendapat satu folder pribadi per pengguna. Mengubahnya nanti memindahkan data semua orang ke sana.",
+            "Kendi profilinizdeki bir klasör her kullanıcının kendi klasörü olur. Başka bir klasörde her kullanıcı için özel bir klasör oluşturulur. Daha sonra değiştirmek herkesin verilerini oraya taşır.");
         public static string OptionsInvalid => Pick(
             "Choose a full path, such as C:\\Program Files\\DSA.",
             "C:\\Program Files\\DSA처럼 전체 경로를 고르세요.",
@@ -672,20 +676,67 @@ namespace Dsa.Setup
             "Hypervisor tidak berjalan, dan tidak ada hal lain yang dapat dibaca penyiapan yang menjelaskannya. Jika konfigurasi boot mencegahnya berjalan (hypervisorlaunchtype Off), penyiapan menyetelnya ke Auto; penyiapan memeriksanya dulu dan tidak mengubah hal lain.",
             "Hipervizör çalışmıyor ve kurulumun okuyabildiği başka hiçbir şey bunu açıklamıyor. Önyükleme yapılandırması başlamasını engelliyorsa (hypervisorlaunchtype Off), kurulum onu Auto yapar; önce bunu denetler ve başka hiçbir şeyi değiştirmez.");
         public static string VirtualizationAsk => Pick(
-            "Turn these on now? Setup changes only what is listed, then recommends restarting the computer. If you choose No, DSA is installed anyway, and DSA Settings offers to turn them on later.",
-            "지금 켜시겠습니까? 설치 프로그램은 적힌 것만 바꾸고, 그런 다음 컴퓨터를 다시 시작하도록 권합니다. 아니요를 고르면 DSA는 그대로 설치되며, 나중에 DSA 설정에서 켤 수 있습니다.",
-            "今すぐオンにしますか? セットアップは挙げたものだけを変更し、その後コンピューターの再起動をお勧めします。[いいえ] を選んでも DSA はインストールされ、後で DSA の設定からオンにできます。",
-            "现在开启这些吗？安装程序只更改列出的项目，然后建议重新启动电脑。如果选择“否”，仍会安装 DSA，之后可以在 DSA 设置中开启。",
-            "現在要開啟這些嗎？安裝程式只會變更列出的項目，然後建議重新啟動電腦。如果選擇「否」，仍會安裝 DSA，之後可以在 DSA 設定中開啟。",
-            "¿Activarlos ahora? La instalación cambia solo lo indicado y después recomienda reiniciar el equipo. Si eliges No, DSA se instala igualmente, y la configuración de DSA ofrece activarlos más tarde.",
-            "Les activer maintenant ? L'installation ne modifie que ce qui est indiqué, puis recommande de redémarrer l'ordinateur. Si vous choisissez Non, DSA est installé quand même, et les paramètres de DSA proposent de les activer plus tard.",
-            "Jetzt einschalten? Das Setup ändert nur das Aufgeführte und empfiehlt danach einen Neustart des Computers. Wenn Sie Nein wählen, wird DSA trotzdem installiert, und die DSA-Einstellungen bieten später an, sie einzuschalten.",
-            "Ativar agora? A instalação altera somente o que está listado e depois recomenda reiniciar o computador. Se você escolher Não, o DSA é instalado mesmo assim, e as configurações do DSA oferecem ativá-los depois.",
-            "Включить сейчас? Программа установки изменит только перечисленное, а затем порекомендует перезагрузить компьютер. Если выбрать «Нет», DSA всё равно будет установлен, а настройки DSA предложат включить это позже.",
-            "Attivarli adesso? L'installazione modifica solo ciò che è elencato, poi consiglia di riavviare il computer. Se scegli No, DSA viene installato comunque, e le impostazioni di DSA propongono di attivarli più tardi.",
-            "Bật ngay bây giờ? Trình cài đặt chỉ thay đổi những gì được liệt kê, sau đó khuyên bạn khởi động lại máy tính. Nếu chọn Không, DSA vẫn được cài đặt, và Cài đặt DSA sẽ đề nghị bật chúng sau.",
-            "Aktifkan sekarang? Penyiapan hanya mengubah yang tercantum, lalu menyarankan untuk memulai ulang komputer. Jika Anda memilih Tidak, DSA tetap dipasang, dan Pengaturan DSA menawarkan untuk mengaktifkannya nanti.",
-            "Şimdi açılsın mı? Kurulum yalnızca listelenenleri değiştirir, ardından bilgisayarı yeniden başlatmanızı önerir. Hayır'ı seçerseniz DSA yine de yüklenir ve DSA Ayarları bunları daha sonra açmayı önerir.");
+            "Turn these on now? Setup changes only what is listed, then recommends restarting the computer. If you install without turning them on, DSA Settings offers to turn them on later. If you cancel setup, nothing is installed or changed.",
+            "지금 켜시겠습니까? 설치 프로그램은 적힌 것만 바꾸고, 그런 다음 컴퓨터를 다시 시작하도록 권합니다. 켜지 않고 설치하면 나중에 DSA 설정에서 켤 수 있습니다. 설치를 취소하면 아무것도 설치하거나 바꾸지 않습니다.",
+            "今すぐオンにしますか? セットアップは挙げたものだけを変更し、その後コンピューターの再起動をお勧めします。オンにせずにインストールした場合は、後で DSA の設定からオンにできます。セットアップをキャンセルすると、何もインストールも変更もされません。",
+            "现在开启这些吗？安装程序只更改列出的项目，然后建议重新启动电脑。如果不开启直接安装，之后可以在 DSA 设置中开启。如果取消安装，则不会安装或更改任何内容。",
+            "現在要開啟這些嗎？安裝程式只會變更列出的項目，然後建議重新啟動電腦。如果不開啟直接安裝，之後可以在 DSA 設定中開啟。如果取消安裝，則不會安裝或變更任何項目。",
+            "¿Activarlos ahora? La instalación cambia solo lo indicado y después recomienda reiniciar el equipo. Si instala sin activarlos, la configuración de DSA ofrece activarlos más tarde. Si cancela la instalación, no se instala ni se cambia nada.",
+            "Les activer maintenant ? L'installation ne modifie que ce qui est indiqué, puis recommande de redémarrer l'ordinateur. Si vous installez sans les activer, les paramètres de DSA proposent de les activer plus tard. Si vous annulez l'installation, rien n'est installé ni modifié.",
+            "Jetzt einschalten? Das Setup ändert nur das Aufgeführte und empfiehlt danach einen Neustart des Computers. Wenn Sie installieren, ohne sie einzuschalten, bieten die DSA-Einstellungen später an, sie einzuschalten. Wenn Sie das Setup abbrechen, wird nichts installiert oder geändert.",
+            "Ativar agora? A instalação altera somente o que está listado e depois recomenda reiniciar o computador. Se você instalar sem ativá-los, as configurações do DSA oferecem ativá-los depois. Se você cancelar a instalação, nada é instalado nem alterado.",
+            "Включить сейчас? Программа установки изменит только перечисленное, а затем порекомендует перезагрузить компьютер. Если установить, не включая, настройки DSA предложат включить это позже. Если отменить установку, ничего не будет установлено или изменено.",
+            "Attivarli adesso? L'installazione modifica solo ciò che è elencato, poi consiglia di riavviare il computer. Se installi senza attivarli, le impostazioni di DSA propongono di attivarli più tardi. Se annulli l'installazione, non viene installato né modificato nulla.",
+            "Bật ngay bây giờ? Trình cài đặt chỉ thay đổi những gì được liệt kê, sau đó khuyên bạn khởi động lại máy tính. Nếu cài đặt mà không bật, Cài đặt DSA sẽ đề nghị bật chúng sau. Nếu hủy cài đặt, sẽ không có gì được cài đặt hay thay đổi.",
+            "Aktifkan sekarang? Penyiapan hanya mengubah yang tercantum, lalu menyarankan untuk memulai ulang komputer. Jika Anda memasang tanpa mengaktifkannya, Pengaturan DSA menawarkan untuk mengaktifkannya nanti. Jika Anda membatalkan penyiapan, tidak ada yang dipasang atau diubah.",
+            "Şimdi açılsın mı? Kurulum yalnızca listelenenleri değiştirir, ardından bilgisayarı yeniden başlatmanızı önerir. Açmadan yüklerseniz DSA Ayarları bunları daha sonra açmayı önerir. Kurulumu iptal ederseniz hiçbir şey yüklenmez veya değiştirilmez.");
+        // The question's three buttons, the first one the default. Escape and the close button
+        // answer as Cancel setup does.
+        public static string VirtualizationTurnOnButton => Pick(
+            "Turn on and install",
+            "켜고 설치",
+            "オンにしてインストール",
+            "开启并安装",
+            "開啟並安裝",
+            "Activar e instalar",
+            "Activer et installer",
+            "Einschalten und installieren",
+            "Ativar e instalar",
+            "Включить и установить",
+            "Attiva e installa",
+            "Bật và cài đặt",
+            "Aktifkan dan pasang",
+            "Aç ve yükle");
+        public static string VirtualizationInstallWithoutButton => Pick(
+            "Install without turning on",
+            "켜지 않고 설치",
+            "オンにせずにインストール",
+            "不开启直接安装",
+            "不開啟直接安裝",
+            "Instalar sin activar",
+            "Installer sans activer",
+            "Installieren, ohne einzuschalten",
+            "Instalar sem ativar",
+            "Установить, не включая",
+            "Installa senza attivare",
+            "Cài đặt mà không bật",
+            "Pasang tanpa mengaktifkan",
+            "Açmadan yükle");
+        public static string VirtualizationCancelSetupButton => Pick(
+            "Cancel setup",
+            "설치 취소",
+            "セットアップをキャンセル",
+            "取消安装",
+            "取消安裝",
+            "Cancelar la instalación",
+            "Annuler l'installation",
+            "Setup abbrechen",
+            "Cancelar a instalação",
+            "Отменить установку",
+            "Annulla l'installazione",
+            "Hủy cài đặt",
+            "Batalkan penyiapan",
+            "Kurulumu iptal et");
 
         public static string FailureInstall => Pick(
             "Setup did not finish",
@@ -811,6 +862,69 @@ namespace Dsa.Setup
             "Komputer ini sudah memiliki Desktop Subsystem for Android yang lebih baru, jadi penyiapan tidak perlu melakukan apa pun.",
             "Bu bilgisayarda zaten daha yeni bir Desktop Subsystem for Android var, bu yüzden kurulumun yapacağı bir şey yok.");
 
+        // The ARM64 package on an ARM64 PC without .NET Framework 4.8.1: what is needed, then
+        // the sentence around the link to Microsoft's download page (before it, the link, after).
+        public static string NetFrameworkHeader => Pick(
+            ".NET Framework 4.8.1 is needed",
+            ".NET Framework 4.8.1이 필요합니다",
+            ".NET Framework 4.8.1 が必要です",
+            "需要 .NET Framework 4.8.1",
+            "需要 .NET Framework 4.8.1",
+            "Se necesita .NET Framework 4.8.1",
+            ".NET Framework 4.8.1 est requis",
+            ".NET Framework 4.8.1 wird benötigt",
+            "É necessário o .NET Framework 4.8.1",
+            "Требуется .NET Framework 4.8.1",
+            "È necessario .NET Framework 4.8.1",
+            "Cần .NET Framework 4.8.1",
+            ".NET Framework 4.8.1 diperlukan",
+            ".NET Framework 4.8.1 gerekiyor");
+        public static string NetFrameworkBefore => Pick(
+            "The ARM64 version of Desktop Subsystem for Android needs .NET Framework 4.8.1 or later, which this PC does not have. Setup has changed nothing. Get it through Windows Update or from ",
+            "ARM64용 Desktop Subsystem for Android에는 .NET Framework 4.8.1 이상이 필요한데, 이 PC에는 없습니다. 설치 프로그램은 아무것도 바꾸지 않았습니다. Windows 업데이트나 ",
+            "ARM64 版の Desktop Subsystem for Android には .NET Framework 4.8.1 以降が必要ですが、この PC にはありません。セットアップは何も変更していません。Windows Update または ",
+            "ARM64 版 Desktop Subsystem for Android 需要 .NET Framework 4.8.1 或更高版本，而这台电脑上没有。安装程序未做任何更改。请通过 Windows 更新或 ",
+            "ARM64 版 Desktop Subsystem for Android 需要 .NET Framework 4.8.1 或更新版本，而這台電腦上沒有。安裝程式未做任何變更。請透過 Windows Update 或 ",
+            "La versión ARM64 de Desktop Subsystem for Android necesita .NET Framework 4.8.1 o posterior, y este equipo no lo tiene. La instalación no ha cambiado nada. Consígalo en Windows Update o en ",
+            "La version ARM64 de Desktop Subsystem for Android nécessite .NET Framework 4.8.1 ou version ultérieure, absent de ce PC. L'installation n'a rien modifié. Obtenez-le via Windows Update ou sur ",
+            "Die ARM64-Version von Desktop Subsystem for Android benötigt .NET Framework 4.8.1 oder höher, das auf diesem PC fehlt. Das Setup hat nichts geändert. Installieren Sie es über Windows Update oder von ",
+            "A versão ARM64 do Desktop Subsystem for Android precisa do .NET Framework 4.8.1 ou posterior, que este PC não tem. A instalação não alterou nada. Obtenha-o pelo Windows Update ou na ",
+            "Версии Desktop Subsystem for Android для ARM64 нужна платформа .NET Framework 4.8.1 или новее, а на этом компьютере её нет. Установка ничего не изменила. Установите её через Центр обновления Windows или со ",
+            "La versione ARM64 di Desktop Subsystem for Android richiede .NET Framework 4.8.1 o versione successiva, che questo PC non ha. L'installazione non ha modificato nulla. Ottienilo tramite Windows Update o dalla ",
+            "Phiên bản ARM64 của Desktop Subsystem for Android cần .NET Framework 4.8.1 trở lên, nhưng máy tính này chưa có. Trình cài đặt chưa thay đổi gì. Hãy cài đặt qua Windows Update hoặc từ ",
+            "Versi ARM64 Desktop Subsystem for Android memerlukan .NET Framework 4.8.1 atau yang lebih baru, yang tidak ada di PC ini. Penyiapan belum mengubah apa pun. Dapatkan melalui Windows Update atau dari ",
+            "Desktop Subsystem for Android'in ARM64 sürümü .NET Framework 4.8.1 veya üstünü gerektirir ve bu bilgisayarda yok. Kurulum hiçbir şeyi değiştirmedi. Windows Update üzerinden ya da ");
+        public static string NetFrameworkLink => Pick(
+            "Microsoft's .NET Framework 4.8.1 download page",
+            "Microsoft의 .NET Framework 4.8.1 다운로드 페이지",
+            "Microsoft の .NET Framework 4.8.1 ダウンロード ページ",
+            "Microsoft 的 .NET Framework 4.8.1 下载页面",
+            "Microsoft 的 .NET Framework 4.8.1 下載頁面",
+            "la página de descarga de .NET Framework 4.8.1 de Microsoft",
+            "la page de téléchargement de .NET Framework 4.8.1 de Microsoft",
+            "Microsofts Downloadseite für .NET Framework 4.8.1",
+            "página de download do .NET Framework 4.8.1 da Microsoft",
+            "страницы загрузки .NET Framework 4.8.1 на сайте Microsoft",
+            "pagina di download di .NET Framework 4.8.1 di Microsoft",
+            "trang tải xuống .NET Framework 4.8.1 của Microsoft",
+            "halaman unduhan .NET Framework 4.8.1 dari Microsoft",
+            "Microsoft'un .NET Framework 4.8.1 indirme sayfasından");
+        public static string NetFrameworkAfter => Pick(
+            ", then run setup again.",
+            "에서 받아 설치한 뒤 설치 프로그램을 다시 실행하세요.",
+            " から入手してインストールし、セットアップをもう一度実行してください。",
+            "获取并安装，然后再次运行安装程序。",
+            "取得並安裝，然後再次執行安裝程式。",
+            " y vuelva a ejecutar la instalación.",
+            ", puis relancez l'installation.",
+            " und führen Sie das Setup dann erneut aus.",
+            " e execute a instalação novamente.",
+            ", затем снова запустите установку.",
+            ", quindi esegui di nuovo l'installazione.",
+            ", rồi chạy lại trình cài đặt.",
+            ", lalu jalankan penyiapan lagi.",
+            " yükleyin, ardından kurulumu yeniden çalıştırın.");
+
         public static string HelpHeader => Pick(
             "Setup help",
             "설치 도움말",
@@ -829,7 +943,81 @@ namespace Dsa.Setup
         // The switches start each entry at the left, and what one does follows indented by four
         // spaces, on as many lines in every language as in English. The help is set in a
         // fixed-width font, so the columns line up.
-        public static string HelpText => Pick(
+        public static string HelpText => HelpTextFolders + "\n" + HelpUserFolder;
+        private static string HelpUserFolder => Pick(
+            "UserDataFolder=<folder>\n" +
+            "    sets the folder where each user's\n" +
+            "    Android data is kept.",
+            "UserDataFolder=<폴더>\n" +
+            "    사용자마다 Android 데이터를\n" +
+            "    둘 곳을 정합니다.",
+            "UserDataFolder=<フォルダー>\n" +
+            "    各ユーザーの Android データを\n" +
+            "    置く場所を設定します。",
+            "UserDataFolder=<文件夹>\n" +
+            "    设置每个用户的 Android 数据的\n" +
+            "    存放位置。",
+            "UserDataFolder=<資料夾>\n" +
+            "    設定每位使用者的 Android 資料的\n" +
+            "    存放位置。",
+            "UserDataFolder=<carpeta>\n" +
+            "    establece dónde se guardan los datos\n" +
+            "    de Android de cada usuario.",
+            "UserDataFolder=<dossier>\n" +
+            "    définit où sont conservées les données\n" +
+            "    Android de chaque utilisateur.",
+            "UserDataFolder=<Ordner>\n" +
+            "    legt fest, wo die Android-Daten\n" +
+            "    jedes Benutzers liegen.",
+            "UserDataFolder=<pasta>\n" +
+            "    define onde ficam os dados do Android\n" +
+            "    de cada usuário.",
+            "UserDataFolder=<папка>\n" +
+            "    задает, где хранятся данные Android\n" +
+            "    каждого пользователя.",
+            "UserDataFolder=<cartella>\n" +
+            "    imposta dove sono conservati i dati\n" +
+            "    di Android di ogni utente.",
+            "UserDataFolder=<thư mục>\n" +
+            "    đặt nơi lưu dữ liệu Android của\n" +
+            "    từng người dùng.",
+            "UserDataFolder=<folder>\n" +
+            "    menetapkan tempat data Android\n" +
+            "    setiap pengguna disimpan.",
+            "UserDataFolder=<klasör>\n" +
+            "    her kullanıcının Android verilerinin\n" +
+            "    tutulacağı yeri belirler.");
+        public static string OptionsUserLabel => Pick(
+            "Folder for each user's Android data",
+            "사용자마다 Android 데이터를 둘 폴더",
+            "各ユーザーの Android データを置くフォルダー",
+            "存放每个用户 Android 数据的文件夹",
+            "存放每位使用者 Android 資料的資料夾",
+            "Carpeta para los datos de Android de cada usuario",
+            "Dossier des données Android de chaque utilisateur",
+            "Ordner für die Android-Daten jedes Benutzers",
+            "Pasta para os dados do Android de cada usuário",
+            "Папка для данных Android каждого пользователя",
+            "Cartella per i dati di Android di ogni utente",
+            "Thư mục chứa dữ liệu Android của từng người dùng",
+            "Folder untuk data Android setiap pengguna",
+            "Her kullanıcının Android verileri için klasör");
+        public static string BrowseUserTitle => Pick(
+            "Choose the folder for each user's Android data",
+            "사용자마다 Android 데이터를 둘 폴더 선택",
+            "各ユーザーの Android データを置くフォルダーの選択",
+            "选择存放每个用户 Android 数据的文件夹",
+            "選擇存放每位使用者 Android 資料的資料夾",
+            "Elija la carpeta para los datos de Android de cada usuario",
+            "Choisissez le dossier des données Android de chaque utilisateur",
+            "Ordner für die Android-Daten jedes Benutzers auswählen",
+            "Escolha a pasta para os dados do Android de cada usuário",
+            "Выберите папку для данных Android каждого пользователя",
+            "Scegli la cartella per i dati di Android di ogni utente",
+            "Chọn thư mục chứa dữ liệu Android của từng người dùng",
+            "Pilih folder untuk data Android setiap pengguna",
+            "Her kullanıcının Android verileri için klasörü seçin");
+        private static string HelpTextFolders => Pick(
             "/install | /repair | /uninstall | /layout [folder]\n" +
             "    installs, repairs, uninstalls or copies the setup\n" +
             "    files to a folder.\n" +
@@ -1149,6 +1337,23 @@ namespace Dsa.Setup
             "Thu nhỏ",
             "Minimalkan",
             "Simge durumuna küçült");
+
+        // The result screen when the answer "stop" came after the engine had already finished.
+        public static string CancelTooLate => Pick(
+            "Setup had already finished when you asked to stop it, so it could not be cancelled.",
+            "설치를 멈추라고 했을 때는 이미 설치가 끝나 있어 취소할 수 없었습니다.",
+            "停止を指示したときにはセットアップは既に完了していたため、キャンセルできませんでした。",
+            "你要求停止时安装已经完成，因此无法取消。",
+            "您要求停止時安裝已經完成，因此無法取消。",
+            "La instalación ya había terminado cuando pidió detenerla, por lo que no se pudo cancelar.",
+            "L'installation était déjà terminée quand vous avez demandé de l'arrêter ; elle n'a donc pas pu être annulée.",
+            "Das Setup war bereits abgeschlossen, als Sie es beenden wollten, und konnte daher nicht abgebrochen werden.",
+            "A instalação já tinha terminado quando você pediu para pará-la, então não pôde ser cancelada.",
+            "Установка уже завершилась, когда вы попросили её остановить, поэтому отменить её не удалось.",
+            "L'installazione era già terminata quando hai chiesto di interromperla, quindi non è stato possibile annullarla.",
+            "Cài đặt đã hoàn tất khi bạn yêu cầu dừng, nên không thể hủy.",
+            "Penyiapan sudah selesai saat Anda meminta untuk menghentikannya, jadi tidak dapat dibatalkan.",
+            "Durdurmak istediğinizde kurulum zaten tamamlanmıştı, bu yüzden iptal edilemedi.");
 
         public static string ConfirmCancel => Pick(
             "Stop setup?",

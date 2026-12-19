@@ -50,5 +50,6 @@
        plain C# that builds for .NET Framework as well, so setup compiles the one file in. -->
   <ItemGroup>
     <Compile Include="..\..\settings\DsaSettings.Core\UiLanguage.cs" Link="Shared\UiLanguage.cs" />
+    <Compile Include="..\..\settings\DsaSettings.Core\KoreanWords.cs" Link="Shared\KoreanWords.cs" />
   </ItemGroup>
 </Project>

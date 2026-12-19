@@ -7,9 +7,10 @@ use crate::api::{Failure, Problem};
 use crate::i18n::{tr, trf};
 use crate::model::{
     AdbAutoConnectState, AltStore, AndroidVersion, App, AppWindow, ArmTranslation, Backup,
-    BackupJob, DnsResolver, DpiScaling, FullScreenPlace, Gapps, GappsState, GuestMemory, HostRole,
-    ImportedCertificate, KeyProtection, KeyProtectionShown, Memory, MemoryShare, Network,
-    NetworkMode, Outcome, ProgramUpdateAnswer, ProgramUpdatePhase, State, Status, ALL_FOLDERS,
+    BackupJob, DnsResolver, DpiScaling, FullScreenPlace, GameApp, Gamepad, GamepadList, Gapps,
+    GappsState, GuestMemory, HostRole, ImportedCertificate, KeyMapEntry, KeyProtection,
+    KeyProtectionShown, Memory, MemoryShare, Network, NetworkMode, Outcome, ProgramUpdateAnswer,
+    ProgramUpdatePhase, State, Status, ALL_FOLDERS,
 };
 
 /// The dsa commands the Advanced page's command line group shows, each on its own row with a
@@ -162,19 +163,29 @@ fn row(label: String, detail: String, kb: u64) -> MemoryRow {
     }
 }
 
+/// A row for every process the report puts on the page, so the rows add up to
+/// [`page_total_kb`].
 pub fn host_rows(memory: &Memory) -> Vec<MemoryRow> {
     memory
         .host
         .iter()
         .map(|p| {
             let label = tr(match p.role {
-                HostRole::Vm => "Virtual machine (crosvm)",
-                HostRole::WindowManager => "Window manager",
-                HostRole::Renderer => "Graphics renderer",
-                HostRole::AppWindow => "App window",
+                Some(HostRole::Vm) => "Virtual machine (crosvm)",
+                Some(HostRole::WindowManager) => "Window manager",
+                Some(HostRole::Renderer) => "Graphics renderer",
+                Some(HostRole::AppWindow) => "App window",
+                Some(HostRole::Service) => "Service",
+                // The service never puts the settings app on the page; a role this app does
+                // not know still gets its row.
+                Some(HostRole::Settings) | None => "Other process",
             });
             let detail = trf(
-                "Process {0}, {1} private",
+                if p.role == Some(HostRole::Service) {
+                    "Process {0}, {1} private. Shared by every user of this computer."
+                } else {
+                    "Process {0}, {1} private"
+                },
                 &[&p.pid.to_string(), &size_kb(p.private_kb)],
             );
             row(label, detail, p.own_kb())
@@ -182,15 +193,20 @@ pub fn host_rows(memory: &Memory) -> Vec<MemoryRow> {
         .collect()
 }
 
-/// What the user's Android holds on the host for itself: every process's working set without
-/// the pages of the disk files the VM maps directly, which the host drops without writing.
-pub fn host_own_kb(memory: &Memory) -> u64 {
-    let mapped: u64 = memory
+/// The page's total: the processes it shows as rows, each as its row shows it (its working set
+/// without the pages of the disk files the VM maps directly, which the host drops without
+/// writing). The service adds it up from the same processes.
+pub fn page_total_kb(memory: &Memory) -> u64 {
+    memory.page_total_kb
+}
+
+/// Whether a process of the user's Android runs: the service, which runs for the whole
+/// computer, does not count.
+pub fn android_running(memory: &Memory) -> bool {
+    memory
         .host
         .iter()
-        .map(|p| p.mapped_kb.min(p.working_set_kb))
-        .sum();
-    memory.host_total_kb.saturating_sub(mapped)
+        .any(|p| p.role != Some(HostRole::Service))
 }
 
 /// Android's breakdown: the apps and the system, the caches, the kernel's reclaimable caches,
@@ -314,7 +330,7 @@ pub fn vm_size_kb(memory: &Memory) -> Option<u64> {
     let vm: Vec<_> = memory
         .host
         .iter()
-        .filter(|p| p.role == HostRole::Vm)
+        .filter(|p| p.role == Some(HostRole::Vm))
         .collect();
     (!vm.is_empty()).then(|| vm.iter().map(|p| p.own_kb()).sum())
 }
@@ -524,6 +540,200 @@ pub fn filter_apps<'a>(apps: &'a [App], query: &str) -> Vec<&'a App> {
     shown
 }
 
+/// What the Games page calls an app: its name, or its package when it has none.
+pub fn game_label(app: &GameApp) -> String {
+    if app.label.is_empty() {
+        app.package.clone()
+    } else {
+        app.label.clone()
+    }
+}
+
+/// The line under an app of the Games page's list: a game, or an app the user added, then its
+/// package.
+pub fn game_detail(app: &GameApp) -> String {
+    if app.game {
+        trf("Game · {0}", &[&app.package])
+    } else {
+        trf("Added · {0}", &[&app.package])
+    }
+}
+
+/// The note over the Games page's controllers: that they are read only once the user is
+/// signed in to the desktop, or that none is connected; `None` when there are controllers
+/// to list.
+pub fn gamepads_note(list: &GamepadList) -> Option<String> {
+    if !list.watched {
+        Some(tr(
+            "Controllers are read once you are signed in to your desktop.",
+        ))
+    } else if list.controllers.is_empty() {
+        Some(tr("No game controller is connected."))
+    } else {
+        None
+    }
+}
+
+/// What the Games page calls a controller: its name, or its key when it has none.
+pub fn gamepad_label(pad: &Gamepad) -> String {
+    if pad.name.is_empty() {
+        pad.key.clone()
+    } else {
+        pad.name.clone()
+    }
+}
+
+/// How a controller is connected, in words.
+pub fn gamepad_link(pad: &Gamepad) -> String {
+    match pad.link.as_str() {
+        "wired" => tr("Wired"),
+        "wireless" => tr("Wireless"),
+        "bluetooth" => tr("Bluetooth"),
+        _ => tr("Connection unknown"),
+    }
+}
+
+/// The line under a controller's name: how the host reads it, then how it is connected.
+pub fn gamepad_detail(pad: &Gamepad) -> String {
+    let link = gamepad_link(pad);
+    if pad.interface.is_empty() {
+        link
+    } else {
+        trf("{0} · {1}", &[&pad.interface, &link])
+    }
+}
+
+/// A controller's battery, or `None` when it does not say.
+pub fn gamepad_battery(pad: &Gamepad) -> Option<String> {
+    pad.battery_percent
+        .map(|percent| trf("Battery about {0}%", &[&percent.to_string()]))
+}
+
+/// What a controller's row says under its name: its detail, and its battery on a line of its
+/// own when it says.
+pub fn gamepad_subtitle(pad: &Gamepad) -> String {
+    match gamepad_battery(pad) {
+        Some(battery) => format!("{}\n{battery}", gamepad_detail(pad)),
+        None => gamepad_detail(pad),
+    }
+}
+
+/// The input test's values: the buttons held, the sticks and the triggers now.
+pub fn gamepad_values(pad: &Gamepad) -> String {
+    let input = &pad.input;
+    let held = if input.held.is_empty() {
+        tr("none")
+    } else {
+        input.held.join(" ")
+    };
+    let numbers = [
+        input.left_x,
+        input.left_y,
+        input.right_x,
+        input.right_y,
+        input.left_trigger,
+        input.right_trigger,
+    ]
+    .map(|n| n.to_string());
+    trf(
+        "Buttons: {0}\nLeft stick {1}, {2} · Right stick {3}, {4}\nTriggers {5}, {6}",
+        &[
+            &held,
+            &numbers[0],
+            &numbers[1],
+            &numbers[2],
+            &numbers[3],
+            &numbers[4],
+            &numbers[5],
+        ],
+    )
+}
+
+/// What the Games page calls an app's key map: the app's name, or its package when it has
+/// none.
+pub fn key_map_label(map: &KeyMapEntry) -> String {
+    if map.label.is_empty() {
+        map.package.clone()
+    } else {
+        map.label.clone()
+    }
+}
+
+/// The line under a key map: how many controls it has and the keys of each. A mouse view,
+/// which takes no key, is named as what it is, with the shortcut that turns it on and its
+/// sensitivity. A control the left button works says it does so only while the mouse view is
+/// on.
+pub fn key_map_detail(map: &KeyMapEntry) -> String {
+    let labels: Vec<String> = map
+        .controls
+        .iter()
+        .map(|c| {
+            if c.kind == dsa_host_core::key_map::ControlKind::MouseView.name() {
+                let sensitivity =
+                    dsa_host_core::key_map::sensitivity_label(c.sensitivity as f32 / 100.0);
+                trf(
+                    "Mouse view ({0}, sensitivity {1})",
+                    &[&c.label, &sensitivity],
+                )
+            } else if c.mouse_button == dsa_host_core::key_map::LEFT_BUTTON {
+                trf("{0} (only while the mouse view is on)", &[&c.label])
+            } else {
+                c.label.clone()
+            }
+        })
+        .collect();
+    trf(
+        "{0} controls: {1}",
+        &[&map.controls.len().to_string(), &labels.join(", ")],
+    )
+}
+
+/// A key map design's name in the session's language.
+pub fn key_map_design_name(id: dsa_host_core::key_map_theme::ThemeId) -> &'static str {
+    dsa_host_core::ui_text::key_map_theme::theme_text(session_language()).name(id)
+}
+
+/// A game's design choices: following `default` first ("SF (default)"), then the six designs.
+pub fn key_map_design_names(default: dsa_host_core::key_map_theme::ThemeId) -> Vec<String> {
+    let words = dsa_host_core::ui_text::key_map_theme::theme_text(session_language());
+    std::iter::once(words.follows(default))
+        .chain(
+            dsa_host_core::key_map_theme::ThemeId::ALL
+                .iter()
+                .map(|id| words.name(*id).to_string()),
+        )
+        .collect()
+}
+
+/// What the page says after an import that left out `left_out` controls with no key or mouse
+/// button; nothing when it left out none.
+pub fn key_map_left_out(left_out: u64) -> Option<String> {
+    (left_out > 0).then(|| {
+        trf(
+            "Left out {0} controls with no key or mouse button, which would do nothing.",
+            &[&left_out.to_string()],
+        )
+    })
+}
+
+/// The name a key map file gets when it is exported: the app's package.
+pub fn key_map_file_name(package: &str) -> String {
+    format!("{package}.keymap.json")
+}
+
+/// The apps of the Games page's Add app picker that match `query` by name or package, in the
+/// order the service gave them.
+pub fn filter_games<'a>(apps: &'a [GameApp], query: &str) -> Vec<&'a GameApp> {
+    let query = query.trim().to_lowercase();
+    apps.iter()
+        .filter(|a| {
+            query.is_empty()
+                || a.label.to_lowercase().contains(&query)
+                || a.package.to_lowercase().contains(&query)
+        })
+        .collect()
+}
+
 /// The other apps that share `app`'s user ID among `apps`, by name.
 pub fn shared_with<'a>(app: &App, apps: &'a [App]) -> Vec<&'a App> {
     if app.shared_user_id.is_empty() {
@@ -550,7 +760,7 @@ pub fn root_group_note(app: &App, apps: &[App]) -> Option<String> {
         .collect::<Vec<_>>()
         .join(", ");
     Some(trf(
-        "Shares its user ID with {0}, so Android cannot tell them apart.\nTheir root access is one setting: a change here applies to all of them.\nIf any of them is set to Not allowed, none of them can use su.",
+        "Shares its user ID with {0}, so Android cannot tell them apart. Their root access is one setting: a change here applies to all of them. If any of them is set to Not allowed, none of them can use su.",
         &[&names],
     ))
 }
@@ -652,9 +862,9 @@ pub fn first_line(text: &str) -> String {
 pub fn dpi_scaling_subtitle(window: Option<&AppWindow>, system_forced_available: bool) -> String {
     let scaling = window.map(|w| w.dpi_scaling).unwrap_or_default();
     if scaling == DpiScaling::SystemForced && !system_forced_available {
-        tr("System (forced) gives the app the new scale without a restart, even if it does not say it handles one.\nIt is not available yet: this build lacks the change to Android it needs. Until then it works like System.")
+        tr("System (forced) gives the app the new scale without a restart, even if it does not say it handles one. It is not available yet: this build lacks the change to Android it needs. Until then it works like System.")
     } else {
-        tr("App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly.\nSystem: DSA scales the window to the same physical size. Text can look a little blurry.\nAutomatic picks System for apps that break when their scale changes while they run, such as YouTube;\nfor any other app it picks App if the app says it handles this, and System if not.\nAutomatic and System never restart the app.")
+        tr("App: the app takes the new monitor's scale as soon as the window reaches it, and redraws at that scale, so text stays sharp.\nAn app that does not say it handles this is recreated with its state kept, so it may redraw briefly. System: DSA scales the window to the same physical size. Text can look a little blurry. Automatic picks System for apps that break when their scale changes while they run, such as YouTube; for any other app it picks App if the app says it handles this, and System if not. Automatic and System never restart the app.")
     }
 }
 
@@ -723,6 +933,13 @@ pub fn full_screen_indexes(window: Option<&AppWindow>) -> (usize, usize) {
 /// start below the title bar (`by_default`).
 pub fn starts_below_title_bar(window: Option<&AppWindow>, by_default: bool) -> bool {
     window.map_or(by_default, |window| window.below_title_bar)
+}
+
+/// Whether an app's "Draw in the title bar" switch shows on: the app's own setting, or, for an
+/// app the user chose nothing for, whether it is on DSA's built-in list of apps that draw in the
+/// title bar (`by_default`, Firefox and Chrome).
+pub fn draws_in_title_bar(window: Option<&AppWindow>, by_default: bool) -> bool {
+    window.map_or(by_default, |window| window.title_bar_contract)
 }
 
 /// What an app's "Run as ARM" switch shows: whether it is on, whether it can be changed, and
@@ -798,6 +1015,22 @@ pub fn run_as_arm_next(label: &str, on: bool, outcome: &Outcome) -> RunAsArmNext
 /// page lists them.
 pub const ROOT_LEVELS: [&str; 3] = ["off", "ask", "remember"];
 
+/// The two ways an account's root requests are approved, "admin" first, the default.
+pub const ROOT_APPROVALS: [&str; 2] = ["admin", "owner"];
+
+/// The approval modes as the Advanced page lists them, in the order of [`ROOT_APPROVALS`].
+pub fn root_approval_choices() -> Vec<String> {
+    vec![tr("An administrator (default)"), tr("Only you")]
+}
+
+/// Where `mode` is among [`ROOT_APPROVALS`]; an unknown mode shows as the default.
+pub fn root_approval_index(mode: &str) -> u32 {
+    ROOT_APPROVALS
+        .iter()
+        .position(|known| *known == mode)
+        .unwrap_or(0) as u32
+}
+
 /// The root levels as the Apps page lists them.
 pub fn root_choices() -> Vec<String> {
     vec![
@@ -821,7 +1054,7 @@ pub struct RootView {
 pub fn root_view(app: &App) -> RootView {
     let index = ROOT_LEVELS.iter().position(|level| *level == app.root);
     let subtitle = match (index, app.root.as_str()) {
-        (Some(_), _) => tr("Not allowed hides su from the app.\nAsk each time asks an administrator for each request, then not again for 15 minutes.\nRemember approves without asking. Choosing it needs an administrator's approval."),
+        (Some(_), _) => tr("Not allowed hides su from the app. Ask each time asks an administrator for each request, then not again for 15 minutes. Remember approves without asking. Choosing it needs an administrator's approval."),
         (None, "unavailable") => {
             tr("Root access is off for this computer. An administrator turns it on under Advanced.")
         }
@@ -880,6 +1113,82 @@ pub fn root_log_text(log_dir: Option<&str>) -> String {
         ),
         None => tr("Each request is kept in the service log with the app, the time, whether it was approved and the command."),
     }
+}
+
+/// The root item's notice when this computer's polkit keeps no record of the administrator who
+/// approved a root request: its title, and what is missing with the command that turns the
+/// record on. `None` when the service did not say so.
+pub fn root_record_notice(unrecorded: bool) -> Option<(String, String)> {
+    unrecorded.then(|| {
+        (
+            tr("polkit does not record the approving administrator"),
+            trf(
+                "This PC's polkit does not record which administrator approved a root request. To record it, lower polkit's log level to INFO, which holds until polkit restarts: {0}",
+                &[dsa_host_core::ui_text::root_approval::POLKIT_INFO_COMMAND],
+            ),
+        )
+    })
+}
+
+/// What a setting the organization's policy decides says beside its lock.
+pub fn managed_text() -> String {
+    tr("Managed by your organization")
+}
+
+/// A row's subtitle with the organization's lock: "Managed by your organization" first, then
+/// what the row says anyway, so the reason it cannot be changed is read before the rest.
+pub fn managed_subtitle(subtitle: &str, managed: bool) -> String {
+    match (managed, subtitle.is_empty()) {
+        (false, _) => subtitle.to_string(),
+        (true, true) => managed_text(),
+        (true, false) => format!("{}\n{subtitle}", managed_text()),
+    }
+}
+
+/// The install policy's modes, in the order the Management item lists them: each mode's name
+/// as `dsa settings set install-policy` takes it, its title and what it lets through.
+pub fn install_modes() -> Vec<(&'static str, String, String)> {
+    dsa_host_core::install_policy::MODES
+        .iter()
+        .map(|mode| {
+            use dsa_host_core::install_policy::Mode;
+            let (title, explanation) = match mode {
+                Mode::Open => (
+                    "Open (default)",
+                    "Every install goes through, as on any Android.",
+                ),
+                Mode::NoSideload => (
+                    "Block external APKs",
+                    "Installs from a store app go through, and so do APKs signed by a certificate on the allowlist.",
+                ),
+                Mode::Allowlist => (
+                    "Allowlist only",
+                    "Only APKs signed by a certificate on the allowlist install, even from a store app.",
+                ),
+            };
+            (mode.code(), tr(title), tr(explanation))
+        })
+        .collect()
+}
+
+/// Where `mode` is among [`install_modes`]; an unknown mode shows as the default, Open.
+pub fn install_mode_index(mode: &str) -> usize {
+    dsa_host_core::install_policy::MODES
+        .iter()
+        .position(|known| known.code() == mode)
+        .unwrap_or(0)
+}
+
+/// An allowlist entry's row: the package it allows as the title, or that it allows any app the
+/// certificate signs, and the certificate under it.
+pub fn allowlist_entry(entry: &str) -> (String, String) {
+    let mut words = entry.split_whitespace();
+    let sha256 = words.next().unwrap_or_default();
+    let title = match words.next() {
+        Some(package) => package.to_string(),
+        None => tr("Any app this certificate signs"),
+    };
+    (title, trf("SHA-256 {0}", &[sha256]))
 }
 
 /// Why Android refused to uninstall an app, in words.
@@ -956,7 +1265,7 @@ pub fn arm_default_text(arm: &ArmTranslation) -> Option<String> {
         license.clone()
     };
     Some(trf(
-        "{0} {1} ({2}) comes with this Android. It is used unless you install another translator.\nGoing back to it removes the package that replaced it, from the next start of Android.",
+        "{0} {1} ({2}) comes with this Android. It is used unless you install another translator. Going back to it removes the package that replaced it, from the next start of Android.",
         &[name, version, &license],
     ))
 }
@@ -1000,24 +1309,37 @@ pub fn gapps_status(gapps: &Gapps) -> String {
         ),
         None => String::new(),
     };
+    let status = gapps_state_text(gapps, &package);
+    if gapps.services_update_needed() {
+        format!(
+            "{status}\n{}",
+            tr("The Google Play services in this package do not work on this Android, so Google sign-in fails. The next time Android starts, DSA downloads the packages for this Android and the next Android version again and takes the services from the latter. Install Google Play again to do it now. Until then the image stays in use, and if DSA cannot download, it tries again later. DSA keeps no downloaded package: it deletes them once the image is made.")
+        )
+    } else {
+        status
+    }
+}
+
+fn gapps_state_text(gapps: &Gapps, package: &str) -> String {
     match gapps.state() {
         GappsState::RestartPending if gapps.package.is_some() => trf(
             "Installed: {0}. Restart Android to start using it.",
-            &[&package],
+            &[package],
         ),
         GappsState::RestartPending => {
             tr("Removed. The Google apps stay in Android until it restarts.")
         }
         GappsState::ReinstallNeeded => trf(
-            "{0} was installed by an older DSA and is no longer used, so Android starts without Google's apps. Install Google Play again.",
-            &[&package],
+            "{0} needs its image made again, so Android starts without Google's apps. DSA could not download the packages again to make it, and tries again later. Install Google Play again to do it now.",
+            &[package],
         ),
-        GappsState::Installed if gapps.package.is_some() => trf("Installed: {0}.", &[&package]),
+        GappsState::Installed if gapps.package.is_some() => trf("Installed: {0}.", &[package]),
         _ => tr("Not installed."),
     }
 }
 
-/// Where the installed package came from; empty without one.
+/// Where the installed package came from, and, on a line of its own, where Google Play
+/// services came from when they are not that package's own; empty without a package.
 pub fn gapps_source(gapps: &Gapps) -> String {
     match &gapps.package {
         Some(p) => {
@@ -1026,7 +1348,31 @@ pub fn gapps_source(gapps: &Gapps) -> String {
             } else {
                 &p.file
             };
-            trf("Downloaded from the LiteGapps project: {0}", &[file])
+            let mut text = trf("Downloaded from the LiteGapps project: {0}", &[file]);
+            if let Some(s) = &p.services {
+                let unknown = "?".to_string();
+                let version = if s.services_version.is_empty() {
+                    &unknown
+                } else {
+                    &s.services_version
+                };
+                let android = if s.android_version.is_empty() {
+                    &unknown
+                } else {
+                    &s.android_version
+                };
+                let file = if s.file.is_empty() {
+                    &s.source
+                } else {
+                    &s.file
+                };
+                text.push('\n');
+                text.push_str(&trf(
+                    "Google Play services {0} from the LiteGapps package for Android {1}: {2}",
+                    &[version, android, file],
+                ));
+            }
+            text
         }
         None => String::new(),
     }
@@ -1044,10 +1390,22 @@ pub fn alt_store_status(store: &AltStore, installing: bool, failure: Option<&Fai
             &[&problem_text(failure).replace('\n', " ")],
         );
     }
+    if store.blocked_by_google_play() {
+        return tr("Not available while Google Play is installed: microG takes the same package names. Remove Google Play first.");
+    }
     match (store.installed, store.version.is_empty()) {
         (true, false) => trf("Installed, version {0}", &[&store.version]),
         (true, true) => tr("Installed"),
         (false, _) => tr("Not installed"),
+    }
+}
+
+/// Why Google Play cannot be installed now, or nothing when it can.
+pub fn gapps_blocked_text(gapps: &Gapps) -> String {
+    if gapps.blocked() {
+        tr("Not available while microG is installed: Google Play takes the same package names. Uninstall microG first.")
+    } else {
+        String::new()
     }
 }
 
@@ -1060,7 +1418,7 @@ pub fn gapps_busy_text() -> String {
 pub fn gapps_device_id(gapps: &Gapps) -> String {
     match &gapps.device_id {
         Some(_) => tr("Enter this number on Google's registration page."),
-        None => tr("The Android ID is not available yet. Google Play services make it when this device first checks in with Google.\nThat needs Google Play installed, Android started with it and a network connection.\nIf this stays empty a few minutes later, restart Android.\nThe ID is a decimal number, the form Google's registration page takes."),
+        None => tr("The Android ID is not available yet. Google Play services make it when this device first checks in with Google. That needs Google Play installed, Android started with it and a network connection. If this stays empty a few minutes later, restart Android. The ID is a decimal number, the form Google's registration page takes."),
     }
 }
 
@@ -1104,7 +1462,7 @@ pub fn widevine_notice() -> String {
 /// What the protected content item always says: L3 is standard definition at most, and where
 /// to watch in high definition.
 pub fn widevine_quality() -> String {
-    tr("Widevine here is security level L3, so streaming services send standard definition (SD) at most.\nTo watch in high definition, use this computer's own browser or app.")
+    tr("Widevine here is security level L3, so streaming services send standard definition (SD) at most. To watch in high definition, use this computer's own browser or app.")
 }
 
 /// What the protected content item says while the module is taken from Google's image.
@@ -1150,7 +1508,7 @@ pub fn backup_busy_text(job: BackupJob) -> String {
 /// What the backup switch says under its title: what backup keeps, and while it is off, what
 /// earlier backups are still kept.
 pub fn backup_switch_subtitle(backup: Option<&Backup>) -> String {
-    let what = tr("Keeps an encrypted second copy of your Android apps' user data on this computer.\nIt can be restored after a data reset or on another computer. Off until you turn it on.");
+    let what = tr("Keeps an encrypted second copy of your Android apps' user data on this computer. It can be restored after a data reset or on another computer. Off until you turn it on.");
     match backup {
         Some(backup) if !backup.enabled && backup.has_backups_kept() => format!(
             "{what}\n{}",
@@ -1188,8 +1546,8 @@ pub fn key_protection_text(key: &KeyProtection) -> String {
         KeyProtectionShown::NotYet => {
             tr("Android's keys get their protection the first time Android starts.")
         }
-        KeyProtectionShown::Tpm => tr("Sealed by this computer's TPM.\nA copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."),
-        KeyProtectionShown::Keyring => tr("Kept by your keyring only, because this computer has no TPM 2.0 that can be used.\nOnce one works, DSA seals the keys with it."),
+        KeyProtectionShown::Tpm => tr("Sealed by this computer's TPM. A copy of Android's disk cannot open the apps' keys or Android's encrypted storage anywhere else."),
+        KeyProtectionShown::Keyring => tr("Kept by your keyring only, because this computer has no TPM 2.0 that can be used. Once one works, DSA seals the keys with it."),
         KeyProtectionShown::Other => trf("Protected by {0}.", &[&key.description]),
     }
 }
@@ -1600,6 +1958,19 @@ pub const LICENSE_FOLDER: &str = "/usr/share/doc/desktop-subsystem-for-android";
 /// Where the source code is.
 pub const SOURCE_URL: &str = "https://github.com/thisisthepy/desktop-subsystem-for-android";
 
+/// The compositor the packages install, as its user unit starts it.
+pub const COMPOSITOR_PROGRAM: &str = "/usr/lib/dsa/bin/dsa-compositor";
+
+/// The command that plays the boot animation on its own, for the About page: the compositor
+/// shows the waiting window's animation until the user closes it, without starting Android,
+/// and ends with it.
+pub fn boot_animation_command() -> [&'static str; 2] {
+    [
+        COMPOSITOR_PROGRAM,
+        dsa_host_core::compositor::boot_splash::PREVIEW_ARGUMENT,
+    ]
+}
+
 /// The program that starts the user's window manager again: the compositor's user unit.
 pub fn restart_window_manager_command() -> Vec<&'static str> {
     vec!["systemctl", "--user", "restart", "dsa-compositor.service"]
@@ -1824,4 +2195,45 @@ pub fn last_reason_text(reason: &str, lang: dsa_host_core::ui_language::UiLangua
 /// The language this app's session shows messages in, as gettext picks it.
 pub fn session_language() -> dsa_host_core::ui_language::UiLanguage {
     dsa_host_core::ui_language::UiLanguage::from_posix_env(|name| std::env::var(name).ok())
+}
+
+/// What a live page's watch does after one of the page's own events: it is mapped or
+/// unmapped, or its window is suspended (minimised, hidden or fully covered) or comes back.
+/// The Memory page follows one `dsa memory --watch` while it is seen, and none while not.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LiveStep {
+    /// Start the watch.
+    Start,
+    /// End the watch.
+    Stop,
+    /// Leave the watch as it is.
+    Keep,
+}
+
+/// Whether a live page's watch runs, and what each of its events does to it.
+#[derive(Debug, Default)]
+pub struct LiveRefresh {
+    running: bool,
+}
+
+impl LiveRefresh {
+    pub fn running(&self) -> bool {
+        self.running
+    }
+
+    /// The page is `mapped` (shown, with every parent shown) and its window `suspended` or not.
+    pub fn seen(&mut self, mapped: bool, window_suspended: bool) -> LiveStep {
+        let wanted = mapped && !window_suspended;
+        match (wanted, self.running) {
+            (true, false) => {
+                self.running = true;
+                LiveStep::Start
+            }
+            (false, true) => {
+                self.running = false;
+                LiveStep::Stop
+            }
+            _ => LiveStep::Keep,
+        }
+    }
 }

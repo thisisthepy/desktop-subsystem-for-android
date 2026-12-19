@@ -10,6 +10,13 @@
 //! messages, which this module handles itself, so Windows does not also turn them into
 //! mouse messages; the few mouse messages it still makes from them are dropped.
 //!
+//! While a pointer capture of the task's app holds the mouse, the window locks the pointer
+//! (`dsa_host_core::pointer_lock`, with the system's calls in [`super::pointer_lock`]): the
+//! mouse's own motion, buttons and wheel go to the app as a captured mouse, and none of the
+//! mouse messages go out as pointer events. Touch and pen go on as before. The key map's mouse
+//! view locks it the same way while no app holds capture; its motion then goes to the key map
+//! ([`super::key_mapping::view_motion`]), which drags a touch by it.
+//!
 //! The window is never registered for `WM_TOUCH` (`RegisterTouchWindow`). A window that is
 //! gets a finger as `WM_TOUCH` in place of pointer messages, and when it leaves `WM_TOUCH` to
 //! Windows, the finger becomes mouse messages marked as made from touch, which this module
@@ -20,15 +27,18 @@ use std::sync::mpsc::Sender;
 
 use crate::compositor::log::{input_trace, input_trace_on};
 use dsa_host_core::compositor::overlay_windows::InputRemap;
+use dsa_host_core::compositor::window_mode::{EdgeSwipe, SwipeStep};
 use dsa_host_core::compositor::window_sizing::{frame_placement, FramePlacement};
 use dsa_host_core::drag::{DragOut, LeaveWatch};
 use dsa_host_core::input::{
     buttons, Capture, ContactPhase, InputEvent, MouseButton, PointerAction, PointerMapper,
     PointerTool, WindowGeometry, WindowInput,
 };
+use dsa_host_core::pointer_lock::{LockStep, PointerLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
@@ -38,15 +48,18 @@ use windows_sys::Win32::UI::Input::Pointer::{
     POINTER_TOUCH_INFO,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    GetClientRect, GetMessageExtraInfo, RemovePropW, SetPropW, PEN_FLAG_BARREL, PEN_FLAG_ERASER,
-    PEN_FLAG_INVERTED, PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y, POINTER_INPUT_TYPE,
-    PT_PEN, PT_TOUCH, TOUCH_MASK_PRESSURE, WHEEL_DELTA, WM_CAPTURECHANGED, WM_LBUTTONDOWN,
-    WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEHWHEEL, WM_MOUSEMOVE, WM_MOUSEWHEEL,
-    WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP, WM_POINTERUPDATE,
-    WM_RBUTTONDOWN, WM_RBUTTONUP, WM_XBUTTONDOWN, WM_XBUTTONUP, XBUTTON1, XBUTTON2,
+    GetClientRect, GetMessageExtraInfo, RemovePropW, SetPropW, HTCLIENT, PEN_FLAG_BARREL,
+    PEN_FLAG_ERASER, PEN_FLAG_INVERTED, PEN_MASK_PRESSURE, PEN_MASK_TILT_X, PEN_MASK_TILT_Y,
+    POINTER_INPUT_TYPE, PT_PEN, PT_TOUCH, TOUCH_MASK_PRESSURE, WHEEL_DELTA, WM_CAPTURECHANGED,
+    WM_INPUT, WM_LBUTTONDOWN, WM_LBUTTONUP, WM_MBUTTONDOWN, WM_MBUTTONUP, WM_MOUSEFIRST,
+    WM_MOUSEHWHEEL, WM_MOUSELAST, WM_MOUSEMOVE, WM_MOUSEWHEEL, WM_NCHITTEST, WM_NCMOUSEMOVE,
+    WM_NCXBUTTONDBLCLK, WM_POINTERCAPTURECHANGED, WM_POINTERDOWN, WM_POINTERLEAVE, WM_POINTERUP,
+    WM_POINTERUPDATE, WM_RBUTTONDOWN, WM_RBUTTONUP, WM_SETCURSOR, WM_XBUTTONDOWN, WM_XBUTTONUP,
+    XBUTTON1, XBUTTON2,
 };
 
 use super::drag_source::DragStarter;
+use super::pointer_lock::RawDecoder;
 
 /// The mouse left the window (`TrackMouseEvent`). windows-sys keeps it with the common
 /// controls, which this crate does not otherwise need.
@@ -99,6 +112,89 @@ pub unsafe fn deliver_contacts_at_once(hwnd: HWND) {
 /// `hwnd` is a live window of this thread.
 pub unsafe fn forget_contacts(hwnd: HWND) {
     RemovePropW(hwnd, tablet_service_property().as_ptr());
+}
+
+/// `System.EdgeGesture.DisableTouchWhenFullscreen`: whether Windows keeps its own edge
+/// gestures away from a window that fills its monitor.
+const DISABLE_EDGE_TOUCH: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY {
+        fmtid: windows::core::GUID::from_u128(0x32ce38b2_2c9a_41b1_9bc5_b3784394aa44),
+        pid: 2,
+    };
+
+/// Lets a finger or a pen that comes in from the edge of the screen reach the window while it
+/// fills its monitor (`on`), or gives the edges back to Windows (`!on`, done before the window
+/// goes). Without it Windows takes every contact that starts at the screen's edge for its own
+/// edge gestures and the window never hears it, so a swipe down from the top edge could never
+/// bring a full screen window's title bar out. Windows applies it only while the window covers
+/// its monitor: an ordinary window leaves the edges to Windows as before.
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+pub unsafe fn take_edge_touches(hwnd: HWND, on: bool) -> Result<(), String> {
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Foundation::VARIANT_BOOL;
+    use windows::Win32::System::Com::StructuredStorage::{
+        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+    };
+    use windows::Win32::System::Variant::VT_BOOL;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let store: IPropertyStore =
+            SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(hwnd))
+                .map_err(|e| format!("the window's properties: {e}"))?;
+        // A plain boolean holds nothing to free; cleared, the property goes.
+        let value = if on {
+            ManuallyDrop::new(PROPVARIANT {
+                Anonymous: PROPVARIANT_0 {
+                    Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                        vt: VT_BOOL,
+                        wReserved1: 0,
+                        wReserved2: 0,
+                        wReserved3: 0,
+                        Anonymous: PROPVARIANT_0_0_0 {
+                            boolVal: VARIANT_BOOL(-1),
+                        },
+                    }),
+                },
+            })
+        } else {
+            ManuallyDrop::new(PROPVARIANT::default())
+        };
+        store
+            .SetValue(&DISABLE_EDGE_TOUCH, &*value)
+            .map_err(|e| format!("the window's edge gestures: {e}"))
+    })
+}
+
+/// Whether the window takes contacts from the screen's edge while it fills its monitor
+/// ([`take_edge_touches`]).
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+#[cfg(test)]
+pub unsafe fn takes_edge_touches(hwnd: HWND) -> bool {
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let Ok(store) =
+            SHGetPropertyStoreForWindow::<IPropertyStore>(windows::Win32::Foundation::HWND(hwnd))
+        else {
+            return false;
+        };
+        let Ok(value) = store.GetValue(&DISABLE_EDGE_TOUCH) else {
+            return false;
+        };
+        // A window keeps each property as a string, and gives it back as the property's own
+        // type only when Windows' property schema describes it. It does not describe this one,
+        // so the true set on the window reads back as the string "-1".
+        bool::try_from(&value).unwrap_or(false)
+    })
 }
 
 /// How long ago, in milliseconds, Windows stamped a pointer message with `stamp`. 0 when the
@@ -311,6 +407,19 @@ pub struct PointerWindow {
     /// How each point of the client area is moved before it is converted, while an app
     /// overlay's window follows its app's drag ([`InputRemap`]); `None` leaves them.
     remap: Cell<Option<InputRemap>>,
+    /// Whether the pointer is locked, and for what: a pointer capture of the task's app.
+    lock: RefCell<PointerLock>,
+    /// Reads the mouse's raw reports while the pointer is locked.
+    raw: Cell<RawDecoder>,
+    /// Where the pointer was on the screen when the lock began, to put it back there.
+    locked_at: Cell<Option<(i32, i32)>>,
+    /// Whether the window fills its monitor with its title bar hidden, where a touch or pen
+    /// dragged down from the top edge brings the bar out ([`EdgeSwipe`]).
+    swipe_armed: Cell<bool>,
+    edge_swipe: Cell<EdgeSwipe>,
+    /// Whether a touch or pen made an edge swipe since the window last asked
+    /// ([`Self::take_edge_swipe`]).
+    swiped: Cell<bool>,
 }
 
 impl PointerWindow {
@@ -331,6 +440,210 @@ impl PointerWindow {
             leave: RefCell::new(LeaveWatch::default()),
             drags,
             remap: Cell::new(None),
+            // A window learns that it is the active one from its first WM_ACTIVATE.
+            lock: RefCell::new(PointerLock::new(task_id, false)),
+            raw: Cell::new(RawDecoder::default()),
+            locked_at: Cell::new(None),
+            swipe_armed: Cell::new(false),
+            edge_swipe: Cell::new(EdgeSwipe::new()),
+            swiped: Cell::new(false),
+        }
+    }
+
+    /// Whether a touch or pen dragged down from the top edge brings the title bar out: while
+    /// the window fills its monitor and its title bar is hidden. Off, a swipe under way is
+    /// forgotten and every contact goes to the app.
+    pub fn set_edge_swipe(&self, armed: bool) {
+        self.swipe_armed.set(armed);
+    }
+
+    /// Whether a touch or pen made an edge swipe since the last call: the window then brings
+    /// its title bar out as Alt does. The app's contact is already cancelled.
+    pub fn take_edge_swipe(&self) -> bool {
+        self.swiped.replace(false)
+    }
+
+    /// Whether a view of the task's app holds pointer capture now, as the guest says.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn pointer_capture(&self, hwnd: HWND, captured: bool) {
+        self.lock_step(hwnd, |lock, mapper| lock.guest_capture(captured, mapper));
+    }
+
+    /// The key map's mouse view turned on or off: the pointer is locked for it while no app
+    /// holds capture, and its motion goes to the key map.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn mouse_view(&self, hwnd: HWND, on: bool) {
+        self.lock_step(hwnd, |lock, mapper| lock.mouse_view(on, mapper));
+    }
+
+    /// The window became the active one, or stopped being it (`WM_ACTIVATE`).
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn activated(&self, hwnd: HWND, active: bool) {
+        self.lock_step(hwnd, |lock, mapper| lock.focus(active, mapper));
+    }
+
+    /// The window was minimized, or shown again (`WM_SIZE`).
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn minimized(&self, hwnd: HWND, minimized: bool) {
+        self.lock_step(hwnd, |lock, mapper| lock.minimized(minimized, mapper));
+    }
+
+    /// The user asked the window to close (`WM_CLOSE`): a pointer capture it held the pointer
+    /// for is let go, and the pointer is free until the app takes capture again, as it may
+    /// when the window stays open.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn close_requested(&self, hwnd: HWND) {
+        self.lock_step(hwnd, |lock, mapper| lock.close_requested(mapper));
+    }
+
+    /// The window is gone (`WM_NCDESTROY`): a pointer capture it held the pointer for is let
+    /// go, and it never holds the pointer again.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn closed(&self, hwnd: HWND) {
+        self.lock_step(hwnd, |lock, mapper| lock.closed(mapper));
+    }
+
+    /// The window moved or changed size: a locked pointer is kept inside its new client area.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window, on this thread.
+    pub unsafe fn placed(&self, hwnd: HWND) {
+        if self.lock.try_borrow().is_ok_and(|lock| lock.locked()) {
+            super::pointer_lock::clip(hwnd);
+        }
+    }
+
+    /// Takes a step of the pointer lock, does what it asks of the system, and sends what it
+    /// sends Android.
+    unsafe fn lock_step(
+        &self,
+        hwnd: HWND,
+        step: impl FnOnce(&mut PointerLock, &mut PointerMapper) -> LockStep,
+    ) {
+        let step = {
+            let (Ok(mut lock), Ok(mut mapper)) =
+                (self.lock.try_borrow_mut(), self.mapper.try_borrow_mut())
+            else {
+                return;
+            };
+            step(&mut lock, &mut mapper)
+        };
+        match step.lock {
+            Some(true) => {
+                // A press the mouse held is called off below; the window no longer holds it.
+                ReleaseCapture();
+                self.raw.set(RawDecoder::default());
+                self.locked_at.set(super::pointer_lock::lock(hwnd));
+            }
+            Some(false) => {
+                let back = self.locked_at.take().filter(|_| step.return_pointer);
+                super::pointer_lock::unlock(back);
+            }
+            None => {}
+        }
+        for event in step.send {
+            // The sender ends only when the compositor stops; input then has nowhere to go.
+            let _ = self.events.send(event);
+        }
+        // The app took the mouse's motion from the key map's mouse view (or the lock ended):
+        // its touch lifts. A step the key map itself asked for finds it busy, and it has
+        // already lifted the touch.
+        if step.view_lost {
+            super::key_mapping::view_lost(hwnd as isize);
+        }
+    }
+
+    /// Whether the pointer is locked for the key map's mouse view now.
+    pub fn view_has_mouse(&self) -> bool {
+        self.lock
+            .try_borrow()
+            .is_ok_and(|lock| lock.view_has_mouse())
+    }
+
+    /// What the window does with a message while the pointer is locked: the whole window is
+    /// its client area (no title bar to drag, no edge to size, no caption button under a
+    /// pointer nobody sees), the pointer stays hidden, the mouse's raw reports go to the app,
+    /// and the mouse messages go nowhere. `None` while it is not locked, and for every other
+    /// message.
+    ///
+    /// # Safety
+    ///
+    /// `hwnd` is the window the message is for, on this thread.
+    pub unsafe fn locked_message(
+        &self,
+        hwnd: HWND,
+        message: u32,
+        _wparam: WPARAM,
+        lparam: LPARAM,
+    ) -> Option<LRESULT> {
+        if !self.lock.try_borrow().is_ok_and(|lock| lock.locked()) {
+            return None;
+        }
+        match message {
+            WM_NCHITTEST => Some(HTCLIENT as LRESULT),
+            WM_SETCURSOR => {
+                super::pointer_lock::hide();
+                Some(1)
+            }
+            WM_INPUT => {
+                if let Some((report, screen)) = super::pointer_lock::read(lparam) {
+                    let mut decoder = self.raw.get();
+                    let raw =
+                        decoder.decode(report, super::pointer_lock::buttons_swapped(), screen);
+                    self.raw.set(decoder);
+                    let (events, view) = match self.lock.try_borrow_mut() {
+                        Ok(mut lock) => (lock.raw(raw), lock.view_motion(&raw)),
+                        Err(_) => (Vec::new(), None),
+                    };
+                    for event in events {
+                        let _ = self.events.send(event);
+                    }
+                    // While the key map's mouse view has the mouse, its motion drags the
+                    // view's touch.
+                    if let Some((dx, dy)) = view {
+                        super::key_mapping::view_motion(hwnd as isize, dx, dy);
+                    }
+                }
+                // Windows' own handling of WM_INPUT frees the report.
+                None
+            }
+            WM_MOUSEFIRST..=WM_MOUSELAST | WM_NCMOUSEMOVE..=WM_NCXBUTTONDBLCLK | WM_MOUSELEAVE => {
+                // A mouse message made from a touch or a pen is still theirs.
+                if (WM_MOUSEFIRST..=WM_MOUSELAST).contains(&message)
+                    && made_from_touch_or_pen(GetMessageExtraInfo())
+                {
+                    return None;
+                }
+                if message == WM_MOUSELEAVE {
+                    self.tracking_leave.set(false);
+                }
+                // An X button message that is handled returns TRUE.
+                Some(if matches!(message, WM_XBUTTONDOWN | WM_XBUTTONUP) {
+                    1
+                } else {
+                    0
+                })
+            }
+            _ => None,
         }
     }
 
@@ -397,6 +710,25 @@ impl PointerWindow {
             self.scale.get(),
             true,
         ))
+    }
+
+    /// The task's size in its own pixels, and where its frame shows in a client area of
+    /// `client` (left, top, width and height in client pixels): the whole client area, but
+    /// for a window that holds its size and shows the frame in its middle.
+    pub fn frame_in(&self, client: (u32, u32)) -> ((u32, u32), (f32, f32, f32, f32)) {
+        let task = self.task_size.get();
+        match self.placement(client) {
+            Some(placement) => (
+                task,
+                (
+                    placement.origin.0 as f32,
+                    placement.origin.1 as f32,
+                    placement.size.0 as f32,
+                    placement.size.1 as f32,
+                ),
+            ),
+            None => (task, (0.0, 0.0, client.0 as f32, client.1 as f32)),
+        }
     }
 
     /// What the window's points are converted with, for a client area of `client`, and where
@@ -531,7 +863,7 @@ impl PointerWindow {
             return None;
         }
         let origin = client_origin(hwnd);
-        let (input, stamp) = match kind {
+        let (input, stamp, time) = match kind {
             PT_TOUCH => {
                 let mut touch: POINTER_TOUCH_INFO = std::mem::zeroed();
                 if GetPointerTouchInfo(pointer_id, &mut touch) == 0 {
@@ -540,6 +872,7 @@ impl PointerWindow {
                 (
                     touch_input(message, &touch, origin),
                     touch.pointerInfo.PerformanceCount,
+                    touch.pointerInfo.dwTime,
                 )
             }
             PT_PEN => {
@@ -550,6 +883,7 @@ impl PointerWindow {
                 (
                     pen_input(message, &pen, origin),
                     pen.pointerInfo.PerformanceCount,
+                    pen.pointerInfo.dwTime,
                 )
             }
             _ => return None,
@@ -570,7 +904,22 @@ impl PointerWindow {
                 );
             }
         }
-        self.deliver(hwnd, input);
+        // In a window that fills its monitor, a contact dragged down from the top edge brings
+        // the title bar out; until it is recognised it is the app's, and then the app's
+        // contact is cancelled. Windows stamps each message, so nothing waits on a timer.
+        // The rest of a recognised contact stays away from the app after the bar came out.
+        let mut swipe = self.edge_swipe.get();
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let step = swipe.input(input, dpi, time, self.swipe_armed.get());
+        self.edge_swipe.set(swipe);
+        match step {
+            SwipeStep::Deliver(input) => self.deliver(hwnd, input),
+            SwipeStep::Reveal(cancel) => {
+                self.deliver(hwnd, cancel);
+                self.swiped.set(true);
+            }
+            SwipeStep::Drop => {}
+        }
         Some(0)
     }
 
@@ -666,7 +1015,7 @@ unsafe fn client_origin(hwnd: HWND) -> (i32, i32) {
 }
 
 /// The size of the window's client area, in its pixels.
-unsafe fn client_size(hwnd: HWND) -> (u32, u32) {
+pub(super) unsafe fn client_size(hwnd: HWND) -> (u32, u32) {
     let mut rect = RECT {
         left: 0,
         top: 0,

@@ -339,8 +339,8 @@ ký, kích thước hoặc mã băm không khớp.
   và **Update the Android image automatically** (tự động cập nhật ảnh Android) trên trang
   **Updates**.
 
-Các bản phát hành ổn định chỉ được tạo từ `main`, sau khi xem xét. Các bản dựng của `develop` là
-bản phát hành trước hoặc bản thử nghiệm cho người đóng góp.
+Các bản phát hành ổn định chỉ được tạo từ `release`, sau khi xem xét. Các bản dựng của `preview`,
+nơi chuẩn bị bản phát hành tiếp theo, là bản phát hành trước hoặc bản thử nghiệm cho người đóng góp.
 
 ## Bắt đầu nhanh
 
@@ -472,8 +472,9 @@ không.
 - **Muốn hỏi trước hoặc chỉ muốn trao đổi?** Hãy đến
   [Discord của DSA](https://discord.gg/MtpQnR4eQQ). Ở đó luôn hoan nghênh câu hỏi, những gì bạn
   đang thử chạy và phản hồi sớm.
-- **Gửi một thay đổi?** Công việc diễn ra trên nhánh `develop`, và `main` được xuất bản từ đó. Hãy
-  mở pull request vào `develop`, với một thay đổi logic cho mỗi commit và một bài kiểm thử cho mỗi
+- **Gửi một thay đổi?** Công việc diễn ra trên nhánh `develop`, các bản phát hành được
+  chuẩn bị trên `preview`, và `main` hiển thị mã đã xuất bản. Hãy
+  mở pull request sửa lỗi vào `preview` và tính năng mới vào `develop`, với một thay đổi logic cho mỗi commit và một bài kiểm thử cho mỗi
   thay đổi hành vi. Mã giao thức được sinh ra không bao giờ được sửa bằng tay. Xin đừng dùng dấu
   gạch ngang dài (em dash) trong văn bản: một kiểm tra của kho mã sẽ từ chối chúng.
 

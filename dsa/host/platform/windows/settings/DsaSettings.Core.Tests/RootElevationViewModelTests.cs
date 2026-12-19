@@ -108,7 +108,7 @@ public class RootElevationViewModelTests
     [Fact]
     public async Task Fr35_adb_shell_asks_for_root_like_an_app()
     {
-        var cli = new FakeCli().Answer("apps list --json", Apps)
+        var cli = new FakeCli().Answer("apps list --if-running --json", Apps)
             .Answer("settings --json", "{\"adb_shell_root\":\"ask\"}")
             .Answer("apps root com.android.shell off --json", "{\"level\":\"off\"}");
         var (vm, _) = MakeApps(cli);
@@ -127,7 +127,7 @@ public class RootElevationViewModelTests
     [Fact]
     public async Task Fr35_each_app_shows_its_root_level_off_ask_or_remember()
     {
-        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --json", Apps));
+        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --if-running --json", Apps));
         await vm.RefreshAsync();
         Assert.False(vm.HasError, vm.Error);
         Assert.False(vm.RootUnavailable);
@@ -145,7 +145,7 @@ public class RootElevationViewModelTests
     [Fact]
     public async Task Fr35_no_app_level_can_be_chosen_while_root_elevation_is_off_for_the_pc()
     {
-        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --json", AppsWithFeatureOff));
+        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --if-running --json", AppsWithFeatureOff));
         await vm.RefreshAsync();
         Assert.True(vm.RootUnavailable);
         Assert.All(vm.Rows, row =>
@@ -156,7 +156,7 @@ public class RootElevationViewModelTests
         });
 
         // A service from before root levels says nothing; the list cannot be used either.
-        var (older, _) = MakeApps(new FakeCli().Answer("apps list --json",
+        var (older, _) = MakeApps(new FakeCli().Answer("apps list --if-running --json",
             "{\"apps\":[{\"package\":\"com.example.notes\",\"label\":\"Notes\"}]}"));
         await older.RefreshAsync();
         Assert.False(older.RootUnavailable);
@@ -172,7 +172,7 @@ public class RootElevationViewModelTests
             "{\"package\":\"com.example.zeta\",\"label\":\"Zeta\",\"root\":\"ask\",\"shared_user_id\":\"com.example.shared\"}," +
             "{\"package\":\"com.example.middle\",\"label\":\"Middle\",\"root\":\"off\"}," +
             "{\"package\":\"com.example.alpha\",\"label\":\"Alpha\",\"root\":\"ask\",\"shared_user_id\":\"com.example.shared\"}]}";
-        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --json", shared));
+        var (vm, _) = MakeApps(new FakeCli().Answer("apps list --if-running --json", shared));
         await vm.RefreshAsync();
         Assert.False(vm.HasError, vm.Error);
 
@@ -195,11 +195,11 @@ public class RootElevationViewModelTests
     {
         var after = Apps.Replace("\"label\":\"Notes\",\"root\":\"off\"", "\"label\":\"Notes\",\"root\":\"ask\"");
         var cli = new FakeCli()
-            .Answer("apps list --json", Apps)
+            .Answer("apps list --if-running --json", Apps)
             .Answer("apps root com.example.notes ask --json", "{\"package\":\"com.example.notes\",\"level\":\"ask\"}");
         var (vm, _) = MakeApps(cli);
         await vm.RefreshAsync();
-        cli.Answer("apps list --json", after);
+        cli.Answer("apps list --if-running --json", after);
 
         await vm.SetRootAsync("com.example.notes", (int)RootLevel.Ask);
         Assert.False(vm.HasError, vm.Error);
@@ -217,7 +217,7 @@ public class RootElevationViewModelTests
     public async Task Fr35_remember_without_an_administrators_approval_is_refused_with_the_services_words()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", Apps)
+            .Answer("apps list --if-running --json", Apps)
             .Fail("apps root com.example.backup remember --json",
                 "dsa: not changed: com.example.backup: letting an app keep root without asking needs an administrator");
         var (vm, _) = MakeApps(cli);
@@ -235,7 +235,7 @@ public class RootElevationViewModelTests
     public async Task Fr35_the_refusal_names_the_app_and_says_why()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", Apps)
+            .Answer("apps list --if-running --json", Apps)
             .Fail("apps root com.example.backup remember --json",
                 "dsa: not changed: com.example.backup: letting an app keep root without asking needs an administrator");
         var vm = new AppsViewModel(new AppsService(cli), new RootText());

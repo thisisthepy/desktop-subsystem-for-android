@@ -32,7 +32,11 @@
 //!   serial port, both on crosvm's standard output, which the host keeps in the console log;
 //! - crosvm's control socket, through which the host resizes, suspends, resumes and stops the
 //!   VM (see `crosvm_control`);
-//! - crosvm's sandbox: each device runs in a minijail of its own.
+//! - crosvm's sandbox: each device runs in a minijail of its own;
+//! - the memory the host shares for the PDFs apps print, when there is some: a file in
+//!   `/dev/shm` mapped into the VM's physical address space (`--file-backed-mapping`), near the
+//!   top of the space the VM addresses, where crosvm places no device (see
+//!   [`print_region_address`]).
 //!
 //! This module only builds the command line, so it is tested on every platform.
 
@@ -151,6 +155,60 @@ pub struct VmConfig {
     /// their files from the host's mapping rather than caching them. `None` attaches them as
     /// disks.
     pub direct_mapped: Option<DirectMapped>,
+    /// The memory the host shares for print documents, mapped into the VM for the guest to
+    /// write. `None` maps none, and every document goes through the control channel.
+    pub print_region: Option<FileMapping>,
+}
+
+/// A file of memory crosvm maps into the VM's physical address space, writable.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileMapping {
+    pub path: PathBuf,
+    /// Where the guest sees it: a byte address outside its RAM, 2 MiB aligned.
+    pub address: u64,
+    pub length: u64,
+}
+
+/// The most physical address bits Linux guests address with 4-level paging, and so the top of
+/// crosvm's high MMIO window.
+const MAX_GUEST_PHYS_BITS: u32 = 46;
+
+/// Where the print documents' region of `length` bytes goes in a VM whose physical addresses
+/// have `phys_bits` bits and whose memory may grow to `memory_max_mb` MiB: at the top of the
+/// address space, 2 MiB aligned. crosvm's high MMIO window ends there, and it places the
+/// devices' memory from the window's start, so the region and the devices never meet; crosvm
+/// reserves the range in the window when it maps the file. `None` when the space is too small
+/// to keep it clear of the guest's memory (RAM begins below 4 GiB, and above it the memory may
+/// grow), with 1 GiB to spare for crosvm's own ranges.
+pub fn print_region_address(phys_bits: u32, length: u64, memory_max_mb: u64) -> Option<u64> {
+    const ALIGN: u64 = 2 << 20;
+    const GIB: u64 = 1 << 30;
+    let top = 1u64.checked_shl(phys_bits.min(MAX_GUEST_PHYS_BITS))?;
+    let length = length.checked_next_multiple_of(ALIGN)?;
+    let address = top.checked_sub(length)? / ALIGN * ALIGN;
+    let memory_end = 4 * GIB + memory_max_mb.checked_mul(1 << 20)? + GIB;
+    (address >= memory_end).then_some(address)
+}
+
+/// The physical address bits of the VMs crosvm makes on this computer: the CPU's on x86_64
+/// (`address sizes` in `/proc/cpuinfo`), and 40 on arm64, KVM's default address space size,
+/// which crosvm does not change.
+pub fn guest_phys_bits(arch: GuestArch, cpuinfo: &str) -> Option<u32> {
+    match arch {
+        GuestArch::Arm64 => Some(40),
+        GuestArch::X86_64 => cpuinfo.lines().find_map(|line| {
+            let (key, value) = line.split_once(':')?;
+            if key.trim() != "address sizes" {
+                return None;
+            }
+            value
+                .split(',')
+                .find_map(|part| part.trim().strip_suffix(" bits physical"))?
+                .trim()
+                .parse()
+                .ok()
+        }),
+    }
 }
 
 /// How a direct-mapped boot attaches the read-only disks (`dsa_host_core::direct_mapped`).
@@ -187,11 +245,19 @@ impl std::error::Error for ConfigError {}
 /// disk layout as on every host.
 pub use dsa_host_core::disk::pstore::KERNEL_CMDLINE as PSTORE_CMDLINE;
 
-/// What the host writes to the console's input to stop the guest in order. On the virtio
-/// console (`hvc0`) a Ctrl-O starts a SysRq: `s` syncs every file system, `u` remounts them
-/// read only, `o` powers the VM off. It is what the Hyper-V host's shutdown request does in
-/// the guest kernel (a sync, then power off), with the file systems left clean as well.
-pub const SHUTDOWN_SEQUENCE: [&[u8]; 3] = [b"\x0fs", b"\x0fu", b"\x0fo"];
+/// What the host writes to the console's input so the guest's kernel leaves its file systems
+/// clean, for a guest whose Android does not shut itself down. On the virtio console (`hvc0`) a
+/// Ctrl-O starts a SysRq: `9` has the kernel say what it does on the console (Android silences
+/// it), `s` syncs every file system and `u` remounts them read only, which the kernel reports
+/// with [`READ_ONLY_SAID`]. [`POWER_OFF`] comes after that, as the kernel does it in the
+/// background.
+pub const READ_ONLY_SEQUENCE: &[u8] = b"\x0f9\x0fs\x0fu";
+
+/// The guest kernel's words on its console once every file system is read only.
+pub const READ_ONLY_SAID: &str = "Emergency Remount complete";
+
+/// What powers the VM off, as [`READ_ONLY_SEQUENCE`].
+pub const POWER_OFF: &[u8] = b"\x0fo";
 
 /// The memory hot-plug settings for the kernel command line: the page structs of plugged
 /// memory live in that memory, so a small VM can take on a lot and keeps page structs only for
@@ -286,7 +352,7 @@ impl VmConfig {
     /// with the disks' devices in place of Hyper-V's. crosvm puts its console settings first.
     pub fn full_kernel_cmdline(&self) -> String {
         // SysRq on the console is how the host asks the guest to sync its disks and power
-        // off when it stops the VM (see `SHUTDOWN_SEQUENCE`).
+        // off when it stops the VM (see `READ_ONLY_SEQUENCE`).
         // The boot-time memory settings are the Windows host's, so the guest kernel sets aside
         // as little here as there, and the CI's memory measurement on this host reads the same
         // kernel costs a Windows user's guest has.
@@ -406,12 +472,24 @@ impl VmConfig {
             "--serial",
             "type=stdout,hardware=serial,num=1,earlycon".to_string(),
         );
-        // The console's input is the host's way to send the SysRq a stop begins with.
+        // The console's input is the host's way to send the SysRq of a stop.
         push(
             "--serial",
             "type=stdout,hardware=virtio-console,num=1,console,stdin".to_string(),
         );
         push("--vsock", format!("cid={}", self.guest_cid));
+        // The guest writes printed documents there and the host reads them where they lie.
+        if let Some(region) = &self.print_region {
+            push(
+                "--file-backed-mapping",
+                format!(
+                    "addr={:#x},size={},path={},rw",
+                    region.address,
+                    region.length,
+                    path_value(&region.path)
+                ),
+            );
+        }
         // In the direct-mapped mode crosvm maps the read-only disks' files into the guest as
         // virtio-pmem, read only and shared with the host's page cache, and pads each to the
         // 2 MiB the guest maps persistent memory in.
@@ -553,7 +631,49 @@ mod tests {
             },
             mac_address: mac_address(1000),
             direct_mapped: None,
+            print_region: None,
         }
+    }
+
+    #[test]
+    fn fr26_the_print_documents_memory_is_mapped_writable_at_the_top_of_the_address_space() {
+        let mut vm = config();
+        assert!(value_of(&vm.crosvm_args().unwrap(), "--file-backed-mapping").is_empty());
+        let address = print_region_address(39, 64 << 20, 16384).expect("room");
+        assert_eq!(address, (1u64 << 39) - (64 << 20));
+        vm.print_region = Some(FileMapping {
+            path: "/dev/shm/dsa-print-documents-1000".into(),
+            address,
+            length: 64 << 20,
+        });
+        assert_eq!(
+            value_of(&vm.crosvm_args().unwrap(), "--file-backed-mapping"),
+            ["addr=0x7ffc000000,size=67108864,path=/dev/shm/dsa-print-documents-1000,rw"]
+        );
+    }
+
+    #[test]
+    fn fr26_the_print_documents_memory_stays_clear_of_the_guests_memory() {
+        // 36 bits is 64 GiB: no room above a guest that may grow to 60 GiB.
+        assert_eq!(print_region_address(36, 64 << 20, 60 * 1024), None);
+        // Past 46 bits the window ends at 46.
+        assert_eq!(
+            print_region_address(52, 64 << 20, 16384),
+            Some((1u64 << 46) - (64 << 20))
+        );
+        // A region that is not whole 2 MiB still lands 2 MiB aligned.
+        assert_eq!(
+            print_region_address(39, 3 << 20, 1024).unwrap() % (2 << 20),
+            0
+        );
+    }
+
+    #[test]
+    fn fr26_the_guests_address_bits_come_from_the_cpu_on_x86_and_kvm_on_arm64() {
+        let cpuinfo = "processor\t: 0\naddress sizes\t: 39 bits physical, 48 bits virtual\n";
+        assert_eq!(guest_phys_bits(GuestArch::X86_64, cpuinfo), Some(39));
+        assert_eq!(guest_phys_bits(GuestArch::X86_64, "processor\t: 0\n"), None);
+        assert_eq!(guest_phys_bits(GuestArch::Arm64, ""), Some(40));
     }
 
     fn direct_mapped(addons: bool) -> DirectMapped {
@@ -874,7 +994,8 @@ mod tests {
         assert!(config()
             .full_kernel_cmdline()
             .contains("sysrq_always_enabled=1"));
-        assert_eq!(SHUTDOWN_SEQUENCE, [b"\x0fs", b"\x0fu", b"\x0fo"]);
+        assert_eq!(READ_ONLY_SEQUENCE, b"\x0f9\x0fs\x0fu");
+        assert_eq!(POWER_OFF, b"\x0fo");
     }
 
     #[test]

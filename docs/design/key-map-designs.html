@@ -1,0 +1,1180 @@
+<!DOCTYPE html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<title>DSA 키 매핑: 테마 통합 시안</title>
+<meta name="claude:search" content="게임 창 위에 그리는 키 매핑 편집기와 플레이 오버레이의 테마 통합 시안입니다. 기본, 전술, 판타지, 네온, 캐주얼, 아케이드 여섯 디자인을 바꿔 보고, 편집과 플레이를 오가며 키를 눌러 테마마다 다른 누름 효과와 움직이는 조이스틱을 봅니다. 설정 앱의 게임 키 매핑 페이지에서 디자인을 고르는 화면과 Windows, macOS, Linux 제목 표시줄 단추도 함께 보여 주며, 창 너비와 배율을 바꿔 글자 잘림을 스스로 검사합니다.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<style>
+/* Font metric fix. NanumSquareRound reserves a large descent (ascent 85%, descent 26%), so in a
+   centred line box its glyphs sit about 5% of the font size above centre. Segoe UI Variable is the
+   other way (ascent 108%, descent 25%): glyphs sit about 5% low. These aliases keep each font's
+   line height but rebalance ascent and descent so the ink centre is the line box centre.
+   The values come from canvas measurements of the glyph boxes, not from nudging elements. */
+@font-face{font-family:"DSA Round";font-weight:100 500;src:local("NanumSquareRoundR"),local("NanumSquareRound Regular"),local("NanumSquareRound");ascent-override:91%;descent-override:20%}
+@font-face{font-family:"DSA Round";font-weight:600 749;src:local("NanumSquareRoundB"),local("NanumSquareRound Bold");ascent-override:91%;descent-override:20%}
+@font-face{font-family:"DSA Round";font-weight:750 900;src:local("NanumSquareRoundEB"),local("NanumSquareRound ExtraBold");ascent-override:91%;descent-override:20%}
+@font-face{font-family:"DSA Segoe Display";font-weight:100 900;src:local("Segoe UI Variable Display"),local("SegoeUIVariable-Display");ascent-override:103%;descent-override:30%}
+@font-face{font-family:"DSA Segoe Text";font-weight:100 900;src:local("Segoe UI Variable Text"),local("SegoeUIVariable-Text");ascent-override:103%;descent-override:30%}
+
+*{box-sizing:border-box;margin:0;padding:0;min-width:0}
+html,body{height:100%;background:#06080c;color:#e8ebf2;font-family:"Segoe UI Variable Text","Segoe UI","Malgun Gothic",system-ui,sans-serif;overflow:hidden;word-break:keep-all;overflow-wrap:normal}
+button,select,input{font:inherit;color:inherit}
+button{background:none;border:0;cursor:pointer}
+svg.i{width:1em;height:1em;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round;flex:none}
+.desk{position:fixed;inset:0;display:flex;flex-direction:column}
+
+/* ---------- the mockup's own control strip: not part of the product ---------- */
+.strip{display:flex;flex-wrap:wrap;gap:6px 14px;align-items:center;padding:7px 12px;font-size:12px;color:#9aa3b5;background:repeating-linear-gradient(135deg,#10131a 0 10px,#0d1016 10px 20px);border-bottom:1px dashed #3a4256}
+.strip .grp{display:flex;align-items:center;gap:5px}
+.strip .grp>span{color:#6f7890}
+.strip .seg{display:flex;border:1px solid #2c3446;border-radius:6px;overflow:hidden}
+.strip .seg button{padding:3px 9px;color:#aeb6c8;white-space:nowrap}
+.strip .seg button+button{border-left:1px solid #2c3446}
+.strip .seg button.on{background:#e8ebf2;color:#0b0e15;font-weight:700}
+.strip select{background:#0b0e15;border:1px solid #2c3446;border-radius:6px;color:#e8ebf2;padding:3px 6px}
+.strip .tag{padding:2px 7px;border-radius:4px;background:#ffd166;color:#2a1d00;font-weight:800;letter-spacing:.02em}
+#chk{margin-left:auto;padding:3px 10px;border:1px solid #6fd8b0;color:#6fd8b0;font-weight:700;border-radius:6px;white-space:nowrap}
+#chk.bad{border-color:#ff6f6f;color:#ff6f6f}
+.strip .all{padding:3px 9px;border:1px solid #2c3446;border-radius:6px;color:#aeb6c8}
+.fit{flex:1;position:relative;overflow:hidden;background:radial-gradient(1000px 600px at 20% 0%,rgba(90,110,200,.14),transparent 60%),#07090e}
+.win{position:absolute;left:0;top:0;transform-origin:0 0;box-shadow:0 30px 90px rgba(0,0,0,.6);overflow:hidden}
+
+/* ---------- title bars: per platform, independent of the key map theme ---------- */
+.tb{position:relative;display:flex;align-items:center;white-space:nowrap;overflow:hidden;user-select:none}
+.tb .title{display:flex;align-items:center;gap:calc(8px*var(--s));flex:none}
+.tb[data-c="5"] .title,.tb[data-c="5"] .tbi kbd,.tb[data-c="5"] .tg .lb,.tb[data-c="5"] .eye .lb,.tb[data-c="5"] .pri .lb{display:none}
+.tb .title b{font-weight:600}
+.tb .title small{opacity:.6}
+.tb .grow{flex:1 1 0}
+.tb .acts{display:flex;align-items:center;flex:none}
+.tbi{display:flex;align-items:center;flex:none;white-space:nowrap}
+.tbi kbd{font:inherit;white-space:nowrap}
+.tb[data-c="1"] .tbi kbd,.tb[data-c="2"] .tbi kbd,.tb[data-c="3"] .tbi kbd,.tb[data-c="4"] .tbi kbd{display:none}
+.tb[data-c="2"] .tg .lb,.tb[data-c="2"] .eye .lb,.tb[data-c="3"] .tg .lb,.tb[data-c="3"] .eye .lb,.tb[data-c="4"] .tg .lb,.tb[data-c="4"] .eye .lb{display:none}
+.tb[data-c="3"] .title small,.tb[data-c="4"] .title small{display:none}
+.tb[data-c="4"] .pri .lb{display:none}
+.tbi .sw{position:relative;flex:none}
+.tbi .sw::after{content:"";position:absolute;border-radius:50%;transition:transform .18s}
+/* Windows 11: Fluent, 4 px radius, subtle fill */
+.tb[data-plat=windows]{height:calc(36px*var(--s));background:#202020;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI","Malgun Gothic",sans-serif;font-size:calc(12px*var(--s));padding-left:calc(12px*var(--s));gap:calc(8px*var(--s))}
+.tb[data-plat=windows] .appico{width:calc(16px*var(--s));height:calc(16px*var(--s));border-radius:calc(3px*var(--s));background:conic-gradient(from 200deg,#7ea6ff,#b18cff,#6fd8b0,#7ea6ff);flex:none}
+.tb[data-plat=windows] .acts{gap:calc(4px*var(--s))}
+.tb[data-plat=windows] .tbi{height:calc(28px*var(--s));gap:calc(6px*var(--s));padding:0 calc(10px*var(--s));border-radius:calc(4px*var(--s));background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.08);color:#fff}
+.tb[data-plat=windows] .tbi:hover{background:rgba(255,255,255,.09)}
+.tb[data-plat=windows] .tbi kbd{padding:0 calc(5px*var(--s));border-radius:calc(3px*var(--s));background:rgba(255,255,255,.08);color:#c5c5c5;font-size:calc(11px*var(--s))}
+.tb[data-plat=windows] .tbi .sw{width:calc(32px*var(--s));height:calc(16px*var(--s));border-radius:calc(8px*var(--s));border:1px solid #c5c5c5}
+.tb[data-plat=windows] .tbi .sw::after{left:calc(3px*var(--s));top:calc(3px*var(--s));width:calc(8px*var(--s));height:calc(8px*var(--s));background:#c5c5c5}
+.tb[data-plat=windows] .tg.on .sw{background:#4cc2ff;border-color:#4cc2ff}
+.tb[data-plat=windows] .tg.on .sw::after{transform:translateX(calc(16px*var(--s)));background:#000}
+.tb[data-plat=windows] .eye.on{color:#4cc2ff}
+.tb[data-plat=windows] .pri{background:#4cc2ff;border-color:#4cc2ff;color:#000;font-weight:600}
+.tb[data-plat=windows] .pri kbd{background:rgba(0,0,0,.14);color:#0b2430}
+.tb[data-plat=windows] .pri:not(.on){background:rgba(76,194,255,.16);color:#99ebff;border-color:rgba(76,194,255,.4)}
+.tb .pri:not(.on) kbd{color:inherit;opacity:.8}
+.tb[data-plat=windows] .help{width:calc(28px*var(--s));justify-content:center;padding:0;border-radius:50%}
+.tb[data-plat=windows] .cap3{display:flex;height:100%;margin-left:calc(4px*var(--s));flex:none}
+.tb[data-plat=windows] .cap3 i{width:calc(46px*var(--s));display:grid;place-items:center;font-style:normal;color:#fff}
+.tb[data-plat=windows] .cap3 i svg{width:calc(10px*var(--s));height:calc(10px*var(--s));stroke-width:1.2}
+/* macOS: unified title bar, capsule controls, vibrancy */
+.tb[data-plat=macos]{height:calc(38px*var(--s));background:linear-gradient(rgba(58,58,62,.92),rgba(44,44,48,.92));backdrop-filter:blur(20px) saturate(1.6);color:#f5f5f7;font-family:-apple-system,"SF Pro Text","Apple SD Gothic Neo","Malgun Gothic",sans-serif;font-size:calc(12px*var(--s));padding:0 calc(10px*var(--s)) 0 calc(12px*var(--s));gap:calc(8px*var(--s));border-bottom:1px solid rgba(0,0,0,.5)}
+.tb[data-plat=macos] .lights{display:flex;gap:calc(8px*var(--s));flex:none;margin-right:calc(6px*var(--s))}
+.tb[data-plat=macos] .lights i{width:calc(12px*var(--s));height:calc(12px*var(--s));border-radius:50%;box-shadow:inset 0 0 0 .5px rgba(0,0,0,.25)}
+.tb[data-plat=macos] .acts{gap:calc(6px*var(--s))}
+.tb[data-plat=macos] .tbi{height:calc(24px*var(--s));gap:calc(6px*var(--s));padding:0 calc(10px*var(--s));border-radius:999px;background:rgba(255,255,255,.1);box-shadow:inset 0 .5px 0 rgba(255,255,255,.18),0 .5px 1px rgba(0,0,0,.3);color:#f5f5f7}
+.tb[data-plat=macos] .tbi kbd{color:rgba(245,245,247,.55);font-size:calc(11px*var(--s));letter-spacing:.06em}
+.tb[data-plat=macos] .tbi .sw{width:calc(26px*var(--s));height:calc(15px*var(--s));border-radius:999px;background:rgba(255,255,255,.18)}
+.tb[data-plat=macos] .tbi .sw::after{left:calc(1.5px*var(--s));top:calc(1.5px*var(--s));width:calc(12px*var(--s));height:calc(12px*var(--s));background:#fff;box-shadow:0 1px 2px rgba(0,0,0,.4)}
+.tb[data-plat=macos] .tg.on .sw{background:#0a84ff}
+.tb[data-plat=macos] .tg.on .sw::after{transform:translateX(calc(11px*var(--s)))}
+.tb[data-plat=macos] .eye.on{color:#64b5ff}
+.tb[data-plat=macos] .pri{background:#0a84ff;color:#fff;font-weight:600}
+.tb[data-plat=macos] .pri kbd{color:rgba(255,255,255,.75)}
+.tb[data-plat=macos] .pri:not(.on){background:rgba(10,132,255,.22);color:#9ccfff}
+.tb[data-plat=macos] .help{width:calc(24px*var(--s));justify-content:center;padding:0;border-radius:50%}
+/* Linux, GNOME: Adwaita header bar, pill buttons, round close */
+.tb[data-plat=linux]{height:calc(46px*var(--s));background:#303030;color:#fff;font-family:Cantarell,"Noto Sans","Noto Sans CJK KR","Malgun Gothic",sans-serif;font-size:calc(12.5px*var(--s));padding:0 calc(8px*var(--s)) 0 calc(14px*var(--s));gap:calc(8px*var(--s));box-shadow:inset 0 -1px rgba(0,0,0,.36)}
+.tb[data-plat=linux] .title{font-weight:700}
+.tb[data-plat=linux] .acts{gap:calc(6px*var(--s))}
+.tb[data-plat=linux] .tbi{height:calc(34px*var(--s));gap:calc(8px*var(--s));padding:0 calc(14px*var(--s));border-radius:999px;background:rgba(255,255,255,.1);color:#fff;font-weight:700}
+.tb[data-plat=linux] .tbi kbd{padding:0 calc(6px*var(--s));border-radius:999px;background:rgba(255,255,255,.12);font-size:calc(11px*var(--s));font-weight:400}
+.tb[data-plat=linux] .tbi .sw{width:calc(40px*var(--s));height:calc(22px*var(--s));border-radius:999px;background:rgba(255,255,255,.18)}
+.tb[data-plat=linux] .tbi .sw::after{left:calc(3px*var(--s));top:calc(3px*var(--s));width:calc(16px*var(--s));height:calc(16px*var(--s));background:#fff}
+.tb[data-plat=linux] .tg.on .sw{background:#3584e4}
+.tb[data-plat=linux] .tg.on .sw::after{transform:translateX(calc(18px*var(--s)))}
+.tb[data-plat=linux] .eye.on{color:#78aeed}
+.tb[data-plat=linux] .pri{background:#3584e4;color:#fff}
+.tb[data-plat=linux] .pri:not(.on){background:rgba(53,132,228,.25);color:#a8cbf5}
+.tb[data-plat=linux] .help{width:calc(34px*var(--s));justify-content:center;padding:0;border-radius:50%}
+.tb[data-plat=linux] .close{width:calc(24px*var(--s));height:calc(24px*var(--s));border-radius:50%;background:rgba(255,255,255,.1);display:grid;place-items:center;flex:none;margin-left:calc(6px*var(--s))}
+.tb[data-plat=linux] .close svg{width:calc(10px*var(--s));height:calc(10px*var(--s));stroke-width:2}
+
+/* title bar colour: neutral, one accent taken from the app (--ta, contrast-checked in appAccent) */
+.tb .tbi,.tb .tbi.on{color:#fff;font-weight:600}
+.tb .tbi .lb{font-weight:600}
+.tb .tbi kbd{background:transparent!important;border:1px solid rgba(255,255,255,.22);color:rgba(255,255,255,.62)!important;font-weight:400}
+.tb .tg.on .sw{background:var(--ta)!important;border-color:var(--ta)!important}
+.tb .tg.on .sw::after{background:#fff!important}
+.tb .eye{background:transparent!important;border-color:transparent!important;box-shadow:none!important}
+.tb .eye.on{color:#fff!important;background:rgba(255,255,255,.09)!important;border:1px solid rgba(255,255,255,.07)!important;box-shadow:inset 0 -2px 0 var(--ta)!important}
+.tb[data-plat=macos] .eye.on{background:rgba(255,255,255,.16)!important;border-color:transparent!important;box-shadow:none!important;border-radius:999px!important}
+.tb[data-plat=linux] .eye.on{background:rgba(255,255,255,.15)!important;border-color:transparent!important;box-shadow:none!important;border-radius:999px!important}
+.tb .eye:not(.on){color:rgba(255,255,255,.55)!important}
+.tb .pri,.tb .pri:not(.on){background:color-mix(in srgb,var(--ta) 10%,transparent)!important;border:1px solid color-mix(in srgb,var(--ta) 55%,transparent)!important;color:#fff!important;box-shadow:none!important}
+.tb .pri.on{background:color-mix(in srgb,var(--ta) 18%,transparent)!important;border-color:var(--ta)!important}
+.tb .pri svg{color:var(--ta)}
+.tb .help{background:transparent!important;border:0!important;box-shadow:none!important;color:inherit!important;width:calc(30px*var(--s))!important;height:calc(30px*var(--s))!important;padding:0!important;border-radius:50%!important;justify-content:center}
+.tb .help:hover{background:rgba(255,255,255,.08)!important}
+.sgi{font-family:'Segoe Fluent Icons','Segoe MDL2 Assets';font-size:calc(16px*var(--s));line-height:1;font-weight:400;font-style:normal;display:inline-block}
+.tb .help .sgi{font-size:calc(16px*var(--s))}
+.tb .help svg{width:calc(16px*var(--s));height:calc(16px*var(--s))}
+.tb .tg{background:rgba(255,255,255,.06)}
+.tb[data-plat=windows]{height:calc(40px*var(--s));font-size:calc(13px*var(--s))}
+.tb[data-plat=windows] .acts{gap:calc(8px*var(--s))}
+.tb[data-plat=windows] .tbi{height:calc(30px*var(--s));border-radius:calc(8px*var(--s));gap:calc(8px*var(--s));padding:0 calc(12px*var(--s));border:1px solid transparent}
+.tb[data-plat=windows] .tbi kbd{font-size:calc(12px*var(--s));border-radius:calc(5px*var(--s));padding:0 calc(6px*var(--s))}
+.tb[data-plat=windows] .help{width:calc(26px*var(--s));height:calc(26px*var(--s));border-radius:50%!important;padding:0}
+.tb[data-plat=windows] .tbi .sw{width:calc(34px*var(--s));height:calc(18px*var(--s));border-radius:999px}
+.tb[data-plat=windows] .tbi .sw::after{width:calc(12px*var(--s));height:calc(12px*var(--s))}
+
+/* ---------- the key map theme: every rule reads tokens (CSS variables, data-* token values) ---------- */
+.th{font-family:var(--font);color:var(--tx)}
+.stage{position:relative;overflow:hidden;container-type:inline-size;user-select:none;background:#05070c}
+.scene{position:absolute;inset:0;width:100%;height:100%}
+.dim{position:absolute;inset:0;pointer-events:none;background:var(--dim)}
+.grid{position:absolute;inset:0;pointer-events:none;background:linear-gradient(var(--grid) 1px,transparent 1px) 0 0/var(--gs) var(--gs),linear-gradient(90deg,var(--grid) 1px,transparent 1px) 0 0/var(--gs) var(--gs)}
+.fxl{position:absolute;inset:0;pointer-events:none;z-index:4;overflow:hidden}
+
+/* marks: the individual scale property runs before transform, so origin 0 0 (the mark's anchor, which translate(-50%,-50%) puts at its centre) makes every press scale about the centre */
+.mk{position:absolute;transform:translate(-50%,-50%);transform-origin:0 0;z-index:2;display:flex;align-items:center;justify-content:center;flex-direction:column;touch-action:none;opacity:var(--o,1);transition:opacity .2s,background .1s}
+.mk .k{font-weight:var(--kw);color:var(--ktx);text-shadow:var(--ksh);white-space:nowrap;overflow:visible;line-height:1.15;pointer-events:none;text-align:center}
+.mk .cap{position:absolute;top:100%;left:50%;transform:translateX(-50%);margin-top:max(.35cqw,calc(3px*var(--s)));padding:max(.05cqw,1px) max(.4cqw,calc(4px*var(--s)));font-size:max(.78cqw,calc(9px*var(--s)));color:var(--capTx);background:var(--capBg);border-radius:var(--rc);white-space:nowrap;pointer-events:none;line-height:1.35;font-weight:var(--capW)}
+.mk svg.joysvg,.mk svg.wsvg{position:absolute;inset:0;width:100%;height:100%;overflow:visible;pointer-events:none}
+.mk .walk{position:absolute;right:0;bottom:0;transform:translate(25%,10%);font-size:max(.72cqw,calc(9px*var(--s)));padding:0 max(.3cqw,calc(3px*var(--s)));border:1px solid var(--accd);background:var(--capBg);color:var(--tx2);border-radius:var(--rc);white-space:nowrap;line-height:1.4;pointer-events:none}
+.mk .badge{display:none;position:absolute;right:-.6cqw;top:-.6cqw;width:1.2cqw;height:1.2cqw;min-width:12px;min-height:12px;background:var(--warn);color:#2a1800;font-weight:800;font-size:.8cqw;align-items:center;justify-content:center;font-style:normal;border-radius:var(--rbadge);z-index:3}
+.editing .mk.conf .badge{display:flex}
+.mk .hd{display:none;position:absolute;right:calc(-4px*var(--s));bottom:calc(-4px*var(--s));width:calc(8px*var(--s));height:calc(8px*var(--s));background:var(--acc);border:1px solid var(--ink);pointer-events:none}
+.editing .mk.sel .hd{display:block}
+.editing .mk{cursor:grab}.editing .mk.sel{cursor:move}.editing .mk.edge{cursor:nwse-resize}
+.editing .mk.hid{opacity:.4!important}
+.play .mk.hid,.play.hints-off .mk,.play.mapoff .mk{opacity:0!important}
+.mk .rng{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);border:1px dashed var(--skill);border-radius:50%;opacity:0;pointer-events:none}
+.editing .mk.sel .rng{opacity:.7}
+.mk.aim .xh{width:3cqw;height:3cqw;pointer-events:none}
+.mk.aim .albl{font-size:max(.72cqw,calc(9px*var(--s)));letter-spacing:.1em;color:var(--acc2);opacity:.85;white-space:nowrap;line-height:1.4;pointer-events:none;margin-top:max(.2cqw,2px)}
+.mk.aim .tag{position:absolute;left:max(.5cqw,calc(5px*var(--s)));top:max(.4cqw,calc(4px*var(--s)));font-size:max(.78cqw,calc(9px*var(--s)));color:var(--capTx);background:var(--capBg);padding:0 max(.4cqw,calc(4px*var(--s)));border-radius:var(--rc);white-space:nowrap;line-height:1.5;pointer-events:none}
+.mk .in{position:absolute;inset:max(.25cqw,3px);border:1px solid var(--accl);pointer-events:none;border-radius:inherit}
+.mk .glyph{line-height:1}
+
+/* body: box (the original HUD: square marks, corner brackets) */
+[data-body=box] .mk{border:1px solid var(--accl);background:var(--ctl)}
+[data-body=box] .mk.round{border-radius:50%}
+[data-body=box] .mk.sq::before,[data-body=box] .mk.sq::after{content:"";position:absolute;width:.8cqw;height:.8cqw;border:2px solid var(--acc);pointer-events:none}
+[data-body=box] .mk.sq::before{left:-3px;top:-3px;border-right:0;border-bottom:0}
+[data-body=box] .mk.sq::after{right:-3px;bottom:-3px;border-left:0;border-top:0}
+[data-body=box] .mk.aim{border-style:dashed;background:var(--aimBg)}
+[data-body=box] .mk.hold{border-style:double;border-width:3px}
+[data-body=box] .mk.macro{background:repeating-linear-gradient(45deg,var(--accf) 0 4px,transparent 4px 8px),var(--ctl)}
+[data-body=box] .mk.fire{border-color:var(--fire)}
+[data-body=box] .mk.fire::before,[data-body=box] .mk.fire::after{border-color:var(--fire)}
+[data-body=box] .mk.skill{border-color:var(--skill)}
+[data-body=box] .mk.sel{border-color:var(--acc);box-shadow:0 0 0 1px var(--acc)}
+/* body: slot (fantasy: bevelled quick slot keys) is defined below with the tube rules */
+/* body: tube (neon: glass tubes that glow) */
+[data-pframe=soft] .ph{color:var(--headTx)}
+[data-pframe=soft] .pn{border:calc(2px*var(--s)) dashed transparent}
+[data-body=esports] .mk{border-radius:calc(6px*var(--s));border:calc(1.75px*var(--s)) solid rgba(0,229,255,.85);background:var(--ctl);backdrop-filter:blur(6px);box-shadow:inset 0 0 calc(14px*var(--s)) rgba(0,229,255,.13);font-weight:800}
+[data-body=esports] .mk:not(.round):not(.joy):not(.wheel):not(.aim){transform:translate(-50%,-50%) translate(50%,50%) skewX(var(--skew)) translate(-50%,-50%)}
+[data-body=esports] .mk.round,[data-body=esports] .mk.joy,[data-body=esports] .mk.wheel{border-radius:50%;border-color:rgba(255,43,214,.9);box-shadow:inset 0 0 calc(20px*var(--s)) rgba(255,43,214,.2),0 0 calc(16px*var(--s)) rgba(255,43,214,.2)}
+[data-body=esports] .mk.aim{border-color:rgba(0,229,255,.6);background:var(--aimBg);box-shadow:none;backdrop-filter:none}
+[data-body=esports] .mk.sel{border-color:#fff;box-shadow:0 0 0 1px #00e5ff,0 0 calc(22px*var(--s)) #00e5ff,inset 0 0 calc(14px*var(--s)) rgba(0,229,255,.33)}
+[data-body=esports] .albl,[data-body=esports] .cap{color:#7df3ff;letter-spacing:.08em}
+[data-pframe=esports] .pn{backdrop-filter:blur(18px);border-top:2px solid #00e5ff}
+[data-pframe=esports] .ph .t{font-weight:900;font-style:italic}
+[data-pframe=esports] .hb,[data-pframe=esports] .sg button{font-weight:700;border-radius:0;clip-path:polygon(calc(6px*var(--s)) 0,100% 0,calc(100% - calc(6px*var(--s))) 100%,0 100%);padding-inline:calc(12px*var(--s))}
+[data-pframe=esports] .sg{background:rgba(255,255,255,.05);border-radius:calc(4px*var(--s))}
+[data-pframe=esports] .sg button.on,[data-pframe=esports] .hb.on{background:#ff2bd6;color:#fff;box-shadow:0 0 calc(10px*var(--s)) #ff2bd6}
+[data-pframe=esports] .hb.pri{background:linear-gradient(90deg,#00e5ff,#ff2bd6);color:#05060f;border:0}
+[data-pframe=esports] .lg{background:rgba(255,255,255,.06);backdrop-filter:blur(10px);border:1px solid rgba(255,255,255,.11)}
+[data-pframe=esports] kbd{border:1px solid #00e5ff;color:#7df3ff;border-radius:calc(2px*var(--s));background:transparent}
+[data-body=esports] .mk.joy{border:max(2px,calc(2px*var(--s))) solid #e6fbff;background:rgba(10,12,26,.45);box-shadow:0 0 calc(18px*var(--s)) rgba(0,229,255,.55),0 0 calc(4px*var(--s)) #00e5ff}
+[data-body=esports] .mk.joy .joysvg text{font-weight:900}
+[data-body=esports] .mk.joy .cap,[data-body=esports] .mk.joy .albl{color:#7df3ff;letter-spacing:.12em}
+[data-pframe=esports] .lg{background:rgba(10,12,26,.85);border:1px solid rgba(255,255,255,.22);border-radius:calc(4px*var(--s));color:#fff}
+[data-pframe=esports] .lg kbd{border:calc(1.5px*var(--s)) solid #00e5ff;color:#7df3ff;font-weight:800;background:rgba(10,12,26,.9);border-radius:calc(4px*var(--s));padding:0 calc(5px*var(--s))}
+[data-pframe=esports] #pp .cell{background:#0b1a2a;border:2px solid #00e5ff;border-radius:0;transform:none;clip-path:none;padding:0 calc(6px*var(--s));font-weight:800;color:#f2feff;text-shadow:0 0 calc(6px*var(--s)) #00e5ff,0 0 calc(14px*var(--s)) rgba(0,229,255,.6)}
+[data-pframe=esports] #pp .lbrow .l,[data-pframe=esports] #pp .lbrow .h{color:#8a93a6}
+[data-pframe=soft] .ph .t{font-weight:900}
+[data-pframe=soft] .cell,[data-pframe=soft] .lg kbd,[data-pframe=soft] .hb,[data-pframe=soft] .sg button{background:#f3ecdb;color:#725d42;font-weight:800;border:0;border-radius:calc(12px*var(--s));box-shadow:0 calc(4px*var(--s)) 0 #ddd2bd;transition:transform .08s,box-shadow .08s}
+[data-pframe=soft] .hb,[data-pframe=soft] .sg button{border-radius:calc(10px*var(--s));box-shadow:0 calc(3px*var(--s)) 0 #ddd2bd}
+[data-pframe=soft] .hb.on,[data-pframe=soft] .sg button.on{background:#10a596;color:#fff;box-shadow:0 calc(3px*var(--s)) 0 #0a7268}
+[data-pframe=soft] .cell:active,[data-pframe=soft] .hb:active,[data-pframe=soft] .sg button:active{transform:translateY(calc(3px*var(--s)));box-shadow:0 calc(1px*var(--s)) 0 #ddd2bd}
+[data-pframe=soft] .cell{background:#fffdf3;box-shadow:0 calc(4px*var(--s)) 0 #e6dcc0}
+[data-pframe=soft] #pp .cell{font-size:calc(18px*var(--s));min-height:calc(36px*var(--s));height:auto;margin-bottom:calc(4px*var(--s))}
+[data-pframe=soft] .lg{background:#fbf6ea;border-radius:999px;box-shadow:0 calc(4px*var(--s)) 0 #ddd2bd;color:#7a6548;font-weight:700;padding-inline:calc(14px*var(--s))}
+[data-pframe=soft] .lg kbd{border-radius:calc(7px*var(--s));box-shadow:0 calc(2px*var(--s)) 0 #ddd2bd;padding:0 calc(6px*var(--s))}
+[data-pframe=soft] .lg span{color:#7a6548}
+.lgp{font-weight:inherit}[data-pframe=soft] .lgp{color:#725d42;font-weight:900}
+[data-body=bubble] .mk.wheel{background:#f6e7a4!important;box-shadow:0 calc(5px*var(--s)) 0 #e1c76a,0 calc(8px*var(--s)) calc(14px*var(--s)) rgba(60,40,0,.18)!important;color:#6a4fa0}
+[data-body=bubble] .mk.wheel .k{color:#6a4fa0;font-weight:900}
+[data-body=bubble] .mk.wheel svg line{stroke:#9a9488!important;opacity:.6}
+[data-body=bubble] .mk.wheel svg text,[data-body=bubble] .mk.wheel svg path:not(line){fill:#6a4fa0!important}
+[data-body=bubble] .mk.wheel .cap{color:#6a4fa0}
+[data-body=hex] .mk{background:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3ClinearGradient id='g' x1='0' y1='0' x2='0' y2='1'%3E%3Cstop offset='0' stop-color='%23ffffff'/%3E%3Cstop offset='1' stop-color='%23e4e4e0'/%3E%3C/linearGradient%3E%3Cfilter id='d' x='-25%25' y='-25%25' width='150%25' height='150%25'%3E%3CfeDropShadow dx='0' dy='1.5' stdDeviation='3' flood-color='%23000' flood-opacity='.6'/%3E%3C/filter%3E%3C/defs%3E%3Cpolygon points='27,8 73,8 96,50 73,92 27,92 4,50' fill='url(%23g)' stroke='%23222' stroke-width='1.5' filter='url(%23d)'/%3E%3Cpolygon points='29.5,12 70.5,12 91,50 70.5,88 29.5,88 9,50' fill='none' stroke='%23000' stroke-opacity='.18' stroke-width='.8'/%3E%3C/svg%3E") center/100% 100% no-repeat;border:0;box-shadow:none;border-radius:0}
+[data-body=hex] .mk.hold{border:0!important;outline:0!important}
+[data-body=hex] .mk.hold::after{content:'';position:absolute;inset:14%;border:1.5px solid #111;clip-path:polygon(25% 0,75% 0,100% 50%,75% 100%,25% 100%,0 50%);pointer-events:none}
+[data-pframe=quest] .hb.danger{color:#ff8a7a}
+[data-body=hex] .mk.h-squash{scale:.92}
+[data-body=hex] .mk .in{display:none}
+[data-body=hex] .mk .k{color:#111;font-weight:800;text-shadow:none}
+[data-body=hex] .mk.sel{background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'%3E%3Cdefs%3E%3Cfilter id='d' x='-20%25' y='-20%25' width='140%25' height='140%25'%3E%3CfeDropShadow dx='0' dy='2' stdDeviation='2.5' flood-color='%23000' flood-opacity='.55'/%3E%3C/filter%3E%3C/defs%3E%3Cpolygon points='27,8 73,8 96,50 73,92 27,92 4,50' fill='%23f4f4f2' stroke='%23fff' stroke-width='4' filter='url(%23d)'/%3E%3C/svg%3E")}
+[data-body=hex] .mk.joy{background:rgba(20,20,20,.45);border:max(1.5px,calc(1.5px*var(--s))) solid rgba(255,255,255,.9);border-radius:50%;box-shadow:0 2px 8px rgba(0,0,0,.4)}
+[data-body=hex] .mk.joy .knob circle{fill:#ffffff;stroke:rgba(0,0,0,.35);stroke-width:1}
+[data-body=hex] .mk.joy text{fill:#fff}
+[data-body=hex] .mk.wheel{background:rgba(20,20,20,.45);border:1px solid rgba(255,255,255,.7);border-radius:50%}
+[data-body=hex] .mk.wheel .k{color:#fff}
+[data-body=hex] .mk.aim{background:rgba(255,255,255,.03);border:1px dashed rgba(255,255,255,.55);border-radius:calc(2px*var(--s))}
+[data-body=hex] .cap,[data-body=hex] .albl{background:rgba(20,20,20,.72);color:#fff!important;text-shadow:0 1px 2px #000;border-radius:calc(2px*var(--s))}
+[data-pframe=quest] .pn{background:rgba(30,30,30,.72);border:1px solid rgba(255,255,255,.28);border-radius:calc(2px*var(--s));box-shadow:0 2px 10px rgba(0,0,0,.35);backdrop-filter:blur(4px);text-shadow:0 1px 1px rgba(0,0,0,.5)}
+[data-pframe=quest] .ph{background:rgba(255,255,255,.08);border-bottom:1px solid rgba(255,255,255,.18)}
+[data-pframe=quest] .ph .t{font-weight:700;color:#fff}
+[data-pframe=quest] .pi:hover{background:rgba(255,255,255,.1)}
+[data-pframe=quest] .hb,[data-pframe=quest] .sg button,[data-pframe=quest] .cell{background:rgba(255,255,255,.06);border:1px solid rgba(255,255,255,.25);border-radius:calc(2px*var(--s));color:#fff;box-shadow:none}
+[data-pframe=quest] .hb.on,[data-pframe=quest] .sg button.on,[data-pframe=quest] .hb.pri{background:#fff;color:#111;border-color:#fff;text-shadow:none}
+[data-pframe=quest] input[type=range].rg{accent-color:#ffffff}
+[data-pframe=quest] .lg{background:rgba(30,30,30,.72);border:1px solid rgba(255,255,255,.28);border-radius:calc(2px*var(--s));color:#fff;text-shadow:0 1px 1px #000}
+[data-pframe=quest] .lg kbd{background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.35);border-radius:calc(2px*var(--s));color:#fff}
+.tc .pv .kb{display:none!important}
+[data-body=hex] .mk .pic{width:46%;height:46%;color:#111;pointer-events:none}
+[data-body=hex] .mk .kb{position:absolute;right:2%;bottom:6%;min-width:calc(16px*var(--s));padding:0 calc(4px*var(--s));height:calc(15px*var(--s));display:grid;place-items:center;border-radius:calc(5px*var(--s));background:#1c1c1c;color:#fff;font-weight:800;font-size:calc(9.5px*var(--s));line-height:1;box-shadow:0 0 0 1px rgba(255,255,255,.7);white-space:nowrap;pointer-events:none}
+[data-body=hex] .mk.wheel{background:none!important;border:0!important;box-shadow:none!important}
+[data-body=hex] .mk.wheel .hx{fill:#f4f4f2;stroke:#222;stroke-width:.8;filter:drop-shadow(0 1px 1.2px rgba(0,0,0,.55))}
+[data-body=hex] .mk.wheel .hx.on{fill:#ffffff;stroke:#fff;stroke-width:1.6}
+[data-body=hex] .mk.wheel .hc g{color:#111}
+[data-body=hex] .mk.wheel.sel .hx{stroke:#fff;stroke-width:1.6}
+[data-body=hex] .mk.wheel .hx.on{fill:#1c1c1c;stroke:#fff}
+[data-body=hex] .mk.wheel .hx.on+g{color:#fff}
+[data-body=hex] .mk.joy{background:radial-gradient(circle,rgba(60,60,60,.35),rgba(15,15,15,.6))!important}
+[data-body=hex] .mk.hold::before{content:'';position:absolute;inset:-6%;border-radius:50%;background:conic-gradient(#fff 0 70%,transparent 70%);-webkit-mask:radial-gradient(circle,transparent 66%,#000 67% 70%,transparent 71%);mask:radial-gradient(circle,transparent 66%,#000 67% 70%,transparent 71%);pointer-events:none;opacity:.85}
+[data-pframe=quest] .pn,[data-pframe=quest] .pn .k,[data-pframe=quest] .lg{text-shadow:0 0 1px #000,0 1px 1px #000}
+[data-pframe=quest] .ph{border-bottom:1px solid rgba(255,255,255,.55)}
+[data-pframe=quest] .ph .t::before{content:"";display:inline-block;width:.8em;height:.8em;margin-right:.45em;vertical-align:-.05em;border:1.5px solid #fff;transform:rotate(45deg) scale(.8)}
+[data-pframe=quest] .ph .fold{border:1px solid rgba(255,255,255,.7);border-radius:50%}
+[data-pframe=quest] #pp .row+.row{border-top:1px solid rgba(255,255,255,.1);padding-top:calc(6px*var(--s))}
+[data-pframe=quest] .pi{border-bottom:1px solid rgba(255,255,255,.07)!important;border-radius:0}
+[data-pframe=quest] .pi .gl{width:1.2em;height:1.2em;display:inline-grid;place-items:center;border:1px solid rgba(255,255,255,.6);border-radius:calc(2px*var(--s))}
+[data-pframe=quest] #pp .row:nth-of-type(n) input[type=range].rg{accent-color:#d84a3a}
+[data-pframe=quest] #pp .row:has(.rg)~.row:has(.rg) .rg{accent-color:#3a7ad8}
+[data-pframe=quest] input[type=range].rg{height:calc(10px*var(--s))}
+[data-pframe=quest] #pp .gr .hb,[data-pframe=quest] #hdr .hb.ic{border-radius:50%;border-color:rgba(255,255,255,.7);background:rgba(20,20,20,.55)}
+[data-pframe=quest] #hdr .lbl{border:1px solid rgba(255,255,255,.55);padding:0 calc(4px*var(--s));background:rgba(0,0,0,.35)}
+.rgw{display:block;position:relative}.rgv,.cb,.qh,.rail{display:none}
+[data-pframe=quest] .rgv{display:block;position:absolute;inset:0;display:grid;place-items:center;font-size:calc(9.5px*var(--s));font-weight:700;font-family:Bahnschrift,"Segoe UI",sans-serif;font-stretch:condensed;color:#fff;text-shadow:0 0 2px #000,0 0 2px #000;pointer-events:none}
+[data-pframe=quest] input[type=range].rg{-webkit-appearance:none;appearance:none;height:calc(12px*var(--s));background:linear-gradient(90deg,#b8322a var(--fill,50%),rgba(0,0,0,.55) 0);border:1px solid rgba(255,255,255,.35);border-radius:0}
+[data-pframe=quest] #pp .row:has(.rg)~.row:has(.rg) input[type=range].rg{background:linear-gradient(90deg,#2a62b8 var(--fill,50%),rgba(0,0,0,.55) 0)}
+[data-pframe=quest] input[type=range].rg::-webkit-slider-thumb{-webkit-appearance:none;width:calc(12px*var(--s));height:calc(12px*var(--s));border-radius:50%;background:radial-gradient(circle at 40% 40%,#fff 0 45%,#ddd 46%);box-shadow:0 0 0 1px #000,0 0 4px rgba(255,255,255,.8)}
+[data-pframe=quest] .tog .sw{display:none}
+[data-pframe=quest] .tog .cb{display:inline-block;flex:none;width:calc(12px*var(--s));height:calc(12px*var(--s));border:1px solid rgba(255,255,255,.8);background:rgba(0,0,0,.4);margin-right:calc(6px*var(--s));position:relative}
+[data-pframe=quest] .tog[aria-pressed=true] .cb::after{content:"";position:absolute;left:22%;top:4%;width:30%;height:60%;border:solid #fff;border-width:0 2px 2px 0;transform:rotate(45deg)}
+[data-pframe=quest] .tog .qh{display:inline-grid;place-items:center;flex:none;margin-left:auto;width:calc(14px*var(--s));height:calc(14px*var(--s));border:1px solid rgba(255,255,255,.7);border-radius:50%;font-style:normal;font-size:calc(9px*var(--s));font-weight:700}
+[data-pframe=quest] .tog{justify-content:flex-start}
+[data-pframe=quest] .rail{display:flex;flex-direction:column;gap:calc(6px*var(--s));position:absolute;top:calc(4px*var(--s));z-index:3}
+[data-pframe=quest] #pal .rail{left:100%;margin-left:calc(5px*var(--s))}
+[data-pframe=quest] #pp .rail{right:100%;margin-right:calc(5px*var(--s))}
+[data-pframe=quest] .pn.shut .rail{display:none}
+[data-pframe=quest] .rb{width:calc(24px*var(--s));height:calc(24px*var(--s));display:grid;place-items:center;border-radius:50%;border:1px solid rgba(255,255,255,.75);background:rgba(20,20,20,.7);color:#fff;font-style:normal;font-size:calc(11px*var(--s));box-shadow:0 1px 4px rgba(0,0,0,.5)}
+[data-pframe=quest] .rb.on{background:#fff;color:#111}
+[data-pframe=quest] #hdr .lbl::before{content:"";display:inline-block;width:calc(14px*var(--s));height:calc(14px*var(--s));margin-right:calc(5px*var(--s));vertical-align:middle;border:1px solid rgba(255,255,255,.75);background:linear-gradient(135deg,transparent 45%,rgba(255,255,255,.5) 46% 54%,transparent 55%),radial-gradient(circle at 60% 40%,#fff 0 1.5px,transparent 2px),rgba(60,70,60,.6)}
+[data-body=tube] .mk{border-radius:calc(10px*var(--s));border:calc(2px*var(--s)) solid var(--acc2);background:var(--ctl);box-shadow:0 0 calc(6px*var(--s)) var(--acc2),inset 0 0 calc(8px*var(--s)) var(--accd);opacity:calc(var(--o,1)*.92)}
+[data-body=tube] .mk.round,[data-body=tube] .mk.joy{border-radius:50%}
+[data-body=tube] .mk.fire,[data-body=tube] .mk.skill{border-color:var(--acc);box-shadow:0 0 calc(6px*var(--s)) var(--acc),inset 0 0 calc(8px*var(--s)) rgba(255,43,214,.25)}
+[data-body=tube] .mk.aim{border-style:dashed;border-width:calc(1.5px*var(--s));box-shadow:none;background:var(--aimBg)}
+[data-body=tube] .mk.sel{border-color:#fff;box-shadow:0 0 calc(10px*var(--s)) var(--acc2),0 0 calc(22px*var(--s)) var(--acc)}
+/* body: bubble (casual: soft pastel squircles) */
+[data-body=bubble] .mk{border-radius:32%;background:var(--ctl);border:calc(2px*var(--s)) solid var(--bubLine);box-shadow:0 calc(4px*var(--s)) 0 var(--bubShade),0 calc(8px*var(--s)) calc(16px*var(--s)) rgba(60,30,80,.18)}
+[data-body=bubble] .mk.round,[data-body=bubble] .mk.joy{border-radius:50%}
+[data-body=bubble] .mk.fire{background:#ffe1d8}
+[data-body=bubble] .mk.skill{background:#ece6ff}
+[data-body=bubble] .mk.macro,[data-body=bubble] .mk.wheel{background:#d6eec6}
+[data-body=bubble] .mk.aim{border-radius:calc(22px*var(--s));background:rgba(255,255,255,.12);border:calc(2.5px*var(--s)) dashed rgba(255,255,255,.75);box-shadow:none}
+[data-body=bubble] .mk.sel{border-color:var(--acc);box-shadow:0 0 0 calc(4px*var(--s)) rgba(255,143,171,.35),0 calc(4px*var(--s)) 0 var(--bubShade)}
+/* body: glass (arcade: the first design, round glass buttons) */
+[data-body=glass] .mk{border-radius:50%;background:radial-gradient(circle at 50% 30%,rgba(255,255,255,.18),rgba(255,255,255,.05) 70%);border:1.5px solid rgba(255,255,255,.6);box-shadow:0 6px 18px rgba(0,0,0,.35),inset 0 1px 0 rgba(255,255,255,.25);backdrop-filter:blur(5px)}
+[data-body=glass] .mk.macro{border-radius:22%}
+[data-body=glass] .mk.tilt{border-radius:calc(18px*var(--s))}
+[data-body=glass] .mk.hold{border-style:double;border-width:4px}
+[data-body=glass] .mk.skill{border-color:rgba(190,170,255,.8)}
+[data-body=glass] .mk.fire{border-color:rgba(255,160,150,.85)}
+[data-body=glass] .mk.aim{border-radius:calc(18px*var(--s));border-style:dashed;background:radial-gradient(circle,rgba(126,166,255,.12),rgba(126,166,255,.02) 70%)}
+[data-body=glass] .mk.joy{background:radial-gradient(circle,rgba(255,255,255,.04),rgba(255,255,255,.12))}
+[data-body=glass] .mk.sel{border-color:var(--acc2);box-shadow:0 0 0 4px rgba(126,166,255,.25)}
+.editing .mk.conf{border-color:var(--warn)!important}
+
+/* joystick parts (one renderer, styled by tokens) */
+.joysvg .ring{fill:none;stroke:var(--jring);stroke-width:var(--jringW)}
+.joysvg .wg{fill:var(--wedge);opacity:0;transition:opacity .08s}
+.joysvg .wg.on{opacity:1}
+.joysvg .ar{fill:var(--jarrow)}
+.joysvg .ar.on{fill:var(--lit)}
+.joysvg .jl{font-family:var(--font);font-weight:var(--kw);fill:var(--jletter);paint-order:stroke;stroke:var(--jletterStroke);stroke-width:var(--jletterSW)}
+.joysvg .jl.on{fill:var(--lit)}
+.joysvg .stud{fill:var(--gold);stroke:var(--wood);stroke-width:.6}
+.joysvg .shaft{stroke:var(--jshaft);stroke-linecap:round}
+.joysvg .trail{fill:none;stroke:var(--acc2);opacity:.6}
+
+/* held (while a key is down), one class per token value */
+.mk.h-fill{background:var(--pressed)!important;border-color:var(--lit)!important}
+.mk.h-depth{scale:.9;box-shadow:0 2px 6px rgba(0,0,0,.35),inset 0 2px 6px rgba(0,0,0,.35)!important;background:radial-gradient(circle,rgba(126,166,255,.55),rgba(126,166,255,.15))!important;border-color:#fff!important}
+.mk.h-glow{border-color:#fff!important;box-shadow:0 0 calc(12px*var(--s)) var(--acc2),0 0 calc(30px*var(--s)) var(--acc),inset 0 0 calc(14px*var(--s)) var(--acc2)!important}
+.mk.h-glow .k{color:#fff}
+.mk.h-squash{scale:1.08 .9;filter:brightness(1.04)}
+.mk.h-gem{filter:brightness(1.25) saturate(1.25);scale:.94}
+
+/* press effects, one per token value of an effect's fx */
+.fxb{position:absolute;transform:translate(-50%,-50%);animation:fxB .38s ease-out forwards}
+.fxb i{position:absolute;width:26%;height:26%;border:max(2px,.18cqw) solid var(--acc2)}
+.fxb i:nth-child(1){left:0;top:0;border-right:0;border-bottom:0}.fxb i:nth-child(2){right:0;top:0;border-left:0;border-bottom:0}
+.fxb i:nth-child(3){left:0;bottom:0;border-right:0;border-top:0}.fxb i:nth-child(4){right:0;bottom:0;border-left:0;border-top:0}
+@keyframes fxB{0%{transform:translate(-50%,-50%) scale(.92);opacity:1}100%{transform:translate(-50%,-50%) scale(1.45);opacity:0}}
+.fxr{position:absolute;border:max(2px,.16cqw) solid var(--acc2);animation:fxR .5s cubic-bezier(.2,.7,.3,1) forwards}
+.fxr.circle{border-radius:50%}
+.fxr.diamond::before,.fxr.diamond::after{content:"";position:absolute;left:50%;top:50%;background:var(--acc2)}
+.fxr.diamond::before{width:1px;height:150%;transform:translate(-50%,-50%)}.fxr.diamond::after{height:1px;width:150%;transform:translate(-50%,-50%)}
+@keyframes fxR{from{transform:translate(-50%,-50%) scale(.3) rotate(var(--rot,0deg));opacity:1}to{transform:translate(-50%,-50%) scale(1.5) rotate(0);opacity:0}}
+.fxs{position:absolute;transform:translate(-50%,-50%);overflow:hidden;outline:max(1px,.1cqw) solid var(--acc2);animation:fxSo .45s steps(6) forwards}
+.fxs i{position:absolute;left:-10%;right:-10%;height:28%;top:-30%;background:linear-gradient(transparent,var(--acc2) 55%,rgba(255,255,255,.9) 62%,transparent);animation:fxS .32s linear forwards}
+.fxs b{position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,var(--accf) 3px 4px)}
+@keyframes fxS{to{top:105%}}
+@keyframes fxSo{0%,30%{opacity:1}45%{opacity:.3}60%{opacity:1}100%{opacity:0}}
+.fxp{position:absolute;width:var(--z);height:var(--z);margin:calc(var(--z)/-2);background:var(--c);clip-path:polygon(50% 0,61% 38%,100% 50%,61% 62%,50% 100%,39% 62%,0 50%,39% 38%);animation:fxP .7s cubic-bezier(.15,.7,.3,1) forwards;filter:drop-shadow(0 0 2px #fff)}
+@keyframes fxP{from{transform:translate(0,0) rotate(0) scale(.4);opacity:1}70%{opacity:1}to{transform:translate(var(--dx),var(--dy)) rotate(var(--r)) scale(1);opacity:0}}
+.fxc{position:absolute;width:var(--z);height:var(--z);margin:calc(var(--z)/-2);background:var(--c);border-radius:var(--br);animation:fxC .8s cubic-bezier(.2,.6,.4,1) forwards}
+@keyframes fxC{0%{transform:translate(0,0) scale(.3);opacity:1}40%{transform:translate(calc(var(--dx)*.7),var(--up)) scale(1)}100%{transform:translate(var(--dx),var(--dy)) rotate(var(--r)) scale(.8);opacity:0}}
+.fxd{position:absolute;border-radius:50%;border:2px solid rgba(169,194,255,.95);transform:translate(-50%,-50%);animation:fxD .55s cubic-bezier(.2,.7,.3,1) forwards}
+.fxd::after{content:"";position:absolute;left:50%;top:50%;width:12px;height:12px;margin:-6px;border-radius:50%;background:#fff;box-shadow:0 0 14px var(--acc);animation:fxDd .4s ease-out forwards}
+@keyframes fxD{from{transform:translate(-50%,-50%) scale(.3);opacity:1}to{transform:translate(-50%,-50%) scale(1.5);opacity:0}}
+@keyframes fxDd{from{transform:scale(1.2);opacity:1}to{transform:scale(.4);opacity:0}}
+.fxt{animation:fxT .45s ease-out forwards;pointer-events:none;z-index:1!important}
+@keyframes fxT{from{opacity:.8;scale:1;filter:blur(0)}to{opacity:0;scale:1.35;filter:blur(3px)}}
+.mk.fx-bounce{animation:fxBo .42s cubic-bezier(.3,1.6,.5,1)}
+@keyframes fxBo{0%{scale:1}25%{scale:.84}60%{scale:1.12}80%{scale:.97}100%{scale:1}}
+.mk.fx-squish{animation:fxSq .46s cubic-bezier(.3,1.4,.5,1)}
+@keyframes fxSq{0%{scale:1 1}20%{scale:1.2 .78}45%{scale:.88 1.12}70%{scale:1.05 .96}100%{scale:1 1}}
+.mk.fx-glow{animation:fxG .5s steps(1) }
+@keyframes fxG{0%{filter:drop-shadow(0 0 12px var(--acc2)) brightness(1.6)}12%{filter:none}22%{filter:drop-shadow(0 0 18px var(--acc)) brightness(1.8)}34%{filter:drop-shadow(0 0 4px var(--acc2))}48%{filter:drop-shadow(0 0 14px var(--acc2)) brightness(1.4)}100%{filter:none}}
+.mk.fx-depth{animation:fxDe .22s ease-out}
+@keyframes fxDe{0%{scale:1}35%{scale:.88}100%{scale:1}}
+.mk.fx-flash{animation:fxFl .14s steps(1)}
+@keyframes fxFl{0%{background:var(--pressed);border-color:#fff}100%{}}
+@media (prefers-reduced-motion:reduce){.fxb,.fxr,.fxs,.fxp,.fxc,.fxd,.fxt{animation-duration:.01s}.mk[class*=fx-]{animation:none}}
+
+/* panels */
+.pn{position:absolute;z-index:6;background:var(--panel);border:var(--pbw) solid var(--pline);border-radius:var(--rp);font-size:calc(12px*var(--s));color:var(--tx)}
+[data-pframe=cut] .pn::before,[data-pframe=cut] .pn::after{content:"";position:absolute;width:calc(10px*var(--s));height:calc(10px*var(--s));border:calc(2px*var(--s)) solid var(--acc);pointer-events:none;z-index:2}
+[data-pframe=cut] .pn::before{left:calc(-3px*var(--s));top:calc(-3px*var(--s));border-right:0;border-bottom:0}
+[data-pframe=cut] .pn::after{right:calc(-3px*var(--s));bottom:calc(-3px*var(--s));border-left:0;border-top:0}
+[data-pframe=neon] .pn{box-shadow:0 0 calc(10px*var(--s)) var(--accl),inset 0 0 calc(14px*var(--s)) var(--accd);backdrop-filter:blur(10px)}
+[data-pframe=soft] .pn{box-shadow:0 calc(10px*var(--s)) calc(28px*var(--s)) rgba(70,40,90,.22)}
+[data-pframe=glass] .pn{backdrop-filter:blur(26px) saturate(1.4);box-shadow:0 18px 50px rgba(0,0,0,.45),0 2px 6px rgba(0,0,0,.3)}
+.ph{display:flex;align-items:baseline;gap:calc(8px*var(--s));padding:calc(8px*var(--s)) calc(10px*var(--s)) calc(6px*var(--s));border-bottom:1px solid var(--accd);color:var(--headTx);font-weight:700;letter-spacing:var(--headLs);background:var(--headBg);border-radius:var(--rp) var(--rp) 0 0}
+.ph .t{flex:1 1 auto;white-space:nowrap}
+.ph small{font-size:calc(10px*var(--s));color:inherit;opacity:.7;font-weight:400;letter-spacing:.05em;white-space:nowrap}
+.ph .fold{width:calc(22px*var(--s));height:calc(20px*var(--s));display:grid;place-items:center;color:var(--tx3);border-radius:var(--rb);flex:none;align-self:center}
+.ph .fold:hover{color:var(--acc2);background:var(--accf)}
+.ph .fold svg{width:calc(13px*var(--s));height:calc(13px*var(--s))}
+.pn.shut .bd,.pn.shut>.bd{display:none!important}
+.shut .ph{border-bottom:0}
+.bd{padding:calc(8px*var(--s)) calc(10px*var(--s)) calc(10px*var(--s))}
+.scy{overflow-y:auto;overflow-x:hidden;scrollbar-width:thin;scrollbar-color:var(--accd) transparent}
+
+/* floating header (original: PROFILE, select, menu, tabs, undo, redo, saved, tools, help) */
+#hdr{left:50%;transform:translateX(-50%);top:var(--m);display:flex;flex-wrap:wrap;justify-content:center;align-items:center;gap:calc(5px*var(--s));padding:calc(5px*var(--s)) calc(7px*var(--s));width:max-content;max-width:calc(100% - 2*var(--m));letter-spacing:.03em}
+#hdr .lbl{color:var(--tx3);white-space:nowrap}
+#hdr .sep{width:1px;height:calc(18px*var(--s));background:var(--accd);margin:0 calc(2px*var(--s))}
+#hdr .gr{display:flex;align-items:center;gap:calc(5px*var(--s));flex-wrap:nowrap}
+.hb{display:flex;align-items:center;justify-content:center;gap:calc(5px*var(--s));min-height:calc(24px*var(--s));padding:calc(2px*var(--s)) calc(9px*var(--s));border:1px solid var(--hbLine);border-radius:var(--rb);color:var(--hbTx);background:var(--hbBg);white-space:nowrap;line-height:1.25;box-shadow:var(--hbSh)}
+.hb:hover:not(:disabled){background:var(--accf);color:var(--tx)}
+.hb:disabled{opacity:.35;cursor:default}
+.hb.on{background:var(--onBg);color:var(--onTx);border-color:var(--onBg);font-weight:700}
+.hb.ic{width:calc(26px*var(--s));padding:0}
+.hb svg{width:calc(13px*var(--s));height:calc(13px*var(--s))}
+.hb.danger{color:var(--bad)}
+.segd{display:flex}
+.segd .hb{border-radius:0}
+.segd .hb:first-child{border-radius:var(--rb) 0 0 var(--rb)}.segd .hb:last-child{border-radius:0 var(--rb) var(--rb) 0}
+.segd .hb+.hb{border-left:0}
+.selx{background:var(--field);border:1px solid var(--accd);color:var(--hbTx);padding:calc(2px*var(--s)) calc(6px*var(--s));border-radius:var(--rb);font-size:calc(12px*var(--s));height:calc(24px*var(--s))}
+.saved{display:flex;align-items:center;gap:calc(4px*var(--s));color:var(--ok);white-space:nowrap;font-size:calc(11px*var(--s))}
+.saved svg{width:calc(12px*var(--s));height:calc(12px*var(--s))}
+
+/* palette (CONTROLS) */
+#pal{left:var(--m);width:max-content;min-width:calc(150px*var(--s));max-width:calc(240px*var(--s))}
+#pal .g{font-size:calc(10px*var(--s));color:var(--tx3);letter-spacing:.12em;margin:calc(6px*var(--s)) 0 calc(3px*var(--s))}
+#pal .g:first-child{margin-top:0}
+.pi{display:flex;align-items:center;gap:calc(6px*var(--s));width:100%;padding:calc(3px*var(--s)) calc(5px*var(--s));border:1px solid transparent;border-radius:var(--rb);text-align:left;cursor:grab;white-space:nowrap}
+.pi:hover{border-color:var(--accd);background:var(--accf)}
+.pi .gl{width:calc(16px*var(--s));text-align:center;color:var(--hbTx);font-weight:700;flex:none}
+
+/* property panel (original "[ 조이스틱 ]" panel) */
+#pp{right:var(--m);width:max-content;min-width:min(calc(230px*var(--s)),45%);max-width:min(calc(300px*var(--s)),45%)}
+#pp .bd{display:flex;flex-direction:column;gap:calc(9px*var(--s))}
+.desc{color:var(--tx2);font-size:calc(11px*var(--s));line-height:1.5}
+.row{display:flex;flex-direction:column;gap:calc(4px*var(--s))}
+.lbrow{display:flex;flex-wrap:wrap;align-items:baseline;column-gap:calc(10px*var(--s));row-gap:calc(2px*var(--s));font-size:calc(11px*var(--s));color:var(--tx2)}
+.lbrow .l{flex:none;white-space:nowrap;color:var(--tx)}
+.lbrow .h{flex:1 1 calc(150px*var(--s));color:var(--tx3);line-height:1.4}
+.lbl2{font-size:calc(11px*var(--s));color:var(--tx2);display:flex;justify-content:space-between;gap:calc(8px*var(--s));white-space:nowrap}
+.lbl2 output{color:var(--acc2)}
+.slots{display:grid;grid-template-columns:auto minmax(0,1fr);gap:calc(5px*var(--s)) calc(8px*var(--s));align-items:center}
+.slots span{font-size:calc(11px*var(--s));color:var(--tx2);white-space:nowrap}
+.cell{display:flex;align-items:center;justify-content:center;height:calc(28px*var(--s));font-size:calc(13px*var(--s));font-weight:700;color:var(--tx);border:1px solid var(--acc);border-radius:var(--rb);background:var(--cellBg);cursor:pointer;white-space:nowrap;padding:0 calc(6px*var(--s))}
+.cell.listen{animation:blink .8s steps(2) infinite;font-size:calc(11px*var(--s))}
+.cell.conf{border-color:var(--warn);color:var(--warn)}
+@keyframes blink{50%{background:var(--accd)}}
+.fld{background:var(--field);border:1px solid var(--accd);color:var(--tx);padding:calc(4px*var(--s)) calc(7px*var(--s));font-size:calc(12px*var(--s));width:100%;border-radius:var(--rb);height:calc(26px*var(--s))}
+input[type=range].rg{width:100%;accent-color:var(--acc);height:calc(16px*var(--s))}
+.sg{display:flex}
+.sg button{flex:1 1 0;padding:calc(4px*var(--s)) 0;font-size:calc(11px*var(--s));border:1px solid var(--accd);color:var(--hbTx);white-space:nowrap}
+.sg button+button{border-left:0}
+.sg button:first-child{border-radius:var(--rb) 0 0 var(--rb)}.sg button:last-child{border-radius:0 var(--rb) var(--rb) 0}
+.sg button.on{background:var(--onBg);color:var(--onTx);border-color:var(--onBg);font-weight:700}
+.tog{display:flex;justify-content:space-between;align-items:center;gap:calc(8px*var(--s));width:100%;font-size:calc(11.5px*var(--s));color:var(--tx);padding:calc(2px*var(--s)) 0;text-align:left}
+.tog .sw{width:calc(28px*var(--s));height:calc(13px*var(--s));border:1px solid var(--accd);border-radius:var(--rsw);position:relative;flex:none}
+.tog .sw::after{content:"";position:absolute;left:1px;top:1px;width:calc(12px*var(--s));height:calc(9px*var(--s));background:var(--tx3);border-radius:var(--rsw);transition:transform .18s}
+.tog[aria-pressed=true] .sw{border-color:var(--acc)}
+.tog[aria-pressed=true] .sw::after{transform:translateX(calc(13px*var(--s)));background:var(--acc)}
+.foot{display:flex;gap:calc(5px*var(--s))}
+.foot .hb{flex:1 1 0}
+.hb.pri{background:var(--onBg);color:var(--onTx);border-color:var(--onBg);font-weight:700}
+
+/* gamepad panel */
+#gp{left:50%;transform:translateX(-50%);width:max-content;min-width:min(calc(360px*var(--s)),calc(100% - 2*var(--m)));max-width:calc(100% - 2*var(--m))}
+#gp .gpg{grid-template-columns:repeat(var(--gpc),auto)}
+.gpr.sel{outline:1px solid var(--acc);outline-offset:calc(2px*var(--s));border-radius:var(--rb)}
+.gpd{margin-top:calc(10px*var(--s));padding-top:calc(8px*var(--s));border-top:1px solid var(--accd);font-size:calc(11.5px*var(--s));color:var(--tx2);line-height:1.5}
+.gpg{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(230px*var(--s)),1fr));gap:calc(6px*var(--s)) calc(16px*var(--s))}
+.gpr{display:grid;grid-template-columns:minmax(calc(70px*var(--s)),auto) auto minmax(calc(60px*var(--s)),1fr);gap:calc(6px*var(--s));align-items:center}
+.gpr .sg{display:flex;flex:none}.gpr .sg button{white-space:nowrap;flex:none;min-width:0;padding-inline:calc(7px*var(--s))}.gpr .n{white-space:nowrap}
+.gpr .n{color:var(--tx2);font-size:calc(11px*var(--s));white-space:nowrap}
+.gpr .sg button{padding:calc(3px*var(--s)) calc(7px*var(--s))}
+.gpr .cell{height:calc(24px*var(--s));font-size:calc(11px*var(--s))}
+
+/* legend, play HUD, help */
+.lg{position:absolute;left:var(--m);bottom:var(--m);z-index:6;display:flex;flex-wrap:wrap;gap:calc(4px*var(--s)) calc(14px*var(--s));font-size:calc(11px*var(--s));padding:calc(5px*var(--s)) calc(10px*var(--s));align-items:center;background:var(--panel);color:var(--tx2);max-width:calc(100% - 2*var(--m));border:var(--pbw) solid var(--pline);border-radius:var(--rp)}
+/* legend look follows the panel frame token */
+[data-pframe=cut] .lg{border:0;border-left:calc(2px*var(--s)) solid var(--acc);border-radius:0;letter-spacing:.03em}
+[data-pframe=cut] .lg kbd{border-radius:0;border-color:var(--accl);color:var(--acc2)}
+[data-pframe=neon] .lg{box-shadow:0 0 calc(8px*var(--s)) var(--accl);backdrop-filter:blur(10px)}
+[data-pframe=soft] .lg{box-shadow:0 calc(6px*var(--s)) calc(18px*var(--s)) rgba(70,40,90,.22)}
+[data-pframe=glass] .lg{background:rgba(12,15,22,.55);backdrop-filter:blur(14px);border:1px solid rgba(255,255,255,.08);border-radius:calc(10px*var(--s));padding:calc(8px*var(--s)) calc(14px*var(--s));gap:calc(4px*var(--s)) calc(14px*var(--s));font-size:calc(12px*var(--s));color:#a4acbd}
+[data-pframe=glass] .lg kbd{font-size:calc(11px*var(--s));padding:calc(1px*var(--s)) calc(6px*var(--s));border-radius:calc(5px*var(--s));background:rgba(255,255,255,.07);border:1px solid rgba(255,255,255,.14);border-bottom-width:2px;color:#a4acbd}
+.lg span{display:flex;gap:calc(4px*var(--s));align-items:center;white-space:nowrap}
+.th kbd{font-family:var(--font);font-size:.92em;padding:0 .45em;border:1px solid var(--accl);color:var(--hbTx);border-radius:var(--rb);white-space:nowrap;background:var(--kbdBg)}
+#hud{left:var(--m);top:var(--m);min-width:calc(190px*var(--s));letter-spacing:.04em}
+#hud .r{display:flex;justify-content:space-between;gap:calc(18px*var(--s));color:var(--tx2);line-height:1.8;white-space:nowrap}
+#hud .r b{color:var(--tx)}
+.led{display:inline-block;width:calc(7px*var(--s));height:calc(7px*var(--s));background:var(--ok);box-shadow:0 0 calc(7px*var(--s)) var(--ok);border-radius:var(--rled)}
+.led.off{background:var(--tx3);box-shadow:none}
+#help{left:50%;top:50%;transform:translate(-50%,-50%);width:calc(420px*var(--s));max-width:calc(100% - 2*var(--m));z-index:8}
+.hgrid{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:calc(5px*var(--s)) calc(14px*var(--s));font-size:calc(11.5px*var(--s));color:var(--tx2);align-items:center}
+.hgrid .hgt{grid-column:1/-1;color:var(--headTx);font-weight:700;margin-top:calc(6px*var(--s))}
+.capbar{position:absolute;left:50%;bottom:calc(var(--m)*5);transform:translateX(-50%);z-index:9;display:flex;flex-wrap:wrap;gap:calc(8px*var(--s));align-items:center;padding:calc(6px*var(--s)) calc(12px*var(--s));font-size:calc(12px*var(--s));max-width:calc(100% - 2*var(--m))}
+.capbar span{white-space:nowrap}
+.xhair{position:absolute;left:50%;top:50%;width:3cqw;height:3cqw;transform:translate(-50%,-50%);pointer-events:none;z-index:5}
+
+/* settings app (Windows 11 settings look, matching the DSA settings app) */
+.set{display:grid;grid-template-columns:minmax(calc(180px*var(--s)),min(calc(280px*var(--s)),28%)) minmax(0,1fr);background:#202020;color:#fff;font-family:"Segoe UI Variable Text","Segoe UI","Malgun Gothic",sans-serif;font-size:calc(14px*var(--s))}
+.set nav{padding:calc(14px*var(--s)) calc(8px*var(--s));display:flex;flex-direction:column;gap:calc(3px*var(--s));background:#1c1c1c}
+.set .app{display:flex;align-items:center;gap:calc(10px*var(--s));padding:calc(4px*var(--s)) calc(10px*var(--s)) calc(14px*var(--s));font-weight:600;white-space:nowrap}
+.set .app i{width:calc(28px*var(--s));height:calc(28px*var(--s));border-radius:calc(7px*var(--s));background:conic-gradient(from 200deg,#7ea6ff,#b18cff,#6fd8b0,#7ea6ff);flex:none}
+.set .srch{margin:0 calc(4px*var(--s)) calc(10px*var(--s));height:calc(32px*var(--s));border-radius:calc(4px*var(--s));background:#2d2d2d;border-bottom:1px solid #8a8a8a;color:#9d9d9d;display:flex;align-items:center;padding:0 calc(10px*var(--s));font-size:calc(13px*var(--s));white-space:nowrap;overflow:hidden}
+.set nav a{position:relative;display:flex;align-items:center;gap:calc(12px*var(--s));height:calc(36px*var(--s));padding:0 calc(12px*var(--s));border-radius:calc(4px*var(--s));color:#fff;text-decoration:none;white-space:nowrap}
+.set nav a svg{width:calc(16px*var(--s));height:calc(16px*var(--s))}
+.set nav a.on{background:#2d2d2d}
+.set nav a.on::before{content:"";position:absolute;left:0;top:25%;bottom:25%;width:calc(3px*var(--s));border-radius:2px;background:#4cc2ff}
+.set main{padding:calc(24px*var(--s)) calc(36px*var(--s)) calc(40px*var(--s));display:flex;flex-direction:column;gap:calc(14px*var(--s))}
+.set h1{font-size:calc(28px*var(--s));font-weight:600;line-height:1.2}
+.set .crumb{color:#9d9d9d;font-size:calc(13px*var(--s))}
+.card{background:#2b2b2b;border:1px solid #1d1d1d;border-radius:calc(8px*var(--s));padding:calc(16px*var(--s)) calc(18px*var(--s))}
+.card .chd{display:flex;flex-direction:column;gap:calc(3px*var(--s));margin-bottom:calc(14px*var(--s))}
+.card .chd b{font-weight:600}
+.card .chd p{color:#c5c5c5;font-size:calc(12.5px*var(--s));line-height:1.5}
+.tgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(calc(190px*var(--s)),1fr));gap:calc(12px*var(--s))}
+.tc{display:flex;flex-direction:column;gap:calc(8px*var(--s));text-align:left;padding:calc(8px*var(--s));border-radius:calc(8px*var(--s));background:#323232;border:1px solid #3a3a3a;color:#fff}
+.tc:hover{background:#383838}
+.tc.on{border-color:#4cc2ff;box-shadow:0 0 0 1px #4cc2ff}
+.tc .pv .cap,.tc .pv .walk{display:none}
+.tc .pv{position:relative;width:100%;aspect-ratio:16/8;border-radius:calc(5px*var(--s));overflow:hidden}
+.tc .nm{display:flex;align-items:center;gap:calc(8px*var(--s));font-weight:600;white-space:nowrap}
+.tc .rd{width:calc(18px*var(--s));height:calc(18px*var(--s));border-radius:50%;border:1px solid #9d9d9d;flex:none;display:grid;place-items:center}
+.tc.on .rd{border:calc(5px*var(--s)) solid #4cc2ff}
+.tc p{color:#c5c5c5;font-size:calc(12px*var(--s));line-height:1.45}
+.pvbig{position:relative;width:100%;aspect-ratio:16/7;border-radius:calc(6px*var(--s));overflow:hidden}
+.setrow{display:flex;align-items:center;gap:calc(14px*var(--s));padding:calc(12px*var(--s)) 0;border-top:1px solid #1d1d1d;flex-wrap:wrap}
+.setrow:first-of-type{border-top:0;padding-top:0}
+.setrow .tx{flex:1 1 calc(220px*var(--s));display:flex;flex-direction:column;gap:calc(2px*var(--s))}
+.setrow .tx small{color:#c5c5c5;font-size:calc(12px*var(--s));line-height:1.45}
+.setrow kbd{font:inherit;font-size:calc(12px*var(--s));padding:calc(2px*var(--s)) calc(8px*var(--s));border-radius:calc(4px*var(--s));background:#373737;border:1px solid #444;white-space:nowrap}
+.wsw{width:calc(40px*var(--s));height:calc(20px*var(--s));border-radius:999px;background:#4cc2ff;position:relative;flex:none}
+.wsw::after{content:"";position:absolute;right:calc(4px*var(--s));top:calc(4px*var(--s));width:calc(12px*var(--s));height:calc(12px*var(--s));border-radius:50%;background:#000}
+.wsw.off{background:transparent;border:1px solid #c5c5c5}
+.wsw.off::after{right:auto;left:calc(4px*var(--s));background:#c5c5c5}
+.swlbl{display:flex;align-items:center;gap:calc(10px*var(--s));white-space:nowrap;color:#c5c5c5;font-size:calc(13px*var(--s))}
+
+/* title bar gallery */
+.tbv{background:#151821;padding:calc(28px*var(--s)) calc(28px*var(--s));display:flex;flex-direction:column;gap:calc(22px*var(--s));color:#e8ebf2;font-size:calc(13px*var(--s))}
+.tbv h2{font-size:calc(20px*var(--s));font-weight:600}
+.tbv .note{color:#a4acbd;line-height:1.55;max-width:calc(900px*var(--s))}
+.tbv .plat{display:flex;flex-direction:column;gap:calc(8px*var(--s))}
+.tbv .plat .pl{display:flex;gap:calc(10px*var(--s));align-items:baseline;flex-wrap:wrap}
+.tbv .plat .pl b{white-space:nowrap}
+.tbv .plat .pl span{color:#8b93a6;font-size:calc(12px*var(--s));line-height:1.45}
+.tbv .frame{border-radius:calc(8px*var(--s));overflow:hidden;box-shadow:0 10px 30px rgba(0,0,0,.45);background:#0b0e15}
+.tbv .frame .below{height:calc(40px*var(--s));background:linear-gradient(#1a1f33,#0d1018)}
+.tbv .states{display:flex;flex-wrap:wrap;gap:calc(8px*var(--s));color:#8b93a6;font-size:calc(12px*var(--s))}
+.appic{width:calc(18px*var(--s));height:calc(18px*var(--s));border-radius:calc(5px*var(--s));flex:none;display:inline-block}
+.tsw{width:calc(18px*var(--s));height:calc(14px*var(--s));border-radius:calc(3px*var(--s));border:2px solid;display:inline-block;flex:none}
+</style>
+</head>
+<body>
+<div class="desk">
+ <div class="strip" id="strip"></div>
+ <div class="fit" id="fit"><div class="win" id="win"></div></div>
+</div>
+<script>
+{
+/* ==========================================================================
+   THEME STRUCTURE (written to port to the host core as data plus small
+   render functions; nothing below branches on a theme's id)
+
+   Theme = {
+     name, blurb, font, kw (key weight),
+     c:     colour tokens (panel, ctl, acc, acc2, accl, accd, accf, tx..., warn,
+            bad, ok, ink, skill, fire, pressed, lit, grid, dim, plus the
+            extras a body or frame reads: gold, gem, bubShade...),
+     r:     radii (panel, button, caption, switch, badge, led),
+     frame: panel frame renderer id   (cut | bevel | neon | soft | glass),
+     body:  mark body renderer id     (box | slot | tube | bubble | glass),
+     cell:  key cell fill             (a CSS background value),
+     roundKinds: which control kinds draw round,
+     head:  panel title decoration    {open, close, caps},
+     joy:   joystick renderer tokens  {ring, arrows, knob, knobR, letterR,
+            studs, shaft, travel, spring:{k,d}, wedge, trail},
+     press: list of press effects     [{fx:'brackets'}, {fx:'ripple',shape}, ...],
+     held:  what a held control does  (fill | depth | glow | squash | gem)
+   }
+
+   Shared code reads it only through:
+     applyTheme(el, T)    tokens to CSS variables and data-* renderer ids
+     markHTML(T, c)       one mark; body look comes from data-body rules
+     joySVG(T, c)         one joystick from T.joy tokens
+     FX[e.fx](ctx, e)     one function per effect kind
+     stepJoy(dt)          the knob spring, from T.joy.travel and T.joy.spring
+
+   In Rust: struct Theme { palette: Palette, radii: Radii, panel_frame: PanelFrame,
+   mark_body: MarkBody, joystick: JoystickStyle, press: Vec<Effect>, held: HeldStyle },
+   with enum Effect { Brackets, Ripple(Shape), Scan, Sparks(u8), Bounce, Glow,
+   Trail, Squish, Confetti(u8), RingDot, Depth, Flash } and one function per
+   variant that returns the frame's Prims at time t. Title bar buttons are not
+   part of a theme: they follow the platform (PLATFORMS below).
+   ========================================================================== */
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const clamp=(v,a,b)=>Math.max(a,Math.min(b,v));
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const ic=d=>`<svg class="i" viewBox="0 0 24 24">${d}</svg>`;
+const IC={undo:ic('<path d="M9 14L4 9l5-5"/><path d="M4 9h10a6 6 0 0 1 0 12h-3"/>'),redo:ic('<path d="M15 14l5-5-5-5"/><path d="M20 9H10a6 6 0 0 0 0 12h3"/>'),
+ check:ic('<path d="M5 12.5l4.5 4.5L19 7.5"/>'),pen:ic('<path d="M4 20h4L19 9l-4-4L4 16z"/><path d="M13.5 6.5l4 4"/>'),
+ eye:ic('<path d="M2 12s3.6-6.5 10-6.5S22 12 22 12s-3.6 6.5-10 6.5S2 12 2 12z"/><circle cx="12" cy="12" r="2.8"/>'),
+ imp:ic('<path d="M12 3v12M7 10l5 5 5-5M4 20h16"/>'),exp:ic('<path d="M12 15V3M7 8l5-5 5 5M4 20h16"/>'),reset:ic('<path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/>'),
+ kb:ic('<rect x="2.5" y="6" width="19" height="12" rx="2"/><path d="M7 14h10"/>'),pad:ic('<path d="M7 7h10a5 5 0 0 1 4.8 6.4l-1.1 3.8a2.5 2.5 0 0 1-4.4.7L14.6 15H9.4l-1.7 2.9a2.5 2.5 0 0 1-4.4-.7l-1.1-3.8A5 5 0 0 1 7 7z"/>'),
+ help:ic('<circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.5 2.3c-.6.3-1 .9-1 1.6v.6"/>'),up:ic('<path d="M6 15l6-6 6 6"/>'),dn:ic('<path d="M6 9l6 6 6-6"/>'),x:ic('<path d="M6 6l12 12M18 6L6 18"/>'),
+ copy:ic('<rect x="8" y="8" width="12" height="12"/><path d="M16 8V4H4v12h4"/>'),trash:ic('<path d="M4 7h16M10 11v6M14 11v6M6 7l1 13h10l1-13M9 7V4h6v3"/>'),
+ min:ic('<path d="M3 12h18"/>'),max:ic('<rect x="4" y="4" width="16" height="16" rx="1"/>'),
+ home:ic('<path d="M3 11l9-7 9 7v9H3z"/>'),apps:ic('<rect x="4" y="4" width="7" height="7"/><rect x="13" y="4" width="7" height="7"/><rect x="4" y="13" width="7" height="7"/><rect x="13" y="13" width="7" height="7"/>'),
+ disp:ic('<rect x="3" y="4" width="18" height="12" rx="1"/><path d="M8 20h8"/>'),mem:ic('<rect x="5" y="5" width="14" height="14" rx="1"/><path d="M9 2v3M15 2v3M9 19v3M15 19v3M2 9h3M2 15h3M19 9h3M19 15h3"/>'),
+ info:ic('<circle cx="12" cy="12" r="9"/><path d="M12 11v6M12 7.5v.5"/>'),srch:ic('<circle cx="11" cy="11" r="6"/><path d="M20 20l-4.5-4.5"/>')};
+
+/* ---------- themes (data only) ---------- */
+const BASIC={
+ name:'SF',blurb:'원래 지정한 전술 HUD입니다. 각진 틀과 모서리 꺾쇠, 고정폭 글꼴을 씁니다.',
+ font:'Consolas,"Cascadia Mono","D2Coding","Malgun Gothic",monospace',kw:700,
+ c:{panel:'rgba(11,14,21,.92)',field:'#0b0e15',ctl:'rgba(11,14,21,.55)',aimBg:'rgba(126,166,255,.04)',acc:'#7ea6ff',acc2:'#a9c2ff',accl:'rgba(126,166,255,.42)',accd:'rgba(126,166,255,.22)',accf:'rgba(126,166,255,.14)',
+  tx:'#e8ebf2',tx2:'#a4acbd',tx3:'#6d7588',ink:'#0b1020',warn:'#ffb65c',bad:'#ff6f6f',ok:'#6fd8b0',skill:'#beaaff',fire:'#ffa096',pressed:'rgba(126,166,255,.45)',lit:'#ffffff',
+  grid:'rgba(126,166,255,.06)',dim:'rgba(5,7,12,.35)',ktx:'#e8ebf2',ksh:'none',capTx:'#a9c2ff',capBg:'rgba(11,14,21,.8)',headTx:'#a9c2ff',headBg:'transparent',
+  hbTx:'#a9c2ff',hbLine:'rgba(126,166,255,.22)',hbBg:'transparent',hbSh:'none',onBg:'#7ea6ff',onTx:'#0b1020',pline:'rgba(126,166,255,.42)',kbdBg:'transparent',
+  wedge:'rgba(126,166,255,.55)',jring:'#a9c2ff',jarrow:'rgba(169,194,255,.6)',jletter:'#e8ebf2',jletterStroke:'transparent',jshaft:'transparent',
+  cellBg:'repeating-linear-gradient(45deg,rgba(126,166,255,.08) 0 6px,transparent 6px 12px)',sparks:['#a9c2ff','#ffffff'],confetti:['#a9c2ff']},
+ r:{panel:'0',button:'0',caption:'0',sw:'0',badge:'0',led:'0'},pbw:'1px',headLs:'.15em',capW:400,
+ lgSplit:true,frame:'cut',body:'box',roundKinds:['joy','wheel','skill','scroll'],head:{open:'[ ',close:' ]',caps:true},
+ joy:{ring:'dash',ringW:.5,arrows:'inner',knob:'flat',knobR:18,letterR:36,letterPx:10,studs:0,shaft:false,travel:9,spring:{k:520,d:46},wedge:true,trail:false},
+ press:[{fx:'flash'},{fx:'brackets'},{fx:'ripple',shape:'diamond'}],held:'fill'
+};
+const amber={acc:'#f5b82e',acc2:'#ffd479',accl:'rgba(245,184,46,.45)',accd:'rgba(245,184,46,.24)',accf:'rgba(245,184,46,.14)',aimBg:'rgba(245,184,46,.04)',
+ panel:'rgba(16,13,7,.93)',field:'#110e08',ctl:'rgba(16,13,7,.55)',tx:'#f3eee2',tx2:'#bdb29b',tx3:'#7c725f',ink:'#1b1300',pressed:'rgba(245,184,46,.45)',
+ grid:'rgba(245,184,46,.06)',ktx:'#f3eee2',capTx:'#ffd479',capBg:'rgba(16,13,7,.82)',headTx:'#ffd479',hbTx:'#ffd479',hbLine:'rgba(245,184,46,.24)',onBg:'#f5b82e',onTx:'#1b1300',pline:'rgba(245,184,46,.45)',
+ wedge:'rgba(245,184,46,.55)',jring:'#ffd479',jarrow:'rgba(255,212,121,.6)',jletter:'#f3eee2',skill:'#ffc98a',fire:'#ff9a70',
+ cellBg:'repeating-linear-gradient(45deg,rgba(245,184,46,.09) 0 6px,transparent 6px 12px)',sparks:['#ffd479','#fff']};
+const THEMES={
+ basic:BASIC,
+ tactical:{...BASIC,name:'전술',blurb:'SF와 모양이 같고 색만 호박색입니다. 누르면 주사선이 훑고 지나갑니다.',c:{...BASIC.c,...amber},
+  press:[{fx:'flash'},{fx:'scan'},{fx:'brackets'}]},
+ fantasy:{name:'판타지',blurb:'요즘 모바일 생존 RPG의 절제된 HUD입니다. 흰 육각 단추에 검은 기호, 반투명 어두운 패널, 가는 막대를 씁니다.',
+  font:'"Malgun Gothic","Segoe UI",sans-serif',kw:700,
+  c:{panel:'rgba(30,30,30,.72)',field:'rgba(255,255,255,.08)',ctl:'#f4f4f2',aimBg:'rgba(255,255,255,.04)',acc:'#ffffff',acc2:'#ffffff',accl:'rgba(255,255,255,.35)',accd:'rgba(255,255,255,.14)',accf:'rgba(255,255,255,.1)',
+   tx:'#ffffff',tx2:'#d6d6d6',tx3:'#9a9a9a',ink:'#111111',warn:'#e0a030',bad:'#d84a3a',ok:'#5ab06a',skill:'#111',fire:'#111',pressed:'#ffffff',lit:'#ffffff',
+   grid:'rgba(255,255,255,.04)',dim:'rgba(0,0,0,.25)',ktx:'#111111',ksh:'none',capTx:'#ffffff',capBg:'rgba(20,20,20,.7)',headTx:'#ffffff',headBg:'rgba(255,255,255,.08)',
+   hbTx:'#ffffff',hbLine:'rgba(255,255,255,.25)',hbBg:'rgba(255,255,255,.06)',hbSh:'none',onBg:'#ffffff',onTx:'#111111',pline:'rgba(255,255,255,.28)',kbdBg:'rgba(255,255,255,.1)',
+   wedge:'rgba(255,255,255,.25)',jring:'#ffffff',jarrow:'rgba(255,255,255,.7)',jletter:'#ffffff',jletterStroke:'transparent',jshaft:'transparent',
+   cellBg:'rgba(255,255,255,.08)',sparks:['#ffffff'],confetti:['#ffffff']},
+  r:{panel:'calc(2px*var(--s))',button:'calc(2px*var(--s))',caption:'calc(2px*var(--s))',sw:'999px',badge:'calc(2px*var(--s))',led:'50%'},pbw:'1px',headLs:'0',capW:600,
+  picto:true,wheelHex:true,layout:{c3:{x:82.2,y:69.5,s:7.5},c4:{x:89.4,y:80.5,s:8.5},c6:{x:93.6,y:65,s:5},c7:{x:81.4,y:88.5,s:5},c5:{x:76,y:80.5,s:5},c8:{x:37,y:88,s:4.3},c9:{x:42.6,y:88,s:4.3},c10:{x:63,y:83,s:9.5},c11:{x:50,y:13,s:4.5}},frame:'quest',body:'hex',roundKinds:['joy','wheel'],head:{open:'',close:'',caps:false},
+  joy:{ring:'none',ringW:1.2,arrows:'inner',knob:'flat',knobR:17,letterR:37,letterPx:10,studs:0,shaft:false,travel:18,spring:{k:340,d:24},wedge:true,trail:false},
+  press:[{fx:'ripple',shape:'circle'}],held:'squash'},
+ neon:{name:'네온',blurb:'e스포츠 설정 화면 같은 유리 패널입니다. 시안과 마젠타 네온, 굵은 기울임 제목, 비스듬히 기운 키와 단추를 씁니다.',
+  font:'"DSA Segoe Display","Segoe UI","Malgun Gothic",sans-serif',kw:800,
+  c:{panel:'rgba(11,13,31,.72)',field:'rgba(255,255,255,.06)',ctl:'rgba(10,12,26,.4)',aimBg:'rgba(0,229,255,.03)',acc:'#ff2bd6',acc2:'#00e5ff',accl:'rgba(0,229,255,.53)',accd:'rgba(0,229,255,.13)',accf:'rgba(255,43,214,.14)',
+   tx:'#eafcff',tx2:'#c6d0e0',tx3:'#7d86a0',ink:'#05060f',warn:'#ffe14d',bad:'#ff4d6d',ok:'#4dffb8',skill:'#ff2bd6',fire:'#ff2bd6',pressed:'rgba(0,229,255,.3)',lit:'#ffffff',
+   grid:'rgba(0,229,255,.05)',dim:'rgba(5,6,16,.4)',ktx:'#eafcff',ksh:'none',capTx:'#7df3ff',capBg:'rgba(10,12,26,.7)',headTx:'#ffffff',headBg:'transparent',
+   hbTx:'#ffffff',hbLine:'rgba(255,255,255,.13)',hbBg:'rgba(255,255,255,.06)',hbSh:'none',onBg:'#ff2bd6',onTx:'#fff',pline:'rgba(255,255,255,.13)',kbdBg:'transparent',
+   wedge:'rgba(255,43,214,.4)',jring:'#e6fbff',jarrow:'#8a93a6',jletter:'#7df3ff',jletterStroke:'transparent',jshaft:'transparent',
+   cellBg:'rgba(0,229,255,.08)',sparks:['#00e5ff','#ff2bd6'],confetti:['#00e5ff']},
+  r:{panel:'calc(4px*var(--s))',button:'calc(3px*var(--s))',caption:'calc(3px*var(--s))',sw:'999px',badge:'50%',led:'50%'},pbw:'1px',headLs:'.02em',capW:700,
+  lgSplit:true,frame:'esports',body:'esports',skew:'-8deg',roundKinds:['joy','wheel','scroll'],head:{open:'',close:'',caps:false},
+  joy:{ring:'none',ringW:2,arrows:'inner',knob:'hollow',knobR:19,letterR:40,letterPx:10,studs:0,shaft:false,travel:20,spring:{k:380,d:26},wedge:true,trail:true},
+  press:[{fx:'glow'},{fx:'ripple',shape:'circle'}],held:'glow'},
+ casual:{name:'캐주얼',blurb:'포근한 섬 생활 게임 같은 크림색 말풍선 창입니다. 아주 둥근 모서리, 민트와 노랑, 둥근 앱 타일 단추를 씁니다.',
+  font:'"DSA Round","NanumSquareRound","Hiragino Maru Gothic ProN","Malgun Gothic",sans-serif',kw:800,
+  c:{panel:'#fbf6ea',field:'#fffdf3',ctl:'#fdf9ee',aimBg:'transparent',acc:'#10a596',acc2:'#3fd6c6',accl:'rgba(114,93,66,.35)',accd:'rgba(114,93,66,.16)',accf:'rgba(25,200,185,.14)',
+   tx:'#725d42',tx2:'#7a6548',tx3:'#b3a283',ink:'#ffffff',warn:'#f5a623',bad:'#ef6b6b',ok:'#7bc96f',skill:'#9b8cf0',fire:'#f58f7c',pressed:'#fff3b0',lit:'#ffffff',
+   grid:'rgba(255,255,255,.06)',dim:'rgba(40,30,10,.2)',ktx:'#725d42',ksh:'none',capTx:'#725d42',capBg:'#fbf6ea',headTx:'#0e8f83',headBg:'transparent',
+   hbTx:'#725d42',hbLine:'transparent',hbBg:'#f3ecdb',hbSh:'0 calc(2px*var(--s)) 0 #e2d6b4',onBg:'#10a596',onTx:'#fff',pline:'transparent',kbdBg:'#f3ecdb',
+   bubLine:'transparent',bubShade:'#e2d6b4',wedge:'rgba(123,201,111,.45)',jring:'#c9b98f',jarrow:'#7bc96f',jletter:'#725d42',jletterStroke:'transparent',jshaft:'transparent',
+   cellBg:'#fffdf3',sparks:['#7bc96f'],confetti:['#7bc96f','#f8d94a','#19c8b9','#f5a3a3','#a7d98f']},
+  r:{panel:'calc(15px*var(--s))',button:'calc(9px*var(--s))',caption:'calc(7px*var(--s))',sw:'999px',badge:'50%',led:'50%'},pbw:'0px',headLs:'0',capW:800,
+  lgSplit:true,frame:'soft',body:'bubble',roundKinds:['joy','wheel','scroll'],head:{open:'',close:'',caps:false},
+  joy:{ring:'dot',ringW:1.6,arrows:'inner',knob:'soft',knobR:19,letterR:37,letterPx:10.5,studs:0,shaft:false,travel:15,spring:{k:260,d:12},wedge:true,trail:false},
+  press:[{fx:'squish'},{fx:'confetti',n:9}],held:'squash'},
+ arcade:{name:'아케이드',blurb:'처음 디자인한 유리 단추입니다. 조이스틱 손잡이가 실제로 밀리고 튕겨 돌아옵니다.',
+  font:'"DSA Segoe Text","Segoe UI","Pretendard","Malgun Gothic",system-ui,sans-serif',kw:650,
+  c:{panel:'rgba(20,24,34,.66)',field:'rgba(0,0,0,.3)',ctl:'rgba(255,255,255,.08)',aimBg:'transparent',acc:'#7ea6ff',acc2:'#a9c2ff',accl:'rgba(255,255,255,.14)',accd:'rgba(255,255,255,.08)',accf:'rgba(126,166,255,.14)',
+   tx:'#e8ebf2',tx2:'#a4acbd',tx3:'#6d7588',ink:'#0b1020',warn:'#ffb65c',bad:'#ff6f6f',ok:'#6fd8b0',skill:'#beaaff',fire:'#ffa096',pressed:'rgba(126,166,255,.55)',lit:'#ffffff',
+   grid:'rgba(255,255,255,.035)',dim:'rgba(5,7,12,.42)',ktx:'#ffffff',ksh:'0 1px 2px rgba(0,0,0,.6)',capTx:'#e8ebf2',capBg:'rgba(10,12,18,.8)',headTx:'#e8ebf2',headBg:'transparent',
+   hbTx:'#a4acbd',hbLine:'transparent',hbBg:'transparent',hbSh:'none',onBg:'#7ea6ff',onTx:'#0b1020',pline:'rgba(255,255,255,.08)',kbdBg:'rgba(255,255,255,.07)',
+   wedge:'rgba(126,166,255,.25)',jring:'rgba(255,255,255,.25)',jarrow:'transparent',jletter:'#ffffff',jletterStroke:'rgba(0,0,0,.55)',jshaft:'rgba(255,255,255,.35)',
+   cellBg:'linear-gradient(180deg,rgba(255,255,255,.1),rgba(255,255,255,.04))',sparks:['#a9c2ff'],confetti:['#a9c2ff']},
+  r:{panel:'calc(14px*var(--s))',button:'calc(8px*var(--s))',caption:'calc(6px*var(--s))',sw:'999px',badge:'50%',led:'50%'},pbw:'1px',headLs:'0',capW:400,
+  frame:'glass',body:'glass',roundKinds:['joy','wheel','skill','scroll','key','hold','rpt','fire','swipe'],head:{open:'',close:'',caps:false},
+  joy:{ring:'none',ringW:0,arrows:'none',knob:'glass',knobR:19,letterR:37,letterPx:10,studs:0,shaft:true,travel:28,spring:{k:340,d:15},wedge:false,trail:false},
+  press:[{fx:'depth'},{fx:'ringdot'}],held:'depth'}
+};
+const THEME_ORDER=['basic','tactical','fantasy','neon','casual','arcade'];
+
+/* ---------- platforms (title bar look; independent of the theme) ---------- */
+const PLATFORMS={
+ windows:{name:'Windows 11',h:40,icons:{help:'<span class="sgi" aria-hidden="true">&#xE9CE;</span>',eye:'<span class="sgi" aria-hidden="true">&#xE7B3;</span>',pen:'<span class="sgi" aria-hidden="true">&#xE70F;</span>'},keys:{map:'Ctrl+Shift+K',edit:'Ctrl+Shift+E',hint:'Ctrl+Shift+H'},note:'Fluent: Segoe UI, 둥근 모서리, 옅은 채움. 오른쪽 끝에 창 단추가 있습니다. 아이콘은 Segoe Fluent Icons 글꼴 글리프입니다.'},
+ macos:{name:'macOS',h:38,/* SF Symbols: questionmark.circle, eye, pencil. A browser cannot load SF Symbols, so these drawings stand in. */icons:{help:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="8" cy="11.4" r=".5" fill="currentColor" stroke="none"/></svg>',eye:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',pen:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z"/><path d="M9.6 3.9l2.5 2.5"/></svg>'},keys:{map:'⌃⇧K',edit:'⌃⇧E',hint:'⌃⇧H'},note:'하나로 합친 제목 표시줄, 캡슐 단추, 비침 효과. 왼쪽에 신호등 단추가 있고 단축키는 기호로 씁니다. 아이콘은 실제로 SF Symbols(questionmark.circle, eye, pencil)를 쓰며, 브라우저가 SF Symbols를 불러올 수 없어 시안에서는 같은 모양으로 그렸습니다.'},
+ linux:{name:'Linux (GNOME)',h:46,/* Adwaita symbolic: dialog-question-symbolic, view-reveal-symbolic, document-edit-symbolic */icons:{help:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><circle cx="8" cy="8" r="6.5"/><path d="M6.2 6.3a1.9 1.9 0 1 1 2.6 1.8c-.5.2-.8.6-.8 1.1v.4"/><circle cx="8" cy="11.4" r=".5" fill="currentColor" stroke="none"/></svg>',eye:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M1.5 8s2.4-4.5 6.5-4.5S14.5 8 14.5 8 12.1 12.5 8 12.5 1.5 8 1.5 8z"/><circle cx="8" cy="8" r="2"/></svg>',pen:'<svg class="i" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.8 2.7l2.5 2.5-7.6 7.6-3.2.7.7-3.2z"/><path d="M9.6 3.9l2.5 2.5"/></svg>'},keys:{map:'Ctrl+Shift+K',edit:'Ctrl+Shift+E',hint:'Ctrl+Shift+H'},note:'Adwaita 헤더 바: 알약 단추, 강조 파랑, 오른쪽 끝의 둥근 닫기 단추. 아이콘은 Adwaita의 dialog-question-symbolic, view-reveal-symbolic, document-edit-symbolic입니다.'}
+};
+
+/* ---------- app colour for the title bar accent ----------
+   The host takes the app's colour in this order: the task description's primary colour
+   (ActivityManager.TaskDescription, sent with the task), else the theme's colorPrimary,
+   else the launcher icon's dominant colour; none gives the system accent. It is then moved
+   in lightness (hue and saturation kept) until it has 3:1 contrast with the title bar. */
+const APPS={prism:{name:'프리즘 아레나',c:'#7e5cff'},leaf:{name:'초록 농장',c:'#1f8a3b'},ember:{name:'불꽃 레이서',c:'#e0402a'},sun:{name:'햇살 퍼즐',c:'#f2c230'},none:{name:'색 없음',c:''}};
+const SYS={windows:'#4cc2ff',macos:'#0a84ff',linux:'#3584e4'};
+const BAR={windows:'#202020',macos:'#333337',linux:'#303030'};
+function lum(h){const v=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255).map(x=>x<=.03928?x/12.92:((x+.055)/1.055)**2.4);return .2126*v[0]+.7152*v[1]+.0722*v[2]}
+const contrast=(a,b)=>{const[x,y]=[lum(a),lum(b)].sort((p,q)=>q-p);return(x+.05)/(y+.05)};
+function hsl2hex(h,s,l){const f=n=>{const k=(n+h/30)%12,a=s*Math.min(l,1-l);return Math.round(255*(l-a*Math.max(-1,Math.min(k-3,9-k,1)))).toString(16).padStart(2,'0')};return '#'+f(0)+f(8)+f(4)}
+function hex2hsl(h){let[r,g,b]=[1,3,5].map(i=>parseInt(h.slice(i,i+2),16)/255);const mx=Math.max(r,g,b),mn=Math.min(r,g,b),l=(mx+mn)/2,d=mx-mn;let hh=0,ss=0;if(d){ss=d/(1-Math.abs(2*l-1));hh=mx===r?60*(((g-b)/d)%6):mx===g?60*((b-r)/d+2):60*((r-g)/d+4)}return[(hh+360)%360,ss,l]}
+function appAccent(app,plat){const bar=BAR[plat];let c=APPS[app].c||SYS[plat];let[h,s2,l]=hex2hsl(c);const dark=lum(bar)<.2;
+ for(let i=0;i<40&&contrast(c,bar)<3;i++){l=clamp(l+(dark?.02:-.02),0,1);c=hsl2hex(h,s2,l)}
+ return contrast(c,bar)>=3?c:SYS[plat]}
+
+/* ---------- control kinds (the original's set) ---------- */
+const KL={Space:'Space',Enter:'Enter',Tab:'Tab',Escape:'Esc',ShiftLeft:'L Shift',ShiftRight:'R Shift',ControlLeft:'L Ctrl',AltLeft:'L Alt',Backquote:'`',Mouse0:'좌클릭',Mouse1:'휠 클릭',Mouse2:'우클릭',WheelUp:'휠 위',WheelDown:'휠 아래',ArrowUp:'↑',ArrowDown:'↓',ArrowLeft:'←',ArrowRight:'→'};
+const kl=c=>!c?'없음':KL[c]||(c.startsWith('Key')?c.slice(3):c.startsWith('Digit')?c.slice(5):c);
+const KINDS={
+ key:{n:'탭',tag:'TAP',gl:'○',d:'키를 누르면 이 자리를 한 번 누릅니다.',slots:[['k','키']],modes:['누르기','누르고 있기','연타']},
+ hold:{n:'길게 누르기',tag:'HOLD',gl:'◎',d:'키를 누르고 있는 동안 이 자리를 계속 누릅니다.',slots:[['k','키']]},
+ rpt:{n:'연타',tag:'RPT',gl:'≫',d:'키를 누르고 있으면 초당 정한 횟수만큼 이 자리를 누릅니다.',slots:[['k','키']]},
+ joy:{n:'조이스틱',tag:'MOVE',gl:'✛',d:'네 키로 조이스틱을 밉니다. 걷기 키를 함께 누르면 반경이 절반이 됩니다.',slots:[['up','위'],['left','왼쪽'],['down','아래'],['right','오른쪽'],['walk','걷기']],modes:['고정','유동','8방향']},
+ aim:{n:'시점',tag:'VIEW',gl:'⌖',d:'마우스를 움직이면 이 영역을 끌어 시점을 돌립니다. 키나 Ctrl+Shift+M으로 켜고 끕니다.',slots:[['k','켜기/끄기']],modes:['마우스 시점','드래그','스와이프']},
+ fire:{n:'조준·발사',tag:'FIRE',gl:'⊕',d:'시점을 켠 채로 발사 버튼을 누릅니다. 조준 키는 조준 버튼을 누르고 있습니다.',slots:[['k','발사'],['k2','조준']]},
+ skill:{n:'스킬 시전',tag:'SKILL',gl:'↗',d:'키를 누르고 있으면 마우스 방향으로 스킬 버튼을 끕니다. 떼면 시전하고, 취소 영역에서 떼면 취소합니다.',slots:[['k','키']]},
+ swipe:{n:'스와이프',tag:'SWIPE',gl:'→',d:'키를 누르면 이 자리에서 정한 방향으로 한 번 밉니다.',slots:[['k','키']],modes:['위','아래','왼쪽','오른쪽']},
+ scroll:{n:'스크롤/확대',tag:'ZOOM',gl:'⇕',d:'휠을 굴리면 이 자리에서 두 손가락 핀치나 스크롤을 합니다.',slots:[['k','확대·위로'],['k2','축소·아래로']],modes:['핀치','스크롤']},
+ tilt:{n:'기울이기',tag:'TILT',gl:'⟲',d:'두 키로 기기를 왼쪽이나 오른쪽으로 기울입니다.',slots:[['k','왼쪽'],['k2','오른쪽']]},
+ wheel:{n:'스킬 휠',tag:'WHEEL',gl:'✦',d:'키를 누르면 네 방향 스킬 휠을 펼칩니다.',slots:[['k','키']],modes:['휠','매크로','순서대로']},
+ macro:{n:'매크로',tag:'MACRO',gl:'▶',d:'기록한 키를 정한 간격으로 차례대로 누릅니다.',slots:[['k','실행 키']]}
+};
+const GROUPS=[['기본',['key','hold','rpt']],['이동과 시점',['joy','aim','fire']],['동작',['skill','swipe','scroll','tilt','wheel','macro']]];
+let uidn=0;const uid=()=>'c'+(++uidn);
+const mk=(t,x,y,s,e={})=>Object.assign({id:uid(),t,x,y,s,o:90,m:0,hint:true,l:KINDS[t].n},
+ {key:{k:'KeyF'},hold:{k:'KeyG'},rpt:{k:'KeyT',rate:10},joy:{up:'KeyW',left:'KeyA',down:'KeyS',right:'KeyD',walk:'ShiftLeft',dpad:false},aim:{k:'Backquote',sens:1},fire:{k:'Mouse0',k2:'Mouse2'},
+  skill:{k:'KeyQ',range:9},swipe:{k:'KeyX'},scroll:{k:'WheelUp',k2:'WheelDown'},tilt:{k:'KeyZ',k2:'KeyC'},wheel:{k:'KeyQ'},macro:{k:'KeyV',steps:3}}[t],e);
+const SHOOTER=()=>[mk('joy',16,68,15),mk('aim',50,45,20,{l:'시점 조작 영역'}),mk('fire',86,62,6.5),mk('key',85,80,6.5,{k:'Space',l:'점프'}),mk('key',76,86,5,{k:'KeyF',l:'상호작용'}),
+ mk('key',93,72,5,{k:'KeyR',l:'재장전'}),mk('hold',76,72,5,{k:'KeyC',l:'앉기'}),mk('key',36,87,4.5,{k:'Digit1',l:'스킬 1'}),mk('key',42,87,4.5,{k:'Digit2',l:'스킬 2'}),
+ mk('wheel',63,82,9,{l:'스킬 휠'}),mk('scroll',50,13,5)];
+const PREVIEW=()=>[mk('joy',17,60,22),mk('key',70,66,9,{k:'Space',l:'점프'}),mk('hold',84,44,8,{k:'KeyF',l:'길게 누르기'}),mk('fire',86,74,9),mk('scroll',52,30,8)];
+const MINI=()=>[mk('joy',20,52,30),mk('key',56,60,13,{k:'Space',l:'점프'}),mk('fire',84,38,13)];
+
+/* ---------- state ---------- */
+const S={appTheme:{},gpSel:null,gp:null,app:'prism',theme:'basic',plat:'windows',mode:'edit',view:'editor',W:1920,sc:1.5,tab:'screen',sel:null,fold:{pal:false,pp:false},help:false,hints:true,mapOn:true,listen:null,taps:0,
+ ctls:SHOOTER(),hist:[],hi:0};
+S.sel=S.ctls[0].id;
+/* resolution order: the app's own choice, then the default design */
+const themeFor=app=>S.appTheme[app]||S.theme;
+const T=()=>THEMES[S.view==='settings'?S.theme:themeFor(S.app)];
+const themeSel=(app,attr)=>`<select class="selx" ${attr}><option value=""${S.appTheme[app]?'':' selected'}>${THEMES[S.theme].name}(기본)</option>${THEME_ORDER.map(k=>`<option value="${k}"${S.appTheme[app]===k?' selected':''}>${THEMES[k].name}</option>`).join('')}</select>`;
+const byId=id=>S.ctls.find(c=>c.id===id);
+const snap=()=>JSON.stringify(S.ctls);
+let _b0=0;function commit(){if(S.base===undefined)S.base=snap();S.hist=S.hist.slice(0,S.hi+1);S.hist.push(snap());S.hi=S.hist.length-1}
+function back(d){S.hi=clamp(S.hi+d,0,S.hist.length-1);S.ctls=JSON.parse(S.hist[S.hi]);if(!byId(S.sel))S.sel=null;draw()}
+const slotsOf=c=>KINDS[c.t].slots.map(([f,l])=>({f,l,code:c[f]}));
+function conflicts(){const m={};S.ctls.forEach(c=>slotsOf(c).forEach(s=>{if(s.code)(m[s.code]=m[s.code]||new Set).add(c.id)}));const ids=new Set(),keys=new Set();Object.entries(m).forEach(([k,v])=>{if(v.size>1){keys.add(k);v.forEach(i=>ids.add(i))}});return{ids,keys}}
+
+/* ---------- applying a theme: tokens become variables and renderer ids ---------- */
+const camel=k=>k.replace(/[A-Z]/g,m=>'-'+m.toLowerCase());
+function themeVars(t){
+ let v=`--font:${t.font};--kw:${t.kw};--rp:${t.r.panel};--rb:${t.r.button};--rc:${t.r.caption};--rsw:${t.r.sw};--rbadge:${t.r.badge};--rled:${t.r.led};--pbw:${t.pbw};--head-ls:${t.headLs};--cap-w:${t.capW};--skew:${t.skew||"0deg"};--jring-w:${t.joy.ringW};`;
+ for(const[k,val]of Object.entries(t.c))if(typeof val==='string')v+=`--${camel(k)}:${val};`;
+ return v.replace(/--([a-z0-9-]+):/g,(m,n)=>'--'+n.replace(/-([a-z])/g,(x,y)=>y.toUpperCase())+':');
+}
+function applyTheme(el,t){el.classList.add('th');el.style.cssText+=themeVars(t);el.dataset.body=t.body;el.dataset.pframe=t.frame}
+const headTitle=(t,s)=>t.head.open+(t.head.caps?s.toUpperCase():s)+t.head.close;
+
+/* ---------- marks ---------- */
+const wch=s=>[...s].reduce((a,ch)=>a+(/[ᄀ-ᇿ㄰-㆏가-힯　-鿿]/.test(ch)?1:.62),0);
+const boxW=c=>c.t==='aim'?c.s*1.5:c.t==='tilt'?c.s*1.4:c.s;
+let gid=0;
+function joySVG(t,c){
+ const J=t.joy,L=['up','left','down','right'].map(f=>kl(c[f])),D=[[0,-1],[-1,0],[0,1],[1,0]],g=++gid;
+ let s=`<svg class="joysvg" viewBox="0 0 100 100"><defs>
+  <radialGradient id="kg${g}" cx="38%" cy="32%" r="70%"><stop offset="0" stop-color="${t.c.gemHi||'#fff'}"/><stop offset=".55" stop-color="${t.c.gem||t.c.acc}"/><stop offset="1" stop-color="${t.c.gemLo||t.c.ink}"/></radialGradient>
+  <radialGradient id="kw${g}" cx="50%" cy="35%" r="65%"><stop offset="0" stop-color="rgba(255,255,255,.55)"/><stop offset="1" stop-color="rgba(255,255,255,.18)"/></radialGradient>
+  <radialGradient id="ks${g}" cx="45%" cy="35%" r="70%"><stop offset="0" stop-color="#ffffff"/><stop offset="1" stop-color="#ffe3ee"/></radialGradient></defs>`;
+ if(J.wedge)D.forEach(([dx,dy],i)=>{const a=Math.atan2(dy,dx),r1=J.knobR+3,r2=47,p=(r,b)=>`${(50+r*Math.cos(b)).toFixed(2)} ${(50+r*Math.sin(b)).toFixed(2)}`;
+  s+=`<path class="wg" data-d="${i}" d="M${p(r1,a-.785)} L${p(r2,a-.785)} A${r2} ${r2} 0 0 1 ${p(r2,a+.785)} L${p(r1,a+.785)} A${r1} ${r1} 0 0 0 ${p(r1,a-.785)}Z"/>`});
+ if(J.ring==='dash')s+=`<circle class="ring" cx="50" cy="50" r="44" stroke-dasharray="2 3"/>`;
+ if(J.ring==='dot')s+=`<circle class="ring" cx="50" cy="50" r="44" stroke-dasharray="0.1 3.6" stroke-linecap="round"/>`;
+ if(J.ring==='solid')s+=`<circle class="ring" cx="50" cy="50" r="44"/>`;
+ if(J.ring==='double')s+=`<circle class="ring" cx="50" cy="50" r="45"/><circle class="ring" cx="50" cy="50" r="41" style="stroke:var(--acc2);stroke-width:.7"/>`;
+ for(let i=0;i<J.studs;i++){const a=i/J.studs*Math.PI*2+Math.PI/J.studs;s+=`<circle class="stud" cx="${(50+47*Math.cos(a)).toFixed(2)}" cy="${(50+47*Math.sin(a)).toFixed(2)}" r="2.2"/>`}
+ if(J.arrows==='inner')s+=`<g>${D.map(([dx,dy],i)=>{const b=J.knobR+4,tip=J.knobR+9.5,px=dy,py=-dx;return `<path class="ar" data-d="${i}" d="M${50+dx*tip} ${50+dy*tip}L${50+dx*b+px*4} ${50+dy*b+py*4}L${50+dx*b-px*4} ${50+dy*b-py*4}Z"/>`}).join('')}</g>`;
+ if(J.arrows==='outer')s+=`<g>${D.map(([dx,dy],i)=>{const b=43.5,tip=49,px=dy,py=-dx;return `<path class="ar" data-d="${i}" d="M${50+dx*tip} ${50+dy*tip}L${50+dx*b+px*3.6} ${50+dy*b+py*3.6}L${50+dx*b-px*3.6} ${50+dy*b-py*3.6}Z"/>`}).join('')}</g>`;
+ s+=`<g class="trails"></g>`;
+ if(J.shaft)s+=`<line class="shaft" x1="50" y1="50" x2="50" y2="50" stroke-width="${J.knobR*.55}"/>`;
+ const kfill={hollow:`fill="rgba(120,140,170,.35)" stroke="#e6ecf5" stroke-width="3"`,flat:`fill="var(--accf)" stroke="var(--acc)" stroke-width="1.2"`,gem:`fill="url(#kg${g})" stroke="var(--gold)" stroke-width="2.4"`,neon:`fill="rgba(255,43,214,.12)" stroke="var(--acc)" stroke-width="1.8" style="filter:drop-shadow(0 0 2px var(--acc))"`,
+  soft:`fill="#7bc96f" stroke="#fff" stroke-width="2" style="filter:drop-shadow(0 2px 0 #5aa54f)"`,glass:`fill="url(#kw${g})" stroke="none" style="filter:drop-shadow(0 3px 4px rgba(0,0,0,.4))"`}[J.knob];
+ s+=`<g class="knob"><circle cx="50" cy="50" r="${J.knobR}" ${kfill}/>${J.knob==='gem'?`<ellipse cx="45" cy="44" rx="${J.knobR*.35}" ry="${J.knobR*.22}" fill="rgba(255,255,255,.6)"/>`:''}</g>`;
+ s+=D.map(([dx,dy],i)=>{const r=J.letterR,fs=Math.min(J.letterPx,J.letterPx*3/Math.max(3,wch(L[i])));return `<text class="jl" data-d="${i}" x="${50+dx*r}" y="${50+dy*r}" text-anchor="middle" dominant-baseline="central" font-size="${fs.toFixed(2)}">${esc(L[i])}</text>`}).join('');
+ return s+'</svg>';
+}
+/* small pictogram set (24 unit grid, drawn for this mockup); a theme opts in with picto:true */
+const PIC={
+ tap:'<circle cx="12" cy="12" r="4" fill="currentColor"/><circle cx="12" cy="12" r="8" fill="none" stroke="currentColor" stroke-width="2"/>',
+ hold:'<circle cx="12" cy="12" r="3.5" fill="currentColor"/><circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="10.5" fill="none" stroke="currentColor" stroke-width="1.5" stroke-dasharray="2 2"/>',
+ rpt:'<path d="M4 6l6 6-6 6M12 6l6 6-6 6" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+ move:'<path d="M12 2l3 4h-6zM12 22l3-4h-6zM2 12l4-3v6zM22 12l-4-3v6z" fill="currentColor"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+ eye:'<path d="M2 12s4-7 10-7 10 7 10 7-4 7-10 7S2 12 2 12z" fill="none" stroke="currentColor" stroke-width="2"/><circle cx="12" cy="12" r="3" fill="currentColor"/>',
+ aim:'<circle cx="12" cy="12" r="7" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 1v6M12 17v6M1 12h6M17 12h6" stroke="currentColor" stroke-width="2"/>',
+ fire:'<path d="M12 2c1 4 6 6 6 12a6 6 0 0 1-12 0c0-3 2-5 3-6 0 3 1 4 2 4 0-4-1-7 1-10z" fill="currentColor"/>',
+ skill:'<path d="M12 1l2.6 7.4L22 11l-7.4 2.6L12 21l-2.6-7.4L2 11l7.4-2.6z" fill="currentColor"/>',
+ swipe:'<path d="M3 12h15M14 7l5 5-5 5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+ scroll:'<rect x="7" y="3" width="10" height="18" rx="5" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 7v4" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+ tilt:'<path d="M5 15a8 8 0 0 1 14-6M19 9V4M19 9h-5" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>',
+ macro:'<path d="M7 4l13 8-13 8z" fill="currentColor"/>',
+ jump:'<path d="M12 3l8 9h-5v9H9v-9H4z" fill="currentColor"/>',
+ hand:'<path d="M8 21v-9l-2-3a1.5 1.5 0 0 1 2.5-1.6L10 9V4a1.5 1.5 0 0 1 3 0v5-1a1.5 1.5 0 0 1 3 0v1a1.5 1.5 0 0 1 3 0v6c0 3-2 6-5 6z" fill="currentColor"/>',
+ reload:'<path d="M20 12a8 8 0 1 1-2.3-5.6M20 3v5h-5" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"/>',
+ crouch:'<path d="M5 8l7 7 7-7" fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round" stroke-linejoin="round"/><path d="M5 19h14" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"/>',
+ diamond:'<path d="M12 3l8 9-8 9-8-9z" fill="currentColor"/>',tri:'<path d="M12 4l9 16H3z" fill="currentColor"/>',dot:'<circle cx="12" cy="12" r="7" fill="currentColor"/>'
+};
+const PIC_LABEL=[[/점프/,'jump'],[/상호|줍기/,'hand'],[/재장전/,'reload'],[/앉기/,'crouch'],[/스킬 ?\d/,'skill'],[/조준|발사/,'fire'],[/시점/,'eye']];
+const PIC_KIND={tap:'tap',key:'tap',hold:'hold',rpt:'rpt',joy:'move',look:'eye',aim:'aim',fire:'fire',skill:'skill',swipe:'swipe',scroll:'scroll',tilt:'tilt',macro:'macro'};
+const picFor=c=>{for(const [re,k] of PIC_LABEL)if(re.test(c.l||''))return k;return PIC_KIND[c.t]};
+const picSVG=(k,cls)=>`<svg class="${cls}" viewBox="0 0 24 24" aria-hidden="true">${PIC[k]}</svg>`;
+const skNum=c=>{const m=/스킬 ?(\d)/.exec(c.l||'');return m?`<text x="18" y="23" font-size="9" font-weight="900" fill="currentColor">${m[1]}</text>`:''};
+/* a theme may give the sample controls its own sizes and places (layout token); once the user moves one, theirs wins */
+const layOf=(t,c)=>t.layout&&!c.moved&&t.layout[c.id];
+function pinLayout(c){const L=layOf(T(),c);if(L)Object.assign(c,L);c.moved=true}
+function markHTML(t,c,o={}){
+ {const L=layOf(t,c);if(L)c=Object.assign({},c,L)}
+ const K=KINDS[c.t],w=boxW(c),h=c.s,round=t.roundKinds.includes(c.t)||c.t==='joy';
+ const cls=['mk',c.t,round?'round':'sq',o.sel?'sel':'',o.conf?'conf':'',c.hint?'':'hid'].filter(Boolean).join(' ');
+ const fitK=(txt,base)=>Math.min(base,h*.42,w*.8/Math.max(1,wch(txt))).toFixed(3);
+ let inner='',cap='';
+ const mode=K.modes?K.modes[c.m]:'';
+ if(c.t==='joy'){inner=joySVG(t,c)+(c.walk?`<span class="walk">${esc(kl(c.walk))}</span>`:'');cap=`${c.l} · ${mode}`}
+ else if(c.t==='aim'){inner=`<svg class="xh" viewBox="0 0 40 40"><circle cx="20" cy="20" r="7" fill="none" stroke="var(--acc)" stroke-width="1.5"/><path d="M20 4v8M20 28v8M4 20h8M28 20h8" stroke="var(--acc)" stroke-width="1.5"/></svg><span class="albl">${esc(c.l)} · ${mode} · ${esc(kl(c.k))}</span>`}
+ else if(c.t==='wheel'&&t.wheelHex){const R=15.5,D=R*Math.sqrt(3),hx=(x,y,on)=>`<polygon class="hx${on?' on':''}" points="${[0,1,2,3,4,5].map(i=>{const a=i*Math.PI/3;return (x+R*Math.cos(a)).toFixed(2)+','+(y+R*Math.sin(a)).toFixed(2)}).join(' ')}"/>`;const opts=['skill','tri','dot','diamond','macro','fire'];
+  inner=`<svg class="wsvg hc" viewBox="0 0 100 100">${hx(50,50,false)}${opts.map((g,i)=>{const a=(i*60-90)*Math.PI/180,x=50+D*Math.cos(a),y=50+D*Math.sin(a);return hx(x,y,i===(c.m||0))+`<g transform="translate(${(x-5.5).toFixed(2)} ${(y-5.5).toFixed(2)}) scale(.46)">${PIC[g]}</g>`}).join('')}<text x="50" y="50" text-anchor="middle" dominant-baseline="central" font-weight="900" font-size="13" fill="#111">${esc(kl(c.k))}</text></svg>`;cap=c.l}
+ else if(c.t==='wheel'){inner=`<svg class="wsvg" viewBox="0 0 100 100">${[0,1,2,3].map(i=>{const a=(i*90+45)*Math.PI/180;return `<line x1="${50+16*Math.cos(a)}" y1="${50+16*Math.sin(a)}" x2="${50+44*Math.cos(a)}" y2="${50+44*Math.sin(a)}" stroke="var(--acc2)" stroke-width="1" opacity=".5"/>`}).join('')}${['✦','▲','●','◆'].map((g,i)=>{const a=(i*90-90)*Math.PI/180;return `<text x="${50+31*Math.cos(a)}" y="${50+31*Math.sin(a)}" text-anchor="middle" dominant-baseline="central" font-size="11" fill="var(--acc2)">${g}</text>`}).join('')}</svg><span class="k" style="font-size:${fitK(kl(c.k),1.3)}cqw">${esc(kl(c.k))}</span>`;cap=`${c.l} · ${mode}`}
+ else if(c.t==='scroll'){inner=`<span class="k glyph" style="font-size:${(h*.34).toFixed(2)}cqw">⇕</span>`;cap=`${c.l} · 휠`}
+ else{
+  const label=c.t==='tilt'?`${kl(c.k)} ⟲ ${kl(c.k2)}`:kl(c.k);
+  const pk=t.picto&&c.t!=='tilt'?picFor(c):null;
+  if(pk){inner=`${c.t==='skill'?`<i class="rng" style="width:${c.range*2}cqw;height:${c.range*2}cqw"></i>`:''}<svg class="pic" viewBox="0 0 24 24" aria-hidden="true">${PIC[pk]}${pk==='skill'?skNum(c):''}</svg><b class="kb">${esc(label)}</b>`}else
+  inner=`${c.t==='hold'&&t.body!=='box'?'<i class="in"></i>':''}${c.t==='skill'?`<i class="rng" style="width:${c.range*2}cqw;height:${c.range*2}cqw"></i>`:''}<span class="k" style="font-size:${fitK(label,1.45)}cqw">${esc(label)}</span>`;
+  const det={rpt:`${c.rate}/초`,fire:`${kl(c.k2)} 조준`,swipe:mode,macro:`${c.steps}단계`,key:c.m?mode:''}[c.t];
+  cap=c.l+(det?` · ${det}`:'');
+ }
+ return `<div class="${cls}" data-id="${c.id}" style="left:${c.x}%;top:${c.y}%;width:${w}cqw;height:${h}cqw;--o:${c.o/100}">${inner}${cap?`<span class="cap">${esc(cap)}</span>`:''}<i class="badge">!</i><i class="hd"></i></div>`;
+}
+
+/* ---------- scenes ---------- */
+const rep=(n,f)=>Array.from({length:n},(_,i)=>f(i)).join('');
+const SCENE=`<svg class="scene" viewBox="0 0 1600 900" preserveAspectRatio="xMidYMid slice"><defs>
+<radialGradient id="gSky" cx="50%" cy="30%" r="80%"><stop offset="0" stop-color="#2a2f5a"/><stop offset=".55" stop-color="#121530"/><stop offset="1" stop-color="#06070f"/></radialGradient>
+<linearGradient id="gFloor" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1d2140"/><stop offset="1" stop-color="#0a0c18"/></linearGradient>
+<linearGradient id="gPil" x1="0" y1="0" x2="1" y2="0"><stop offset="0" stop-color="#3b4378"/><stop offset=".5" stop-color="#262c52"/><stop offset="1" stop-color="#151831"/></linearGradient>
+<radialGradient id="gOrb"><stop offset="0" stop-color="#fff"/><stop offset=".35" stop-color="#a9c2ff"/><stop offset="1" stop-color="#5f6dff" stop-opacity="0"/></radialGradient>
+<radialGradient id="gHero"><stop offset="0" stop-color="#8ff0cf" stop-opacity=".7"/><stop offset="1" stop-color="#8ff0cf" stop-opacity="0"/></radialGradient></defs>
+<rect width="1600" height="900" fill="url(#gSky)"/><g fill="#fff" opacity=".6">${rep(60,i=>`<circle cx="${(i*263)%1600}" cy="${(i*97)%380}" r="${i%3?1:1.8}"/>`)}</g>
+<path d="M0 420 L250 300 460 380 700 250 920 360 1160 230 1380 350 1600 280 V460 H0Z" fill="#171a36"/><path d="M0 450 L300 370 600 430 880 340 1200 420 1500 330 1600 360 V470 H0Z" fill="#11132a"/>
+<rect y="440" width="1600" height="460" fill="url(#gFloor)"/>
+<g stroke="#7ea6ff" stroke-opacity=".16" stroke-width="1.5">${rep(17,i=>`<line x1="${800+(i-8)*70}" y1="440" x2="${800+(i-8)*420}" y2="900"/>`)}${[0,25,60,110,180,280,420].map(y=>`<line x1="0" y1="${440+y}" x2="1600" y2="${440+y}"/>`).join('')}</g>
+${[[260,560,60,220],[1240,540,70,240],[520,480,34,120],[1040,470,38,130]].map(([x,y,w,h])=>`<rect x="${x-w/2}" y="${y-h}" width="${w}" height="${h}" fill="url(#gPil)"/><rect x="${x-w/2-8}" y="${y-h-10}" width="${w+16}" height="10" fill="#3b4378"/>`).join('')}
+${[[640,340],[960,300],[1120,380]].map(([x,y])=>`<circle cx="${x}" cy="${y}" r="36" fill="url(#gOrb)"/><circle cx="${x}" cy="${y}" r="7" fill="#fff"/>`).join('')}
+<g transform="translate(800 640)"><ellipse cx="0" cy="6" rx="46" ry="12" fill="#000" opacity=".45"/><circle cx="0" cy="-40" r="70" fill="url(#gHero)"/><path d="M0 -92 L26 -46 L0 0 L-26 -46Z" fill="#8ff0cf"/><path d="M0 -92 L26 -46 L0 -40Z" fill="#c9fff0"/><path d="M0 -40 L26 -46 L0 0Z" fill="#4fb896"/></g></svg>`;
+
+/* ---------- title bar (platform) ---------- */
+const LK=k=>T().lgSplit?k.split('+').map(x=>`<kbd>${x}</kbd>`).join('<b class="lgp">+</b>'):`<kbd>${k}</kbd>`;
+function tbHTML(p,o){
+ const P=PLATFORMS[p],ta=appAccent(o.app||S.app,p);
+ const items=`<div class="acts"><span class="tbi tg${o.map?' on':''}" data-a="map" role="switch" aria-checked="${o.map}"><i class="sw"></i><span class="lb">키 매핑</span>${o.hint?`<kbd>${P.keys.map}</kbd>`:''}</span>
+  <button class="tbi eye${o.hint?' on':''}" data-a="hint" aria-pressed="${!!o.hint}">${P.icons.eye}<span class="lb">힌트</span>${o.hint?`<kbd>${P.keys.hint}</kbd>`:''}</button>
+  <button class="tbi pri${o.edit?' on':''}" data-a="edit">${P.icons.pen}<span class="lb">키 매핑 편집</span>${o.hint?`<kbd>${P.keys.edit}</kbd>`:''}</button>
+  <button class="tbi help" data-a="help" title="도움말" aria-label="도움말">${P.icons.help}</button></div>`;
+ const title=`<span class="title"><b>${esc(o.title)}</b>${o.sub?`<small>${esc(o.sub)}</small>`:''}</span>`;
+ if(p==='windows')return `<div class="tb" data-plat="windows" style="--ta:${ta}"><i class="appico"></i>${title}<span class="grow"></span>${o.keymap?items:''}<span class="cap3"><i>${IC.min}</i><i>${IC.max}</i><i>${IC.x}</i></span></div>`;
+ if(p==='macos')return `<div class="tb" data-plat="macos" style="--ta:${ta}"><span class="lights"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i></span>${title}<span class="grow"></span>${o.keymap?items:''}</div>`;
+ return `<div class="tb" data-plat="linux" style="--ta:${ta}">${title}<span class="grow"></span>${o.keymap?items:''}<span class="close">${IC.x}</span></div>`;
+}
+function fitBars(root){$$('.tb',root).forEach(b=>{for(let l=0;l<=5;l++){b.dataset.c=l;if(b.scrollWidth<=b.clientWidth+1)break}})}
+
+/* ---------- editor panels (original layout) ---------- */
+const fold=(id,open)=>`<button class="fold" data-fold="${id}" title="${open?'접기':'펼치기'}" aria-expanded="${open}">${open?IC.up:IC.dn}</button>`;
+function cellHTML(f,code,conf){const L=S.listen===f;return `<button class="cell${conf?' conf':''}${L?' listen':''}" data-cap="${f}">${L?'키를 누르세요':esc(kl(code))}</button>`}
+function rng(f,l,v,mn,mx,sp){return `<div class="row"><div class="lbl2"><span>${l}</span></div><span class="rgw"><input class="rg" type="range" style="--fill:${((v-mn)/(mx-mn)*100).toFixed(1)}%" data-f="${f}" min="${mn}" max="${mx}" step="${sp}" value="${v}"><span class="rgv">${+(+v).toFixed(1)} / ${mx}</span></span></div>`}
+function tog(f,l,v){return `<button class="tog" data-t="${f}" aria-pressed="${!!v}"><i class="cb"></i><span>${l}</span><i class="qh" title="도움말">?</i><span class="sw"></span></button>`}
+function ppHTML(t,c,conf){
+ const K=KINDS[c.t],sl=slotsOf(c);
+ let x='';
+ if(c.t==='rpt')x+=rng('rate',`초당 횟수 ${c.rate}`,c.rate,1,20,1);
+ if(c.t==='skill')x+=rng('range',`끄는 반경 ${c.range}`,c.range,4,16,.5);
+ if(c.t==='aim')x+=rng('sens',`감도 ${(+c.sens).toFixed(1)}`,c.sens,.2,3,.1);
+ if(c.t==='joy')x+=tog('dpad','방향 패드 모양',c.dpad);
+ return `<div class="ph"><span class="t">${esc(headTitle(t,K.n))}</span><small>${K.tag}</small>${fold('pp',!S.fold.pp)}</div><div class="bd scy" id="ppb">
+ <div class="desc">${K.d}</div>
+ <div class="row"><div class="lbrow"><span class="l">키 지정</span><span class="h">눌러서 바꾸기, Esc 취소, Backspace 지우기</span></div>
+ ${sl.length===1?cellHTML(sl[0].f,sl[0].code,conf.keys.has(sl[0].code)):`<div class="slots">${sl.map(s=>`<span>${s.l}</span>${cellHTML(s.f,s.code,conf.keys.has(s.code))}`).join('')}</div>`}</div>
+ <div class="row"><div class="lbl2"><span>이름</span></div><input class="fld" id="nm" value="${esc(c.l)}" maxlength="24"></div>
+ <div class="row"><div class="lbl2"><span>종류</span></div><select class="fld" id="kind">${Object.entries(KINDS).map(([k,v])=>`<option value="${k}"${k===c.t?' selected':''}>${v.n}</option>`).join('')}</select></div>
+ ${rng('s',`크기 ${(+c.s).toFixed(1)}`,c.s,3,c.t==='aim'?30:18,.5)}
+ ${rng('o',`불투명도 ${c.o}%`,c.o,20,100,1)}
+ ${K.modes?`<div class="row"><div class="lbl2"><span>동작 방식</span></div><div class="sg">${K.modes.map((m,i)=>`<button data-m="${i}" class="${i===c.m?'on':''}">${m}</button>`).join('')}</div></div>`:''}
+ ${x}${tog('hint','게임 중 힌트 표시',c.hint)}
+ <div class="foot"><button class="hb" data-act="dup">${IC.copy}복제</button><button class="hb danger" data-act="del">${IC.trash}삭제</button><button class="hb pri" data-act="done">완료</button></div></div>`;
+}
+function overviewHTML(t,conf){
+ return `<div class="ph"><span class="t">${esc(headTitle(t,'기본 구성'))}</span><small>${S.ctls.length} CTL</small>${fold('pp',!S.fold.pp)}</div><div class="bd scy" id="ppb">
+ <div class="desc">컨트롤 ${S.ctls.length}개${conf.keys.size?`, 키 충돌 ${conf.keys.size}개`:''}. 컨트롤을 눌러 고르면 키와 옵션을 바꿉니다.</div>
+ ${S.ctls.map(x=>`<button class="pi" data-pick="${x.id}"><span class="gl">${KINDS[x.t].gl}</span><span>${esc(x.l)}</span><span style="margin-left:auto;color:var(--acc2)">${esc(slotsOf(x).map(s=>kl(s.code)).join(' '))}</span></button>`).join('')}</div>`;
+}
+const GP=[['A','A','Space'],['B','B','KeyC'],['X','X','KeyR'],['Y','Y','KeyF'],['LB','LB','KeyQ'],['RB','RB','KeyE'],['LT','LT','Mouse2'],['RT','RT','Mouse0'],['View','보기',''],['Menu','메뉴',''],['LS','왼쪽 스틱 누르기','ShiftLeft'],['RS','오른쪽 스틱 누르기','KeyV']];
+S.gp=Object.fromEntries(GP.map(([id,n,k])=>[id,{m:k?'key':'android',k:k||'KeyF'}]));
+function gpHTML(t){
+ const P=S.gpSel?GP.find(g=>g[0]===S.gpSel):null,b=P&&S.gp[P[0]];
+ const mode=b?{key:`키 ${kl(b.k)}로 보냅니다. 화면 컨트롤이 그 키처럼 동작합니다.`,android:'Android에 게임패드 단추 그대로 보냅니다.',off:'아무 일도 하지 않습니다.'}[b.m]:'';
+ return `<div class="ph"><span class="t">${esc(headTitle(t,'게임패드'))}</span><small>연결된 게임패드가 없습니다</small></div><div class="bd scy"><div class="gpg">${GP.map(([id,n])=>{const g=S.gp[id],L=S.listen==='gp:'+id;return `<div class="gpr${S.gpSel===id?' sel':''}" data-gpsel="${id}"><span class="n">${n}</span><div class="sg">${[['key','키'],['android','Android'],['off','끔']].map(([v,l])=>`<button data-gpm="${id}" data-v="${v}" class="${g.m===v?'on':''}">${l}</button>`).join('')}</div>${g.m==='key'?`<button class="cell${L?' listen':''}" data-gpcap="${id}">${L?'키를 누르세요':esc(kl(g.k))}</button>`:`<span class="cell" style="opacity:.45;cursor:default">${g.m==='off'?'끔':'그대로'}</span>`}</div>`}).join('')}</div>
+ ${P?`<div class="gpd"><b style="color:var(--tx)">${P[1]}</b>: ${mode}</div>`:'<div class="gpd">단추 줄을 누르면 지금 매핑을 보여 줍니다. 키 칸을 누르고 키를 누르면 바뀝니다.</div>'}</div>`;
+}
+/* ---------- strip ---------- */
+function stripHTML(){
+ const seg=(k,opts)=>`<div class="seg">${opts.map(([v,l])=>`<button data-s="${k}" data-v="${v}" class="${String(S[k])===String(v)?'on':''}">${l}</button>`).join('')}</div>`;
+ return `<span class="tag">시안 조작</span>
+ <div class="grp"><span>보기</span>${seg('view',[['editor','키 매핑 화면'],['settings','DSA 설정 > 게임 키 매핑'],['titlebars','제목 표시줄 단추']])}</div>
+ <div class="grp"><span>테마</span>${seg('theme',THEME_ORDER.map(k=>[k,THEMES[k].name]))}</div>
+ <div class="grp"><span>모드</span>${seg('mode',[['edit','편집'],['play','플레이']])}</div>
+ <div class="grp"><span>플랫폼</span>${seg('plat',Object.entries(PLATFORMS).map(([k,v])=>[k,v.name.replace(' (GNOME)','')]))}</div>
+ <div class="grp"><span>앱 색</span>${seg('app',Object.entries(APPS).map(([k,v])=>[k,`<i style="display:inline-block;width:9px;height:9px;border-radius:50%;margin-right:5px;background:${v.c||'transparent'};border:1px solid #888"></i>${v.name}`]))}</div>
+ <div class="grp"><span>창 너비</span><select id="ow">${[1280,1600,1920,2560,3440,3840].map(v=>`<option${v===S.W?' selected':''}>${v}</option>`).join('')}</select></div>
+ <div class="grp"><span>배율</span><select id="os">${[100,125,150,175,200].map(v=>`<option value="${v/100}"${v/100===S.sc?' selected':''}>${v}%</option>`).join('')}</select></div>
+ <button class="all" id="all">모든 조합 검사</button><span id="chk">잘림 없음</span>`;
+}
+const strip=$('#strip');
+function drawStrip(){const chk=$('#chk');const keep=chk?[chk.textContent,chk.className]:null;strip.innerHTML=stripHTML();if(keep){$('#chk').textContent=keep[0];$('#chk').className=keep[1]}
+ $('#ow').onchange=e=>{S.W=+e.target.value;draw()};$('#os').onchange=e=>{S.sc=+e.target.value;draw()};$('#all').onclick=checkAll}
+strip.addEventListener('click',e=>{const b=e.target.closest('[data-s]');if(!b)return;const k=b.dataset.s;S[k]=b.dataset.v;if(k==='mode'){release();S.listen=null}draw()});
+
+/* ---------- draw ---------- */
+const win=$('#win'),fit=$('#fit');
+win.addEventListener('change',e=>{const a=e.target.dataset&&e.target.dataset.apptheme;if(a===undefined)return;if(e.target.value)S.appTheme[a]=e.target.value;else delete S.appTheme[a];draw()});
+function draw(){
+ drawStrip();
+ const s=S.sc,Wp=S.W,Hp=Math.round(Wp*9/16),t=T();
+ const tbh=PLATFORMS[S.plat].h*s;
+ win.style.cssText=`--s:${s};--m:${10*s}px;--gs:${Math.max(Wp/40,12*s)}px;width:${Wp}px;height:${Hp+tbh}px`;
+ if(S.view==='editor')drawEditor(t,s,Wp,Hp);
+ else if(S.view==='settings')drawSettings(t,s,Wp,Hp);
+ else drawBars(s,Wp,Hp);
+ fitBars(win);
+ const fw=fit.clientWidth,fh=fit.clientHeight,k=Math.min(fw/Wp,fh/(Hp+tbh))*.98;
+ win.style.transform=`translate(${(fw-Wp*k)/2}px,${(fh-(Hp+tbh)*k)/2}px) scale(${k})`;
+ check();
+}
+function drawEditor(t,s,Wp,Hp){
+ const ed=S.mode==='edit',conf=conflicts(),c=ed?byId(S.sel):null;
+ win.innerHTML=tbHTML(S.plat,{title:APPS[S.app].c?APPS[S.app].name:'프리즘 아레나',sub:'임시 게임 화면',keymap:true,map:S.mapOn,hint:S.hints,edit:ed})+
+ `<div class="stage ${ed?'editing':'play'}${S.hints?'':' hints-off'}${S.mapOn||ed?'':' mapoff'}" id="stage" style="height:${Hp}px">${SCENE}
+ ${ed?'<div class="dim"></div><div class="grid"></div>':''}
+ ${S.ctls.map(x=>markHTML(t,x,{sel:ed&&x.id===S.sel,conf:conf.ids.has(x.id)})).join('')}
+ <div class="fxl" id="fxl"></div>
+ ${ed?`<div class="pn" id="hdr"><span class="gr"><span class="lbl">PROFILE</span><select class="selx"><option>기본 구성</option><option>왼손 배치</option></select><button class="hb ic" title="구성 관리">⋯</button></span><span class="sep"></span><span class="gr" title="이 앱의 디자인">${themeSel(S.app,'aria-label="이 앱의 디자인" data-apptheme="'+S.app+'"')}</span>
+   <span class="sep"></span><span class="segd"><button class="hb${S.tab==='screen'?' on':''}" data-tab="screen">${IC.kb}화면</button><button class="hb${S.tab==='gp'?' on':''}" data-tab="gp">${IC.pad}게임패드</button></span>
+   <span class="sep"></span><span class="gr"><button class="hb ic" data-a="undo" title="되돌리기 (Ctrl+Z)"${S.hi>0?'':' disabled'}>${IC.undo}</button><button class="hb ic" data-a="redo" title="다시 실행 (Ctrl+Y)"${S.hi<S.hist.length-1?'':' disabled'}>${IC.redo}</button><button class="hb" data-a="revert" title="편집기를 연 때로 되돌립니다"${S.base===snap()?' disabled':''}>수정 취소</button><button class="hb pri on" data-a="save" title="저장 (Ctrl+S)"${S.base===snap()?' disabled':''}>${IC.check}저장</button></span>
+   <span class="sep"></span><span class="gr"><button class="hb">${IC.imp}가져오기</button><button class="hb">${IC.exp}내보내기</button><button class="hb">${IC.reset}초기화</button><button class="hb ic${S.help?' on':''}" data-a="help" title="도움말">${IC.help}</button></span></div>
+  ${S.tab==='gp'?`<style>#stage .mk{opacity:.3;pointer-events:none}</style><section class="pn" id="gp">${gpHTML(t)}</section>`:
+  `<aside class="pn${S.fold.pal?' shut':''}" id="pal"><nav class="rail"><i class="rb on">◆</i><i class="rb">✦</i><i class="rb">▲</i></nav><div class="ph"><span class="t">${esc(headTitle(t,'Controls'))}</span><small>끌어서 놓기</small>${fold('pal',!S.fold.pal)}</div><div class="bd scy">${GROUPS.map(([g,ks])=>`<div class="g">${g}</div>${ks.map(k=>`<button class="pi" data-add="${k}"><span class="gl">${KINDS[k].gl}</span>${KINDS[k].n}</button>`).join('')}`).join('')}</div></aside>
+  ${c?`<aside class="pn${S.fold.pp?' shut':''}" id="pp"><nav class="rail"><i class="rb on">⚙</i><i class="rb">◎</i><i class="rb">?</i></nav>${ppHTML(t,c,conf)}</aside>`:''}`}
+  ${S.help?`<div class="pn" id="help"><div class="ph"><span class="t">${esc(headTitle(t,'도움말'))}</span><button class="fold" data-a="help" title="도움말 닫기">${IC.x}</button></div><div class="bd"><div class="hgrid">
+   <span class="hgt">편집기</span><span>컨트롤 추가</span><kbd>왼쪽 목록 누르기</kbd><span>옮기기</span><kbd>끌기</kbd><span>크기 바꾸기</span><kbd>테두리 끌기</kbd><span>되돌리기, 다시 실행</span><kbd>Ctrl+Z, Ctrl+Y</kbd><span>지우기</span><kbd>Delete</kbd>
+   <span class="hgt">게임 중</span><span>키 매핑 켜기/끄기</span><kbd>Ctrl+Shift+K</kbd><span>편집기 열기/닫기</span><kbd>Ctrl+Shift+E</kbd><span>힌트 표시</span><kbd>Ctrl+Shift+H</kbd></div></div></div>`:''}
+  ${S.listen?`<div class="pn capbar"><b style="color:var(--acc2)">키를 누르세요</b><span>마우스 단추와 휠도 됩니다</span><span><kbd>Esc</kbd> 취소</span><span><kbd>Backspace</kbd> 지우기</span></div>`:''}`
+ :`<svg class="xhair" viewBox="0 0 40 40" style="opacity:${RT.look?1:0}"><circle cx="20" cy="20" r="7" fill="none" stroke="var(--acc2)" stroke-width="1.2"/><path d="M20 4v8M20 28v8M4 20h8M28 20h8" stroke="var(--acc2)" stroke-width="1.2"/></svg>
+  <div class="pn" id="hud"><div class="ph"><span class="led${S.mapOn?'':' off'}"></span><span class="t">${esc(headTitle(t,S.mapOn?'키 매핑 켜짐':'키 매핑 꺼짐'))}</span></div><div class="bd">
+   <div class="r"><span>구성</span><b>기본 구성</b></div><div class="r"><span>테마</span><b>${t.name}</b></div><div class="r"><span>마우스 시점</span><b id="look">${RT.look?'켜짐':'꺼짐'}</b></div><div class="r"><span>입력 수</span><b id="taps">${S.taps}</b></div><div class="r"><span>누른 키</span><b id="held">${heldText()}</b></div></div></div>`}
+ <div class="lg" id="lg">${ed?`<span>${LK('Ctrl+Shift+K')} 키 매핑 ${S.mapOn?'끄기':'켜기'}</span><span>${LK('Ctrl+Shift+E')} 편집기 닫기</span><span>${LK('Del')} 지우기</span><span>${LK('Ctrl+D')} 복제</span><span>${LK('방향키')} 옮기기</span>`:`<span>${LK('Ctrl+Shift+E')} 편집</span><span>${LK('Ctrl+Shift+K')} 키 매핑 ${S.mapOn?'끄기':'켜기'}</span><span>${LK('Ctrl+Shift+H')} 힌트</span><span>${LK('Ctrl+Shift+M')} 마우스 시점</span>`}</div>
+ </div>`;
+ const st=$('#stage');applyTheme(st,t);
+ if(ed)layoutPanels(s,Hp);
+ bindEditor(st);
+ RT.root=st;RT.list=S.ctls;RT.theme=t;
+}
+function layoutPanels(s,Hp){
+ const m=10*s,hdr=$('#hdr'),lg=$('#lg');
+ const top=hdr?hdr.offsetTop+hdr.offsetHeight+m:m,bottom=lg?Hp-lg.offsetTop+m:m;
+ ['pal','pp','gp'].forEach(id=>{const e=$('#'+id);if(!e)return;e.style.top=top+'px';const b=e.querySelector('.bd');
+  if(id==='gp')e.style.setProperty('--gpc',S.W/S.sc>=1100?2:1);
+  {e.style.maxHeight=(Hp-top-bottom)+'px';e.style.display='flex';e.style.flexDirection='column'}
+  if(b)b.style.minHeight='0'});
+}
+
+/* ---------- settings page ---------- */
+function drawSettings(t,s,Wp,Hp){
+ win.innerHTML=tbHTML(S.plat,{title:'DSA 설정',keymap:false})+
+ `<div class="set" style="height:${Hp}px"><nav><div class="app"><i></i><span>DSA 설정</span></div><div class="srch">${IC.srch}<span style="margin-left:8px">설정 찾기</span></div>
+  <a>${IC.home}일반</a><a>${IC.apps}앱</a><a>${IC.disp}디스플레이</a><a class="on">${IC.pad}게임 키 매핑</a><a>${IC.mem}메모리</a><a>${IC.info}정보</a></nav>
+  <main class="scy"><div class="crumb">DSA 설정</div><h1>게임 키 매핑</h1>
+  <section class="card"><div class="chd"><b>키 매핑 디자인</b><p>기본 디자인입니다. 게임 위에 그리는 컨트롤과 편집기의 모양을 고릅니다. 키와 배치는 그대로이고, 따로 고르지 않은 앱에 모두 적용됩니다.</p></div>
+   <div class="tgrid">${THEME_ORDER.map(k=>`<button class="tc${k===S.theme?' on':''}" data-theme="${k}"><div class="pv stage" data-pv="${k}"></div><span class="nm"><i class="rd"></i>${THEMES[k].name}</span><p>${THEMES[k].blurb}</p></button>`).join('')}</div></section>
+  <section class="card"><div class="chd"><b>앱별 디자인</b><p>앱마다 다른 디자인을 쓸 수 있습니다. 고르지 않은 앱은 기본 디자인을 따릅니다. 키 매핑 편집기 위쪽의 디자인 선택에서도 바꿀 수 있습니다.</p></div>
+   ${Object.entries(APPS).filter(([k,a])=>a.c).map(([k,a])=>{const th=THEMES[themeFor(k)];return `<div class="setrow"><div class="tx" style="flex-direction:row;align-items:center;gap:calc(10px*var(--s))"><i class="appic" style="background:${a.c}"></i><span>${a.name}</span></div><span style="display:flex;align-items:center;gap:calc(8px*var(--s))"><i class="tsw" style="background:${th.c.panel};border-color:${th.c.acc}" title="${th.name}"></i>${themeSel(k,`data-apptheme="${k}"`)}</span></div>`}).join('')}</section>
+  <section class="card"><div class="chd"><b>미리보기: ${t.name}</b><p>컨트롤을 누르거나 W, A, S, D, Space, F를 눌러 보세요. 게임에서 누를 때와 같은 효과를 봅니다.</p></div>
+   <div class="pvbig stage play" id="pvbig"></div></section>
+  <section class="card"><div class="setrow"><div class="tx"><span>게임 중 힌트 표시</span><small>매핑한 키를 게임 화면 위에 보여 줍니다.</small></div><span class="swlbl">켬<i class="wsw"></i></span></div>
+   <div class="setrow"><div class="tx"><span>누를 때 효과</span><small>키를 누르면 디자인마다 다른 효과를 보여 줍니다. 움직임 줄이기를 켠 PC에서는 짧게 보여 줍니다.</small></div><span class="swlbl">켬<i class="wsw"></i></span></div>
+   <div class="setrow"><div class="tx"><span>키 매핑 켜기/끄기</span><small>제목 표시줄의 스위치와 같습니다.</small></div><kbd>${PLATFORMS[S.plat].keys.map}</kbd></div>
+   <div class="setrow"><div class="tx"><span>키 매핑 편집기 열기</span></div><kbd>${PLATFORMS[S.plat].keys.edit}</kbd></div></section>
+  </main></div>`;
+ $$('[data-pv]',win).forEach(pv=>{const th=THEMES[pv.dataset.pv];applyTheme(pv,th);pv.innerHTML=SCENE+MINI().map(c=>markHTML(th,Object.assign(c,{id:'m'+pv.dataset.pv+c.id}))).join('')+'<div class="fxl"></div>'});
+ const big=$('#pvbig');applyTheme(big,t);const list=PREVIEW();big.innerHTML=SCENE+list.map(c=>markHTML(t,c)).join('')+'<div class="fxl"></div>';
+ RT.root=big;RT.list=list;RT.theme=t;
+ win.querySelectorAll('.tc').forEach(b=>{b.onclick=()=>{S.theme=b.dataset.theme;draw()};
+  b.onmouseenter=()=>{const pv=b.querySelector('.pv'),th=THEMES[b.dataset.theme];const mkEl=pv.querySelectorAll('.mk')[1];if(mkEl)runPress(th,pv,mkEl);demoJoy(pv,th)}});
+ bindPlayClicks(big);
+}
+function demoJoy(pv,th){const el=pv.querySelector('.mk.joy');if(!el)return;const id=el.dataset.id;const st=joyState(id);st.demo=[1,-.4];st.theme=th;st.el=el;kick();setTimeout(()=>{st.demo=null;kick()},420)}
+
+/* ---------- title bar gallery ---------- */
+function drawBars(s,Wp,Hp){
+ win.innerHTML=tbHTML(S.plat,{title:'제목 표시줄 단추: 플랫폼별',keymap:false})+
+ `<div class="tbv scy" style="height:${Hp}px"><h2>제목 표시줄 단추</h2>
+  <p class="note">강조색은 앱마다 다릅니다: 앱의 색을 제목 표시줄과 3:1 이상 대비가 나도록 밝기만 고쳐 쓰고, 앱이 색을 주지 않으면 시스템 강조색을 씁니다. 그 밖의 글자와 아이콘은 흰색과 회색입니다. 항목과 순서는 모든 플랫폼에서 같습니다: 키 매핑 스위치와 단축키, 힌트, 키 매핑 편집과 단축키, 도움말. 모양은 키 매핑 테마를 따르지 않고 플랫폼을 따릅니다. 창이 좁으면 단축키 칩, 스위치와 힌트의 글자, 부제목, 편집 단추의 글자 순서로 접고, 접은 단추는 마우스를 올리면 이름을 보여 줍니다.</p>
+  ${Object.entries(PLATFORMS).map(([k,P])=>`<div class="plat"><div class="pl"><b>${P.name}</b><span>${P.note}</span></div>
+   <div class="frame">${tbHTML(k,{title:APPS[S.app].c?APPS[S.app].name:'프리즘 아레나',sub:'임시 게임 화면',keymap:true,map:true,hint:true,edit:true})}<div class="below"></div></div>
+   <div class="frame">${tbHTML(k,{title:APPS[S.app].c?APPS[S.app].name:'프리즘 아레나',sub:'임시 게임 화면',keymap:true,map:false,hint:false,edit:false})}<div class="below"></div></div>
+   <div class="states"><span>위: 키 매핑 켜짐, 힌트 켜짐, 편집 중</span><span>아래: 모두 꺼짐</span></div></div>`).join('')}</div>`;
+ RT.root=null;
+}
+
+/* ---------- editor interaction ---------- */
+function bindEditor(st){
+ $$('.tb [data-a]',win).forEach(b=>b.onclick=()=>{const a=b.dataset.a;
+  if(a==='map'){S.mapOn=!S.mapOn;release()}else if(a==='hint')S.hints=!S.hints;else if(a==='edit'){S.mode=S.mode==='edit'?'play':'edit';if(S.mode==='edit')S.base=snap();release()}else if(a==='help')S.help=!S.help;draw()});
+ if(S.mode!=='edit'){bindPlayClicks(st);return}
+ st.onclick=e=>{const r=e.target.closest('[data-gpsel]');const b=e.target.closest('button');if(r&&!b){S.gpSel=r.dataset.gpsel;return draw()}if(!b||b.disabled)return;const d=b.dataset,c=byId(S.sel);
+  if(d.fold){S.fold[d.fold]=!S.fold[d.fold];return draw()}
+  if(d.tab){S.tab=d.tab;S.listen=null;return draw()}
+  if(d.gpm){S.gp[d.gpm].m=d.v;S.gpSel=d.gpm;return draw()}
+  if(d.gpcap){S.gpSel=d.gpcap;S.listen='gp:'+d.gpcap;return draw()}
+  if(d.add){const n=mk(d.add,50,60,{joy:14,aim:16,wheel:9}[d.add]||5);S.ctls.push(n);S.sel=n.id;commit();return draw()}
+  if(d.pick){S.sel=d.pick;return draw()}
+  if(d.a==='undo')return back(-1);if(d.a==='save'){S.base=snap();return draw()}if(d.a==='revert'){S.ctls=JSON.parse(S.base);if(!byId(S.sel))S.sel=null;commit();return draw()}if(d.a==='redo')return back(1);if(d.a==='help'){S.help=!S.help;return draw()}
+  if(d.cap){S.listen=d.cap;return draw()}
+  if(!c)return;
+  if(d.m!=null){c.m=+d.m;commit();return draw()}
+  if(d.t){c[d.t]=!c[d.t];commit();return draw()}
+  if(d.act==='del'){S.ctls=S.ctls.filter(x=>x!==c);S.sel=null;commit();return draw()}
+  if(d.act==='dup'){const n=Object.assign(JSON.parse(JSON.stringify(c)),{id:uid(),x:clamp(c.x+4,2,98),y:clamp(c.y-6,4,96)});S.ctls.push(n);S.sel=n.id;commit();return draw()}
+  if(d.act==='done'){S.sel=null;return draw()}
+ };
+ st.oninput=e=>{const c=byId(S.sel),x=e.target;if(!c)return;if(x.dataset.f){c[x.dataset.f]=+x.value;x.style.setProperty('--fill',((x.value-x.min)/(x.max-x.min)*100)+'%');if(x.nextElementSibling)x.nextElementSibling.textContent=`${+(+x.value).toFixed(1)} / ${x.max}`;const el=$(`.mk[data-id="${c.id}"]`,st);if(el)el.outerHTML=markHTML(T(),c,{sel:true,conf:conflicts().ids.has(c.id)});const lb=x.parentElement.querySelector('.lbl2 span');if(lb)lb.textContent=lb.textContent.replace(/[\d.]+/,x.dataset.f==='s'?(+x.value).toFixed(1):x.value);bindMarks(st)}else if(x.id==='nm'){c.l=x.value}};
+ st.onchange=e=>{const c=byId(S.sel);if(!c)return;if(e.target.id==='kind'){const keep={id:c.id,x:c.x,y:c.y,o:c.o,hint:c.hint};const n=mk(e.target.value,0,0,c.s);Object.keys(c).forEach(k=>delete c[k]);Object.assign(c,n,keep)}commit();draw()};
+ st.addEventListener('pointerdown',e=>{if(!e.target.closest('.mk,.pn')&&S.sel){S.sel=null;draw()}});
+ bindMarks(st);
+}
+/* the resize zone is a band 10 px wide at 100% centred on the visible border */
+function onEdge(st,el,c,px,py){const R=st.getBoundingClientRect(),k=R.width/st.offsetWidth,b=el.getBoundingClientRect(),band=5*S.sc*k;
+ const d=c.t==='joy'?Math.abs(Math.hypot(px-(b.left+b.width/2),py-(b.top+b.height/2))-b.width/2):Math.min(Math.abs(px-b.left),Math.abs(px-b.right),Math.abs(py-b.top),Math.abs(py-b.bottom));
+ return c.id===S.sel&&d<=band}
+function bindMarks(st){
+ $$('.mk',st).forEach(el=>{
+  el.onpointermove=e=>{const c=byId(el.dataset.id);if(c)el.classList.toggle('edge',onEdge(st,el,c,e.clientX,e.clientY))};
+  el.onpointerdown=e=>{if(e.button)return;e.preventDefault();e.stopPropagation();const c=byId(el.dataset.id);if(!c)return;
+   const R=st.getBoundingClientRect(),rz=onEdge(st,el,c,e.clientX,e.clientY);
+   if(S.sel!==c.id){S.sel=c.id;S.listen=null;draw();return}
+   pinLayout(c);const ox=e.clientX,oy=e.clientY,sx=c.x,sy=c.y,ss=c.s,cx=R.left+c.x/100*R.width,cy=R.top+c.y/100*R.height;let mv=false;
+   const move=ev=>{mv=true;if(rz){const d=Math.max(Math.abs(ev.clientX-cx)/(c.t==='aim'?1.5:1),Math.abs(ev.clientY-cy))*2/R.width*100;c.s=clamp(Math.round(d*2)/2,3,c.t==='aim'?30:18)}
+    else{c.x=clamp(sx+(ev.clientX-ox)/R.width*100,2,98);c.y=clamp(sy+(ev.clientY-oy)/R.height*100,4,96)}
+    el.style.left=c.x+'%';el.style.top=c.y+'%';el.style.width=boxW(c)+'cqw';el.style.height=c.s+'cqw'};
+   const up=()=>{removeEventListener('pointermove',move);removeEventListener('pointerup',up);if(mv){commit();draw()}};
+   addEventListener('pointermove',move);addEventListener('pointerup',up)}});
+}
+
+/* ---------- play runtime: shared by the game overlay and the settings preview ---------- */
+const RT={root:null,list:[],theme:null,held:new Set(),joy:new Map(),raf:0,last:0,look:false};
+const heldText=()=>[...RT.held].map(kl).join(' ')||'없음';
+function joyState(id){let s=RT.joy.get(id);if(!s){s={x:0,y:0,vx:0,vy:0,tr:0};RT.joy.set(id,s)}return s}
+function ctlsFor(code){return RT.list.filter(c=>slotsOf(c).some(s=>s.code===code))}
+function markEl(c){return RT.root&&RT.root.querySelector(`.mk[data-id="${c.id}"]`)}
+function press(code,down){
+ if(!RT.root||(S.view==='editor'&&(S.mode!=='play'||!S.mapOn)))return false;
+ const hits=ctlsFor(code);if(!hits.length)return false;
+ if(down){if(RT.held.has(code))return true;RT.held.add(code)}else RT.held.delete(code);
+ hits.forEach(c=>{
+  if(c.t==='joy'){kick();if(down){const el=markEl(c);if(el&&RT.theme.press.some(p=>p.fx==='trail'))FX.trail(ctxOf(c,el),{})}return}
+  if(c.t==='aim'){if(down){RT.look=!RT.look;const x=$('.xhair',RT.root);if(x)x.style.opacity=RT.look?1:0;const l=$('#look');if(l)l.textContent=RT.look?'켜짐':'꺼짐'}return}
+  const el=markEl(c);if(!el)return;
+  el.classList.toggle('h-'+RT.theme.held,down);
+  if(down){runPress(RT.theme,RT.root,el);S.taps++;const tp=$('#taps');if(tp)tp.textContent=S.taps}
+ });
+ const h=$('#held');if(h)h.textContent=heldText();
+ return true;
+}
+function release(){[...RT.held].forEach(k=>press(k,false));RT.held.clear();RT.look=false}
+function ctxOf(c,el,root){root=root||RT.root;return{el,lay:root.querySelector('.fxl'),cx:el.offsetLeft,cy:el.offsetTop,w:el.offsetWidth,h:el.offsetHeight,t:RT.theme}}
+function runPress(t,root,el){const ctx={el,lay:root.querySelector('.fxl'),cx:el.offsetLeft,cy:el.offsetTop,w:el.offsetWidth,h:el.offsetHeight,t};t.press.forEach(e=>FX[e.fx](ctx,e))}
+const spawn=(ctx,cls,style,html='')=>{const d=document.createElement('div');d.className=cls;d.style.cssText=style;d.innerHTML=html;d.addEventListener('animationend',ev=>{if(ev.target===d)d.remove()});ctx.lay.appendChild(d);return d};
+const restart=(el,cls)=>{el.classList.remove(cls);void el.offsetWidth;el.classList.add(cls);el.addEventListener('animationend',()=>el.classList.remove(cls),{once:true})};
+const pal=(ctx,k)=>{const v=ctx.t.c[k];return Array.isArray(v)?v:[v]};
+/* press effects: one function per effect kind */
+const FX={
+ flash:ctx=>restart(ctx.el,'fx-flash'),
+ brackets:ctx=>spawn(ctx,'fxb',`left:${ctx.cx}px;top:${ctx.cy}px;width:${ctx.w+8}px;height:${ctx.h+8}px`,'<i></i><i></i><i></i><i></i>'),
+ ripple:(ctx,e)=>{const z=Math.max(ctx.w,ctx.h)*1.05;spawn(ctx,'fxr '+e.shape,`left:${ctx.cx}px;top:${ctx.cy}px;width:${z}px;height:${z}px;--rot:${e.shape==='diamond'?'45deg':'0deg'}`)},
+ scan:ctx=>spawn(ctx,'fxs',`left:${ctx.cx}px;top:${ctx.cy}px;width:${ctx.w+6}px;height:${ctx.h+6}px`,'<b></b><i></i>'),
+ sparks:(ctx,e)=>{const cs=pal(ctx,'sparks'),R=Math.max(ctx.w,ctx.h);for(let i=0;i<e.n;i++){const a=i/e.n*Math.PI*2+Math.random()*.4,d=R*(.6+Math.random()*.6),z=R*(.12+Math.random()*.12);
+  spawn(ctx,'fxp',`left:${ctx.cx}px;top:${ctx.cy}px;--z:${z}px;--c:${cs[i%cs.length]};--dx:${Math.cos(a)*d}px;--dy:${Math.sin(a)*d}px;--r:${(Math.random()*360|0)}deg;animation-delay:${i%3*20}ms`)}},
+ bounce:ctx=>restart(ctx.el,'fx-bounce'),
+ glow:ctx=>restart(ctx.el,'fx-glow'),
+ trail:ctx=>{const g=ctx.el.cloneNode(true);g.classList.add('fxt');g.removeAttribute('data-id');g.addEventListener('animationend',()=>g.remove());ctx.lay.appendChild(g)},
+ squish:ctx=>restart(ctx.el,'fx-squish'),
+ confetti:(ctx,e)=>{const cs=pal(ctx,'confetti'),R=Math.max(ctx.w,ctx.h);for(let i=0;i<e.n;i++){const dx=(Math.random()-.5)*R*1.6,z=R*(.08+Math.random()*.07);
+  spawn(ctx,'fxc',`left:${ctx.cx}px;top:${ctx.cy-ctx.h*.3}px;--z:${z}px;--c:${cs[i%cs.length]};--dx:${dx}px;--up:${-R*(.5+Math.random()*.4)}px;--dy:${R*(.3+Math.random()*.4)}px;--r:${(Math.random()*540|0)}deg;--br:${i%2?'50%':'0 70% 0 70%'}`)}},
+ ringdot:ctx=>{const z=Math.max(ctx.w,ctx.h)*.9;spawn(ctx,'fxd',`left:${ctx.cx}px;top:${ctx.cy}px;width:${z}px;height:${z}px`)},
+ depth:ctx=>restart(ctx.el,'fx-depth')
+};
+/* the knob: a spring toward where the held keys push it; runs only while it moves */
+function kick(){if(!RT.raf){RT.last=performance.now();RT.raf=requestAnimationFrame(stepJoy)}}
+function joyTarget(c,st){
+ if(st&&st.demo)return st.demo;
+ const h=k=>RT.held.has(k)?1:0;let x=h(c.right)-h(c.left),y=h(c.down)-h(c.up);const m=Math.hypot(x,y);if(m>1){x/=m;y/=m}
+ if(c.dpad&&m){if(Math.abs(x)>=Math.abs(y)){x=Math.sign(x);y=0}else{y=Math.sign(y);x=0}}
+ const walk=c.walk&&RT.held.has(c.walk)?.5:1;return[x*walk,y*walk];
+}
+function stepJoy(now){
+ RT.raf=0;const dt=Math.min(.033,(now-RT.last)/1000);RT.last=now;let busy=false;
+ const jobs=[];
+ if(RT.root)RT.list.filter(c=>c.t==='joy').forEach(c=>{const el=markEl(c);if(el)jobs.push([joyState(c.id),el,RT.theme,c])});
+ RT.joy.forEach((st,id)=>{if(st.el&&st.theme&&st.el.isConnected&&!jobs.some(j=>j[0]===st))jobs.push([st,st.el,st.theme,{}])});
+ jobs.forEach(([st,el,t,c])=>{
+  const J=t.joy,[tx,ty]=joyTarget(c,st),gx=tx*J.travel,gy=ty*J.travel;
+  st.vx+=(J.spring.k*(gx-st.x)-J.spring.d*st.vx)*dt;st.vy+=(J.spring.k*(gy-st.y)-J.spring.d*st.vy)*dt;st.x+=st.vx*dt;st.y+=st.vy*dt;
+  if(Math.abs(gx-st.x)+Math.abs(gy-st.y)+Math.abs(st.vx)+Math.abs(st.vy)>.02)busy=true;else{st.x=gx;st.y=gy;st.vx=st.vy=0}
+  const k=el.querySelector('.knob');if(k)k.setAttribute('transform',`translate(${st.x.toFixed(2)} ${st.y.toFixed(2)})`);
+  const sh=el.querySelector('.shaft');if(sh){sh.setAttribute('x2',50+st.x*.55);sh.setAttribute('y2',50+st.y*.55)}
+  const dirs=[ty<-.3,tx<-.3,ty>.3,tx>.3];$$('[data-d]',el).forEach(n=>n.classList.toggle('on',dirs[+n.dataset.d]));
+  if(J.trail&&Math.hypot(st.vx,st.vy)>40){st.tr=(st.tr||0)+dt;if(st.tr>.03){st.tr=0;const g=el.querySelector('.trails');if(g){const ci=document.createElementNS('http://www.w3.org/2000/svg','circle');ci.setAttribute('class','trail');ci.setAttribute('cx',50+st.x);ci.setAttribute('cy',50+st.y);ci.setAttribute('r',J.knobR);ci.animate([{opacity:.6},{opacity:0}],{duration:260}).onfinish=()=>ci.remove();g.appendChild(ci)}}}
+ });
+ if(busy)kick();
+}
+function bindPlayClicks(root){
+ root.onpointerdown=e=>{const el=e.target.closest('.mk');if(!el)return;const c=RT.list.find(x=>x.id===el.dataset.id);if(!c)return;e.preventDefault();
+  const code=c.t==='joy'?null:slotsOf(c)[0].code;if(!code){const r=el.getBoundingClientRect(),dx=e.clientX-(r.left+r.width/2),dy=e.clientY-(r.top+r.height/2),k=Math.abs(dx)>Math.abs(dy)?(dx>0?c.right:c.left):(dy>0?c.down:c.up);press(k,true);addEventListener('pointerup',()=>press(k,false),{once:true});return}
+  press(code,true);addEventListener('pointerup',()=>press(code,false),{once:true})};
+}
+
+/* ---------- keyboard and mouse ---------- */
+addEventListener('keydown',e=>{
+ if(['INPUT','SELECT','TEXTAREA'].includes(e.target.tagName))return;
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyK'){e.preventDefault();S.mapOn=!S.mapOn;release();return draw()}
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyE'){e.preventDefault();S.mode=S.mode==='edit'?'play':'edit';if(S.mode==='edit')S.base=snap();release();return draw()}
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyH'){e.preventDefault();S.hints=!S.hints;return draw()}
+ if(e.ctrlKey&&e.shiftKey&&e.code==='KeyM'){e.preventDefault();if(S.mode==='play'){RT.look=!RT.look;draw()}return}
+ if(S.view==='editor'&&S.mode==='edit'){
+  if(S.listen&&S.listen.startsWith('gp:')){e.preventDefault();const id=S.listen.slice(3);if(e.code!=='Escape')S.gp[id].k=e.code==='Backspace'?'':e.code;S.listen=null;return draw()}
+  if(S.listen){e.preventDefault();const c=byId(S.sel);if(e.code!=='Escape'&&c)c[S.listen]=e.code==='Backspace'?'':e.code;S.listen=null;commit();return draw()}
+  if(e.code==='Escape'){if(S.help){S.help=false;return draw()}if(S.sel){S.sel=null;return draw()}return}
+  if(e.ctrlKey&&e.code==='KeyD'){const c0=byId(S.sel);if(c0){e.preventDefault();const n=Object.assign(JSON.parse(JSON.stringify(c0)),{id:uid(),x:clamp(c0.x+4,2,98),y:clamp(c0.y-6,4,96)});S.ctls.push(n);S.sel=n.id;commit();return draw()}}
+  if(e.ctrlKey&&e.code==='KeyZ'){e.preventDefault();return back(-1)}if(e.ctrlKey&&e.code==='KeyY'){e.preventDefault();return back(1)}
+  const c=byId(S.sel);if(c&&e.code==='Delete'){S.ctls=S.ctls.filter(x=>x!==c);S.sel=null;commit();return draw()}
+  const d={ArrowLeft:[-1,0],ArrowRight:[1,0],ArrowUp:[0,-1],ArrowDown:[0,1]}[e.code];if(c&&d){e.preventDefault();pinLayout(c);c.x=clamp(c.x+d[0]*(e.shiftKey?4:.5),2,98);c.y=clamp(c.y+d[1]*(e.shiftKey?4:.5),4,96);commit();return draw()}
+  return}
+ if(e.repeat){if(RT.held.has(e.code))e.preventDefault();return}
+ if(press(e.code,true))e.preventDefault();
+});
+addEventListener('keyup',e=>press(e.code,false));
+addEventListener('blur',release);
+addEventListener('mousedown',e=>{if(S.view==='editor'&&S.mode==='play'&&!e.target.closest('.mk,.strip,.tb')&&e.target.closest('#stage')){press('Mouse'+e.button,true);addEventListener('mouseup',()=>press('Mouse'+e.button,false),{once:true})}});
+addEventListener('wheel',e=>{if(!RT.root||!e.target.closest('#stage,#pvbig'))return;const code=e.deltaY<0?'WheelUp':'WheelDown';if(press(code,true)){e.preventDefault();press(code,false)}},{passive:false});
+addEventListener('contextmenu',e=>{if(e.target.closest('#stage')&&S.mode==='play')e.preventDefault()});
+
+/* ---------- self check: every text fits its box, its scroll area and the window ---------- */
+function check(quiet){
+ const W=win.getBoundingClientRect(),bad=[];
+ win.querySelectorAll('*').forEach(e=>{
+  if(e.closest('svg')||e.offsetParent===null)return;
+  const own=[...e.childNodes].some(n=>n.nodeType===3&&n.textContent.trim());if(!own)return;
+  const cs=getComputedStyle(e);if(cs.visibility==='hidden'||+cs.opacity===0&&!e.closest('.mk'))return;
+  if(e.closest('.play .mk.hid,.play.hints-off .mk,.play.mapoff .mk'))return;
+  const r=e.getBoundingClientRect();
+  if(cs.display!=='inline'&&(e.scrollWidth>e.clientWidth+1||(cs.overflowY!=='visible'&&!e.classList.contains('scy')&&e.scrollHeight>e.clientHeight+1)))bad.push(['넘침',e]);
+  const sc=e.closest('.scy'),box=(sc||win).getBoundingClientRect();
+  if(r.left<box.left-1||r.right>box.right+1)bad.push(['가로',e]);
+  if(!sc&&(r.top<W.top-1||r.bottom>W.bottom+1))bad.push(['세로',e]);
+ });
+ win.querySelectorAll('.pn').forEach(e=>{if(e.offsetParent===null)return;const r=e.getBoundingClientRect(),st=(e.closest('.stage')||win).getBoundingClientRect();if(r.left<st.left-1||r.right>st.right+1||r.bottom>st.bottom+1||r.top<st.top-1)bad.push(['패널',e])});
+ if(!quiet){const b=$('#chk');b.textContent=bad.length?`잘림 ${bad.length}개`:'잘림 없음';b.classList.toggle('bad',!!bad.length)}
+ window.__bad=bad;return bad;
+}
+async function checkAll(){
+ const keep={...S,fold:{...S.fold}},fails=[];let n=0;const b=$('#chk');
+ const combos=[];
+ for(const view of['editor','settings','titlebars'])for(const theme of(view==='titlebars'?['basic']:THEME_ORDER))for(const plat of Object.keys(PLATFORMS))for(const mode of(view==='editor'?['edit','play']:['play']))for(const W of[1280,1600,1920,2560,3440,3840])for(const sc of[1,1.25,1.5,1.75,2])combos.push({view,theme,plat,mode,W,sc});
+ for(const cb of combos){Object.assign(S,cb);draw();const bad=check(true);if(bad.length)fails.push({...cb,n:bad.length,what:bad.slice(0,3).map(([k,e])=>k+':'+(e.textContent||'').trim().slice(0,20))});
+  if(++n%40===0){b.textContent=`검사 중 ${n}/${combos.length}`;await new Promise(r=>setTimeout(r,0))}}
+ Object.assign(S,keep);draw();window.__fails=fails;
+ b.textContent=fails.length?`잘림 있는 조합 ${fails.length}개 / ${combos.length}`:`모든 조합 잘림 없음 (${combos.length}개)`;b.classList.toggle('bad',!!fails.length);
+ return fails;
+}
+window.__checkAll=checkAll;window.__S=S;window.__draw=draw;window.__T=THEMES;
+new ResizeObserver(()=>draw()).observe(fit);
+commit();draw();
+}
+</script>
+</body>
+</html>

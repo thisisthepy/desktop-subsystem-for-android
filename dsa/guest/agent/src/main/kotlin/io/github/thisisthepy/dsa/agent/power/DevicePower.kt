@@ -1,43 +1,25 @@
 package io.github.thisisthepy.dsa.agent.power
 
-/** The guest's battery as the agent sets it: the host computer's, as the host reported it. */
-data class Battery(
-    /** Whether the device is on AC power. */
-    val acOnline: Boolean,
-    /** Whether the device has a battery. */
-    val present: Boolean,
-    /** The battery's charge, from 0 to 100. */
-    val percent: Int,
-    /** Whether the battery is charging. */
-    val charging: Boolean,
-) {
-    /** The status the battery service reports for this battery. */
-    val status: BatteryStatus
-        get() = when {
-            !present -> BatteryStatus.UNKNOWN
-            charging -> BatteryStatus.CHARGING
-            acOnline && percent >= 100 -> BatteryStatus.FULL
-            acOnline -> BatteryStatus.NOT_CHARGING
-            else -> BatteryStatus.DISCHARGING
-        }
-}
-
-/** The battery service's status, as `BatteryManager.EXTRA_STATUS` reports it. */
-enum class BatteryStatus {
-    UNKNOWN,
-    CHARGING,
-    DISCHARGING,
-    NOT_CHARGING,
-    FULL,
-}
-
-/** The framework's power controls the agent uses: the screen, Doze and the battery. */
+/**
+ * The framework's power controls the agent uses: the screen, Doze and battery saver.
+ *
+ * The battery itself is not among them. The guest's health HAL (dsa-health) is the device's
+ * battery: it reports the host's power to Android's battery service, which follows it. A second
+ * writer would stop the battery service from following the HAL (its `battery set` command does).
+ */
 interface DevicePower {
     /** Turns the display off, as the power button does. */
     fun screenOff()
 
     /** Turns the display on and wakes the device. */
     fun screenOn()
+
+    /**
+     * Keeps the display on while [on], so Android's own screen-off timeout does not turn it off
+     * under a shown window; it otherwise runs on a host on battery. Taking it twice, or letting
+     * go of it twice, changes nothing.
+     */
+    fun keepScreenOn(on: Boolean)
 
     /** Puts the device into Doze's deep idle state now, whatever its battery says. */
     fun forceIdle()
@@ -54,8 +36,12 @@ interface DevicePower {
     /** Calls [onChange], on any thread, whenever the device enters or leaves deep idle. */
     fun listenIdle(onChange: () -> Unit)
 
-    /** Makes the battery service report [battery] instead of what the device measures. */
-    fun setBattery(battery: Battery)
+    /**
+     * Calls [onEnded], on any thread, each time a wake that began while the device was in deep
+     * idle ends there: the power manager let go of the last wake lock that kept the CPU up. It is
+     * called once per such wake, never while the device sleeps.
+     */
+    fun listenDozeWakeEnded(onEnded: () -> Unit)
 
     /** Turns battery saver on or off. */
     fun setPowerSaver(on: Boolean)
@@ -69,20 +55,29 @@ interface DevicePower {
     /** Sets the device's wall clock to [unixTimeMillis], in milliseconds since the Unix epoch. */
     fun setTime(unixTimeMillis: Long)
 
+    /**
+     * Shuts Android down and powers the device off, as a phone's power menu does but without
+     * asking: apps and the system's services are told and save what they hold, and /data is
+     * unmounted. It returns at once; the shutdown goes on by itself.
+     */
+    fun shutDown()
+
     companion object {
         /** For an agent without power controls, as in tests that do not look at power. */
         val NONE = object : DevicePower {
             override fun screenOff() = Unit
             override fun screenOn() = Unit
+            override fun keepScreenOn(on: Boolean) = Unit
             override fun forceIdle() = Unit
             override fun unforceIdle() = Unit
             override fun killCachedApps() = Unit
             override fun isDeviceIdle() = false
             override fun listenIdle(onChange: () -> Unit) = Unit
-            override fun setBattery(battery: Battery) = Unit
+            override fun listenDozeWakeEnded(onEnded: () -> Unit) = Unit
             override fun setPowerSaver(on: Boolean) = Unit
             override fun setRefreshRate(hz: Int) = Unit
             override fun setTime(unixTimeMillis: Long) = Unit
+            override fun shutDown() = Unit
         }
     }
 }

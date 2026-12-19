@@ -23,6 +23,7 @@
     WindowBackdropType="Mica"
     WindowCornerPreference="Round"
     ResizeMode="CanMinimize"
+    rows:SmoothScroll.IsEnabled="True"
     AllowDrop="True"
     AutomationProperties.AutomationId="ApkInstallWindow">
     <Grid>
@@ -122,7 +123,7 @@
                                             </Grid.ColumnDefinitions>
                                             <TextBlock Text="&#x2022;" Style="{StaticResource BodyText}"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                            <TextBlock Grid.Column="1" Text="{Binding Description}" Style="{StaticResource BodyText}"
+                                            <TextBlock Grid.Column="1" rows:Words.Text="{Binding Description}" Style="{StaticResource BodyText}"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                                        TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                         </Grid>
@@ -142,9 +143,9 @@
                                             <TextBlock Text="&#x2022;" Style="{StaticResource BodyText}"
                                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
                                             <StackPanel Grid.Column="1">
-                                                <TextBlock Text="{Binding Description}" Style="{StaticResource BodyText}"
+                                                <TextBlock rows:Words.Text="{Binding Description}" Style="{StaticResource BodyText}"
                                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}" />
-                                                <TextBlock Text="{Binding Name}" Style="{StaticResource CaptionText}"
+                                                <TextBlock rows:Words.Text="{Binding Name}" Style="{StaticResource CaptionText}"
                                                            TextWrapping="NoWrap" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                             <Border x:Name="SensitiveChip" Grid.Column="2" Margin="8,0,0,0" Padding="8,2"
@@ -179,8 +180,8 @@
                                                     <ColumnDefinition Width="120" />
                                                     <ColumnDefinition Width="*" />
                                                 </Grid.ColumnDefinitions>
-                                                <TextBlock Text="{Binding Name}" Style="{StaticResource CaptionText}" Margin="0,2,8,0" />
-                                                <TextBlock Grid.Column="1" Text="{Binding Value}" Style="{StaticResource BodyText}" />
+                                                <TextBlock rows:Words.Text="{Binding Name}" Style="{StaticResource CaptionText}" Margin="0,2,8,0" />
+                                                <TextBlock Grid.Column="1" rows:Words.Text="{Binding Value}" Style="{StaticResource BodyText}" />
                                             </Grid>
                                         </DataTemplate>
                                     </rows:RowList.ItemTemplate>

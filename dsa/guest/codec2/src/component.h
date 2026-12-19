@@ -36,6 +36,7 @@
 #include "bounded_thread.h"
 #include "decoder_interface.h"
 #include "host_link.h"
+#include "mapped_buffers.h"
 #include "output_buffer.h"
 #include "output_gate.h"
 #include "picture_stats.h"
@@ -119,11 +120,16 @@ class Component : public c2aidl::BnComponent {
     bool finish(c2aidl::Work work, AHardwareBuffer* output, uint32_t width, uint32_t height, bool eos);
     // A buffer for a picture that arrived with `ticket`, once its consumer has stopped reading
     // it; null when none came in time or the gate closed. `from` is the surface's allocator
-    // it came from, when it did.
+    // it came from, when it did. `answer` says what the surface did, for the starvation watch.
     AHardwareBuffer* allocate(uint32_t width, uint32_t height, uint64_t ticket,
-                              std::shared_ptr<c2aidl::IGraphicBufferAllocator>* from);
+                              std::shared_ptr<c2aidl::IGraphicBufferAllocator>* from, SurfaceAnswer* answer);
     // Gives back a buffer that will not go out, so its surface can hand it out again.
     void discard(AHardwareBuffer* buffer, const std::shared_ptr<c2aidl::IGraphicBufferAllocator>& from);
+    // The lasting mapping of a surface buffer `from` handed out (mapped_buffers.h), made the
+    // first time the buffer comes; nothing when the buffer is not a minigbm buffer or cannot be
+    // mapped, and the picture is then written through a gralloc lock.
+    std::optional<MappedBuffer> mappingOf(AHardwareBuffer* buffer, const c2aidl::IGraphicBufferAllocator* from);
+    void forgetMapping(AHardwareBuffer* buffer);
     void closeHost();
 
     const DecoderInfo mInfo;
@@ -169,6 +175,13 @@ class Component : public c2aidl::BnComponent {
     // The size of the last picture, for the log line. The component's own thread only.
     uint32_t mLastWidth = 0;
     uint32_t mLastHeight = 0;
+    // The surface buffers mapped for writing, of the allocator and buffer size they came with;
+    // a new surface or size unmaps them, as do a stop and a reset.
+    std::mutex mMappedLock;
+    MappedBuffers mMapped;
+    const c2aidl::IGraphicBufferAllocator* mMappedFrom = nullptr;
+    uint32_t mMappedWidth = 0;
+    uint32_t mMappedHeight = 0;
 };
 
 }  // namespace dsa::codec2

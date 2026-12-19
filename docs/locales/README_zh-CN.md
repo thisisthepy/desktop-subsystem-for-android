@@ -391,8 +391,8 @@ DSA 会更新自身和 Android 映像。
   **Update DSA automatically** 和
   **Update the Android image automatically**。
 
-稳定版本只从 `main` 经过审查后发布。
-`develop` 的构建是预发布版本或供贡献者使用的测试构建。
+稳定版本只从 `release` 经过审查后发布。
+准备下一个版本的 `preview` 的构建是预发布版本或供贡献者使用的测试构建。
 
 ## 快速入门
 
@@ -530,8 +530,8 @@ DSA 还很年轻，仍在不断稳定中，
 - **想先问问或只是聊聊？** 欢迎来
   [DSA Discord](https://discord.gg/MtpQnR4eQQ)。
   问题、您想运行的应用以及早期反馈，在那里都很受欢迎。
-- **要提交修改？** 开发在 `develop` 分支上进行；`main` 由它发布而来。
-  请向 `develop` 提交拉取请求，每个提交只包含一个逻辑修改，
+- **要提交修改？** 开发在 `develop` 分支上进行；版本在 `preview` 上准备，`main` 展示已发布的代码。
+  错误修复请向 `preview` 提交拉取请求，新功能请向 `develop` 提交，每个提交只包含一个逻辑修改，
   每项行为变化都要附带测试。
   生成的协议代码绝不手动编辑。
   请不要在文本中使用破折号（em dash）：仓库检查会拒绝它们。

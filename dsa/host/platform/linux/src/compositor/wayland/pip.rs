@@ -19,8 +19,12 @@ use wayland_protocols_wlr::layer_shell::v1::client::{
     zwlr_layer_surface_v1::{self, Anchor, KeyboardInteractivity, ZwlrLayerSurfaceV1},
 };
 
+use std::collections::HashSet;
+
 use super::State;
-use dsa_host_core::compositor::overlay_windows::{first_place, kept_on, shown_size};
+use dsa_host_core::compositor::overlay_windows::{
+    first_place, kept_on, owner_takes_input, shown_size,
+};
 use dsa_host_core::compositor::window_hosts::FromHost;
 
 /// The margin from the screen's corner, in logical units.
@@ -138,6 +142,14 @@ impl State {
         if self.windows.get(&task_id).is_some_and(|w| w.pip.is_some()) {
             return true;
         }
+        // The window of a dialog of the system stays the transient toplevel of its owner.
+        if self
+            .windows
+            .get(&task_id)
+            .is_some_and(|w| w.dialog_owner.is_some())
+        {
+            return false;
+        }
         let Some(window) = self.windows.get(&task_id) else {
             return false;
         };
@@ -217,6 +229,39 @@ impl State {
     }
 
     /// The task's window leaves picture-in-picture: its toplevel comes back.
+    /// Makes the overlay's window the window of a dialog of the system about task `owner`: it
+    /// leaves the overlay layer for its own toplevel again, whose parent is the owner's
+    /// toplevel (`xdg_toplevel.set_parent`, a transient window), so the desktop keeps it above
+    /// that window and places it over it, centred as dialogs are; a Wayland client cannot
+    /// place its own toplevel. The owner takes no input meanwhile ([`Self::block_owners`]).
+    pub(crate) fn own_dialog(&mut self, task_id: i32, owner: i32) {
+        if self
+            .windows
+            .get(&task_id)
+            .is_none_or(|window| window.dialog_owner == Some(owner))
+        {
+            return;
+        }
+        let Some(parent) = self.windows.get(&owner).map(|w| w.toplevel.clone()) else {
+            return;
+        };
+        self.leave_pip(task_id);
+        if let Some(window) = self.windows.get_mut(&task_id) {
+            window.toplevel.set_parent(Some(&parent));
+            window.dialog_owner = Some(owner);
+        }
+    }
+
+    /// Blocks the input of each window a dialog of the system is open over, and gives it back
+    /// to each one whose dialogs all went. Called when a dialog opens or closes.
+    pub(crate) fn block_owners(&mut self) {
+        self.blocked = blocked_tasks(
+            self.windows
+                .iter()
+                .map(|(task_id, window)| (*task_id, window.dialog_owner)),
+        );
+    }
+
     pub(crate) fn leave_pip(&mut self, task_id: i32) {
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
@@ -232,6 +277,19 @@ impl State {
         pip.destroy();
         window.remap();
     }
+}
+
+/// The tasks whose windows take no input, of `windows` (each one's task and, for a dialog's
+/// window, the task it is about): each one a dialog of the system about it is open over, as
+/// the core's rule says ([`owner_takes_input`]).
+fn blocked_tasks(windows: impl Iterator<Item = (i32, Option<i32>)>) -> HashSet<i32> {
+    let windows: Vec<(i32, Option<i32>)> = windows.collect();
+    let owners: Vec<i32> = windows.iter().filter_map(|(_, owner)| *owner).collect();
+    windows
+        .iter()
+        .map(|(task_id, _)| *task_id)
+        .filter(|task_id| !owner_takes_input(*task_id, owners.iter().copied()))
+        .collect()
 }
 
 impl Dispatch<ZwlrLayerSurfaceV1, i32> for State {
@@ -263,3 +321,19 @@ impl Dispatch<ZwlrLayerSurfaceV1, i32> for State {
 }
 
 wayland_client::delegate_noop!(State: ignore ZwlrLayerShellV1);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fr41_a_system_dialog_does_not_block_input_to_other_tasks() {
+        // Firefox's task 42 with its ANR dialog (overlay 0x40000000), and its task 43.
+        let blocked = blocked_tasks([(42, None), (43, None), (0x4000_0000, Some(42))].into_iter());
+        assert_eq!(blocked, HashSet::from([42]));
+        // Once the dialog is gone (Wait), its app's window takes input again.
+        assert!(blocked_tasks([(42, None), (43, None)].into_iter()).is_empty());
+        // A dialog about no task's window blocks none.
+        assert!(blocked_tasks([(43, None), (0x4000_0000, Some(42))].into_iter()).is_empty());
+    }
+}

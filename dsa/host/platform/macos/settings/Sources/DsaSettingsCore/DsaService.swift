@@ -105,9 +105,18 @@ public final class DsaService {
         s.adbAutoConnect = json.bool("adb_auto_connect", missing: true)
         s.adbAutoConnectState = AdbAutoConnectState.read(json.optionalString("adb_auto_connect_state"))
         s.rootElevation = json.bool("root_elevation")
+        s.rootApproval = json.optionalString("root_approval").flatMap { $0.isEmpty ? nil : $0 } ?? "admin"
         s.imageAutoRestart = json.bool("image_auto_restart", missing: true)
+        s.startAtSignIn = json.bool("start_at_sign_in", missing: true)
         s.hostCertificates = json.bool("host_certificates", missing: true)
         s.importedCertificates = json["imported_certificates"].items.filter(\.isObject).map(readImportedCertificate)
+        // A service from before the install policy says none of these: open, an empty
+        // allowlist, nothing managed and everything allowed.
+        s.installPolicy = json.optionalString("install_policy").flatMap { $0.isEmpty ? nil : $0 } ?? "open"
+        s.installAllowlist = json.strings("install_allowlist")
+        s.managed = json.strings("managed")
+        s.alternativeStoresAllowed = json.bool("alternative_stores_allowed", missing: true)
+        s.googlePlayAllowed = json.bool("google_play_allowed", missing: true)
         return s
     }
 
@@ -174,6 +183,7 @@ public final class DsaService {
     public func setImageUpdates(_ on: Bool) async throws -> SettingsInfo { try await set("image-updates", onOff(on)) }
     /// Whether Android restarts by itself into an Android image the service downloaded.
     public func setImageAutoRestart(_ on: Bool) async throws -> SettingsInfo { try await set("image-auto-restart", onOff(on)) }
+    public func setStartAtSignIn(_ on: Bool) async throws -> SettingsInfo { try await set("start-at-sign-in", onOff(on)) }
     /// Chooses the release channel: on takes pre-releases as well as stable releases.
     public func setPrereleaseUpdates(_ on: Bool) async throws -> SettingsInfo { try await set("prerelease-updates", onOff(on)) }
     public func setInputTrace(_ on: Bool) async throws -> SettingsInfo { try await set("input-trace", onOff(on)) }
@@ -181,6 +191,22 @@ public final class DsaService {
     /// Lets apps in Android ask for root through an administrator's approval, or not. Only an
     /// administrator changes it; it applies from the next start of Android.
     public func setRootElevation(_ on: Bool) async throws -> SettingsInfo { try await set("root-elevation", onOff(on)) }
+    /// How this account's root requests are approved: "admin" or "owner". Switching to "owner"
+    /// waits for one administrator approval, which the service asks for; switching back needs none.
+    public func setRootApproval(_ mode: String) async throws -> SettingsInfo { try await set("root-approval", mode) }
+    /// Chooses how apps may be installed: "open", "no-sideload" or "allowlist". A freer mode
+    /// waits for an administrator's approval, which the service asks for; a stricter one needs
+    /// none.
+    public func setInstallPolicy(_ mode: String) async throws -> SettingsInfo { try await set("install-policy", mode) }
+    /// Adds `entry` (a certificate's SHA-256, then optionally a space and a package) to the
+    /// install allowlist. It waits for an administrator's approval, which the service asks for.
+    public func addInstallAllowlistEntry(_ entry: String) async throws -> SettingsInfo {
+        try await set("install-allowlist-add", entry)
+    }
+    /// Takes `entry`, as the settings list it, off the install allowlist. It needs no approval.
+    public func removeInstallAllowlistEntry(_ entry: String) async throws -> SettingsInfo {
+        try await set("install-allowlist-remove", entry)
+    }
     /// Sets the most memory the user's Android may grow to, in MiB; 0 is automatic.
     public func setMemoryLimit(_ mb: Int) async throws -> SettingsInfo { try await set("memory-limit", mb == 0 ? "auto" : String(mb)) }
 
@@ -259,12 +285,13 @@ public final class DsaService {
     // MARK: Memory and GPUs
 
     static func readMemory(_ json: Json) -> MemoryReport {
-        let host = json["host"].items.compactMap { p -> HostProcess? in
-            guard let role = HostRole.parse(p.optionalString("role")) else {
-                return nil
-            }
-            return HostProcess(role: role, pid: UInt32(truncatingIfNeeded: p.uint("pid")),
-                               workingSetKb: p.uint("working_set_kb"), privateKb: p.uint("private_kb"))
+        // dsa decides which processes the page shows and adds exactly those into
+        // memory_page_total_kb, so every one of them gets a row, its role known here or not,
+        // and no other process does.
+        let host = json["host"].items.filter { $0.bool("on_memory_page") }.map { p in
+            HostProcess(role: HostRole.parse(p.optionalString("role")), pid: UInt32(truncatingIfNeeded: p.uint("pid")),
+                        workingSetKb: p.uint("working_set_kb"), privateKb: p.uint("private_kb"),
+                        mappedKb: p.uint("mapped_kb"))
         }
         var guest: GuestMemoryInfo?
         let g = json["guest"]
@@ -299,7 +326,7 @@ public final class DsaService {
                     ? GooglePlayMemory(processes: g["google_play"].uint("processes"), cost: share(g["google_play"]))
                     : nil)
         }
-        return MemoryReport(guest: guest, host: host, hostTotalKb: json.uint("host_total_kb"),
+        return MemoryReport(guest: guest, host: host, pageTotalKb: json.uint("memory_page_total_kb"),
                             vmBeyondGuestKb: json.optionalUInt("vm_beyond_guest_kb"))
     }
 
@@ -328,6 +355,20 @@ public final class DsaService {
         let json = try Json.parse(result.output)
         return InstallReport(installed: json.bool("installed"), status: json.string("status"),
                              package: json.optionalString("package"), detail: json.string("message"))
+    }
+
+    /// What `dsa apk-info <path> --json` says of an APK before it is installed: its name and
+    /// package, and why the computer's install policy refuses it, if it does. It never starts
+    /// Android.
+    public func apkPolicyCheck(_ path: String) async throws -> ApkPolicyCheck {
+        DsaService.readApkPolicyCheck(try await runJson(["apk-info", path]))
+    }
+
+    static func readApkPolicyCheck(_ json: Json) -> ApkPolicyCheck {
+        let label = json.string("label")
+        let refused = json.string("refused_by_policy")
+        return ApkPolicyCheck(label: label.isEmpty ? nil : label, package: json.string("package"),
+                              refusedByPolicy: refused.isEmpty ? nil : refused)
     }
 
     /// Reads dsa's line for something Android refused, `not <verb> (<reason>): <detail>`.
@@ -365,23 +406,28 @@ public final class DsaService {
         }
     }
 
-    /// The widgets the apps in Android offer and the ones placed, starting Android first when
-    /// it is not running.
+    /// The widgets the apps in Android offer and the ones placed when Android is running;
+    /// does not start Android when it is stopped.
     public func widgets() async throws -> WidgetList {
-        let json = try await runJson(["widgets", "list"])
-        let offers = json["providers"].items.map {
+        let json = try await runJson(["widgets", "list", "--if-running"])
+        let running = json.bool("running", missing: true)
+        let offers: [WidgetOffer] = running ? json["providers"].items.map {
             WidgetOffer(provider: $0.string("provider"), package: $0.string("package"), label: $0.string("label"),
                         previewPng: $0.base64("preview_png"), defaultWidthDp: $0.int("default_width_dp"),
                         defaultHeightDp: $0.int("default_height_dp"), needsConfiguration: $0.bool("needs_configuration"),
                         appLabel: $0.string("app"))
-        }
-        return WidgetList(offers: offers, placed: json["widgets"].items.map(DsaService.readPlaced))
+        } : []
+        return WidgetList(offers: offers, placed: json["widgets"].items.map(DsaService.readPlaced), running: running)
     }
 
     /// Places a widget of `provider` on the desktop. When its app asks for a setup, this waits
     /// for the user to finish it.
-    public func addWidget(_ provider: String) async throws -> PlacedWidget {
-        DsaService.readPlaced(try await runJson(["widgets", "add", provider]))
+    /// Places a widget of `provider`, in the widget stack of `stackWith` when it is above 0: it
+    /// takes the stack's size and is the one the stack shows. A widget that cannot take that
+    /// size is not kept, and the error says why.
+    public func addWidget(_ provider: String, stackWith: Int = 0) async throws -> PlacedWidget {
+        let stack = stackWith > 0 ? ["--stack-with", String(stackWith)] : []
+        return DsaService.readPlaced(try await runJson(["widgets", "add", provider] + stack))
     }
 
     public func removeWidget(_ id: Int) async throws { _ = try await runJson(["widgets", "remove", String(id)]) }

@@ -61,7 +61,7 @@ use dsa_host_core::memory::start_mb;
 use dsa_host_core::update::policy::InstalledImage;
 use dsa_host_core::update::program_service::ProgramSettings;
 
-use crate::vm::{console_pipe_path, is_sid, AndroidVmConfig};
+use crate::vm::{console_pipe_path, is_sid, AndroidVmConfig, SocketPorts};
 
 /// `<dir>\<sid>\data.vhdx`. Built as text so it is a Windows path on every platform the
 /// tests run on.
@@ -93,6 +93,9 @@ fn beside(path: &std::path::Path, name: &str) -> Option<PathBuf> {
 
 /// Finds a user's local application data folder from their SID.
 pub type LocalAppData<'a> = &'a dyn Fn(&str) -> Result<PathBuf, String>;
+
+/// Finds a user's DSA folder from their SID.
+pub type FindUserRoot<'a> = &'a dyn Fn(&str) -> Result<crate::paths::UserRoot, String>;
 
 /// The local application data folder of the user with SID `sid`, from the registry.
 pub fn local_app_data(sid: &str) -> Result<PathBuf, String> {
@@ -271,12 +274,20 @@ pub struct HostConfig {
     /// to the most it used, until the VM stops, and memory is taken only while video plays.
     #[serde(default)]
     pub video_shared_memory_mb: Option<u64>,
-    /// The size in MiB of the memory the VM shares with the graphics renderer (512 when absent,
-    /// 0 for none). Apps' Vulkan host-visible memory and gralloc buffers' CPU uploads and read
-    /// backs go there instead of through the graphics stream; the size is fixed when the VM is
-    /// made and only reserved. The system's commit limit is charged only for what grants used,
-    /// up to the most at once, until the VM stops, and memory is taken only where the guest or
-    /// the GPU writes, which the renderer gives back when an app frees it.
+    /// The size in MiB of the memory the VM shares with the window manager for the PDFs apps
+    /// print (64 when absent, 0 for none). The agent writes each printed document there and the
+    /// print dialog reads it where it lies, instead of the document crossing the control channel
+    /// in pieces; the size is fixed when the VM is made and only reserved. The system's commit
+    /// limit is charged only for the slots lent, up to the most at once, until the VM stops, and
+    /// memory is taken only while a document is printed.
+    #[serde(default)]
+    pub print_shared_memory_mb: Option<u64>,
+    /// A cap in MiB on the memory the VM shares with the graphics renderer (no cap but the
+    /// host's memory when absent, 0 for none). Apps' Vulkan host-visible memory and gralloc
+    /// buffers' CPU uploads and read backs go there instead of through the graphics stream. It
+    /// grows piece by piece as apps allocate and each piece goes back to the host, its memory
+    /// and its commit, as soon as the app lets go of it, while Android runs; nothing is held
+    /// for an app that is gone. With a cap, what would pass it is copied through the stream.
     #[serde(default)]
     pub graphics_shared_memory_mb: Option<u64>,
     /// Give the Android VM Hyper-V's paravirtualized GPU (GPU-PV, the guest's `/dev/dxg`), as
@@ -514,7 +525,7 @@ impl HostConfig {
         &self,
         fallback_sid: Option<&str>,
     ) -> Result<AndroidVmConfig, HostConfigError> {
-        self.vm_config_with(fallback_sid, &local_app_data)
+        self.vm_config_in(fallback_sid, &crate::paths::user_root_of)
     }
 
     /// [`vm_config`](Self::vm_config), finding a profile with `local_app_data`.
@@ -523,13 +534,24 @@ impl HostConfig {
         fallback_sid: Option<&str>,
         local_app_data: LocalAppData,
     ) -> Result<AndroidVmConfig, HostConfigError> {
+        self.vm_config_in(fallback_sid, &|sid| {
+            local_app_data(sid).map(|local| crate::paths::UserRoot::in_local_app_data(&local))
+        })
+    }
+
+    /// [`vm_config`](Self::vm_config), finding a user's DSA folder with `user_root`.
+    pub fn vm_config_in(
+        &self,
+        fallback_sid: Option<&str>,
+        user_root: FindUserRoot,
+    ) -> Result<AndroidVmConfig, HostConfigError> {
         let user = self.user_sid.as_deref().or(fallback_sid);
         let socket_sids = user.map(|sid| vec![sid.to_string()]).unwrap_or_default();
         let data_disk = match (&self.data_disk, &self.data_dir, user) {
             (Some(disk), _, _) => disk.clone(),
             (None, Some(dir), Some(sid)) => user_data_disk(dir, sid),
             (None, Some(dir), None) => dir.join("data.vhdx"),
-            (None, None, Some(sid)) => profile_disk(&local_app_data(sid).map_err(HostConfigError)?),
+            (None, None, Some(sid)) => user_root(sid).map_err(HostConfigError)?.android_disk(),
             (None, None, None) => {
                 return Err(HostConfigError(
                     "no user to keep the disk for; name data_disk, data_dir or user_sid".into(),
@@ -541,14 +563,26 @@ impl HostConfig {
 
     /// The VM of the user with SID `sid`, as the service runs it.
     pub fn user_vm(&self, sid: &str) -> Result<UserVm, HostConfigError> {
-        self.user_vm_with(sid, &local_app_data)
+        self.user_vm_in(sid, &crate::paths::user_root_of)
     }
 
-    /// [`user_vm`](Self::user_vm), finding the user's profile with `local_app_data`.
+    /// [`user_vm`](Self::user_vm), finding the user's profile with `local_app_data` and their
+    /// folder at the default place in it.
     pub fn user_vm_with(
         &self,
         sid: &str,
         local_app_data: LocalAppData,
+    ) -> Result<UserVm, HostConfigError> {
+        self.user_vm_in(sid, &|sid| {
+            local_app_data(sid).map(|local| crate::paths::UserRoot::in_local_app_data(&local))
+        })
+    }
+
+    /// [`user_vm`](Self::user_vm), finding the user's DSA folder with `user_root`.
+    pub fn user_vm_in(
+        &self,
+        sid: &str,
+        user_root: FindUserRoot,
     ) -> Result<UserVm, HostConfigError> {
         // The SID becomes part of a path and a VM name, so only a well-formed one is used.
         if !is_sid(sid) {
@@ -559,7 +593,7 @@ impl HostConfig {
         let (disk, disk_in_profile) = match &self.data_dir {
             Some(dir) => (user_data_disk(dir, sid), false),
             None => (
-                profile_disk(&local_app_data(sid).map_err(HostConfigError)?),
+                user_root(sid).map_err(HostConfigError)?.android_disk(),
                 true,
             ),
         };
@@ -656,6 +690,11 @@ impl HostConfig {
         let graphics_region = crate::graphics_region::graphics_region(
             socket_sids.first().map(String::as_str),
             self.graphics_shared_memory_mb,
+            host_memory_bytes(),
+        );
+        let print_region = crate::print_section::print_region(
+            socket_sids.first().map(String::as_str),
+            self.print_shared_memory_mb,
         );
         Ok(AndroidVmConfig {
             owner: format!("DSA ({vm_name})"),
@@ -670,6 +709,11 @@ impl HostConfig {
             addon_disk,
             zram_disk,
             socket_sids,
+            socket_ports: SocketPorts {
+                control_port: self.control_port,
+                log_port: self.log_port,
+                service_sid: service_account_unless_system(),
+            },
             page_reporting_order: self.page_reporting_order,
             console_pipe: Some(console_pipe_path(vm_name)),
             image_version: match (&self.system_image, &self.first_image) {
@@ -683,6 +727,7 @@ impl HostConfig {
             direct_mapped: None,
             picture_region,
             graphics_region,
+            print_region,
             gpu_paravirtualization: self.gpu_paravirtualization,
         })
     }
@@ -717,3 +762,37 @@ impl HostConfigFile for HostConfig {
         self.freeze_after_minutes
     }
 }
+
+/// The host's physical memory in bytes, which the graphics memory's window is as large as when
+/// the settings set no cap; 0 when Windows cannot say.
+fn host_memory_bytes() -> u64 {
+    #[cfg(windows)]
+    {
+        crate::power::read_memory().map_or(0, |(total_kb, _)| total_kb * 1024)
+    }
+    #[cfg(not(windows))]
+    {
+        0
+    }
+}
+
+/// The SID of the account this process runs as, unless it is SYSTEM (`S-1-5-18`), the account
+/// the installed service runs as. Someone running `dsa-hostd` by hand serves the service's
+/// Hyper-V socket ports from their own account, so the VM lets that account listen on them
+/// too. `None` when the account cannot be read, which leaves those ports to SYSTEM alone.
+fn service_account_unless_system() -> Option<String> {
+    #[cfg(windows)]
+    {
+        crate::account::current_user_sid()
+            .ok()
+            .filter(|sid| sid != LOCAL_SYSTEM_SID)
+    }
+    #[cfg(not(windows))]
+    {
+        None
+    }
+}
+
+/// The SID of the LocalSystem account.
+#[cfg(windows)]
+const LOCAL_SYSTEM_SID: &str = "S-1-5-18";

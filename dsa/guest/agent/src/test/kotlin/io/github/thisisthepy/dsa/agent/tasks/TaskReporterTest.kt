@@ -52,6 +52,17 @@ class TaskReporterTest {
     }
 
     @Test
+    fun fr44_a_task_carries_its_apps_own_colour_and_is_sent_again_when_it_changes() {
+        val purple = appTask(4).copy(primaryColor = 0xFF6750A4.toInt())
+        reporter.update(listOf(purple))
+        assertEquals(0xFF6750A4.toInt(), sent.single().taskUpdated.primaryColor)
+
+        sent.clear()
+        reporter.update(listOf(purple.copy(primaryColor = 0xFF006A6A.toInt())))
+        assertEquals(0xFF006A6A.toInt(), sent.single().taskUpdated.primaryColor)
+    }
+
+    @Test
     fun fr22_a_task_carries_its_status_bar_and_is_sent_again_when_it_changes() {
         val dark = appTask(4).copy(statusBar = StatusBarAppearance.DARK, statusBarColor = 0xFF202124.toInt())
         reporter.update(listOf(dark))
@@ -85,21 +96,26 @@ class TaskReporterTest {
     }
 
     @Test
-    fun fr3_a_change_in_bounds_package_label_or_focus_sends_the_task_again() {
+    fun fr3_a_change_in_bounds_label_or_focus_sends_the_task_again() {
         val task = appTask(3)
         reporter.update(listOf(task))
         val moved = task.copy(bounds = TaskBounds(0, 0, 640, 480))
         val renamed = moved.copy(label = "Renamed")
         val focused = renamed.copy(focused = true)
-        val repackaged = focused.copy(packageName = "org.example.other")
-        for (changed in listOf(moved, renamed, focused, repackaged)) {
+        for (changed in listOf(moved, renamed, focused)) {
             sent.clear()
             reporter.update(listOf(changed))
             assertEquals(1, sent.size)
             assertEquals(3, sent[0].taskUpdated.taskId)
         }
         val last = sent[0].taskUpdated
-        assertEquals("org.example.other", last.packageName)
+        // Another package named as the task's root is no news: the task stays the app's the
+        // host was first told of.
+        sent.clear()
+        reporter.update(listOf(focused.copy(packageName = "org.example.other")))
+        assertTrue(sent.isEmpty())
+        assertEquals(task.packageName, reporter.reportedPackage(3))
+        assertEquals(task.packageName, last.packageName)
         assertEquals("Renamed", last.label)
         assertTrue(last.focused)
         assertEquals(640, last.bounds.right)

@@ -19,8 +19,11 @@ namespace dsa::audio {
 
 // The HAL's Hello: this build's protocol version and schema hash, as the guest's audio HAL.
 std::vector<uint8_t> encodeHello(const std::string& build);
-// The stream's format: 48 kHz, stereo, 16-bit, `framesPerBurst` frames at a time.
-std::vector<uint8_t> encodeOpen(const std::string& name, uint32_t framesPerBurst);
+// The stream's format: 48 kHz, 16-bit, a sample for each speaker of `channelMask`
+// (speaker_layout.h), `framesPerBurst` frames at a time.
+std::vector<uint8_t> encodeOpen(const std::string& name, uint32_t framesPerBurst, uint32_t channelMask);
+// Opens a connection that hears the speakers the host's output device has.
+std::vector<uint8_t> encodeLayoutWatch();
 std::vector<uint8_t> encodePcm(uint64_t position, const uint8_t* data, size_t size);
 std::vector<uint8_t> encodeControl(HostCommand command);
 // An input stream's format: 48 kHz, stereo, 16-bit, read ramesPerBurst frames at a time.
@@ -44,7 +47,11 @@ struct Pcm {
     uint64_t position = 0;
     std::string data;
 };
-using HostMessage = std::variant<std::monostate, Accepted, Rejected, Ready, InputOpened, Pcm>;
+// The speakers the outputs play on, as the host's output device has them.
+struct Layout {
+    uint32_t channelMask = 0;
+};
+using HostMessage = std::variant<std::monostate, Accepted, Rejected, Ready, InputOpened, Pcm, Layout>;
 
 // What a frame from the host means to the HAL; std::monostate for anything else.
 HostMessage decodeHostFrame(const uint8_t* data, size_t size);

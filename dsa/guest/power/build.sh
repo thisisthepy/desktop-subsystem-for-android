@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
-# Builds dsa-power and dsa-health, the guest's power and health HALs, for x86_64 or arm64 Android (DSA_GUEST_ARCH) with
+# Builds dsa-power, dsa-health and dsa-fingerprint, the guest's power, health and fingerprint HALs, for x86_64 or arm64 Android (DSA_GUEST_ARCH) with
 # the NDK.
 #
 #   dsa/guest/power/build.sh [scratch dir] [output dir]
 #
 # It fetches the pinned sources (fetch.sh), generates the binder code for the two HALs and
 # the control channel with the Android SDK's aidl, and builds with CMake. The binaries land
-# at <output dir>/dsa-power and <output dir>/dsa-health (default .scratch/build-power).
+# at <output dir>/dsa-power, <output dir>/dsa-health and <output dir>/dsa-fingerprint
+# (default .scratch/build-power).
 #
 # ANDROID_NDK_HOME (or ANDROID_NDK_ROOT) names the NDK, ANDROID_HOME (or ANDROID_SDK_ROOT)
 # the SDK whose newest build-tools provide aidl. Both are found in their usual places when
@@ -74,13 +75,18 @@ power="$api/power/aidl/aidl_api/android.hardware.power/5"
 health="$api/health/aidl/aidl_api/android.hardware.health/3"
 hardware_common="$api/common/aidl/aidl_api/android.hardware.common/2"
 fmq="$api/common/fmq/aidl/aidl_api/android.hardware.common.fmq/1"
+fingerprint="$api/biometrics/fingerprint/aidl/aidl_api/android.hardware.biometrics.fingerprint/4"
+biometrics_common="$api/biometrics/common/aidl/aidl_api/android.hardware.biometrics.common/4"
+keymaster="$api/keymaster/aidl/aidl_api/android.hardware.keymaster/4"
+sharedsecret="$api/security/sharedsecret/aidl/aidl_api/android.hardware.security.sharedsecret/1"
 channel="$root/dsa/guest/aidl"
 
 # generate <frozen dir> <version> [<import dir>...]: every type in the package.
 generate() {
     local dir="$1" version="$2"
     shift 2
-    local args=(--lang=ndk --structured --stability=vintf --version="$version")
+    # The HALs run on Android 14 and later (android-34 below), where every type they use is available.
+    local args=(--lang=ndk --structured --stability=vintf --min_sdk_version=34 --version="$version")
     if [[ -f "$dir/.hash" ]]; then
         args+=(--hash="$(tail -n 1 "$dir/.hash")")
     fi
@@ -99,6 +105,10 @@ generate "$hardware_common" 2
 generate "$fmq" 1 "$hardware_common"
 generate "$power" 5 "$hardware_common" "$fmq"
 generate "$health" 3
+generate "$keymaster" 4
+generate "$biometrics_common" 4
+generate "$fingerprint" 4 "$biometrics_common" "$keymaster"
+generate "$sharedsecret" 1
 generate "$channel" 1
 
 ndk_dir="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
@@ -138,9 +148,9 @@ fi
     -DANDROID_PLATFORM=android-34 \
     -DSCRATCH_DIR="$scratch" \
     -DAIDL_GEN_DIR="$gen"
-"$cmake_bin" --build "$out/cmake" --target dsa-power dsa-health
+"$cmake_bin" --build "$out/cmake" --target dsa-power dsa-health dsa-fingerprint
 
-for binary in dsa-power dsa-health; do
+for binary in dsa-power dsa-health dsa-fingerprint; do
     cp "$out/cmake/$binary" "$out/$binary"
     echo "Built: $out/$binary"
 done
