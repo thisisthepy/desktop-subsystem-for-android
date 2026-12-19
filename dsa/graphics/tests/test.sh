@@ -89,6 +89,11 @@ mkdir -p "$out"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \
     "$here/frame_crop_test.cpp" -o "$out/frame_crop_test"
+
+# Why a task window's texture could not be imported, and the switch to reading frames back.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \
+    "$here/window_import_test.cpp" -o "$out/window_import_test"
+"$out/window_import_test"
 "$out/frame_crop_test"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$here/../host" \

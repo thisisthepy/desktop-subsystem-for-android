@@ -588,12 +588,19 @@ impl RendererClient {
     }
 
     /// Answers a frame's request: the texture the frame router gives for the display, handed
-    /// over to the renderer when it does not hold it yet.
+    /// over to the renderer when it does not hold it yet. A frame the renderer read back to
+    /// memory (`exact` false: its driver refused the textures) gets a section to write into
+    /// instead, which the router writes into the window's texture when the frame is there.
     fn answer(&self, request: dsa_protocol::renderer::types::TargetRequest, link: &RendererLink) {
         let sink = self.lock().sink.clone();
         // The router makes the texture outside the client's lock: it may wait on the GPU.
-        let handle =
-            sink.and_then(|sink| sink.target(request.display_id, request.width, request.height));
+        let handle = sink.and_then(|sink| {
+            if request.exact {
+                sink.target(request.display_id, request.width, request.height)
+            } else {
+                sink.pixel_target(request.display_id, request.width, request.height)
+            }
+        });
         let mut target = Target {
             request: request.request,
             drop: true,

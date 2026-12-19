@@ -9,7 +9,8 @@
 //!
 //! It also hands each display's frames to a [`DisplaySink`]: the renderer asks the sink for
 //! a Direct3D 11 texture to copy a display's newest frame into, copies it on the GPU, and
-//! tells the sink when it is there.
+//! tells the sink when it is there. A driver that refuses those textures has the frames read
+//! back to memory instead and handed to the sink as pixels ([`DisplaySink::pixels`]).
 //!
 //! Before the renderer starts, the adapter asks it for the GPU to run on (see
 //! [`crate::render_gpu`]), and afterwards reports which GPU it runs on.
@@ -18,7 +19,7 @@ use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::{Arc, Mutex};
 
 use dsa_gfx_sys::EntryPoints;
-pub use dsa_gfx_sys::{DisplayFrameFn, DisplayTargetFn, StreamReadFn, StreamWriteFn};
+pub use dsa_gfx_sys::{DisplayFrameFn, DisplayTargetFn, PixelsFn, StreamReadFn, StreamWriteFn};
 use dsa_host_core::compositor::{GraphicsRenderer, GraphicsStreamKind};
 use dsa_host_core::memory::RendererMemory;
 use dsa_host_core::renderer::{device_resets, RendererOwners, RendererProcessMemory};
@@ -59,6 +60,23 @@ pub trait DisplaySink: Send + Sync {
     /// finished copying it. The texture is not written again for this display until this
     /// returns.
     fn frame(&self, display_id: u32, content: (u32, u32));
+
+    /// The display's new frame read back to memory, for a renderer whose Vulkan driver
+    /// refused the textures [`DisplaySink::target`] gives: `width` x `height` pixels, RGBA,
+    /// rows from the top with no padding. Valid only during the call.
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        let _ = (display_id, width, height, rgba);
+    }
+
+    /// Where a frame of `width` x `height` pixels that the renderer read back to memory goes:
+    /// the handle of a file mapping section of at least `width * height * 4` bytes the renderer
+    /// writes the frame's rows into, or `None` to drop the frame. The frame is shown when
+    /// [`DisplaySink::frame`] says it is there. The handle stays open until a later call for
+    /// the same display returns something else.
+    fn pixel_target(&self, display_id: u32, width: u32, height: u32) -> Option<isize> {
+        let _ = (display_id, width, height);
+        None
+    }
 }
 
 /// What can hand display frames to a [`DisplaySink`].
@@ -145,6 +163,26 @@ unsafe extern "C" fn display_frame_trampoline(
     }));
 }
 
+unsafe extern "C" fn display_pixels_trampoline(
+    context: *mut c_void,
+    display_id: u32,
+    width: u32,
+    height: u32,
+    rgba: *const u8,
+) {
+    if context.is_null() || rgba.is_null() {
+        return;
+    }
+    let sink = &*(context as *const Arc<dyn DisplaySink>);
+    let len = width as usize * height as usize * 4;
+    // SAFETY: the renderer hands `width` x `height` RGBA pixels, valid during the call.
+    let rgba = std::slice::from_raw_parts(rgba, len);
+    // A panic must not cross into the renderer; the frame is dropped instead.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        sink.pixels(display_id, width, height, rgba)
+    }));
+}
+
 /// Abstract backend interface to support real native and fake testing backends.
 pub trait GfxBackend: Send + Sync {
     /// Serves an accepted command stream (port 5566).
@@ -186,6 +224,21 @@ pub trait GfxBackend: Send + Sync {
     ) -> Result<(), String> {
         let _ = (callbacks, context);
         Err("this graphics backend does not present displays".into())
+    }
+
+    /// Registers where frames go when the Vulkan driver refuses the textures the presentation
+    /// callbacks give: read back to memory and handed to `pixels`. Called after
+    /// [`set_display_callbacks`](Self::set_display_callbacks), for the presentation it started.
+    ///
+    /// # Safety
+    /// `context` must stay valid until the callbacks are replaced or removed.
+    unsafe fn set_display_fallback(
+        &self,
+        pixels: Option<PixelsFn>,
+        context: *mut c_void,
+    ) -> Result<(), String> {
+        let _ = (pixels, context);
+        Err("this graphics backend cannot read frames back".into())
     }
 
     /// The LUID of the GPU the renderer runs on.
@@ -816,6 +869,20 @@ impl GfxBackend for NativeBackend {
         }
     }
 
+    unsafe fn set_display_fallback(
+        &self,
+        pixels: Option<PixelsFn>,
+        context: *mut c_void,
+    ) -> Result<(), String> {
+        match (self.entry.set_display_pixels_callback)(pixels, context) {
+            0 => Ok(()),
+            code => Err(format!(
+                "the graphics backend cannot read frames back (dsa_gfx_set_display_pixels_callback \
+                 returned {code}); a driver that refuses the windows' textures leaves them empty"
+            )),
+        }
+    }
+
     fn adapter_luid(&self) -> Option<[u8; 8]> {
         let mut luid = [0u8; 8];
         // SAFETY: the backend writes at most 8 bytes into `luid`.
@@ -1179,6 +1246,11 @@ impl DisplayPresenter for GfxstreamAdapter {
                 context,
             )?;
         }
+        // Frames reach the sink as pixels when the driver refuses its textures. A backend that
+        // cannot read back still presents on a driver that takes them, so its refusal does not
+        // stop the presentation; the renderer says in the log when a texture is refused.
+        // SAFETY: the same context, kept as long as the callbacks above.
+        let _ = unsafe { backend.set_display_fallback(Some(display_pixels_trampoline), context) };
         *registered = Some(boxed);
         Ok(())
     }

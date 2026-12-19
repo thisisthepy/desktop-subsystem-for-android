@@ -40,6 +40,7 @@ pub mod display_gpu;
 pub mod fluent;
 pub mod fluent_dialog;
 pub mod fluent_menu;
+pub mod frame_section;
 pub mod frames;
 pub mod game_input;
 pub mod gamepads;
@@ -1558,6 +1559,10 @@ impl Compositor {
             gestures
         });
         let router = Arc::new(FrameRouter::new());
+        {
+            let logger = logger.clone();
+            router.on_note(Box::new(move |line: &str| note(logger.as_deref(), line)));
+        }
         if let Some(presenter) = &self.presenter {
             let presenter = Arc::clone(presenter);
             router.on_forget(Box::new(move |display| presenter.forget_display(display)));
