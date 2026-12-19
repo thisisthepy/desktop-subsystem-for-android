@@ -37,6 +37,17 @@ class FakePower : DevicePower {
         calls += "screenOn"
     }
 
+    /** Whether the screen-on lock is held; kept out of [calls] so the other tests read as before. */
+    var screenHeld = false
+
+    /** How many times the lock was taken while not held. */
+    var screenHolds = 0
+
+    override fun keepScreenOn(on: Boolean) {
+        if (on && !screenHeld) screenHolds++
+        screenHeld = on
+    }
+
     override fun forceIdle() {
         calls += "forceIdle"
         if (failing) throw IllegalStateException("deviceidle force-idle failed")
@@ -254,6 +265,33 @@ class LifecycleTest {
 
         // Nothing else is said for it: the Doze the host knows of stays as it was.
         assertEquals(listOf(true), idleReports())
+    }
+
+    @Test
+    fun fr10_the_screen_stays_on_while_a_window_is_shown() {
+        started()
+        // The host takes the screen to be on when the agent connects.
+        assertTrue(power.screenHeld)
+        assertEquals(1, power.screenHolds)
+
+        screen(false)
+        assertEquals(false, power.screenHeld)
+
+        screen(true)
+        assertTrue(power.screenHeld)
+        assertEquals(2, power.screenHolds)
+
+        screen(true)
+        assertTrue(power.screenHeld)
+        assertEquals(2, power.screenHolds)
+
+        locator.up = null
+        daemon.die()
+        scheduler.runDue()
+        locator.up = FakeEndpoint()
+        scheduler.advance(1000)
+        assertTrue(power.screenHeld)
+        assertEquals(2, power.screenHolds)
     }
 
     @Test

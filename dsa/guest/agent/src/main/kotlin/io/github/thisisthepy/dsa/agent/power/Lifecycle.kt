@@ -12,7 +12,9 @@ import io.github.thisisthepy.dsa.control.v1.PowerState
  * The guest's side of the lifecycle. The guest has no screen and no battery of its own, so
  * Doze never starts by itself: the host says when no task window is shown, and the agent
  * turns the display off and forces the device into deep idle. When the host says a window is
- * shown again, the agent lets the device out of idle and turns the display on. The host's
+ * shown again, the agent lets the device out of idle and turns the display on, and keeps it on
+ * until the host says no window is shown, even on battery, where Android's own timeout would
+ * turn it off. The host's
  * battery saver becomes the guest's, and the display refreshes at the rate the host says,
  * which its battery saver caps at 60 Hz.
  *
@@ -73,7 +75,22 @@ class Lifecycle(
      */
     fun connected() {
         reported = false
-        if (!screenOn) screen(true) else report()
+        if (!screenOn) {
+            screen(true)
+        } else {
+            keepScreenOn(true)
+            report()
+        }
+    }
+
+    /**
+     * Android's own screen-off timeout still runs while a window is shown. On a host on AC power
+     * the guest's stay-on-while-plugged-in setting holds it off; on battery it would put the
+     * device to sleep a minute after the last input, and the host's windows would stop drawing.
+     */
+    private fun keepScreenOn(on: Boolean) {
+        val what = if (on) "keeping the screen on while a window is shown" else "letting the screen go off"
+        attempt(what) { power.keepScreenOn(on) }
     }
 
     /** Acts on the frame if it is the host's word on the screen or its power. */
@@ -94,8 +111,10 @@ class Lifecycle(
         if (on) {
             attempt("letting the device out of Doze") { power.unforceIdle() }
             attempt("turning the screen on") { power.screenOn() }
+            keepScreenOn(true)
             log.info("screen on: a task window is shown")
         } else {
+            keepScreenOn(false)
             attempt("turning the screen off") { power.screenOff() }
             attempt("putting the device into Doze") {
                 power.forceIdle()
