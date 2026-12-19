@@ -778,6 +778,15 @@ pub fn serve(
     if let Err(why) = crate::power::watch(Arc::clone(&power), Arc::clone(&stop)) {
         eprintln!("{build}: {why}");
     }
+    // And each setting of its clock, which Foundation tells.
+    let _clock_watch = {
+        let power = Arc::clone(&power);
+        crate::power::watch_clock(move |before, after| {
+            power.host_clock_changed(before, after);
+        })
+        .inspect_err(|why| eprintln!("{build}: Android will not hear when the clock is set: {why}"))
+        .ok()
+    };
     // The memory log writes a line for each report of the guest's memory, and none while
     // nothing is reported.
     let memory_reports = dsa_host_core::queue::Bell::new();

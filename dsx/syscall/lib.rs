@@ -18,6 +18,8 @@
 // A compartment exists on the hosts whose hypervisor this package drives so far, and for x86-64
 // processors: one of ARM64 starts, traps and describes itself otherwise. A Linux host
 // needs none: there the guest's kernel checks each call and passes it to the host's kernel.
+// What a compartment is and how its threads take turns is the same under every hypervisor
+// (`partition`, `processors`); each host's file holds only its hypervisor's calls.
 // The channel and the line of stops are memory two processes share, the same on every processor,
 // so they are built and tested on ARM64 too, which orders what others see of it less strictly.
 #[cfg(all(windows, target_arch = "x86_64"))]
@@ -27,6 +29,10 @@ pub mod channel;
 #[cfg(all(windows, target_arch = "x86_64"))]
 pub mod compartment;
 pub mod extended;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod partition;
+#[cfg(all(windows, target_arch = "x86_64"))]
+mod processors;
 #[cfg(windows)]
 pub mod stop;
 #[cfg(all(windows, target_arch = "x86_64"))]

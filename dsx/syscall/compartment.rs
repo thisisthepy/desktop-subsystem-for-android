@@ -18,6 +18,25 @@ use std::sync::{MutexGuard, OnceLock};
 #[path = "compartment.mingw.rs"]
 mod host;
 
+use crate::partition::{Hypervisor, Left};
+
+/// The host's part of a compartment, and of a thread: what its hypervisor holds.
+type HostCompartment = crate::partition::Compartment<host::Partition>;
+type HostThread<'a> = crate::partition::Thread<'a, host::Partition>;
+
+/// Keeps a compartment from resting ([`Compartment::awake`]).
+pub struct Awake<'a>(#[allow(dead_code)] crate::partition::Awake<'a, host::Partition>);
+
+/// The most threads a compartment has at a time: the places a line of stops has marks for.
+pub(crate) const MAX_THREADS: usize = crate::stop::PLACES;
+
+/// The values `cpuid` gives a host program on the processor this runs on: eax, ebx, ecx and
+/// edx. A compartment's code gets these, as the host's own programs do.
+pub(crate) fn host_cpuid(leaf: u32, subleaf: u32) -> [u32; 4] {
+    let host = core::arch::x86_64::__cpuid_count(leaf, subleaf);
+    [host.eax, host.ebx, host.ecx, host.edx]
+}
+
 /// The bits of DR7 a thread's breakpoints use: each one's local and global switch, the two
 /// that make data breakpoints exact, and each one's kind and length.
 const DR7_ALLOWED: u64 = 0xFFFF_03FF;
@@ -100,8 +119,8 @@ fn end() -> u64 {
 }
 
 /// The ways from the process's addresses to its memory.
-struct Ways {
-    tables: Tables,
+pub(crate) struct Ways {
+    pub(crate) tables: Tables,
     blocks: Blocks,
     /// A processor may remember a way that is not there any more.
     stale: bool,
@@ -121,7 +140,7 @@ impl Ways {
 
 /// One guest process's isolation compartment.
 pub struct Compartment {
-    host: host::Compartment,
+    host: HostCompartment,
     trap: SyscallTrap,
     layout: Layout,
     // The parts the hypervisor keeps in a thread's extended state: the second word of the
@@ -133,7 +152,7 @@ impl Compartment {
     /// Whether this computer can make compartments at all: its hypervisor is on and gives
     /// programs the interface.
     pub fn available() -> bool {
-        host::available()
+        host::Partition::available()
     }
 
     /// An empty compartment whose threads leave it at a `syscall` the way `trap` says.
@@ -142,7 +161,7 @@ impl Compartment {
     /// of its own. Windows refuses memory for a second one in the same process (measured on
     /// Windows 11 build 26300: the first attach fails with 0xC0370008).
     pub fn new(trap: SyscallTrap) -> Result<Self, Error> {
-        let host = host::Compartment::new(
+        let host = HostCompartment::new(
             trap,
             Ways {
                 tables: Tables::new(),
@@ -311,7 +330,7 @@ impl Compartment {
 
     /// The most threads a compartment has at a time. A guest process with more threads than
     /// this cannot give each of them a place of its own.
-    pub const MAX_THREADS: usize = host::MAX_THREADS;
+    pub const MAX_THREADS: usize = MAX_THREADS;
 
     /// Gives the host back what the hypervisor holds for the compartment and what the page
     /// tables have room for beside their entries, unless a thread used
@@ -324,8 +343,8 @@ impl Compartment {
     }
 
     /// Keeps the compartment from resting until the result goes. One that rests is made again.
-    pub fn awake(&self) -> Result<host::Awake<'_>, Error> {
-        self.host.awake()
+    pub fn awake(&self) -> Result<Awake<'_>, Error> {
+        self.host.awake().map(Awake)
     }
 
     /// Whether the compartment rests ([`Compartment::rest`]).
@@ -400,7 +419,7 @@ impl Compartment {
 
 /// A thread of a guest process, which runs in the process's compartment.
 pub struct Thread<'a> {
-    host: host::Thread<'a>,
+    host: HostThread<'a>,
     compartment: &'a Compartment,
     // The parts of the extended state the thread's code may use: its XCR0.
     features: u64,
@@ -416,6 +435,12 @@ pub struct Thread<'a> {
 }
 
 impl Thread<'_> {
+    /// The host's part of the thread, for this package's own tests of a hypervisor.
+    #[cfg(test)]
+    pub(crate) fn host(&self) -> &HostThread<'_> {
+        &self.host
+    }
+
     /// Where in its compartment the thread runs: a number below
     /// [`Compartment::MAX_THREADS`] that no other thread of the compartment has while this
     /// one exists. It is what [`Compartment::stop`] takes.
@@ -440,14 +465,14 @@ impl Thread<'_> {
         }
         self.in_target = false;
         match self.run_code()? {
-            host::Left::Halted { at }
+            Left::Halted { at }
                 if self.trap == SyscallTrap::Target && at == x86_64::SYSCALL_RETURN =>
             {
                 self.in_target = true;
                 Ok(Exit::Syscall)
             }
-            host::Left::Halted { .. } => Ok(Exit::Fault { vector: 13 }),
-            host::Left::Exception {
+            Left::Halted { .. } => Ok(Exit::Fault { vector: 13 }),
+            Left::Exception {
                 vector: 6,
                 at,
                 instruction,
@@ -470,7 +495,7 @@ impl Thread<'_> {
             }
             // A page fault: no entry for the address allows it. The error code says what the
             // code was doing.
-            host::Left::Exception {
+            Left::Exception {
                 vector: 14,
                 code,
                 address,
@@ -482,7 +507,7 @@ impl Thread<'_> {
             }),
             // The hypervisor leaves the thread at a breakpoint's instruction, where running it
             // again would only meet it again. The processor puts a handler behind it.
-            host::Left::Exception {
+            Left::Exception {
                 vector: 3,
                 at,
                 instruction,
@@ -498,20 +523,20 @@ impl Thread<'_> {
             }
             // A debug exception: the hypervisor says why in DR6's form, which the thread's
             // kernel needs to tell a breakpoint from a step.
-            host::Left::Exception {
+            Left::Exception {
                 vector: 1, address, ..
             } => {
                 self.debug_status = self.debug_cause(address)?;
                 Ok(Exit::Fault { vector: 1 })
             }
-            host::Left::Exception { vector, .. } => Ok(Exit::Fault { vector }),
-            host::Left::Stopped { at }
+            Left::Exception { vector, .. } => Ok(Exit::Fault { vector }),
+            Left::Stopped { at }
                 if self.trap == SyscallTrap::Target && at == x86_64::SYSCALL_RETURN =>
             {
                 self.in_target = true;
                 Ok(Exit::Stopped)
             }
-            host::Left::Stopped { at }
+            Left::Stopped { at }
                 if self.trap == SyscallTrap::Target && at == x86_64::SYSCALL_ENTRY =>
             {
                 // What the `hlt` would have done: the thread stands behind it.
@@ -520,11 +545,9 @@ impl Thread<'_> {
                 self.stop_owed = true;
                 Ok(Exit::Syscall)
             }
-            host::Left::Stopped { .. } => Ok(Exit::Stopped),
+            Left::Stopped { .. } => Ok(Exit::Stopped),
             // The tables themselves are not there.
-            host::Left::Memory { reason, .. } | host::Left::Broken { reason } => {
-                Ok(Exit::Broken { reason })
-            }
+            Left::Memory { reason, .. } | Left::Broken { reason } => Ok(Exit::Broken { reason }),
         }
     }
 
@@ -534,11 +557,11 @@ impl Thread<'_> {
     /// which address of the process's that was. More than one may lead to the page, and AMD's
     /// processors do not say which the code used. So the instruction runs again with no entry
     /// that leads to the page, for which every processor says the address.
-    fn run_code(&mut self) -> Result<host::Left, Error> {
+    fn run_code(&mut self) -> Result<Left, Error> {
         let mut hid = false;
         let left = loop {
             match self.host.run() {
-                Ok(host::Left::Memory { at, .. }) if at >= x86_64::TABLES_END => {
+                Ok(Left::Memory { at, .. }) if at >= x86_64::TABLES_END => {
                     let mut ways = self.compartment.ways();
                     let hidden = ways.tables.hide(at);
                     ways.hidden.extend(hidden);
@@ -736,7 +759,6 @@ unsafe impl Send for Pages {}
 // SAFETY: a shared reference only reads the memory, as a shared slice does.
 unsafe impl Sync for Pages {}
 
-#[cfg(windows)]
 impl dsx_memory::Attach for Compartment {
     type Error = Error;
 

@@ -700,6 +700,85 @@ pub fn watch_sleep(
         .map_err(|e| format!("cannot start the sleep watch: {e}"))
 }
 
+/// Hands each setting of the host's clock to `set`, as the clock read just before it and as it
+/// reads after, for as long as the process runs, on a thread of its own. The kernel says when
+/// the realtime clock is set: it cancels a timer armed with `TFD_TIMER_CANCEL_ON_SET`. So the
+/// thread sleeps in between and nothing reads the clock. The time just before is the clock at
+/// the last setting moved on by the time since, from the clock that is never set.
+pub fn watch_clock(
+    set: impl Fn(std::time::SystemTime, std::time::SystemTime) + Send + 'static,
+) -> Result<thread::JoinHandle<()>, String> {
+    // SAFETY: plain values.
+    let timer = unsafe { libc::timerfd_create(libc::CLOCK_REALTIME, libc::TFD_CLOEXEC) };
+    if timer < 0 {
+        return Err(format!(
+            "a timer for the clock: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // A timer at the end of time, which the kernel cancels when the clock is set.
+    let arm = move || {
+        let never = libc::itimerspec {
+            it_interval: libc::timespec {
+                tv_sec: 0,
+                tv_nsec: 0,
+            },
+            it_value: libc::timespec {
+                tv_sec: libc::time_t::MAX,
+                tv_nsec: 0,
+            },
+        };
+        // SAFETY: the timer is open; the structure lives across the call.
+        let armed = unsafe {
+            libc::timerfd_settime(
+                timer,
+                libc::TFD_TIMER_ABSTIME | libc::TFD_TIMER_CANCEL_ON_SET,
+                &never,
+                std::ptr::null_mut(),
+            )
+        };
+        (armed == 0)
+            .then(|| (std::time::SystemTime::now(), std::time::Instant::now()))
+            .ok_or_else(std::io::Error::last_os_error)
+    };
+    let mut since = match arm() {
+        Ok(since) => since,
+        Err(error) => {
+            // SAFETY: the timer was made above and nothing else holds it.
+            unsafe { libc::close(timer) };
+            return Err(format!("following the clock: {error}"));
+        }
+    };
+    thread::Builder::new()
+        .name("clock".into())
+        .spawn(move || loop {
+            let mut expired = 0u64;
+            // SAFETY: eight bytes are read into the counter.
+            let read = unsafe { libc::read(timer, (&mut expired as *mut u64).cast(), 8) };
+            let error = std::io::Error::last_os_error();
+            if read >= 0 || error.raw_os_error() == Some(libc::EINTR) {
+                continue;
+            }
+            if error.raw_os_error() != Some(libc::ECANCELED) {
+                eprintln!("power: the clock is not followed any more: {error}");
+                return;
+            }
+            let (wall, at) = since;
+            let before = wall + at.elapsed();
+            match arm() {
+                Ok(now) => {
+                    since = now;
+                    set(before, now.0);
+                }
+                Err(error) => {
+                    eprintln!("power: the clock is not followed any more: {error}");
+                    return;
+                }
+            }
+        })
+        .map_err(|e| format!("cannot start the clock watch: {e}"))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

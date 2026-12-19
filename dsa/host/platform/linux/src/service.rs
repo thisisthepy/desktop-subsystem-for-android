@@ -729,6 +729,15 @@ pub fn serve(config: HostConfig, build: &str, stop_signal: Stop) -> Result<(), S
             None
         }
     };
+    // And each setting of its clock while it is awake, which the kernel tells.
+    let _clock_watch = {
+        let power = Arc::clone(&power);
+        crate::devices::power::watch_clock(move |before, after| {
+            power.host_clock_changed(before, after);
+        })
+        .inspect_err(|why| eprintln!("{build}: Android will not hear when the clock is set: {why}"))
+        .ok()
+    };
     let networks: Networks = Arc::default();
     let identity_updates = updates.clone();
     let translator_updates = updates.clone();

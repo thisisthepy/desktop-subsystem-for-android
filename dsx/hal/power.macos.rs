@@ -615,6 +615,61 @@ fn run(hub: Arc<dyn PowerReports>, guest: &str, stop: Arc<AtomicBool>) {
     }
 }
 
+/// Hands each setting of the Mac's clock to its hook while it lives: Foundation's
+/// `NSSystemClockDidChangeNotification`, so nothing reads the clock in between.
+pub struct ClockWatch {
+    center: *mut AnyObject,
+    observer: Retained<AnyObject>,
+}
+
+// SAFETY: the notification center may be used from any thread, and the observer is only
+// handed back to it.
+unsafe impl Send for ClockWatch {}
+
+impl Drop for ClockWatch {
+    fn drop(&mut self) {
+        // SAFETY: the observer this watch added to this center.
+        unsafe {
+            let _: () = msg_send![self.center, removeObserver: &*self.observer];
+        }
+    }
+}
+
+/// Hands each setting of the Mac's clock to `set`, as the clock read just before it and as it
+/// reads after, while the result lives. The time just before is the clock at the last setting
+/// moved on by the time since, from the clock that is never set. The notification comes on the
+/// thread that posts it.
+pub fn watch_clock(
+    set: impl Fn(std::time::SystemTime, std::time::SystemTime) + Send + Sync + 'static,
+) -> Result<ClockWatch, String> {
+    let since = std::sync::Mutex::new((std::time::SystemTime::now(), std::time::Instant::now()));
+    let block = RcBlock::new(move |_notice: *mut AnyObject| {
+        let mut since = since.lock().unwrap_or_else(|e| e.into_inner());
+        let before = since.0 + since.1.elapsed();
+        *since = (std::time::SystemTime::now(), std::time::Instant::now());
+        set(before, since.0);
+    });
+    let centers = class(c"NSNotificationCenter")?;
+    // SAFETY: the default notification center and a block it keeps until the observer is
+    // removed.
+    unsafe {
+        let center: *mut AnyObject = msg_send![centers, defaultCenter];
+        if center.is_null() {
+            return Err("no notification center".into());
+        }
+        let name = ns_string("NSSystemClockDidChangeNotification");
+        let observer: *mut AnyObject = msg_send![
+            center,
+            addObserverForName: &*name,
+            object: std::ptr::null::<AnyObject>(),
+            queue: std::ptr::null::<AnyObject>(),
+            usingBlock: &*block
+        ];
+        let observer = Retained::retain(observer).ok_or("the clock cannot be followed")?;
+        Ok(ClockWatch { center, observer })
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
