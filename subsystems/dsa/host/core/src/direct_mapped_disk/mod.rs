@@ -468,6 +468,48 @@ impl Store {
         Err(Failure::Mismatch(last.unwrap_or_default()))
     }
 
+    /// Makes the copy of `version` for a boot that cannot start without it, unless it is
+    /// there by the time the store is free: `checked` says, with the store held, whether this
+    /// run of the service already checked it (another thread made it while the boot waited),
+    /// and a copy found but not checked is checked against `expected` rather than made again.
+    /// Otherwise it is made as [`Store::produce`] makes it.
+    #[allow(clippy::too_many_arguments)]
+    pub fn make_unless_there(
+        &self,
+        version: &str,
+        source: &Path,
+        expected: &SystemDisk,
+        keep: &[String],
+        progress: &mut dyn FnMut(&Progress),
+        stop: &dyn Fn() -> bool,
+        checked: &dyn Fn() -> bool,
+    ) -> Result<(Ready, bool), Failure> {
+        let _run = RUNS.lock().unwrap_or_else(|e| e.into_inner());
+        self.prepare(expected)?;
+        if checked() {
+            if let Some(ready) = self.ready(version, expected) {
+                return Ok((ready, false));
+            }
+        }
+        if self.path(version).exists() && self.verify_locked(version, expected, progress, stop)? {
+            if let Some(ready) = self.ready(version, expected) {
+                return Ok((ready, false));
+            }
+        }
+        let mut last = None;
+        for _ in 0..2 {
+            match self.attempt(version, source, expected, keep, progress, stop) {
+                Ok(ready) => return Ok((ready, true)),
+                Err(Failure::Mismatch(why)) => {
+                    self.remove(version);
+                    last = Some(why);
+                }
+                Err(other) => return Err(other),
+            }
+        }
+        Err(Failure::Mismatch(last.unwrap_or_default()))
+    }
+
     /// Makes the copy of `version` again from its system disk `source`, from the start, once:
     /// the copy there, checked or not, and any unfinished run are removed first. For a copy
     /// that did not pass a boot's check although the image's own disk did: one cut short by a
