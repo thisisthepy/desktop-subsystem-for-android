@@ -109,7 +109,17 @@ impl Compartment {
     /// of its own. Windows refuses memory for a second one in the same process (measured on
     /// Windows 11 build 26300: the first attach fails with 0xC0370008).
     pub fn new(trap: SyscallTrap) -> Result<Self, Error> {
-        let host = HostCompartment::new(trap, Ways::new(end()))?;
+        Self::around(HostCompartment::new(trap, Ways::new(end()))?, trap)
+    }
+
+    /// As [`Compartment::new`], with the hypervisor's partition made only when a thread first
+    /// needs it ([`Compartment::awake`]). Making one takes the host milliseconds, which another
+    /// thread can spend while this one does what needs no partition.
+    pub fn resting(trap: SyscallTrap) -> Result<Self, Error> {
+        Self::around(HostCompartment::resting(trap, Ways::new(end())), trap)
+    }
+
+    fn around(host: HostCompartment, trap: SyscallTrap) -> Result<Self, Error> {
         // SAFETY: the fixed pages live as long as `tables`, which the drop order of the fields
         // releases after the compartment.
         unsafe {
