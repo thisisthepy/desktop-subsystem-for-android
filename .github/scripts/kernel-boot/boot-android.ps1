@@ -65,11 +65,19 @@ function Invoke-Dsa {
 
 $problems = [System.Collections.Generic.List[string]]::new()
 $wmProcess = $null
+$logcatProcess = $null
 try {
     New-Service -Name DsaHost -BinaryPathName "`"$hostd`" service `"$configPath`"" -StartupType Manual | Out-Null
     # The service reports Running once its local API listens.
     Start-Service -Name DsaHost
     $wmProcess = Start-Process -FilePath $wm -PassThru
+    # Android's log as it comes, from before the boot: the service asks each boot's daemon for it
+    # as soon as the daemon connects, so a boot that never completes (a service that aborts and
+    # takes zygote with it) still leaves its crash records and tombstone backtraces here. It is
+    # read until Android has stopped.
+    $logcatProcess = Start-Process -FilePath $dsa -ArgumentList 'logcat', '-b', 'all' -PassThru -NoNewWindow `
+        -RedirectStandardOutput (Join-Path $logs 'logcat-stream.txt') `
+        -RedirectStandardError (Join-Path $logs 'logcat-stream-errors.txt')
 
     $started = Get-Date
     Invoke-Dsa start --wait --timeout $StartTimeout
@@ -84,6 +92,14 @@ catch {
 }
 finally {
     & $dsa stop --wait 2>&1 | Write-Host
+    # Android has stopped, so its log has nothing more to send.
+    if ($logcatProcess) {
+        if ($logcatProcess.HasExited) {
+            $problems.Add("dsa logcat ended before Android stopped, with $($logcatProcess.ExitCode): see logcat-stream-errors.txt")
+        } else {
+            Stop-Process -Id $logcatProcess.Id -Force
+        }
+    }
     Stop-Service -Name DsaHost -ErrorAction SilentlyContinue
     & sc.exe delete DsaHost | Out-Null
     if ($wmProcess -and -not $wmProcess.HasExited) { Stop-Process -Id $wmProcess.Id -Force }
@@ -97,7 +113,9 @@ if (-not $console) {
 } else {
     $text = Get-Content -Raw -LiteralPath $console.FullName
     $logcatPath = Join-Path $logs 'logcat.txt'
-    $logcat = if (Test-Path -LiteralPath $logcatPath) { Get-Content -Raw -LiteralPath $logcatPath } else { '' }
+    $logcat = (@($logcatPath, (Join-Path $logs 'logcat-stream.txt')) |
+        Where-Object { Test-Path -LiteralPath $_ } |
+        ForEach-Object { Get-Content -Raw -LiteralPath $_ }) -join "`n"
     $required = [ordered]@{
         'androidboot.fstab_suffix=dsa_hosted' = 'the boot did not name the mount table without swap (fstab.dsa_hosted)'
         'Returning avb_handle with status: Success' = 'first stage init did not open verified boot with the host''s vbmeta digest'

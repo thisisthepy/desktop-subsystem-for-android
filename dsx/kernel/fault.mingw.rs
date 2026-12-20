@@ -76,7 +76,7 @@ unsafe extern "system" fn taken(exception: *mut EXCEPTION_POINTERS) -> i32 {
             return CONTINUE_EXECUTION;
         }
         return leave(
-            note(pc(context), FaultKind::Stack, touched(), whole),
+            note(pc(context), sp(context), FaultKind::Stack, touched(), whole),
             context,
         );
     }
@@ -91,7 +91,10 @@ unsafe extern "system" fn taken(exception: *mut EXCEPTION_POINTERS) -> i32 {
         // exception.
         _ => return CONTINUE_SEARCH,
     };
-    leave(note(pc(context), kind, address, whole), context)
+    leave(
+        note(pc(context), sp(context), kind, address, whole),
+        context,
+    )
 }
 
 /// Has the thread go on at `to`, if the fault was the kernel's.

@@ -43,6 +43,10 @@ pub struct Fault {
     pub made: bool,
     /// The address it touched, when the host says.
     pub address: Option<u64>,
+    /// Its stack pointer, and the word there when the stack is the kernel's memory: for a
+    /// return that faults, the address it was to return to.
+    pub stack: u64,
+    pub top: Option<u64>,
 }
 
 impl fmt::Display for Fault {
@@ -61,6 +65,10 @@ impl fmt::Display for Fault {
         if let Some(address) = self.address {
             write!(f, " (address {address:#x})")?;
         }
+        write!(f, ", stack pointer {:#x}", self.stack)?;
+        if let Some(top) = self.top {
+            write!(f, " holding {top:#x}")?;
+        }
         Ok(())
     }
 }
@@ -77,7 +85,12 @@ static LEAVE: AtomicU64 = AtomicU64::new(0);
 static KIND: AtomicU32 = AtomicU32::new(0);
 static AT: AtomicU64 = AtomicU64::new(0);
 static ADDRESS: AtomicU64 = AtomicU64::new(0);
-const NO_ADDRESS: u64 = u64::MAX;
+// Kept apart from the address: a general protection fault reports `u64::MAX`, which is an
+// address like any other.
+static HAS_ADDRESS: AtomicBool = AtomicBool::new(false);
+static STACK: AtomicU64 = AtomicU64::new(0);
+static TOP: AtomicU64 = AtomicU64::new(0);
+static HAS_TOP: AtomicBool = AtomicBool::new(false);
 // The code that may touch memory that is not there, and where it goes on when it did.
 static MAY_START: AtomicU64 = AtomicU64::new(0);
 static MAY_END: AtomicU64 = AtomicU64::new(0);
@@ -128,12 +141,17 @@ pub(crate) fn taken() -> Option<Fault> {
         5 => FaultKind::Stack,
         _ => FaultKind::Other,
     };
-    let address = ADDRESS.load(Ordering::Acquire);
     Some(Fault {
         kind,
         at: AT.load(Ordering::Acquire),
         made: MADE.load(Ordering::Acquire),
-        address: (address != NO_ADDRESS).then_some(address),
+        address: HAS_ADDRESS
+            .load(Ordering::Acquire)
+            .then(|| ADDRESS.load(Ordering::Acquire)),
+        stack: STACK.load(Ordering::Acquire),
+        top: HAS_TOP
+            .load(Ordering::Acquire)
+            .then(|| TOP.load(Ordering::Acquire)),
     })
 }
 
@@ -168,7 +186,13 @@ fn kernel_code(instruction: u64) -> bool {
 /// Called by the host's handler. If `instruction` is the kernel's, the fault is written down
 /// and the address to continue the thread at is returned. Unless the stack is `whole`, the host
 /// wrote past its end to say so, and the kernel does not go on with what it lost there.
-fn note(instruction: u64, mut kind: FaultKind, address: Option<u64>, whole: bool) -> Option<u64> {
+fn note(
+    instruction: u64,
+    stack: u64,
+    mut kind: FaultKind,
+    address: Option<u64>,
+    whole: bool,
+) -> Option<u64> {
     let within = |start: &AtomicU64, end: &AtomicU64| {
         let start = start.load(Ordering::Acquire);
         (start..end.load(Ordering::Acquire))
@@ -190,7 +214,12 @@ fn note(instruction: u64, mut kind: FaultKind, address: Option<u64>, whole: bool
     }
     AT.store(at, Ordering::Release);
     MADE.store(made, Ordering::Release);
-    ADDRESS.store(address.unwrap_or(NO_ADDRESS), Ordering::Release);
+    ADDRESS.store(address.unwrap_or(0), Ordering::Release);
+    HAS_ADDRESS.store(address.is_some(), Ordering::Release);
+    let top = crate::interrupt::word(stack);
+    STACK.store(stack, Ordering::Release);
+    TOP.store(top.unwrap_or(0), Ordering::Release);
+    HAS_TOP.store(top.is_some(), Ordering::Release);
     KIND.store(
         match kind {
             FaultKind::Access => 1,
@@ -202,4 +231,21 @@ fn note(instruction: u64, mut kind: FaultKind, address: Option<u64>, whole: bool
         Ordering::Release,
     );
     Some(LEAVE.load(Ordering::Acquire))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nfr5_a_fault_at_the_highest_address_keeps_its_address() {
+        IMAGE_START.store(0x1000, Ordering::Release);
+        IMAGE_END.store(0x2000, Ordering::Release);
+        KIND.store(0, Ordering::Release);
+        note(0x1010, 0, FaultKind::Access, Some(u64::MAX), true);
+        assert_eq!(taken().and_then(|fault| fault.address), Some(u64::MAX));
+        note(0x1010, 0, FaultKind::Access, None, true);
+        assert_eq!(taken().map(|fault| fault.address), Some(None));
+        IMAGE_END.store(0, Ordering::Release);
+    }
 }

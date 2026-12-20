@@ -230,7 +230,7 @@ fn stack_end(sp: u64) -> Option<u64> {
 }
 
 /// The word of the kernel's memory at `at`.
-fn word(at: u64) -> Option<u64> {
+pub(crate) fn word(at: u64) -> Option<u64> {
     let base = MEMORY.load(Ordering::Acquire);
     let offset = at.checked_sub(base)?;
     if offset.checked_add(8)? > MEMORY_SIZE.load(Ordering::Acquire) || at % 8 != 0 {

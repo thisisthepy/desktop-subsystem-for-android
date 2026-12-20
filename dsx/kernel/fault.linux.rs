@@ -94,7 +94,7 @@ extern "C" fn taken(signal: c_int, info: *mut libc::siginfo_t, context: *mut c_v
         libc::SIGFPE => (FaultKind::Arithmetic, None),
         _ => (FaultKind::Other, None),
     };
-    match note(instruction, kind, address, true) {
+    match note(instruction, sp(context), kind, address, true) {
         Some(leave) => {
             go_on(context, leave);
             // `leave` returns to where this thread entered the kernel: its second argument.
@@ -118,6 +118,16 @@ fn pc(context: &libc::ucontext_t) -> u64 {
 #[cfg(target_arch = "aarch64")]
 fn pc(context: &libc::ucontext_t) -> u64 {
     context.uc_mcontext.pc
+}
+
+#[cfg(target_arch = "x86_64")]
+fn sp(context: &libc::ucontext_t) -> u64 {
+    context.uc_mcontext.gregs[libc::REG_RSP as usize] as u64
+}
+
+#[cfg(target_arch = "aarch64")]
+fn sp(context: &libc::ucontext_t) -> u64 {
+    context.uc_mcontext.sp
 }
 
 /// The register of a call's second argument: rsi, or x1.
