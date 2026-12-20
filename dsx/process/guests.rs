@@ -1824,31 +1824,63 @@ impl<H: Host> Spaces for Guests<H> {
     fn thread_open(&self, space: u64) -> Option<u64> {
         let memory = self.memory.get()?.clone();
         let its_space = self.space(space)?;
-        // Pages move into the new process's memory only while no other page moves.
-        let early = { !locked(&its_space).early.is_empty() };
-        let _moving = early.then(|| self.moving());
-        let mut known = locked(&its_space);
-        let mut homed = Vec::new();
         let mut started = None;
-        let (guest, channel) = match &known.guest {
-            None => {
-                let starting = std::time::Instant::now();
-                let guest = (self.host)
-                    .start(&memory, known.queue_at, known.queue_pages, known.host_at)
-                    .ok()?;
-                started = Some(starting);
-                known.queue = Some(Changes::new(memory, known.queue_at, known.queue_pages));
-                let guest = Arc::new(guest);
-                known.guest = Some(guest.clone());
-                homed = self.adopt(space, &mut known);
-                let channel = guest.channel();
-                (guest, channel)
+        // A space with no process yet has its host process started while nothing is held:
+        // the host takes milliseconds to make a process, and every other process's pages
+        // would wait for it under `moving`.
+        let (guest, channel, homed, _moving) = loop {
+            let unstarted = {
+                let known = locked(&its_space);
+                (known.guest.is_none()).then_some((
+                    known.queue_at,
+                    known.queue_pages,
+                    known.host_at,
+                ))
+            };
+            let mut fresh = match unstarted {
+                Some((queue_at, queue_pages, host_at)) => {
+                    let starting = std::time::Instant::now();
+                    let guest = (self.host)
+                        .start(&memory, queue_at, queue_pages, host_at)
+                        .ok()?;
+                    started = Some(starting);
+                    Some((Arc::new(guest), host_at))
+                }
+                None => None,
+            };
+            // Pages move into the new process's memory only while no other page moves.
+            let early = fresh.is_some() && !locked(&its_space).early.is_empty();
+            let moving = early.then(|| self.moving());
+            let mut known = locked(&its_space);
+            // Another thread of the space may have started its process meanwhile: that one
+            // stays, and the one started here ends when it is let go of.
+            match (known.guest.clone(), fresh.take()) {
+                (None, Some((guest, host_at))) => {
+                    // Its queue does not move while it has no process; where the host's pages
+                    // are may have.
+                    known.queue = Some(Changes::new(
+                        memory.clone(),
+                        known.queue_at,
+                        known.queue_pages,
+                    ));
+                    known.guest = Some(guest.clone());
+                    if let Some(address) = known.host_at.filter(|&now| Some(now) != host_at) {
+                        guest.place_host(address);
+                    }
+                    let homed = self.adopt(space, &mut known);
+                    let channel = guest.channel();
+                    break (guest, channel, homed, moving);
+                }
+                // Its process went on with another program meanwhile: it has none again.
+                (None, None) => continue,
+                // Also when every thread of it has ended: the kernel starts a thread here when
+                // it first runs it, and those before it may have ended by then.
+                (Some(guest), _) => {
+                    let channel = guest.thread().ok()?;
+                    break (guest, channel, Vec::new(), moving);
+                }
             }
-            // Also when every thread of it has ended: the kernel starts a thread here when
-            // it first runs it, and those before it may have ended by then.
-            Some(guest) => (guest.clone(), guest.thread().ok()?),
         };
-        drop(known);
         self.let_go_homed(space, homed);
         drop(_moving);
         // A thread whose code needs pages of the host's starts once it has them
@@ -2346,6 +2378,48 @@ mod tests {
             space.queue = Some(Changes::new(pool, 0, 1));
         }
         space
+    }
+
+    /// The guest processes of [`ProbeHost`], which it looks at while it starts a process.
+    static PROBED: OnceLock<&'static Guests<ProbeHost>> = OnceLock::new();
+
+    /// A host that starts no process, and says whether any page could move while it was
+    /// asked to start one.
+    struct ProbeHost(Mutex<Option<bool>>);
+
+    impl Host for ProbeHost {
+        type Process = NoProcess;
+
+        fn start(
+            &self,
+            _pool: &Arc<Pool>,
+            _queue_at: u64,
+            _queue_pages: u64,
+            _host_at: Option<u64>,
+        ) -> std::io::Result<NoProcess> {
+            let free = PROBED.get().unwrap().moving.try_lock().is_ok();
+            *locked(&self.0) = Some(free);
+            Err(std::io::ErrorKind::Unsupported.into())
+        }
+    }
+
+    #[test]
+    fn fr48_pages_move_while_a_host_process_starts() {
+        let guests: &'static Guests<ProbeHost> =
+            Box::leak(Box::new(Guests::with_host(ProbeHost(Mutex::new(None)))));
+        assert!(PROBED.set(guests).is_ok());
+        let pool = Arc::new(Pool::create(4 * VIEW).unwrap());
+        pool.commit(0, VIEW).unwrap();
+        guests.begin(&pool);
+        let space = guests.open(0, 1).unwrap();
+        // A page the kernel put in the space's memory before its process started.
+        locked(&guests.space(space).unwrap()).early.push((0, PAGE));
+        assert_eq!(guests.thread_open(space), None);
+        assert_eq!(
+            *locked(&guests.host.0),
+            Some(true),
+            "nothing that moves pages waits for the host to make a process"
+        );
     }
 
     #[test]
