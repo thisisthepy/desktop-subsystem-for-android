@@ -94,7 +94,7 @@ pub struct PacketTimes {
 impl PacketTimes {
     /// The sample time for packet `id`, presented at `timestamp_us`: that time in Media
     /// Foundation's 100 ns units, or the next one free when another packet in the decoder has
-    /// it (codec configuration, or an app that gives its packets no times).
+    /// it (such as an app that gives its packets no times).
     pub fn add(&mut self, id: u64, timestamp_us: i64) -> i64 {
         // A packet that gave no picture leaves its time behind; the oldest has had its chance.
         if self.packets.len() >= MAX_PENDING {
@@ -871,7 +871,7 @@ mod system {
             picture_from_surface_area(id, bytes, format, pitch, chroma, area)
         }
 
-        fn input_sample(&self, packet: &Packet, time: i64) -> Result<IMFSample, String> {
+        fn input_sample(&self, packet: &Packet, time: Option<i64>) -> Result<IMFSample, String> {
             // SAFETY: a new sample and buffer, written within their length.
             unsafe {
                 let sample = MFCreateSample().map_err(|e| e.to_string())?;
@@ -887,7 +887,12 @@ mod system {
                     .SetCurrentLength(packet.data.len() as u32)
                     .map_err(|e| e.to_string())?;
                 sample.AddBuffer(&buffer).map_err(|e| e.to_string())?;
-                sample.SetSampleTime(time).map_err(|e| e.to_string())?;
+                // Codec configuration (SPS/PPS/VPS) has no picture of its own; setting a sample
+                // time on it makes Windows' H.264 decoder carry that time onto the first picture
+                // instead of the picture's own time.
+                if let Some(time) = time {
+                    sample.SetSampleTime(time).map_err(|e| e.to_string())?;
+                }
                 Ok(sample)
             }
         }
@@ -1194,7 +1199,8 @@ mod system {
                 return Ok(Vec::new());
             }
             let decoder = self.mft()?;
-            let time = self.times.add(packet.id, packet.timestamp_us);
+            let time =
+                (!packet.codec_config).then(|| self.times.add(packet.id, packet.timestamp_us));
             let sample = self.input_sample(&packet, time)?;
             let mut out = Vec::new();
             loop {

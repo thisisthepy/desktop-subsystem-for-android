@@ -175,10 +175,10 @@ const STREAM_MBS: (u32, u32) = (20, 15);
 
 /// A short H.264 stream as Android's extractor hands it to a decoder: its SPS and PPS as two
 /// codec configuration packets, then an IDR picture and `p_frames` P pictures, each an access
-/// unit in Annex B. 320x240, Main profile at level 5.1 with no VUI, so a decoder that waits
-/// for its picture buffer to fill (16 pictures at this level) before it gives the first holds
-/// every picture of a stream this short; picture order count type 0, so the decoder cannot
-/// tell from the stream that nothing is reordered. Every picture is mid grey: the IDR picture
+/// unit in Annex B. 320x240, Main profile at level 5.1 with VUI declaring zero reordering
+/// (`max_num_reorder_frames = 0`): without low latency, Windows' H.264 decoder still holds 11
+/// frames in its internal pipeline (so a 10-picture stream gives none before a drain); with low
+/// latency enabled it outputs pictures right away. Every picture is mid grey: the IDR picture
 /// predicts each macroblock from its neighbours (128 at the edges) with no residual, and each
 /// P picture skips every macroblock.
 #[cfg(windows)]
@@ -199,7 +199,23 @@ fn short_stream(p_frames: u32) -> (Vec<Vec<u8>>, Vec<Vec<u8>>) {
     sps.u(1, 1); // frame_mbs_only_flag
     sps.u(1, 1); // direct_8x8_inference_flag
     sps.u(1, 0); // frame_cropping_flag
-    sps.u(1, 0); // vui_parameters_present_flag
+    sps.u(1, 1); // vui_parameters_present_flag
+    sps.u(1, 0); // aspect_ratio_info_present_flag
+    sps.u(1, 0); // overscan_info_present_flag
+    sps.u(1, 0); // video_signal_type_present_flag
+    sps.u(1, 0); // chroma_loc_info_present_flag
+    sps.u(1, 0); // timing_info_present_flag
+    sps.u(1, 0); // nal_hrd_parameters_present_flag
+    sps.u(1, 0); // vcl_hrd_parameters_present_flag
+    sps.u(1, 0); // pic_struct_present_flag
+    sps.u(1, 1); // bitstream_restriction_flag
+    sps.u(1, 1); // motion_vectors_over_pic_boundaries_flag
+    sps.ue(0); // max_bytes_per_pic_denom
+    sps.ue(0); // max_bits_per_mb_denom
+    sps.ue(10); // log2_max_mv_length_horizontal
+    sps.ue(10); // log2_max_mv_length_vertical
+    sps.ue(0); // max_num_reorder_frames
+    sps.ue(1); // max_dec_frame_buffering
 
     let mut pps = Bits::default();
     pps.ue(0); // pic_parameter_set_id
