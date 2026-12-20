@@ -140,6 +140,9 @@ git -C $GfxstreamDir clean -fdx
 # memory handle type leaves the renderer no format, and it stops itself at every start.
 # Without 0057 a renderer whose instance has no device UUID (Dozen) shows a guest no device, and
 # ANGLE fails every display.
+# Without 0058 a guest that asks whether a hardware buffer format is supported without asking
+# for its external memory properties, as Android's swapchain does, ends the renderer on Dozen,
+# which writes those properties through a null pointer.
 # A patch that does not apply stops the fetch.
 $PatchDir = Join-Path $RepoRoot "patches/gfxstream"
 $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
@@ -195,7 +198,8 @@ $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0054-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0055-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0056-*.patch") +
-    @(Get-ChildItem -Path $PatchDir -Filter "0057-*.patch")
+    @(Get-ChildItem -Path $PatchDir -Filter "0057-*.patch") +
+    @(Get-ChildItem -Path $PatchDir -Filter "0058-*.patch")
 foreach ($Patch in $Patches) {
     Write-Host "Applying patch: $($Patch.Name)"
     git -C $GfxstreamDir apply --recount $Patch.FullName
