@@ -7142,17 +7142,42 @@ B10은 macOS(Apple silicon)에서 커널을 커널 프로세스로, Android 프�
 
 - 쓰면서 실행하는 쪽은 두지 않는다. 커널 이미지의 코드는 이미지 파일의 쪽을 실행용으로만 매핑한다(재배치는 실행을 열기 전에 쓴다). BPF JIT처럼 커널이 쓰는 코드는 지금처럼 풀의 주소에서 쓰고 창(`Window`)의 다른 주소에서 실행한다. 커널 프로세스는 위의 권한을 받는다.
 
-**결정 2. macOS의 커널은 16 KiB 쪽으로 돈다.** 처음에는 4 KiB를 지키려 했으나 두 가지가 막는다.
+**결정 2(2026-12-20에 다시 정함). macOS의 커널은 4 KiB 쪽 그대로 돌고, 커널이 자기 주소에 만드는 창만 16 KiB 단위로 맞춘다.**
 
-- 커널은 커널 프로세스 안의 코드라, 순서가 맞지 않는 쪽들을 이어 붙인 범위(vmalloc, 커널 스택, vmemmap, BPF 코드)를 창(`Window`)에 쪽 하나씩 다시 매핑한다. macOS 프로세스는 16 KiB보다 작게 매핑하지 못하므로 4 KiB 커널의 창은 만들 수 없다. 커널의 vmalloc을 16 KiB 묶음으로만 쓰게 할 수는 없다(`vmap`은 아무 쪽 배열이나 받는다).
-- 개인 쪽을 풀의 위치 그대로 두면(`own.rs`) 16 KiB 호스트 쪽 하나에 그 프로세스의 쪽이 하나만 드는 일이 흔해, 개인 메모리가 최대 네 배가 된다. 프로세스 안에 빽빽이 모으면 이것은 피하지만 창의 문제는 남는다.
-- 남는 다른 길은 4 KiB 커널을 하이퍼바이저 프로세서 안 EL1에서 자기 페이지 표로 돌리는 것인데, 그것은 D1이 없앤 VM이다.
+처음 판단은 16 KiB 커널이었다. 소유자는 이것을 받지 않았다. 4 KiB로 정렬된 네이티브 코드를 가진 앱이 Android의 16 KB backcompat 모드로만 돌아 D1의 조건 1(호환성)을 깎기 때문이다. 커널을 하이퍼바이저 프로세서 안 EL1에서 4 KiB 표로 돌리는 길은 D1이 없앤 VM이라 이것도 아니다. 두 길이 잃는 것의 원인을 따로 보면, 16 KiB 커널은 게스트의 쪽 크기 자체를 바꾸어서, VM은 4 KiB 매핑을 하이퍼바이저에 맡겨서 잃는다. 그래서 게스트의 쪽은 4 KiB로 두고, 커널이 자기 주소에 만드는 창(vmalloc, vmap, vmemmap, BPF 코드)만 16 KiB 단위로 맞출 수 있는지 보았다.
 
-16 KiB에서는 커널의 쪽 하나가 호스트의 쪽 하나라 창, 풀, 개인 쪽, 파일의 쪽이 모두 Windows의 모양 그대로 맞는다. 격리 칸은 4 KiB 표로 16 KiB 쪽을 네 칸에 걸쳐 가리키므로 바뀌지 않는다. 대가는 이렇다.
+**본 것.** 고정한 커널(ACK `android17-6.18-2026-12`, `5bdf44a6fa30`)의 `mm/vmalloc.c`, `mm/percpu-vm.c`, `mm/percpu.c`, `mm/slub.c`, `kernel/bpf/ringbuf.c`, `kernel/bpf/syscall.c`, `drivers/dma-buf/heaps/system_heap.c`, `drivers/gpu/drm/drm_gem_shmem_helper.c`, `fs/fuse/readdir.c`, `fs/erofs/`, `arch/Kconfig`를 읽었다. 설정은 tinyconfig에 `arch/hosted/configs/hosted.config`와 `dsa/kernel/hosted.config`를 더한 것이다. 이 저장소의 `arch/hosted/mm/vmap.c`, `dsx/memory/window*.rs`, `own*.rs`, `dsx/kernel/owners.rs`, `dsx/syscall/blocks.rs`도 읽었다. 빌드하거나 재지는 않았다.
 
-- macOS용 커널을 16 KiB 쪽으로 따로 빌드한다. `arch/hosted`는 지금 `HAVE_PAGE_SIZE_4KB`만 고른다.
-- `dsx/`의 쪽 크기(`dsx_memory::PAGE`)가 호스트마다 정해진다. Rust 코드에 4 KiB를 가정한 자리가 130곳 넘다.
-- Android의 시스템은 Android 15부터 arm64에서 쪽 크기에 매이지 않게 빌드되므로 그대로 돈다. 4 KiB로 정렬된 네이티브 코드를 가진 앱은 Android의 16 KB backcompat 모드로 돌며, AOSP 문서는 이 모드로 일부 앱만 된다고 한다. Google Play는 2027-02-01부터 16 KiB를 따르지 않는 업데이트를 받지 않는다. 그 전까지 macOS에서는 그런 앱 일부가 돌지 않을 수 있다. 이것은 D1의 호환성 조건에 macOS만의 예외를 더하는 일이므로 소유자의 결정이 필요하다(PROJECT에 올린다).
+**원리.** 16 KiB 호스트 쪽 하나가 커널 쪽 넷과 같은 메모리를 보이려면, 그 넷은 물리적으로 이어지고 16 KiB에 맞춘 한 묶음이어야 한다. 흩어진 쪽을 매핑하는 길은 `arch/`가 무엇을 해도 창에 보일 수 없다. 사용자 매핑과 같은 쪽을 동시에 나눠 쓰는 길이면 복사로도 대신할 수 없다.
+
+| 길 | 이 설정에서 | `arch/`만으로 | 고칠 곳 |
+|---|---|---|---|
+| `vmalloc`, `vzalloc`, `__vmalloc`(`vm_flags` 0, `vmalloc.c:3991, 4022`) | 닿는다 | 안 된다. 묶음은 `VM_ALLOW_HUGE_VMAP`일 때만 쓴다(`:3865`) | `mm/vmalloc.c` |
+| `kvmalloc`, `vmalloc_huge` | 닿는다 | 반만 된다. `arch_vmap_pte_supported_shift`가 14를 주면 order-2로 받지만, 실패하면 order-0로 다시 한다(`:3954`) | `mm/vmalloc.c` |
+| `vmalloc_user`, `bpf_map_area_alloc`(`syscall.c:392-405`) | 닿는다 | 안 된다 | `mm/vmalloc.c` |
+| `vmap()`, `vm_map_ram`(`:3516-3545`, `:3047-3073`) | BPF ringbuf, dma-buf system heap, drm shmem, FUSE readdir, EROFS 압축 풀기 | 안 된다 | 각 호출자 |
+| percpu 동적 덩어리(`percpu-vm.c:95, 196`) | 늘 닿는다 | 안 된다 | `mm/percpu-vm.c` |
+| BPF JIT(`arch/hosted/net/bpf_jit.c:27`), vmemmap(`vmap.c:166`) | 닿는다 | 된다 | `arch/hosted` |
+| 커널 스택 | 창이 아니다. `VMAP_STACK`이 꺼져 있고, 스택은 직접 매핑의 16 KiB order-2 덩어리다(`stack.h:13-14`) | 할 일 없음 | 없음 |
+
+처음 판단은 커널 스택을 창에 넣었다. 이것은 틀렸다.
+
+**개인 쪽.** 4배는 피할 수 있다. 격리 칸의 첫째 단계 표는 4 KiB이고 블록 안 어디든 가리키므로(`blocks.rs`), 게스트 프로세스가 자기 쪽을 풀 번호 자리(`own.rs`)가 아니라 빽빽한 자리에 두면 된다. 자리는 쪽의 주인 항목(`owners.rs`)에 적는다. 파일의 쪽은 64 KiB 보기이고, 공유 메모리와 zygote의 COW 원본은 풀의 블록이라 낭비가 없다. 남는 것은 풀 쪽이다. 프로세스로 옮겨 간 쪽의 풀 사본을 Windows는 4 KiB로 버리지만(`guests.rs`의 `discard(at, PAGE)`), macOS는 16 KiB 묶음이 다 비어야 버린다. 이 낭비는 Mac에서 잰다.
+
+**결정.** `arch/`만 새로 쓴다는 규칙 안에서는 4 KiB 커널을 macOS에서 돌릴 수 없다. 그래서 소유자가 2026-12-20에 macOS 빌드에만 `arch/` 밖의 고침을 받았다(INTENT D1, SPEC FR-48). 고침은 메모리 관리의 판단을 바꾸지 않고, 커널 안 매핑의 할당 단위만 16 KiB로 키운다.
+
+- `mm/vmalloc.c`: 아키텍처가 정하는 최소 단위를 모든 `VM_ALLOC`과 `vmap` 영역에 적용하고, 그 아래로 되돌아가지 않게 한다.
+- `mm/percpu-vm.c`: order-2 네 쪽 단위로 채운다.
+- BPF ringbuf: order-2로 받고, 데이터는 16 KiB 이상으로 한다.
+- system heap: order {8, 4, 2}로 한다.
+- FUSE readdir와 EROFS: 따로 받은 버퍼에 복사한다.
+- drm shmem: 실제로 닿는지 먼저 확인한다.
+- `arch/hosted`: `HAVE_ARCH_HUGE_VMAP`, `HAVE_ARCH_HUGE_VMALLOC`, `arch_vmap_pte_supported_shift() = 14`, `kernel_sync`와 `hide`를 16 KiB 묶음으로, vmemmap을 16 KiB로, BPF JIT를 16 KiB 정렬로.
+- 호스트(Rust): `window.macos.rs`와 호스트 쪽 단위, 개인 쪽의 빽빽한 자리, 풀을 16 KiB로 버리기.
+
+대가는 이렇다. vmalloc 영역마다 최대 12 KiB가 늘어난다. order-2를 못 받으면 vmalloc이 실패한다. 커널 판을 올릴 때마다 고침을 옮긴다. 4 KiB와 8 KiB BPF ringbuf를 만들 수 없는데, 앱은 BPF 맵을 만들지 못하므로 시스템 구성 요소에만 해당한다.
+
+**Linux 16 KiB 호스트(Asahi).** 커널의 창은 같은 길로 맞출 수 있다. 앱 쪽은 그렇지 않다. Linux에서는 게스트 코드가 호스트 주소에서 바로 돌아, 4 KiB 매핑 하나하나가 호스트의 `mmap`이기 때문이다(`space.linux.rs`). 이것은 따로 따진다.
 
 **결정 3. 메모리는 Mach의 이름 있는 메모리 항목으로 만든다.**
 
@@ -7162,6 +7187,6 @@ B10은 macOS(Apple silicon)에서 커널을 커널 프로세스로, Android 프�
 
 **결정 4. CI.** macOS 러너에는 Hypervisor.framework가 없으므로 격리 칸이 필요한 시험은 지금의 격리 칸 시험처럼 `Compartment::available()`로 건너뛰고, 그 밖(풀, 창, 채널, 시계, 커널 프로세스의 시작까지)은 macOS 작업에서 돈다. 격리 칸 안에서 앱 코드가 도는 것은 CI가 확인하지 못하고, Apple silicon Mac에서 손으로 확인해야 한다.
 
-**남은 일.** 위의 어느 것도 Mac에서 재지 않았다. 16 KiB 커널과 `dsx/`의 호스트별 쪽 크기, 그 위의 macOS 호스트 코드는 이 결정을 소유자가 받은 뒤의 일이다. 4 KiB로 정렬된 앱이 backcompat 모드에서 얼마나 도는지는 Android 16과 17 이미지로 재어 이 항목에 더한다.
+**남은 일.** 위의 어느 것도 Mac에서 재지 않았다. 결정 2의 고침과 그 위의 macOS 호스트 코드가 남았다. `/proc/vmallocinfo`로 16 KiB 반올림의 비용, 풀 쪽 사본의 낭비, vkms와 압축 EROFS가 실제로 닿는지를 Mac에서 Android 16과 17 이미지로 확인해 이 항목에 더한다. 4 KiB로 정렬된 앱이 backcompat 모드에서 얼마나 도는지는 Android 16과 17 이미지로 재어 이 항목에 더한다.
 
 출처: [QEMU hvf IPA granule 패치 v5](https://patchew.org/QEMU/20260424000544.9617-1-lucaaamaral@gmail.com/), [applevisor vm.rs](https://docs.rs/crate/applevisor/latest/source/src/vm.rs), [XNU vm_memory_entry.c](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/vm/vm_memory_entry.c), [XNU vm_map.c](https://github.com/apple-oss-distributions/xnu/blob/main/osfmk/vm/vm_map.c), [XNU posix_shm.c](https://github.com/apple-oss-distributions/xnu/blob/main/bsd/kern/posix_shm.c), [XNU imm_pinned_control_port.c](https://git.saurik.com/apple/xnu.git/blob/HEAD:/tests/imm_pinned_control_port.c), [Enable 16 KB backcompat option](https://source.android.com/docs/core/architecture/16kb-page-size/16kb-backcompat-option), [Support 16 KB page sizes](https://developer.android.com/guide/practices/page-sizes).
