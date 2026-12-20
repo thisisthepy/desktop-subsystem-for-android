@@ -5833,9 +5833,28 @@ class BootLogTests(unittest.TestCase):
     def test_fr1_unused_devtmpfs_nodes_are_not_logged_as_denials(self):
         policy = make_image.KERNEL_POLICY.read_text()
         self.assertIn("(dontaudit kernel device (dir (write add_name create search)))", policy)
-        self.assertNotIn("(allow ", policy)
+        # The nodes stay refused: nothing lets the kernel write devtmpfs.
+        self.assertNotIn("(allow kernel device ", policy)
         source = Path(make_image.__file__).read_text()
         self.assertIn('plat_patched += "\\n" + KERNEL_POLICY.read_text()', source)
+
+    # The platform's types the kernel's connection to logd names, and what declares them in each
+    # release's sepolicy (android16-release and android17-release): logd.te, file.te, kernel.te.
+    LOG_READER_TYPES_BY_ANDROID = {
+        "16": {"kernel", "logd", "logdr_socket"},
+        "17": {"kernel", "logd", "logdr_socket"},
+    }
+
+    def test_fr21_the_kernel_may_connect_the_hosts_log_readers_to_logd(self):
+        policy = make_image.KERNEL_POLICY.read_text()
+        self.assertIn("(allow kernel logdr_socket (sock_file (write)))", policy)
+        self.assertIn("(allow kernel logd (unix_stream_socket (connectto)))", policy)
+        # Only what the connection needs: the kernel reads nothing else of logd's.
+        allowed = [line for line in policy.splitlines() if line.startswith("(allow ")]
+        self.assertEqual(len(allowed), 2)
+        named = {"kernel", "logd", "logdr_socket"}
+        for android, types in self.LOG_READER_TYPES_BY_ANDROID.items():
+            self.assertLessEqual(named, types, f"Android {android}")
 
     # The platform's types the stop's rules name, and what declares them in each release's
     # sepolicy (android16-release and android17-release): toolbox.te, property.te, file.te.

@@ -10,3 +10,11 @@
 (dontaudit kernel device (dir (write add_name create search)))
 (dontaudit kernel device (chr_file (create setattr getattr)))
 (dontaudit kernel device (blk_file (create setattr getattr)))
+
+; A program of the host that reads Android's log connects to logd's reader socket through the
+; kernel's process, and the kernel makes that connection itself, in a kernel worker. So the
+; kernel writes the socket's node and connects to logd (every domain may already search /dev and
+; /dev/socket). logd sees root at the other end and sends every buffer; which records the user
+; sees is the host's.
+(allow kernel logdr_socket (sock_file (write)))
+(allow kernel logd (unix_stream_socket (connectto)))
