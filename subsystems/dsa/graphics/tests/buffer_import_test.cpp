@@ -9,6 +9,7 @@
 
 #include <cstdint>
 #include <cstdio>
+#include <initializer_list>
 
 #include "dsx_buffer_import.h"
 
@@ -102,9 +103,35 @@ void pr7_when_both_ways_lose_a_type_the_one_keeping_more_flags_wins() {
     check(choice.external, test, "external offers every flag set the buffer has");
 }
 
+void pr7_on_dozen_no_type_is_granted_and_buffers_keep_their_host_visible_types() {
+    const char* test = __func__;
+    // Dozen on WARP: 0 device local, 1 host visible and coherent, 2 also cached. It imports
+    // host memory into 1 and 2, or cannot say, and a buffer with an external handle type gets
+    // only 0. ANGLE needs a host-visible type for every staging buffer.
+    for (const uint32_t imports : {0b110u, ~0u}) {
+        const uint32_t grants = dsx::grantTypes(imports, 0b001);
+        check(grants == 0, test, "no type a buffer for imported memory skips is granted");
+        const uint32_t plain = 0b111, external = 0b001;
+        const auto choice = dsx::chooseBufferImport(plain, external, grants, kAdrenoTypes, 3);
+        check(!choice.external, test, "made plain");
+        check(offers(choice, plain, external, 1), test, "the coherent type is offered");
+        check(offers(choice, plain, external, 2), test, "the cached type is offered");
+    }
+}
+
+void pr7_adreno_keeps_its_grant_types() {
+    const char* test = __func__;
+    // A buffer made for imported memory is kept to the cached type, which is the one imported.
+    check(dsx::grantTypes(0b100, 0b100) == 0b100, test, "the cached type is still granted");
+    // A driver that keeps every type for such a buffer keeps every import type.
+    check(dsx::grantTypes(0b110, 0b111) == 0b110, test, "every import type is granted");
+}
+
 }  // namespace
 
 int main() {
+    pr7_on_dozen_no_type_is_granted_and_buffers_keep_their_host_visible_types();
+    pr7_adreno_keeps_its_grant_types();
     pr7_a_driver_that_keeps_every_type_gets_the_handle_type();
     pr7_adreno_buffer_keeps_its_coherent_type_and_is_never_shared();
     pr7_a_plain_buffer_is_never_offered_a_type_a_grant_may_be();
