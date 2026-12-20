@@ -179,7 +179,7 @@ diff --git a/host/vulkan/VkDecoderGlobalState.cpp b/host/vulkan/VkDecoderGlobalS
          dsx::GrantRefusal why = dsx::GrantRefusal::NotRefused;
          auto grant = dsx::graphicsMemory().allocate(allocInfo.allocationSize, owner, &why);
          if (!grant) {
-@@ -6421,6 +6542,46 @@ class VkDecoderGlobalState::Impl {
+@@ -6421,6 +6542,60 @@ class VkDecoderGlobalState::Impl {
                  if (!deviceInfo) return VK_ERROR_DEVICE_LOST;
                  deviceInfo->dsaMapsSharedMemory = true;
                  deviceInfo->dsaGuestProcess = dsx::currentGraphicsOwner();
@@ -222,7 +222,21 @@ diff --git a/host/vulkan/VkDecoderGlobalState.cpp b/host/vulkan/VkDecoderGlobalS
 +                    vk->vkDestroyBuffer(device, probe, nullptr);
 +                    importBufferTypes |= reqs.memoryTypeBits;
 +                }
-+                deviceInfo->dsaImportTypes = dsx::grantTypes(importTypes, importBufferTypes);
++                // A grant is host memory the guest maps: never a type it cannot map.
++                uint32_t hostVisibleTypes = 0;
++                if (auto* physdevInfo =
++                        android::base::find(mPhysdevInfo, deviceInfo->physicalDevice)) {
++                    const auto& host =
++                        physdevInfo->memoryPropertiesHelper->getHostMemoryProperties();
++                    for (uint32_t i = 0; i < host.memoryTypeCount && i < 32; ++i) {
++                        if (host.memoryTypes[i].propertyFlags &
++                            VK_MEMORY_PROPERTY_HOST_VISIBLE_BIT) {
++                            hostVisibleTypes |= 1u << i;
++                        }
++                    }
++                }
++                deviceInfo->dsaImportTypes =
++                    dsx::grantTypes(importTypes, importBufferTypes, hostVisibleTypes);
                  *pAddress = dsx::kGraphicsMemoryHello;
                  *pSize = dsx::graphicsMemory().length();
                  *pHostmemId = dsx::graphicsMemory().regionId();
