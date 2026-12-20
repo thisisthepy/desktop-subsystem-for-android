@@ -1495,7 +1495,10 @@ jobs:
       - name: Build the kernel program and the program of Android's processes
         working-directory: subsystems/dsa
         run: |
-          cargo build --release -p dsa-host-kernel --bin dsa-kernel --bin dsa-process
+          cargo build --release -p dsa-host-kernel --bin dsa-kernel
+          # As the installer builds it: the C runtime linked in, so a process's start loads no
+          # vcruntime140.dll and no ucrtbase.dll with its api-ms-win-crt sets.
+          cargo rustc --release -p dsa-host-kernel --bin dsa-process -- -C target-feature=+crt-static
           mkdir -p ../../.scratch/kernel-boot/kernel-programs
           cp target/release/{dsa-kernel,dsa-process}.exe ../../.scratch/kernel-boot/kernel-programs/
 
