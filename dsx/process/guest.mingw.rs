@@ -77,7 +77,10 @@ fn run(start: Start) -> Result<i32, Failure> {
     };
     let changes = Changes::new(pool.clone(), start.changes_at, start.changes_pages);
     let process = Arc::new(Process {
-        compartment: Compartment::new(SyscallTrap::Target)?,
+        // The kernel waits for the first thread's word before it goes on with the guest process
+        // that started this one, and that word needs no partition: the control's thread makes
+        // the partition meanwhile.
+        compartment: Compartment::resting(SyscallTrap::Target)?,
         memory: Mutex::new((
             AddressSpace::with_own(pool.clone(), (start.own_at != 0).then_some(start.own_at)),
             changes,
@@ -104,30 +107,18 @@ fn run(start: Start) -> Result<i32, Failure> {
     std::thread::Builder::new()
         .name("threads".into())
         .stack_size(HOST_STACK)
-        .spawn(move || loop {
-            let started = match control.request(Request::Spawned) {
-                Some(Reply::Spawn(handles)) => spawn(&starts, handles),
-                // The kernel took something away while a thread of the process runs its code.
-                // The thread is taken out of the compartment to forget it, and goes on.
-                Some(Reply::Apply) => starts.apply().map(|()| {
-                    control.request(Request::Applied);
-                }),
-                Some(Reply::Names(asked)) => {
-                    names::answer(asked);
-                    Ok(())
-                }
-                Some(Reply::Proxy(pipe)) => {
-                    proxy::answer(pipe);
-                    Ok(())
-                }
-                Some(other) => Err(format!("the kernel asked the control for {other:?}").into()),
-                // The kernel's process is gone: there is nothing this process can do alone.
-                None => std::process::exit(FAILED),
-            };
-            if let Err(error) = started {
+        .spawn(move || {
+            let making = std::time::Instant::now();
+            if let Err(error) = starts.compartment.awake() {
                 eprintln!("the guest process cannot run: {error}");
                 std::process::exit(FAILED)
             }
+            eprintln!(
+                "guest process {}: compartment made in {} us, while the kernel went on",
+                std::process::id(),
+                making.elapsed().as_micros()
+            );
+            control_loop(&starts, &control)
         })?;
     // The process ends when the kernel says so, on whichever thread it says it, or lets go of
     // it. Until then the first thread is a thread like the others, and may end before them;
@@ -135,6 +126,35 @@ fn run(start: Start) -> Result<i32, Failure> {
     end_with(thread(&process, channel));
     loop {
         std::thread::park();
+    }
+}
+
+/// The control's thread, from when the compartment is made: it waits for the kernel's word.
+fn control_loop(starts: &Arc<Process>, control: &Channel) -> ! {
+    loop {
+        let started = match control.request(Request::Spawned) {
+            Some(Reply::Spawn(handles)) => spawn(starts, handles),
+            // The kernel took something away while a thread of the process runs its code.
+            // The thread is taken out of the compartment to forget it, and goes on.
+            Some(Reply::Apply) => starts.apply().map(|()| {
+                control.request(Request::Applied);
+            }),
+            Some(Reply::Names(asked)) => {
+                names::answer(asked);
+                Ok(())
+            }
+            Some(Reply::Proxy(pipe)) => {
+                proxy::answer(pipe);
+                Ok(())
+            }
+            Some(other) => Err(format!("the kernel asked the control for {other:?}").into()),
+            // The kernel's process is gone: there is nothing this process can do alone.
+            None => std::process::exit(FAILED),
+        };
+        if let Err(error) = started {
+            eprintln!("the guest process cannot run: {error}");
+            std::process::exit(FAILED)
+        }
     }
 }
 
