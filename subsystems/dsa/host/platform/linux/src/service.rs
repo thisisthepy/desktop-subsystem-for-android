@@ -578,13 +578,22 @@ pub fn create_user_android(
     })
 }
 
-/// The host's logs that go in a user's diagnostics: the console of their Android.
+/// The host's logs that go in a user's diagnostics: the console of their Android, and
+/// crosvm's own log.
 pub fn host_logs_of(user: &str) -> Vec<HostFile> {
     let Ok(files) = UserFiles::of(&host_paths(), user) else {
         return Vec::new();
     };
+    let crosvm_log = crate::launcher::crosvm_log_of(&files.console_log);
     dsa_host_core::console_log::diagnostic_files(&files.console_log)
         .into_iter()
+        .chain([
+            (
+                "host/crosvm.1.log",
+                dsa_host_core::console_log::old_copy_path(&crosvm_log),
+            ),
+            ("host/crosvm.log", crosvm_log),
+        ])
         .map(|(name, path)| HostFile {
             name: name.into(),
             path,
