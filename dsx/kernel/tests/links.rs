@@ -449,37 +449,18 @@ fn pr1_a_user_process_cannot_open_the_logs_pipe() {
     }
     let place = format!("dsx-reach-service-{}", std::process::id());
     let guest = reaching_as(&[&place], Keeper::Service);
-    let refused = dsx_kernel::links::reach(&place, None)
-        .expect_err("a user's program opened a pipe only the service may open");
-    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
-    // Nor can the user, who owns the pipe, give themselves the right to open it.
-    let path: Vec<u16> = format!(r"\\.\pipe\LOCAL\{place}")
-        .encode_utf16()
-        .chain([0])
-        .collect();
-    // SAFETY: the name ends with a zero; the handle is closed when it was opened at all.
-    let opened = unsafe {
-        windows_sys::Win32::Storage::FileSystem::CreateFileW(
-            path.as_ptr(),
-            windows_sys::Win32::Foundation::GENERIC_READ
-                | windows_sys::Win32::Storage::FileSystem::WRITE_DAC,
-            0,
-            std::ptr::null(),
-            windows_sys::Win32::Storage::FileSystem::OPEN_EXISTING,
-            0,
-            std::ptr::null_mut(),
-        )
-    };
-    if opened != INVALID_HANDLE_VALUE {
-        // SAFETY: opened just now.
-        unsafe { windows_sys::Win32::Foundation::CloseHandle(opened) };
-        panic!("the pipe's owner could change who may open it");
-    }
-    // SAFETY: plain call.
-    assert_eq!(
-        unsafe { GetLastError() },
-        windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED
-    );
+    // Windows cannot tell the user's programs from the kernel's process, which makes the pipe's
+    // instances as that user, so the pipe opens; the kernel's process ends the connection at
+    // once. Nothing the user's program sends reaches the guest, and nothing comes back.
+    let mut host = dsx_kernel::links::reach(&place, None).expect("the pipe opens");
+    let _ = host.write_all(b"stream lids=0");
+    let mut byte = [0; 1];
+    assert_eq!(host.read(&mut byte).unwrap_or(0), 0);
+    let (mut links, mut places) = ([0; 4], [0; 4]);
+    assert_eq!(guest.links.reached(&mut links, &mut places), 0);
+    // And the next program finds the next instance waiting: the door still takes connections.
+    let again = dsx_kernel::links::reach(&place, None);
+    assert!(again.is_ok(), "{again:?}");
     // A pipe of the user's own keeps letting the user in beside it.
     let open = format!("dsx-reach-user-{}", std::process::id());
     let other = reaching(&[&open]);

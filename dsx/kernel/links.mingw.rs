@@ -29,9 +29,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Security::{
     AddAccessAllowedAce, CreateWellKnownSid, EqualSid, GetKernelObjectSecurity,
     GetSecurityDescriptorOwner, GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor,
-    IsWellKnownSid, SetSecurityDescriptorDacl, TokenOwner, TokenUser, WinCreatorOwnerRightsSid,
-    WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
-    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
+    IsWellKnownSid, RevertToSelf, SetSecurityDescriptorDacl, TokenAppContainerSid, TokenOwner,
+    TokenUser, WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES,
+    SECURITY_DESCRIPTOR, TOKEN_APPCONTAINER_INFORMATION, TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_APPEND_DATA, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -39,8 +39,9 @@ use windows_sys::Win32::Storage::FileSystem::{
     SECURITY_IDENTIFICATION, SECURITY_SQOS_PRESENT,
 };
 use windows_sys::Win32::System::Pipes::{
-    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, WaitNamedPipeW, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES,
+    ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, ImpersonateNamedPipeClient,
+    WaitNamedPipeW, PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE,
+    PIPE_UNLIMITED_INSTANCES,
 };
 use windows_sys::Win32::System::Threading::{
     CancelThreadpoolIo, CloseThreadpoolIo, CreateThreadpoolIo, GetCurrentProcess, OpenProcessToken,
@@ -51,6 +52,10 @@ use windows_sys::Win32::System::IO::{CancelIoEx, OVERLAPPED};
 /// Reading and writing. All of writing to a file would ask, of a pipe, to serve it too
 /// (`FILE_CREATE_PIPE_INSTANCE`, which is the same bit), and a service gives that to nobody.
 const USE: u32 = (FILE_GENERIC_READ | FILE_GENERIC_WRITE) & !FILE_APPEND_DATA;
+
+/// Reading, writing and making another instance of a pipe (`FILE_CREATE_PIPE_INSTANCE`), which
+/// Windows asks all of when this process makes the next instance of its own pipe.
+const SERVE: u32 = FILE_GENERIC_READ | FILE_GENERIC_WRITE;
 
 /// How long a program that has all its pipes in use may take to have another.
 const BUSY_MS: u32 = 5000;
@@ -431,23 +436,35 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
-/// The owner rights SID (`S-1-3-4`), written in `room`, where the result points: what a list
-/// says of it replaces what an object's owner may otherwise always do.
-fn owner_rights_sid(room: &mut Told) -> io::Result<PSID> {
-    let mut size = size_of::<Told>() as u32;
-    // SAFETY: room of the size given.
-    let made = unsafe {
-        CreateWellKnownSid(
-            WinCreatorOwnerRightsSid,
-            std::ptr::null_mut(),
-            room.as_mut_ptr().cast(),
-            &mut size,
-        )
-    };
-    if made == 0 {
+/// The container this process runs in (its AppContainer SID), written in `room`, where the
+/// result points. `None` when it runs in none.
+fn own_container_sid(room: &mut Told) -> io::Result<Option<PSID>> {
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: this process's own token, closed below.
+    if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) } == 0 {
         return Err(io::Error::last_os_error());
     }
-    Ok(room.as_mut_ptr().cast())
+    let mut length = 0;
+    // SAFETY: room of the size given, aligned for the answer, whose SID lies in the same room.
+    let told = unsafe {
+        GetTokenInformation(
+            token,
+            TokenAppContainerSid,
+            room.as_mut_ptr().cast(),
+            size_of::<Told>() as u32,
+            &mut length,
+        )
+    };
+    let error = io::Error::last_os_error();
+    // SAFETY: opened above.
+    unsafe { CloseHandle(token) };
+    if told == 0 {
+        return Err(error);
+    }
+    // SAFETY: what was just written.
+    let sid =
+        unsafe { (*room.as_ptr().cast::<TOKEN_APPCONTAINER_INFORMATION>()).TokenAppContainer };
+    Ok((!sid.is_null()).then_some(sid))
 }
 
 /// Who `keeper` is, written in `room`, where the result points.
@@ -728,24 +745,21 @@ pub fn reach(place: &str, inside: Option<Inside<'_>>) -> io::Result<std::fs::Fil
 }
 
 /// Makes an instance of this process's pipe at `place`, which the host's service may open to
-/// read and write, and with [`Keeper::User`] this process's user too, and nobody may make
-/// another instance of. The `first` is the only pipe of that name: it fails when somebody has
-/// one already.
+/// read and write. The `first` is the only pipe of that name: it fails when somebody has one
+/// already.
 ///
-/// The pipe's owner is this process's user, whom Windows would let change who may open it
-/// whatever the list says. So a pipe for the service alone also says that its owner may do
-/// nothing (the owner rights SID with no access), and the user cannot let themselves in.
-fn door_pipe(place: &[u16], keeper: Keeper, first: bool) -> io::Result<HANDLE> {
-    let (mut user, mut service): (Told, Told) = ([0; 64], [0; 64]);
-    let (user, mask) = match keeper {
-        Keeper::User => (
-            keeper_sid(Keeper::User, &mut user).ok_or_else(io::Error::last_os_error)?,
-            USE,
-        ),
-        Keeper::Service => (owner_rights_sid(&mut user)?, 0),
-    };
+/// Windows makes each later instance only for whom the pipe's list allows to read, write and
+/// serve it (`FILE_CREATE_PIPE_INSTANCE`), so the list allows that to this process: its user, and
+/// its container where it runs in one, for Windows asks both of a program in a container. The
+/// user's other programs, which Windows cannot tell from this process by the list, may open the
+/// pipe too; for a door [`Keeper::Service`] keeps, this process ends their connections at once
+/// ([`Doorway::lets_in`]).
+fn door_pipe(place: &[u16], first: bool) -> io::Result<HANDLE> {
+    let (mut user, mut service, mut container): (Told, Told, Told) = ([0; 64], [0; 64], [0; 64]);
+    let user = keeper_sid(Keeper::User, &mut user).ok_or_else(io::Error::last_os_error)?;
     let service = keeper_sid(Keeper::Service, &mut service).ok_or_else(io::Error::last_os_error)?;
-    let mut list = [0u64; 32];
+    let container = own_container_sid(&mut container)?;
+    let mut list = [0u64; 64];
     // SAFETY: zeros are what is made below.
     let mut descriptor: SECURITY_DESCRIPTOR = unsafe { std::mem::zeroed() };
     let descriptor_at = std::ptr::from_mut(&mut descriptor).cast();
@@ -757,7 +771,10 @@ fn door_pipe(place: &[u16], keeper: Keeper, first: bool) -> io::Result<HANDLE> {
             size_of_val(&list) as u32,
             LIST_REVISION,
         ) != 0
-            && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, mask, user) != 0
+            && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, SERVE, user) != 0
+            && container.is_none_or(|container| {
+                AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, SERVE, container) != 0
+            })
             && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, USE, service) != 0
             && InitializeSecurityDescriptor(descriptor_at, DESCRIPTOR_REVISION) != 0
             && SetSecurityDescriptorDacl(descriptor_at, 1, list.as_ptr().cast(), 0) != 0
@@ -851,7 +868,7 @@ impl Doorway {
     /// it.
     fn wait(self: &Arc<Self>, mut first: bool) -> io::Result<()> {
         loop {
-            let pipe = door_pipe(&self.place, self.keeper, std::mem::take(&mut first))?;
+            let pipe = door_pipe(&self.place, std::mem::take(&mut first))?;
             // SAFETY: the pipe was just made for such use, and nobody else has it.
             let pipe = unsafe { Busy::new(pipe, close_pipe) }?;
             let mut waiting = self.waiting.lock().unwrap_or_else(|held| held.into_inner());
@@ -866,13 +883,16 @@ impl Doorway {
             });
             match started.map_err(|why| (why.raw_os_error().map(|code| code as u32), why)) {
                 Ok(()) => return Ok(()),
-                // A program opened it before it was waited for.
+                // A program opened it before it was waited for. The next instance waits before
+                // this one goes to the guest, so the next program finds one free.
                 Err((Some(ERROR_PIPE_CONNECTED), _)) => {
                     let pipe = waiting.take();
                     drop(waiting);
+                    let next = self.wait(false);
                     if let Some(pipe) = pipe {
                         self.enter(pipe);
                     }
+                    return next;
                 }
                 // It came and went again.
                 Err((Some(ERROR_NO_DATA), _)) => {
@@ -886,13 +906,62 @@ impl Doorway {
         }
     }
 
-    /// A program opened `pipe`: the guest's kernel connects it to its socket.
+    /// A program opened `pipe`: the guest's kernel connects it to its socket, when the door lets
+    /// that program in. One it does not is closed at once.
     fn enter(&self, pipe: Busy) {
+        if !self.lets_in(&pipe) {
+            return;
+        }
         if let Some(links) = self.links.upgrade() {
             links.reached(self.index, Box::new(Pipe(pipe)));
         }
     }
+
+    /// Whether the program at the other end of `pipe` may reach the guest's socket: anyone the
+    /// pipe's list let open it, for a door [`Keeper::User`] keeps, and the host's service alone
+    /// for one [`Keeper::Service`] keeps. Windows names who opened the pipe while this thread
+    /// stands for it a moment; the host's programs open it so that Windows says so at once
+    /// ([`reach`]), and one Windows names nobody for is not let in.
+    fn lets_in(&self, pipe: &Busy) -> bool {
+        if self.keeper == Keeper::User {
+            return true;
+        }
+        let Some(handle) = pipe.handle() else {
+            return false;
+        };
+        // SAFETY: a connected pipe; standing for the client ends below on every path.
+        if unsafe { ImpersonateNamedPipeClient(handle) } == 0 {
+            return false;
+        }
+        let mut room: Told = [0; 64];
+        let mut length = 0;
+        // SAFETY: the thread's own token as it stands for the client, which a thread may always
+        // read through this handle; room of the size given, aligned for the answer.
+        let told = unsafe {
+            GetTokenInformation(
+                THREAD_EFFECTIVE_TOKEN,
+                TokenUser,
+                room.as_mut_ptr().cast(),
+                size_of::<Told>() as u32,
+                &mut length,
+            )
+        };
+        // SAFETY: ends what began above.
+        unsafe { RevertToSelf() };
+        // SAFETY: what was just written, when it was.
+        told != 0
+            && unsafe {
+                IsWellKnownSid(
+                    (*room.as_ptr().cast::<TOKEN_USER>()).User.Sid,
+                    WinLocalSystemSid,
+                ) != 0
+            }
+    }
 }
+
+/// The token the calling thread works with (`GetCurrentThreadEffectiveToken`): the one it stands
+/// for a client with, while it does.
+const THREAD_EFFECTIVE_TOKEN: HANDLE = -6isize as HANDLE;
 
 fn came_in(doorway: &Arc<Doorway>, result: u32, _: usize) {
     let pipe = (doorway.waiting.lock())
@@ -902,13 +971,16 @@ fn came_in(doorway: &Arc<Doorway>, result: u32, _: usize) {
     if doorway.over.load(Ordering::Acquire) {
         return;
     }
+    // The next instance waits before this one goes to the guest, so the next program finds one
+    // free.
+    let next = doorway.wait(false);
     match (result, pipe) {
         (0 | ERROR_PIPE_CONNECTED, Some(pipe)) => doorway.enter(pipe),
         // It came and went again, or nothing was waited on.
         (ERROR_NO_DATA, _) | (_, None) => {}
         (error, Some(_)) => eprintln!("a program of the host could not connect: error {error}"),
     }
-    if let Err(why) = doorway.wait(false) {
+    if let Err(why) = next {
         eprintln!("programs of the host cannot reach the guest's socket any more: {why}");
     }
 }

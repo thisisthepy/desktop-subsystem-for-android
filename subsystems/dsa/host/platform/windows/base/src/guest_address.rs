@@ -210,6 +210,10 @@ mod listen {
         }
         let connection = reach(kernel, session, super::LOG_READER)
             .map_err(|why| format!("logd is not reachable through Android's kernel: {why}"))?;
+        // The user's programs may make instances of the kernel's pipes too, as the kernel's
+        // process does, so the one that served this connection must be the kernel's: a process
+        // of that user in the kernel's container.
+        served_by_kernel(&connection, user)?;
         let mut given: HANDLE = std::ptr::null_mut();
         // SAFETY: this process's open connection, a process handle with the right to take a
         // handle, and an out pointer. This process's own handle closes when `connection` goes.
@@ -231,6 +235,86 @@ mod listen {
             ));
         }
         Ok(Some(given as usize as u64))
+    }
+
+    /// Whether the pipe `connection` was opened on is served by a process of `user` in the
+    /// kernel's container ([`KERNEL_CONTAINER`]), as Windows names the serving process.
+    fn served_by_kernel(connection: &std::fs::File, user: &str) -> Result<(), String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::HANDLE;
+        use windows_sys::Win32::Security::{
+            GetTokenInformation, TokenAppContainerSid, TOKEN_APPCONTAINER_INFORMATION, TOKEN_QUERY,
+        };
+        use windows_sys::Win32::System::Pipes::GetNamedPipeServerProcessId;
+        use windows_sys::Win32::System::Threading::{
+            OpenProcess, OpenProcessToken, PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let mut server = 0;
+        // SAFETY: an open pipe and an out pointer.
+        if unsafe { GetNamedPipeServerProcessId(connection.as_raw_handle(), &mut server) } == 0 {
+            return Err(format!(
+                "who serves logd's pipe cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: plain values; the handle is closed by OwnedHandle.
+        let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, server) };
+        if process.is_null() {
+            return Err(format!(
+                "process {server}, which serves logd's pipe, cannot be reached: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let process = OwnedHandle(process);
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: a process handle with query access, and an out pointer.
+        if unsafe { OpenProcessToken(process.0, TOKEN_QUERY, &mut token) } == 0 {
+            return Err(format!(
+                "who runs process {server} cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let token = OwnedHandle(token);
+        let runs_as = crate::pipe::token_user_sid(&token)
+            .map_err(|why| format!("who runs process {server} cannot be read: {why}"))?;
+        let mut room = [0u64; 64];
+        let mut length = 0;
+        // SAFETY: room of the size given, aligned for the answer, whose SID lies in that room.
+        let told = unsafe {
+            GetTokenInformation(
+                token.0,
+                TokenAppContainerSid,
+                room.as_mut_ptr().cast(),
+                std::mem::size_of_val(&room) as u32,
+                &mut length,
+            )
+        };
+        if told == 0 {
+            return Err(format!(
+                "the container of process {server} cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        // SAFETY: what was just written.
+        let container =
+            unsafe { (*room.as_ptr().cast::<TOKEN_APPCONTAINER_INFORMATION>()).TokenAppContainer };
+        let container = if container.is_null() {
+            None
+        } else {
+            // SAFETY: the SID the token names, inside `room`.
+            Some(
+                unsafe { dsx_base::user::text_of_sid(container) }
+                    .map_err(|why| format!("the container of process {server}: {why}"))?,
+            )
+        };
+        let kernel = Container::identity(KERNEL_CONTAINER).map_err(|why| why.to_string())?;
+        if runs_as != user || container.as_deref() != Some(kernel.as_str()) {
+            return Err(format!(
+                "logd's pipe is served by process {server}, which is not Android's kernel"
+            ));
+        }
+        Ok(())
     }
 
     /// Listens as this process's user for the guest behind the kernel process `kernel`, in the
