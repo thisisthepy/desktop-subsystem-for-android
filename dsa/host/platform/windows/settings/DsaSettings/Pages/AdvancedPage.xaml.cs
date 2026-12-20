@@ -279,7 +279,9 @@ public partial class AdvancedPage : Page
             var mode = await Shell.ChooseRootApproval();
             if (mode is null)
             {
-                RootElevationSwitch.IsChecked = false;
+                // Preserve the OneWay IsChecked binding to ViewModel.RootElevation.
+                RootElevationSwitch.SetCurrentValue(
+                    System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, false);
                 return;
             }
             await ViewModel.TurnRootElevationOnAsync(mode, Shell.CurrentUserSid());

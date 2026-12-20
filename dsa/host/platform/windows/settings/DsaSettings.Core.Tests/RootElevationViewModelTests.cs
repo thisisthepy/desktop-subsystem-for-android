@@ -244,6 +244,34 @@ public class RootElevationViewModelTests
         Assert.Equal("Backup kept: letting an app keep root without asking needs an administrator", vm.Error);
     }
 
+    [Fact]
+    public void Fr35_cancelling_root_approval_preserves_the_switch_binding()
+    {
+        var path = FindAdvancedPage();
+        var code = File.ReadAllText(path);
+        Assert.DoesNotMatch(@"RootElevationSwitch\.IsChecked\s*=(?!=)", code);
+        Assert.Contains("RootElevationSwitch.SetCurrentValue(", code);
+    }
+
+    private static string FindAdvancedPage()
+    {
+        for (var dir = new DirectoryInfo(AppContext.BaseDirectory); dir is not null; dir = dir.Parent)
+        {
+            foreach (var candidate in new[]
+            {
+                Path.Combine(dir.FullName, "DsaSettings", "Pages", "AdvancedPage.xaml.cs"),
+                Path.Combine(dir.FullName, "host", "platform", "windows", "settings", "DsaSettings", "Pages", "AdvancedPage.xaml.cs"),
+            })
+            {
+                if (File.Exists(candidate))
+                {
+                    return candidate;
+                }
+            }
+        }
+        throw new FileNotFoundException("AdvancedPage.xaml.cs");
+    }
+
     private sealed class RootText : ITextSource
     {
         public string Get(string key) => key == "Apps_RootNotChanged" ? "{0} kept: {1}" : key;
