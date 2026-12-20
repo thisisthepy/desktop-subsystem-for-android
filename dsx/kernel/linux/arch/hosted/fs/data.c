@@ -153,6 +153,12 @@ struct data_inode {
 	loff_t durable;
 	/* Files open with it. */
 	atomic_t opens;
+	/*
+	 * Whoever last opened it to write, whose open ext4 allowed: ext4 is given the file's length
+	 * as them when no caller is at hand (writeback). The mounter is init, which the policy does
+	 * not let open a service's files to write.
+	 */
+	const struct cred *writer;
 };
 
 /* A host file to empty (`inode` NULL), or to cut after the end of `inode`. */
@@ -420,7 +426,7 @@ static int data_clear_tail(struct inode *inode, unsigned long host, loff_t size)
  * length the way fallocate() gives it, and a shorter one has its last block let go of first and
  * taken back after.
  */
-static int data_lower_size(struct inode *inode, loff_t size)
+static int data_lower_size(struct inode *inode, loff_t size, const struct cred *cred)
 {
 	struct data_fs *fs = FS(inode->i_sb);
 	struct inode *lower_inode = DI(inode)->lower;
@@ -438,13 +444,13 @@ static int data_lower_size(struct inode *inode, loff_t size)
 	lower = data_lower_alias(inode);
 	if (!lower)
 		return -ENOENT;
-	old = override_creds(fs->creds);
+	old = override_creds(cred);
 	{
 		struct path path = { .mnt = fs->lower_mnt, .dentry = lower };
 
 		file = dentry_open(&path, O_WRONLY | O_LARGEFILE |
 					  (IS_APPEND(lower_inode) ? O_APPEND : 0),
-				   fs->creds);
+				   cred);
 	}
 	err = PTR_ERR_OR_ZERO(file);
 	if (err)
@@ -491,7 +497,7 @@ static int data_commit(struct inode *inode)
 	}
 	size = i_size_read(inode);
 	if (!err && di->durable < size) {
-		err = data_lower_size(inode, size);
+		err = data_lower_size(inode, size, di->writer ?: current_cred());
 		if (!err)
 			di->durable = size;
 	}
@@ -1291,6 +1297,16 @@ static int data_open(struct inode *inode, struct file *file)
 	/* Nothing of a regular file is kept in the kernel's cache anyway. */
 	file->f_mode |= FMODE_CAN_ODIRECT;
 	atomic_inc(&DI(inode)->opens);
+	if (file->f_mode & FMODE_WRITE) {
+		const struct cred *was;
+
+		mutex_lock(&DI(inode)->host_lock);
+		was = DI(inode)->writer;
+		DI(inode)->writer = get_cred(current_cred());
+		mutex_unlock(&DI(inode)->host_lock);
+		if (was)
+			put_cred(was);
+	}
 	return 0;
 }
 
@@ -1892,7 +1908,7 @@ static int data_setattr(struct mnt_idmap *idmap, struct dentry *dentry, struct i
 		if (!err && host && new > old)
 			err = data_clear_tail(inode, host, old);
 		if (!err)
-			err = data_lower_size(inode, new);
+			err = data_lower_size(inode, new, current_cred());
 		if (!err) {
 			di->durable = new;
 			if (new < old)
@@ -2459,6 +2475,7 @@ static struct inode *data_alloc_inode(struct super_block *sb)
 	di->allocated = 0;
 	di->durable = 0;
 	atomic_set(&di->opens, 0);
+	di->writer = NULL;
 	return &di->vfs;
 }
 
@@ -2495,6 +2512,9 @@ static void data_evict_inode(struct inode *inode)
 	di->host = 0;
 	iput(di->lower);
 	di->lower = NULL;
+	if (di->writer)
+		put_cred(di->writer);
+	di->writer = NULL;
 	/* Its host file is emptied for the next file, once ext4's disk has the file gone. */
 	if (gone)
 		data_queue(FS(inode->i_sb), inode->i_ino, NULL);

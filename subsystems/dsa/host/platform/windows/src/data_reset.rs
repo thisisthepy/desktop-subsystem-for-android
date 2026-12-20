@@ -91,6 +91,10 @@ fn template_reset(config: HostConfig) -> TemplateDataDisk {
             let folder = disk
                 .parent()
                 .ok_or_else(|| format!("{} has no folder", disk.display()))?;
+            // A user who never started Android on the kernel has no folder yet, and the
+            // volume's size is read through it.
+            std::fs::create_dir_all(folder)
+                .map_err(|why| format!("creating {}: {why}", folder.display()))?;
             let volume = crate::sparse_file::volume_bytes(disk)?;
             prepare_data_disk(folder, size_gb, volume).map(|_| ())
         }),
@@ -101,7 +105,7 @@ fn template_reset(config: HostConfig) -> TemplateDataDisk {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dsa_host_core::hosted_boot::new_data_bytes;
+    use dsa_host_core::hosted_boot::data_disk_bytes;
     use std::fs;
 
     const SID: &str = "S-1-5-21-1-2-3-1001";
@@ -119,7 +123,7 @@ mod tests {
             "kernel": "C:\\Program Files\\DSA\\kernel\\vmlinux",
             "system_image": "C:\\Program Files\\DSA\\images\\16.0.2\\system.vhdx",
             "data_dir": data_dir,
-            // Smaller than the least a disk can be, which the new disk is then.
+            // Smaller than the volume, which a new disk is as large as.
             "data_disk_size_gb": 1,
         });
         HostConfig::parse(&json.to_string()).unwrap()
@@ -142,8 +146,19 @@ mod tests {
             .replace_disk(SID)
             .unwrap();
 
-        assert_eq!(fs::metadata(&disk).unwrap().len(), new_data_bytes(1));
-        assert!(fs::read(&disk).unwrap().iter().all(|byte| *byte == 0));
+        let volume = crate::sparse_file::volume_bytes(&disk).unwrap();
+        assert_eq!(
+            fs::metadata(&disk).unwrap().len(),
+            data_disk_bytes(1, volume)
+        );
+        // The old bytes were at the start; the rest of the sparse disk is as large as the volume.
+        let mut start = Vec::new();
+        std::io::Read::read_to_end(
+            &mut std::io::Read::take(fs::File::open(&disk).unwrap(), 1 << 20),
+            &mut start,
+        )
+        .unwrap();
+        assert!(start.iter().all(|byte| *byte == 0));
         assert!(!disk.with_extension(VERSION_EXTENSION).exists());
         assert!(!folder.join(format!("{DATA_FILE}.before-reset")).exists());
         // The VM's disk is left as it is, and the next start finds the kernel's disk there, so
@@ -165,7 +180,11 @@ mod tests {
             .unwrap();
 
         let disk = kernel_disk(&guest.android_disk);
-        assert_eq!(fs::metadata(&disk).unwrap().len(), new_data_bytes(1));
+        let volume = crate::sparse_file::volume_bytes(&disk).unwrap();
+        assert_eq!(
+            fs::metadata(&disk).unwrap().len(),
+            data_disk_bytes(1, volume)
+        );
         fs::remove_dir_all(&dir).unwrap();
     }
 }

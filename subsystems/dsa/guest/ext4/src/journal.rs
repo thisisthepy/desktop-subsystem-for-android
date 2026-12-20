@@ -622,8 +622,12 @@ pub fn shorten(
         d[DESC_CHECKSUM..DESC_CHECKSUM + 2].copy_from_slice(&sum.to_le_bytes());
         let n = u64::from(g) / layout.descs_per_block();
         let at = layout.desc_block_offset(n) / bs;
-        let from = (n * bs) as usize;
-        blocks.insert(at, table[from..from + bs as usize].to_vec());
+        // `table` holds only the descriptors there are, so the last block of the table is
+        // shorter than a block: the rest of it stays as it is on the device.
+        let start = (n * bs) as usize;
+        let end = table.len().min(start + bs as usize);
+        block(&mut blocks, at)?;
+        blocks.get_mut(&at).expect("read above")[..end - start].copy_from_slice(&table[start..end]);
     }
 
     // The superblock: its free blocks, its copy of the journal inode's blocks, its checksum.

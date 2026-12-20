@@ -8,6 +8,33 @@ Add-Type -AssemblyName UIAutomationClient, UIAutomationTypes, WindowsBase, Syste
 $script:Auto = [System.Windows.Automation.AutomationElement]
 $script:Scope = [System.Windows.Automation.TreeScope]
 
+if (-not ('DsaSetupWindows' -as [type])) {
+    Add-Type @'
+using System;
+using System.Collections.Generic;
+using System.Runtime.InteropServices;
+
+public static class DsaSetupWindows {
+    private delegate bool EnumProc(IntPtr window, IntPtr data);
+    [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr data);
+    [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
+    [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+
+    // The visible top-level windows of the process, owned ones included.
+    public static IntPtr[] Of(int processId) {
+        var found = new List<IntPtr>();
+        EnumWindows((window, data) => {
+            uint process;
+            GetWindowThreadProcessId(window, out process);
+            if (process == (uint)processId && IsWindowVisible(window)) { found.Add(window); }
+            return true;
+        }, IntPtr.Zero);
+        return found.ToArray();
+    }
+}
+'@
+}
+
 # The automation id of the window the functions below work on: setup.exe's, unless a test
 # sets another, such as the APK install window's (ApkInstallWindow).
 $script:WindowId = "SetupWindow"
@@ -60,9 +87,10 @@ function Invoke-SetupButton([string]$Id, [int]$Seconds = 60) {
 
 # Waits for the end of an installation from the setup window, and answers on the way the question
 # setup asks on a computer whose virtualization is off: install, and leave it as it is. A runner
-# is one or the other. The question is a window of its own, which the setup window owns. UI
-# Automation shows an owned dialog under its owner's element, not under the desktop, so the
-# setup window's descendants are searched first and the process's other top-level windows after.
+# is one or the other. The question is a task dialog of its own, which the setup window owns.
+# UI Automation lists it neither under the desktop nor under the setup window's WPF element (an
+# arm64 runner's screen showed it while neither search found it), so the process's windows are
+# taken from Windows itself (EnumWindows) and each is opened in UI Automation by its handle.
 function Wait-SetupInstalled([int]$Seconds = 300) {
     $done = New-Object System.Windows.Automation.PropertyCondition($Auto::AutomationIdProperty, 'DoneButton')
     $without = New-Object System.Windows.Automation.AndCondition(
@@ -74,9 +102,11 @@ function Wait-SetupInstalled([int]$Seconds = 300) {
         if ($window) {
             $control = $window.FindFirst($Scope::Descendants, $done)
             if ($control -and -not $control.Current.IsOffscreen) { return }
-            $sameProcess = New-Object System.Windows.Automation.PropertyCondition($Auto::ProcessIdProperty, $window.Current.ProcessId)
-            $tops = @($window) + @($Auto::RootElement.FindAll($Scope::Children, $sameProcess))
+            $tops = @($window) + @([DsaSetupWindows]::Of($window.Current.ProcessId) | ForEach-Object {
+                try { $Auto::FromHandle($_) } catch { }
+            })
             foreach ($top in $tops) {
+                if (-not $top) { continue }
                 $answer = $top.FindFirst($Scope::Descendants, $without)
                 if (-not $answer) { continue }
                 Write-Host "setup asked whether to turn virtualization on; installing without it"
