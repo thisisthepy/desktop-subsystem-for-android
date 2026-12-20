@@ -1,7 +1,7 @@
 //! A program of the host that the guest reaches by name.
 #![cfg(windows)]
 
-use dsx_kernel::links::{Keeper, Links, Program, BROKEN, BYTES, ENDED, MADE, ROOM, SPACE};
+use dsx_kernel::links::{Keeper, Links, Program, Reach, BROKEN, BYTES, ENDED, MADE, ROOM, SPACE};
 use std::fs::File;
 use std::io::{Read, Write};
 use std::os::windows::io::FromRawHandle;
@@ -294,4 +294,110 @@ fn pr1_a_program_that_is_not_the_keeper_cannot_say_it_listens_again() {
         "nothing changed"
     );
     assert_eq!(presence_news(&guest), 0);
+}
+
+/// The kernel's side of the guest's sockets that programs of the host reach at `places`.
+fn reaching(places: &[&str]) -> Guest {
+    let (raise, raised) = channel();
+    let raise = std::sync::Mutex::new(raise);
+    let reaches: Vec<Reach> = (places.iter().enumerate())
+        .map(|(index, place)| Reach {
+            place: (*place).to_owned(),
+            path: format!("/dev/socket/test{index}"),
+        })
+        .collect();
+    let links = Links::new(&[], move || {
+        let _ = raise.lock().unwrap().send(());
+    })
+    .with_reaches(&reaches);
+    Guest { links, raised }
+}
+
+/// Waits for the next connection that came to the guest's sockets: its number and the socket's
+/// place.
+fn came(guest: &Guest) -> (u64, u64) {
+    loop {
+        let (mut links, mut places) = ([0; 4], [0; 4]);
+        if guest.links.reached(&mut links, &mut places) > 0 {
+            return (links[0], places[0]);
+        }
+        guest.raised.recv_timeout(SOON).expect("nobody was told");
+    }
+}
+
+/// Opens the pipe this process made at `place`, as a program of the host outside it does.
+fn reach(place: &str) -> File {
+    std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(format!(r"\\.\pipe\LOCAL\{place}"))
+        .expect("the guest's socket is reached")
+}
+
+#[test]
+fn fr21_a_program_of_the_host_reaches_a_socket_of_the_guest_through_the_kernel() {
+    let place = format!("dsx-reach-{}", std::process::id());
+    let guest = reaching(&[&place]);
+    assert_eq!(guest.links.reach_path(0), Some("/dev/socket/test0"));
+    assert_eq!(guest.links.reach_path(1), None);
+    let mut host = reach(&place);
+    host.write_all(b"stream lids=0").unwrap();
+    let (link, at) = came(&guest);
+    assert_eq!(at, 0);
+    // The host made it: the kernel only connects it to the guest's socket.
+    assert_eq!(guest.wait(link, MADE | ENDED) & (MADE | ENDED), MADE);
+    assert_eq!(guest.receive(link, 13), b"stream lids=0");
+    let length = 3 * ROOM + 45;
+    let host = std::thread::spawn(move || {
+        let mut bytes = vec![0; length];
+        host.read_exact(&mut bytes).unwrap();
+        // The guest's end comes after all it sent.
+        assert!(host.read(&mut [0]).map_or(true, |count| count == 0));
+        bytes
+    });
+    let sent = pattern(length);
+    guest.send(link, &sent);
+    guest.links.close(link);
+    assert!(host.join().unwrap() == sent);
+}
+
+#[test]
+fn fr21_each_program_that_comes_has_a_connection_of_its_own() {
+    let (one, two) = (
+        format!("dsx-reach-one-{}", std::process::id()),
+        format!("dsx-reach-two-{}", std::process::id()),
+    );
+    let guest = reaching(&[&one, &two]);
+    let first = reach(&two);
+    let (link, at) = came(&guest);
+    assert_eq!(at, 1);
+    // Another comes while the first is there, to the same socket.
+    let mut second = reach(&two);
+    let (other, at) = came(&guest);
+    assert_eq!(at, 1);
+    assert_ne!(link, other);
+    // A program that leaves ends its connection alone.
+    drop(first);
+    assert_ne!(guest.wait(link, ENDED) & ENDED, 0);
+    assert_eq!(guest.links.state(other) & ENDED, 0);
+    second.write_all(b"x").unwrap();
+    assert_eq!(guest.receive(other, 1), b"x");
+    guest.links.close(link);
+    guest.links.close(other);
+}
+
+#[test]
+fn pr1_a_guests_socket_has_one_place_that_nobody_else_made() {
+    let place = format!("dsx-reach-taken-{}", std::process::id());
+    let first = reaching(&[&place]);
+    // Another process's pipe of that name would be refused the same way: the place is this
+    // process's alone, so nobody stands between the programs of the host and the guest.
+    let second = reaching(&[&place]);
+    let mut host = reach(&place);
+    host.write_all(b"?").unwrap();
+    let (link, _) = came(&first);
+    assert_eq!(first.receive(link, 1), b"?");
+    let (mut links, mut places) = ([0; 4], [0; 4]);
+    assert_eq!(second.links.reached(&mut links, &mut places), 0);
+    first.links.close(link);
 }

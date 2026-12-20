@@ -2,7 +2,8 @@
 //!
 //! `<kernel program> [--inside <container>] [--guest-program <path>] [--folder <name>=<path>]...
 //! [--link <name>=<place>]... [--service-link <name>=<place>]...
-//! [--link-memory <name>=<read|write>]... [--memory <MiB>] [--power-button]
+//! [--link-memory <name>=<read|write>]... [--reach <place>=<path>]... [--memory <MiB>]
+//! [--power-button]
 //! [--first-files <archive>] [<the devices' names>]... [--disk-key <disk>]...
 //! <kernel image> [command line]`. The process ends with the code the kernel halted with, or
 //! with 3 when its code faulted, after saying where. Each subsystem ships this program under its
@@ -28,6 +29,11 @@
 //! `--link-memory` says that the program given by that name (with `--link` or `--service-link`)
 //! takes the memory a program of the guest makes for its connection, for reading alone or for
 //! writing too: it is given those pieces of memory and nothing else (`dsx_kernel::links::lent`).
+//! `--reach` lets this program's user and the host's service connect to the guest's Unix socket at
+//! `path` through this process: the kernel connects each connection that comes to `place` (a
+//! named pipe of this process's on Windows, by its name under `\\.\pipe\LOCAL\`; a Unix socket at
+//! that path on Linux) to that socket itself, and nothing stands between the two
+//! (`dsx_kernel::links::Reach`).
 //!
 //! `--memory` says how much memory the kernel has, 64 MiB when it is not given. The host computer
 //! gives a page when it is first used. `--first-files` names an archive of the guest's first
@@ -67,7 +73,7 @@ mod host;
 
 use crate::devices::{self, Names};
 use crate::programs::Kernel;
-use dsx_kernel::links::{Keeper, Program};
+use dsx_kernel::links::{Keeper, Program, Reach};
 use std::ffi::OsString;
 use std::path::{Path, PathBuf};
 use std::process::ExitCode;
@@ -82,6 +88,8 @@ pub struct Command {
     pub folders: Vec<(String, PathBuf)>,
     /// The host's programs the guest connects to.
     pub links: Vec<Program>,
+    /// The guest's sockets that programs of the host connect to.
+    pub reaches: Vec<Reach>,
     /// The kernel's memory, in MiB.
     pub memory: usize,
     pub power_button: bool,
@@ -108,6 +116,7 @@ impl Command {
             guest_program: None,
             folders: Vec::new(),
             links: Vec::new(),
+            reaches: Vec::new(),
             memory: 64,
             power_button: false,
             first_files: None,
@@ -170,6 +179,17 @@ impl Command {
                         lent.push((name.to_owned(), access));
                         Some(())
                     }),
+                Some("--reach") => arguments
+                    .next()
+                    .as_deref()
+                    .and_then(|reach| reach.to_str()?.split_once('='))
+                    .filter(|(place, path)| !place.is_empty() && path.starts_with('/'))
+                    .map(|(place, path)| {
+                        command.reaches.push(Reach {
+                            place: place.to_owned(),
+                            path: path.to_owned(),
+                        })
+                    }),
                 Some("--folder") => arguments
                     .next()
                     .as_deref()
@@ -214,7 +234,7 @@ pub fn usage(name: &str) -> String {
         "usage: {name} [--inside <container>] [--guest-program <path>] \
          [--folder <name>=<path>]... [--link <name>=<place>]... \
          [--service-link <name>=<place>]... [--link-memory <name>=<read|write>]... \
-         [--memory <MiB>] [--power-button] \
+         [--reach <place>=<path>]... [--memory <MiB>] [--power-button] \
          [--first-files <archive>] {} [--disk-key <disk>]... <kernel image> [command line]",
         host::NAME_USAGE
     )
@@ -236,7 +256,7 @@ fn inside(
     name: &str,
     machine: &[String],
     shared: &[(String, PathBuf)],
-    links: &[Program],
+    links: (&[Program], &[Reach]),
     reads: Reads<'_>,
     image: &Path,
     rest: &[String],
@@ -247,6 +267,8 @@ fn inside(
         devices,
         app_audio,
     } = reads;
+    // The programs of the host the guest reaches, and the guest's sockets they reach.
+    let (links, reaches) = links;
     use crate::contain::Container;
 
     let own = std::env::current_exe()?;
@@ -289,6 +311,10 @@ fn inside(
             arguments.push("--link-memory".to_owned());
             arguments.push(format!("{}={}", program.name, access.name()));
         }
+    }
+    for reach in reaches {
+        arguments.push("--reach".to_owned());
+        arguments.push(format!("{}={}", reach.place, reach.path));
     }
     if let Some(files) = &first_files {
         arguments.push("--first-files".to_owned());
@@ -370,6 +396,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
         inside: container,
         folders,
         links,
+        reaches,
         memory,
         power_button,
         first_files,
@@ -397,7 +424,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
             &name.to_string_lossy(),
             &machine,
             &folders,
-            &links,
+            (&links, &reaches),
             Reads {
                 guest_program: &guest_program,
                 first_files: first_files.as_deref().map(Path::new),
@@ -456,6 +483,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
         links,
         served: devices.served(),
         own_addresses: host::own_addresses(),
+        reaches,
         first_files,
         // Its other processors may wait for ever for the one that is gone.
         on_fault: Some(|fault| {

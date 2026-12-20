@@ -81,6 +81,24 @@ void hosted_echoes_came(struct sock *sk);
 void hosted_datagram_put(struct sock *sk, const struct hosted_address *from, const void *bytes,
 			 int length);
 
+/*
+ * Connections that programs of the host made to sockets of the guest (reach.c): the new ones,
+ * and news of connection `link`, whether it is one of them. Called in an interrupt.
+ */
+#if IS_BUILTIN(CONFIG_UNIX)
+void hosted_reach_interrupt(void);
+bool hosted_reach_came(unsigned long link);
+#else
+static inline void hosted_reach_interrupt(void)
+{
+}
+
+static inline bool hosted_reach_came(unsigned long link)
+{
+	return false;
+}
+#endif
+
 /* The socket's error, negative, and none from then on. */
 int hosted_link_error(struct sock *sk, unsigned long link);
 

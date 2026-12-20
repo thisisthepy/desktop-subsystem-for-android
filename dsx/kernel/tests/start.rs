@@ -120,6 +120,7 @@ fn options() -> Options {
         links: Vec::new(),
         served: Vec::new(),
         own_addresses: None,
+        reaches: Vec::new(),
         on_fault: None,
     }
 }

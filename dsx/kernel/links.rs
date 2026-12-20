@@ -97,6 +97,13 @@ mod host {
     pub(super) fn returns(_: &Program, _: &Arc<super::Presence>) -> Option<Returns> {
         None
     }
+
+    /// Nothing reaches the guest on these hosts.
+    pub(super) struct Door;
+
+    pub(super) fn door(_: usize, _: &str, _: &Arc<super::Shared>) -> std::io::Result<Door> {
+        Err(std::io::ErrorKind::Unsupported.into())
+    }
 }
 
 /// How many bytes wait in each direction at most.
@@ -185,6 +192,30 @@ pub struct Program {
     /// Whether it takes memory the guest's program makes for a connection, and what it may do
     /// with it ([`lent`]). One that does hears the kernel first on each connection.
     pub memory: Option<lent::Access>,
+}
+
+/// A socket of the guest that programs of the host connect to through this process: each
+/// connection that comes to its place is one to the guest's socket at `path`, which the kernel
+/// makes itself. Nothing in this process or in the guest stands between the two and keeps what
+/// goes over it.
+///
+/// Who may connect is the host's to say, and it says it of each connection: this process's user
+/// and the host's own service, nobody else, and no program inside this process's container. A
+/// connection that nobody makes costs nothing: no thread waits for one, and the host says when
+/// one comes.
+///
+/// What goes over a connection to a stream socket of the guest are its bytes. A socket of the
+/// guest that keeps its messages apart (a sequenced-packet socket) has each message go behind its
+/// length in four bytes, lowest byte first, both ways.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Reach {
+    /// Where programs of the host find it. On Windows the name of a named pipe this process
+    /// makes among its own (under `\\.\pipe\LOCAL\`), which a program outside reaches by the
+    /// session and the container this process runs in (`Inside`); on Linux the path of a Unix
+    /// socket this process makes.
+    pub place: String,
+    /// The guest's Unix socket, by its path in the guest.
+    pub path: String,
 }
 
 /// What a program of the host that serves the guest at `place` is told to say it listens again
@@ -983,6 +1014,9 @@ pub(crate) struct Shared {
     /// The programs whose [`Presence`] changed since the kernel last asked, a bit for each by its
     /// place; the last bit also stands for those after it.
     changed: Mutex<u64>,
+    /// The connections that came to the guest's sockets ([`Reach`]) since the kernel last asked:
+    /// each one's number, and the socket's place among them.
+    reached: Mutex<std::collections::VecDeque<(u64, u64)>>,
     raise: Box<dyn Fn() + Send + Sync>,
 }
 
@@ -1018,6 +1052,34 @@ impl Shared {
         (self.raise)();
     }
 
+    /// A program of the host connected to the guest's socket `index` ([`Reach`]), over
+    /// `carrier`: the connection is made from this side, and the kernel connects it to the
+    /// guest's socket once it hears of it ([`Links::reached`]).
+    #[cfg_attr(
+        not(any(windows, unix)),
+        expect(
+            dead_code,
+            reason = "only a host with programs that reach the guest has them"
+        )
+    )]
+    fn reached(self: &Arc<Self>, index: usize, carrier: Box<dyn Carrier>) {
+        let link = Arc::new(Link {
+            number: self.number(),
+            links: Arc::downgrade(self),
+            carrier: std::sync::OnceLock::new(),
+            state: Mutex::new(State::fresh()),
+            way: None,
+            asker: Weak::new(),
+            program: None,
+        });
+        self.open().1.insert(link.number, link.clone());
+        (self.reached.lock())
+            .unwrap_or_else(|held| held.into_inner())
+            .push_back((link.number, index as u64));
+        // What the program sends waits from here on, and the kernel is told.
+        link.answered(carrier);
+    }
+
     /// The program at `index` is there again, or went away.
     fn changed(&self, index: usize) {
         *self.changed.lock().unwrap_or_else(|held| held.into_inner()) |= 1 << index.min(63);
@@ -1051,6 +1113,11 @@ pub struct Links {
     /// What hears each of `programs` say that it listens again, by the same place, for those the
     /// host can hear.
     returns: Vec<Option<host::Returns>>,
+    /// The guest's sockets that programs of the host connect to.
+    reaches: Vec<Reach>,
+    /// What takes the connections to each of `reaches`, by the same place, for those the host
+    /// could make a place for.
+    doors: Vec<Option<host::Door>>,
 }
 
 impl Links {
@@ -1062,6 +1129,7 @@ impl Links {
             news: Mutex::default(),
             gone: Mutex::default(),
             changed: Mutex::default(),
+            reached: Mutex::default(),
             raise: Box::new(raise),
         });
         let presences: Vec<_> = (0..programs.len())
@@ -1094,7 +1162,53 @@ impl Links {
             listens: Listens::default(),
             presences,
             returns,
+            reaches: Vec::new(),
+            doors: Vec::new(),
         }
+    }
+
+    /// With the guest's sockets that programs of the host connect to, by name ([`Reach`]). One
+    /// whose place the host cannot make is said why of and left out: nobody reaches it.
+    pub fn with_reaches(mut self, reaches: &[Reach]) -> Self {
+        self.doors = (reaches.iter().enumerate())
+            .map(
+                |(index, reach)| match host::door(index, &reach.place, &self.shared) {
+                    Ok(door) => Some(door),
+                    Err(why) => {
+                        eprintln!(
+                            "programs of the host cannot reach the guest's {} at {}: {why}",
+                            reach.path, reach.place
+                        );
+                        None
+                    }
+                },
+            )
+            .collect();
+        self.reaches = reaches.to_vec();
+        self
+    }
+
+    /// The path in the guest of the guest's socket `index`, counted from 0 as they were given
+    /// ([`Links::with_reaches`]).
+    pub fn reach_path(&self, index: usize) -> Option<&str> {
+        self.reaches.get(index).map(|reach| reach.path.as_str())
+    }
+
+    /// Takes the connections that came to the guest's sockets, as many as fit: each one's number
+    /// in `links`, and its socket's place in `places`, counted as [`Links::reach_path`] counts.
+    /// How many. The connection is made from the host's side, and what its program sent waits
+    /// already; it ends when the kernel closes it, as any other.
+    pub fn reached(&self, links: &mut [u64], places: &mut [u64]) -> usize {
+        let mut reached = (self.shared.reached.lock()).unwrap_or_else(|held| held.into_inner());
+        let mut count = 0;
+        for (link, place) in links.iter_mut().zip(places.iter_mut()) {
+            let Some((number, index)) = reached.pop_front() else {
+                break;
+            };
+            (*link, *place) = (number, index);
+            count += 1;
+        }
+        count
     }
 
     /// Whether the host's program `index` is there, counted as [`Links::name`] counts: bit 0 is
@@ -1600,6 +1714,8 @@ impl Links {
 
 impl Drop for Links {
     fn drop(&mut self) {
+        // Nobody else comes in.
+        self.doors.clear();
         // The guest is gone, so nobody takes what comes or waits for what went.
         let open = std::mem::take(&mut self.shared.open().1);
         for link in open.into_values() {

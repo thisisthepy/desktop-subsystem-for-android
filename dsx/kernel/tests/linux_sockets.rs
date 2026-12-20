@@ -4,7 +4,7 @@
 
 use dsx_kernel::datagrams::{Wanted, AGAIN as NO_DATAGRAM};
 use dsx_kernel::links::{
-    listening_again, Keeper, Links, Listening, Program, BROKEN, BYTES, ENDED, MADE, SPACE,
+    listening_again, Keeper, Links, Listening, Program, Reach, BROKEN, BYTES, ENDED, MADE, SPACE,
 };
 use dsx_kernel::listens::AGAIN as NOBODY;
 use std::io::{Read, Write};
@@ -383,4 +383,43 @@ fn fr49_the_host_networks_are_read_without_waiting() {
     for (network, name) in networks.now() {
         assert!(!network.address.is_loopback(), "{name}");
     }
+}
+
+#[test]
+fn fr21_a_program_of_the_host_reaches_a_socket_of_the_guest_through_the_kernel() {
+    let at = place("reach");
+    let guest = Guest::new(&[]);
+    let guest = Guest {
+        links: guest.links.with_reaches(&[Reach {
+            place: at.to_str().unwrap().to_owned(),
+            path: "/dev/socket/logdr".to_owned(),
+        }]),
+        raised: guest.raised,
+    };
+    assert_eq!(guest.links.reach_path(0), Some("/dev/socket/logdr"));
+    // Only this process's user (and the host's service) may connect.
+    let mode = std::fs::metadata(&at).unwrap();
+    assert_eq!(
+        std::os::unix::fs::PermissionsExt::mode(&mode.permissions()) & 0o777,
+        0o600
+    );
+    let mut host = UnixStream::connect(&at).unwrap();
+    host.write_all(b"stream lids=0").unwrap();
+    let (mut links, mut places) = ([0; 4], [0; 4]);
+    guest.until(|| guest.links.reached(&mut links, &mut places) > 0);
+    let link = links[0];
+    assert_eq!(places[0], 0);
+    assert_eq!(guest.wait(link, MADE | ENDED) & (MADE | ENDED), MADE);
+    assert_eq!(guest.receive(link, 13), b"stream lids=0");
+    guest.send(link, b"entries");
+    let mut bytes = [0; 7];
+    host.read_exact(&mut bytes).unwrap();
+    assert_eq!(&bytes, b"entries");
+    // The program's end is the connection's.
+    drop(host);
+    assert_ne!(guest.wait(link, ENDED) & ENDED, 0);
+    guest.links.close(link);
+    // The place goes with the kernel.
+    drop(guest);
+    assert!(!at.exists());
 }

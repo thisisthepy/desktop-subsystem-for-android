@@ -44,6 +44,7 @@ fn main() -> ExitCode {
         links: Vec::new(),
         served: Vec::new(),
         own_addresses: None,
+        reaches: Vec::new(),
         on_fault: Some(|fault| {
             eprintln!("{fault}");
             std::process::exit(3)
