@@ -2,7 +2,7 @@
 //! runs the guest's code in a compartment, and is handed handles of its own to the pieces of
 //! the pool it maps, to its threads' channels and to its line of stops.
 
-use super::{ask_socket, Control, Watch};
+use super::{ask_socket, locked, Control};
 use crate::names;
 use crate::tie::Tie;
 use crate::Start;
@@ -10,11 +10,18 @@ use dsx_memory::{Changes, Peer, Pool, PAGE, VIEW};
 use dsx_syscall::channel::{Names, Socket};
 use dsx_syscall::{Channel, Reply, Stops};
 use std::collections::BTreeMap;
+use std::ffi::c_void;
 use std::io::{Result, Write};
-use std::os::windows::io::{IntoRawHandle, OwnedHandle};
+use std::os::windows::io::{AsRawHandle, IntoRawHandle, OwnedHandle};
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
-use std::sync::{Arc, Mutex};
+use std::ptr::null;
+use std::sync::{Arc, Condvar, Mutex, Weak};
+use std::time::Instant;
+use windows_sys::Win32::Foundation::HANDLE;
+use windows_sys::Win32::System::Threading::{
+    CloseThreadpoolWait, CreateThreadpoolWait, SetThreadpoolWait, PTP_CALLBACK_INSTANCE, PTP_WAIT,
+};
 
 /// A guest process, from the kernel's side.
 pub struct Guest {
@@ -38,6 +45,123 @@ pub struct Guest {
     stops: Stops,
     /// The process's end, and the channels of its threads that it closes.
     watch: Watch,
+    /// How long each step of its start took ([`crate::guests::Process::start_steps`]).
+    steps: String,
+}
+
+/// The time each step of a start takes, as one line of text.
+struct Steps {
+    last: Instant,
+    text: String,
+}
+
+impl Steps {
+    fn new() -> Self {
+        Self {
+            last: Instant::now(),
+            text: String::new(),
+        }
+    }
+
+    fn done(&mut self, step: &str) {
+        let now = Instant::now();
+        let took = now - self.last;
+        self.last = now;
+        if !self.text.is_empty() {
+            self.text.push_str(", ");
+        }
+        self.text
+            .push_str(&format!("{step} {} us", took.as_micros()));
+    }
+}
+
+/// The end of a guest process's host process, watched. When the process ends, for whatever
+/// reason, every channel of its threads that the kernel's side still holds is closed: no
+/// thread of the kernel that waits for a request of one of them waits for ever.
+///
+/// The host's thread pool waits for the end, with the waits of every other guest process: no
+/// thread waits for one process alone. The wait ends only with the process, which the tie ends
+/// when the kernel's side lets go of it, so it is never taken back.
+pub struct Watch(Arc<Watched>);
+
+struct Watched {
+    /// The channels of the process's threads, for as long as the kernel's side holds them.
+    channels: Mutex<Vec<Weak<Channel>>>,
+    child: Mutex<Child>,
+    ended: Mutex<Option<Result<ExitStatus>>>,
+    told: Condvar,
+}
+
+impl Watch {
+    /// Watches `child`, whose channels so far are `channels`.
+    pub fn start(child: Child, channels: &[&Arc<Channel>]) -> Result<Self> {
+        let process = child.as_raw_handle() as HANDLE;
+        let watched = Arc::new(Watched {
+            channels: Mutex::new(
+                channels
+                    .iter()
+                    .map(|channel| Arc::downgrade(channel))
+                    .collect(),
+            ),
+            child: Mutex::new(child),
+            ended: Mutex::new(None),
+            told: Condvar::new(),
+        });
+        let theirs = Arc::into_raw(watched.clone()).cast_mut().cast();
+        // SAFETY: the callback takes back the reference given here, once.
+        let wait = unsafe { CreateThreadpoolWait(Some(ended), theirs, null()) };
+        if wait == 0 {
+            let error = std::io::Error::last_os_error();
+            // SAFETY: the reference was not given to anybody.
+            drop(unsafe { Arc::from_raw(theirs.cast::<Watched>()) });
+            return Err(error);
+        }
+        // SAFETY: the process's handle stays open while `watched` holds the child, which the
+        // callback's reference keeps until the wait has ended.
+        unsafe { SetThreadpoolWait(wait, process, null()) };
+        Ok(Self(watched))
+    }
+
+    /// Closes `channel` too when the process ends. Those the kernel's side let go of are
+    /// forgotten here.
+    pub fn add(&self, channel: &Arc<Channel>) {
+        let mut channels = locked(&self.0.channels);
+        channels.retain(|known| known.strong_count() > 0);
+        channels.push(Arc::downgrade(channel));
+    }
+
+    /// Waits for the process to end and returns how it ended.
+    pub fn wait(self) -> Result<ExitStatus> {
+        let mut ended = locked(&self.0.ended);
+        loop {
+            if let Some(status) = ended.take() {
+                return status;
+            }
+            ended = (self.0.told.wait(ended)).unwrap_or_else(|held| held.into_inner());
+        }
+    }
+}
+
+/// The host's thread pool calls this once, when the process ended.
+unsafe extern "system" fn ended(
+    _instance: PTP_CALLBACK_INSTANCE,
+    context: *mut c_void,
+    wait: PTP_WAIT,
+    _result: u32,
+) {
+    // SAFETY: the reference [`Watch::start`] gave, taken back once.
+    let watched = unsafe { Arc::from_raw(context.cast_const().cast::<Watched>()) };
+    let status = locked(&watched.child).wait();
+    for channel in locked(&watched.channels).iter() {
+        if let Some(channel) = channel.upgrade() {
+            channel.close();
+        }
+    }
+    *locked(&watched.ended) = Some(status);
+    watched.told.notify_all();
+    // SAFETY: the wait is this callback's own and is not set again. The host frees it once
+    // this callback returns.
+    unsafe { CloseThreadpoolWait(wait) };
 }
 
 impl Guest {
@@ -55,14 +179,18 @@ impl Guest {
         changes_at: u64,
         changes_pages: u64,
     ) -> Result<Self> {
+        let mut steps = Steps::new();
         let channel = Arc::new(Channel::create(Channel::SPIN)?);
         let control = Arc::new(Channel::create(Channel::SPIN)?);
         let stops = Stops::create()?;
+        steps.done("channels");
         let mut child = Command::new(program).stdin(Stdio::piped()).spawn()?;
+        steps.done("host process");
         let line = (&*channel, &*control, &stops);
         // The tie comes before the process is told what it is: it runs nothing of a guest
         // that it could go on with alone.
         let handed = Tie::of(&child).and_then(|tie| {
+            steps.done("tie");
             hand_over(&mut child, pool, line, changes_at, changes_pages).map(|peer| (peer, tie))
         });
         let ((peer, own_at, queue_piece), tie) = match handed {
@@ -76,8 +204,11 @@ impl Guest {
         };
         // When the process ends, for whatever reason, no thread of the kernel that waits for
         // a request of one of its threads must wait for ever.
+        steps.done("handles");
         let watch = Watch::start(child, &[&channel, &control])?;
+        steps.done("watch");
         Ok(Self {
+            steps: steps.text,
             channel,
             changes: Changes::new(pool.clone(), changes_at, changes_pages),
             peer,
@@ -254,6 +385,10 @@ impl Guest {
 impl crate::guests::Process for Guest {
     fn channel(&self) -> Arc<Channel> {
         self.channel.clone()
+    }
+
+    fn start_steps(&self) -> &str {
+        &self.steps
     }
 
     fn thread(&self) -> Result<Arc<Channel>> {

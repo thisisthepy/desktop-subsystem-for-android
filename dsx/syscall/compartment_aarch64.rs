@@ -89,7 +89,17 @@ impl Compartment {
     /// A host process holds one compartment at a time: each guest process is a host process
     /// of its own, and the hypervisor gives a process one partition.
     pub fn new(trap: SyscallTrap) -> Result<Self, Error> {
-        let host = HostCompartment::new(trap, Ways::new(host::Vm::end()?))?;
+        Self::around(HostCompartment::new(trap, Ways::new(host::Vm::end()?))?)
+    }
+
+    /// As [`Compartment::new`], with the hypervisor's partition made only when a thread first
+    /// needs it ([`Compartment::awake`]). Making one takes the host milliseconds, which another
+    /// thread can spend while this one does what needs no partition.
+    pub fn resting(trap: SyscallTrap) -> Result<Self, Error> {
+        Self::around(HostCompartment::resting(trap, Ways::new(host::Vm::end()?)))
+    }
+
+    fn around(host: HostCompartment) -> Result<Self, Error> {
         // SAFETY: the fixed pages live as long as `tables`, which the drop order of the fields
         // releases after the compartment.
         unsafe {
