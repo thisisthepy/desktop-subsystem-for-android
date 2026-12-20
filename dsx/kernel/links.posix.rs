@@ -1126,6 +1126,14 @@ impl Drop for Door {
     }
 }
 
+/// Connects to the guest's socket that the kernel's process gives programs of the host at the
+/// path `place` ([`super::Reach`]). The kernel's process says who may: this process's user and
+/// the host's service. An error when no kernel's process has such a place, which is so when none
+/// runs.
+pub fn reach(place: &str) -> io::Result<std::os::unix::net::UnixStream> {
+    std::os::unix::net::UnixStream::connect(place)
+}
+
 /// Takes the connections to the guest's socket `index` at the path `place`, where this process
 /// makes a socket. An error when it cannot, or when somebody listens there.
 pub(super) fn door(index: usize, place: &str, links: &Arc<Shared>) -> io::Result<Door> {

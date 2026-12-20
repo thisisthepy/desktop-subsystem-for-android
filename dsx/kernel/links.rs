@@ -33,7 +33,7 @@ pub(crate) mod host;
 pub use host::open_own;
 /// Says, for a program of the host, that it listens again ([`listens_name`]).
 #[cfg(windows)]
-pub use host::{listening_again, Inside};
+pub use host::{listening_again, reach, Inside};
 #[cfg(unix)]
 #[path = "links.posix.rs"]
 pub(crate) mod host;
@@ -45,7 +45,7 @@ pub use host::{hear, Hearing};
 /// opened, and says, for a program of the host, that it listens again ([`listens_name`]) and,
 /// over what that gives, when it has room again.
 #[cfg(unix)]
-pub use host::{listening_again, open_own, Listening};
+pub use host::{listening_again, open_own, reach, Listening};
 #[path = "lent.rs"]
 pub mod lent;
 #[path = "served.rs"]
@@ -216,6 +216,50 @@ pub struct Reach {
     pub place: String,
     /// The guest's Unix socket, by its path in the guest.
     pub path: String,
+}
+
+/// What a message's length takes before it, on a connection to a guest's socket that keeps its
+/// messages apart.
+const MESSAGE_HEAD: usize = 4;
+
+/// Sends one message to a guest's socket that keeps its messages apart, behind its length
+/// ([`Reach`]).
+pub fn send_message(to: &mut impl io::Write, message: &[u8]) -> io::Result<()> {
+    let length = u32::try_from(message.len()).map_err(|_| io::ErrorKind::InvalidInput)?;
+    to.write_all(&length.to_le_bytes())?;
+    to.write_all(message)?;
+    to.flush()
+}
+
+/// Takes the next message from a guest's socket that keeps its messages apart ([`Reach`]) into
+/// `message`, in place of what it held. False once the guest's program ended the connection
+/// between two messages; an error when it ended in one, or when a message is longer than `most`.
+pub fn take_message(
+    from: &mut impl io::Read,
+    message: &mut Vec<u8>,
+    most: usize,
+) -> io::Result<bool> {
+    let mut head = [0; MESSAGE_HEAD];
+    let mut got = 0;
+    while got < MESSAGE_HEAD {
+        match from.read(&mut head[got..]) {
+            Ok(0) if got == 0 => return Ok(false),
+            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(count) => got += count,
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
+            Err(error) => return Err(error),
+        }
+    }
+    let length = u32::from_le_bytes(head) as usize;
+    if length > most {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            format!("a message of {length} bytes is longer than the {most} bytes expected"),
+        ));
+    }
+    message.resize(length, 0);
+    from.read_exact(message)?;
+    Ok(true)
 }
 
 /// What a program of the host that serves the guest at `place` is told to say it listens again

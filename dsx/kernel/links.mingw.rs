@@ -665,6 +665,49 @@ pub fn listening_again(place: &str, inside: Option<Inside<'_>>) -> io::Result<()
     }
 }
 
+/// Connects to the guest's socket that the kernel's process gives programs of the host at `place`
+/// ([`super::Reach`]). With `inside` the kernel runs in that container, whose pipes others reach
+/// by the session and the container's SID; without, it runs as this process does. The kernel's
+/// process says who may: this process's user and the host's service. An error when no kernel's
+/// process has such a place, which is so when none runs.
+pub fn reach(place: &str, inside: Option<Inside<'_>>) -> io::Result<std::fs::File> {
+    use std::os::windows::io::FromRawHandle;
+    let path = wide(&match inside {
+        Some(Inside { session, container }) => {
+            format!(r"\\.\pipe\Sessions\{session}\AppContainerNamedObjects\{container}\{place}")
+        }
+        None => format!(r"\\.\pipe\LOCAL\{place}"),
+    });
+    loop {
+        // SAFETY: the name ends with a zero. The kernel's process may learn who this is, and
+        // may not act as it.
+        let pipe = unsafe {
+            CreateFileW(
+                path.as_ptr(),
+                FILE_GENERIC_READ | FILE_GENERIC_WRITE,
+                0,
+                std::ptr::null(),
+                OPEN_EXISTING,
+                SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION,
+                std::ptr::null_mut(),
+            )
+        };
+        if pipe != INVALID_HANDLE_VALUE {
+            // SAFETY: opened above, and the file's alone.
+            return Ok(unsafe { std::fs::File::from_raw_handle(pipe) });
+        }
+        let error = io::Error::last_os_error();
+        // Another program came this very moment, and the kernel's process makes the next
+        // instance: the host says when there is one.
+        // SAFETY: as above.
+        if error.raw_os_error() != Some(ERROR_PIPE_BUSY as i32)
+            || unsafe { WaitNamedPipeW(path.as_ptr(), BUSY_MS) } == 0
+        {
+            return Err(error);
+        }
+    }
+}
+
 /// Makes an instance of this process's pipe at `place`, which this process's user and the host's
 /// service may open to read and write, and nobody may make another instance of. The `first` is
 /// the only pipe of that name: it fails when somebody has one already.

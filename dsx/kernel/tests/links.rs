@@ -327,11 +327,7 @@ fn came(guest: &Guest) -> (u64, u64) {
 
 /// Opens the pipe this process made at `place`, as a program of the host outside it does.
 fn reach(place: &str) -> File {
-    std::fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(format!(r"\\.\pipe\LOCAL\{place}"))
-        .expect("the guest's socket is reached")
+    dsx_kernel::links::reach(place, None).expect("the guest's socket is reached")
 }
 
 #[test]
