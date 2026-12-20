@@ -213,6 +213,33 @@ fn fill(
     let mut written = 0u64;
     let mut done = 0u64;
     let filled = pattern.repeat((buf.len() as u64).min(len) as usize / pattern.len());
+    if pattern == [0; 4] {
+        // The part in the first block goes to `first`; the rest is the device's zero range,
+        // so nothing is read back and nothing is written where the host keeps no bytes.
+        if at < block {
+            let keep = (block - at).min(len) as usize;
+            first[at as usize..at as usize + keep].copy_from_slice(&filled[..keep]);
+            done = keep as u64;
+        }
+        if done == len {
+            return Ok(0);
+        }
+        match device.zero(at + done, len - done) {
+            Ok(()) => {
+                eprintln!(
+                    "dsa-channeld: zeroed {} MiB of /data's template by the device in {} ms",
+                    len >> 20,
+                    started.elapsed().as_millis()
+                );
+                return Ok(0);
+            }
+            Err(e) => eprintln!(
+                "dsa-channeld: /data's partition has no zero range ({e}), so the template's \
+                 zeros are read back"
+            ),
+        }
+        done = 0;
+    }
     while done < len {
         let mut offset = at + done;
         let mut n = (len - done).min(buf.len() as u64) as usize;
