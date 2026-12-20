@@ -11,7 +11,7 @@
 //! The host tells of pressure by an event: a watch asks to be told when programs stalled for so
 //! long within a window, and the host wakes its waiter then. Nothing is read on a timer.
 //!
-//! How the host is asked is its own (`pressure.linux.rs`).
+//! How the host is asked is its own (`pressure.linux.rs`, `pressure.mingw.rs`).
 
 use std::io;
 use std::sync::Mutex;
@@ -36,7 +36,10 @@ pub const CHECK_SERVICE: u8 = 2;
 mod host;
 #[cfg(target_os = "linux")]
 pub(crate) use host::service_at;
-#[cfg(not(target_os = "linux"))]
+#[cfg(windows)]
+#[path = "pressure.mingw.rs"]
+mod host;
+#[cfg(not(any(target_os = "linux", windows)))]
 mod host {
     //! This host tells no figures of its own yet: the kernel's own stand.
     use super::{Figures, Stall};
