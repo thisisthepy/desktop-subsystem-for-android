@@ -143,6 +143,16 @@ fn fr2_crosvm_starts_resizes_freezes_and_stops_the_vm() {
         console.starts_with("==== DSA ") && console.contains(" boot at "),
         "{console}"
     );
+    // crosvm's own messages are kept in their own file, not in the guest's console.
+    let crosvm_log = dsa_host_vm_linux::launcher::crosvm_log_of(&dir.join("console.log"));
+    let crosvm = std::fs::read_to_string(&crosvm_log).unwrap();
+    assert!(!crosvm.is_empty(), "{}", crosvm_log.display());
+    for line in crosvm.lines().filter(|line| !line.trim().is_empty()) {
+        assert!(
+            !console.contains(line),
+            "crosvm's line {line:?} is in the console"
+        );
+    }
     let _ = std::fs::remove_dir_all(&dir);
 }
 
