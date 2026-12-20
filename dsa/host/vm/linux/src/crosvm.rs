@@ -29,7 +29,8 @@
 //! - a virtio network adapter on passt's user-mode NAT (vhost-user), or on a macvtap on the
 //!   host's LAN for advanced networking (see `network`);
 //! - the guest's console on a virtio console (`hvc0`) and its earliest messages on the first
-//!   serial port, both on crosvm's standard output, which the host keeps in the console log;
+//!   serial port, both on crosvm's standard output, which the host keeps in the console log
+//!   (crosvm's own messages, on its standard error, go to `crosvm.log` beside it);
 //! - crosvm's control socket, through which the host resizes, suspends, resumes and stops the
 //!   VM (see `crosvm_control`);
 //! - crosvm's sandbox: each device runs in a minijail of its own;
@@ -445,7 +446,8 @@ impl VmConfig {
     /// crosvm's arguments, after the program name.
     pub fn crosvm_args(&self) -> Result<Vec<String>, ConfigError> {
         self.check()?;
-        // Its own messages go to standard error, which the host keeps beside the console.
+        // Its own messages go to standard error, which the host keeps in a file beside the
+        // console's.
         let mut args: Vec<String> = ["--no-syslog", "run"].map(str::to_string).to_vec();
         if self.sandbox_root.is_none() {
             args.push("--disable-sandbox".to_string());
