@@ -129,7 +129,37 @@ std::arch::global_asm!(
     "mov rdi, [r12 + 32]",
     "xor edx, edx",
     "jmp rax",
+    // A call failed: its step's line (the plan's messages, 16 bytes a step) gets the error's
+    // number in its last three digits before the newline, and goes to the plan's report.
     "9:",
+    "neg rax",
+    "mov rbx, r13",
+    "sub rbx, [r12]",
+    "shr rbx, 2",
+    "add rbx, [r12 + 40]",
+    "mov rsi, [rbx]",
+    "mov rdx, [rbx + 8]",
+    "test rdx, rdx",
+    "jz 8f",
+    "lea rdi, [rsi + rdx - 2]",
+    "mov ecx, 3",
+    "7:",
+    "mov r8, rax",
+    "and r8d, 15",
+    "add r8d, 48",
+    "cmp r8d, 58",
+    "jb 11f",
+    "add r8d, 39",
+    "11:",
+    "mov byte ptr [rdi], r8b",
+    "shr rax, 4",
+    "dec rdi",
+    "dec ecx",
+    "jnz 7b",
+    "mov rdi, [r12 + 48]",
+    "mov eax, 1",
+    "syscall",
+    "8:",
     "mov edi, 125",
     "mov eax, 231",
     "syscall",
@@ -153,7 +183,9 @@ const COPY: u64 = 1;
 const ZERO: u64 = 2;
 
 /// What [`dsx_hop`] does: `count` steps from `ops`, then on at `jump` with the stack at `rsp` and
-/// `next` as its first argument.
+/// `next` as its first argument. A call that fails has its line from `messages` (where each step's
+/// line is and how long it is, [`messages`]) written to the descriptor `report`, then the process
+/// ends.
 #[repr(C)]
 #[derive(Debug, Clone, Copy)]
 struct Plan {
@@ -162,9 +194,92 @@ struct Plan {
     rsp: u64,
     jump: u64,
     next: u64,
+    messages: u64,
+    report: u64,
 }
 
-const _: () = assert!(std::mem::size_of::<Op>() == 64 && std::mem::size_of::<Plan>() == 40);
+const _: () = assert!(std::mem::size_of::<Op>() == 64 && std::mem::size_of::<Plan>() == 56);
+
+/// What the step `op` asks of the host's kernel, in words.
+fn describe(op: &Op) -> String {
+    let [a, b, c, d, e, f] = op.arguments;
+    match op.number as libc::c_long {
+        libc::SYS_mmap => format!(
+            "mmap of {b:#x} bytes at {a:#x}, access {c:#x}, flags {d:#x}, descriptor {}, from \
+             byte {f:#x}",
+            e as i64
+        ),
+        libc::SYS_munmap => format!("munmap of {b:#x} bytes at {a:#x}"),
+        libc::SYS_mprotect => format!("mprotect of {b:#x} bytes at {a:#x} to access {c:#x}"),
+        number => format!("system call {number}"),
+    }
+}
+
+/// The lines [`dsx_hop`] reports a failed step with, to be at `at`: for each step where its line
+/// is and how long (none for a step that makes no call), then the lines. Each ends with three
+/// digits that the hop replaces with the error's number, and a newline.
+fn messages(ops: &[Op], at: u64, host: (u64, u64)) -> Vec<u8> {
+    let mut entries: Vec<u64> = Vec::with_capacity(ops.len() * 2);
+    let mut lines = Vec::new();
+    let mut line_at = at + ops.len() as u64 * 16;
+    for (index, op) in ops.iter().enumerate() {
+        if op.kind != CALL {
+            entries.extend([0, 0]);
+            continue;
+        }
+        let line = format!(
+            "the guest process cannot run: moving it into its host pages at {:#x} to {:#x}, step \
+             {index}, {}, failed with error 0x000\n",
+            host.0,
+            host.1,
+            describe(op)
+        );
+        entries.extend([line_at, line.len() as u64]);
+        line_at += line.len() as u64;
+        lines.extend_from_slice(line.as_bytes());
+    }
+    let mut bytes = bytes_of(&entries).to_vec();
+    bytes.extend_from_slice(&lines);
+    bytes
+}
+
+/// Lets go of the area the C library registered for this thread's restartable sequences. It is
+/// in memory the move takes away, and the host's kernel writes the thread's processor there each
+/// time the thread is scheduled: once it cannot, it ends the process with SIGSEGV. The placed
+/// copy registers an area of its own, inside the host's pages.
+fn let_go_of_restartable_sequences() -> std::result::Result<(), Failure> {
+    extern "C" {
+        static __rseq_offset: isize;
+        static __rseq_size: u32;
+    }
+    /// The signature the C library registers with on x86_64.
+    const SIGNATURE: u32 = 0x5305_3053;
+    const UNREGISTER: u32 = 1;
+    // SAFETY: values the C library set at its start and does not change.
+    let (offset, size) = unsafe { (__rseq_offset, __rseq_size) };
+    if size == 0 {
+        return Ok(());
+    }
+    let thread: u64;
+    // SAFETY: reads the thread pointer, the first word of the thread's control block.
+    unsafe {
+        std::arch::asm!("mov {}, fs:0", out(reg) thread, options(nostack, readonly, preserves_flags))
+    };
+    let area = thread.wrapping_add_signed(offset as i64);
+    // The C library registers at least the area's first 32 bytes.
+    let len = size.max(32);
+    // SAFETY: plain values; the call only drops the registration of this thread's own area.
+    let done = unsafe { libc::syscall(libc::SYS_rseq, area, len, UNREGISTER, SIGNATURE) };
+    if done != 0 {
+        return Err(format!(
+            "the C library's restartable sequences area at {area:#x} ({len} bytes) cannot be let \
+             go of before the move: {}",
+            Error::last_os_error()
+        )
+        .into());
+    }
+    Ok(())
+}
 
 fn call(number: libc::c_long, arguments: [u64; 6]) -> Op {
     Op {
@@ -440,15 +555,24 @@ fn place(start: Start) -> std::result::Result<i32, Failure> {
         taken(lowest, host_at - lowest),
         taken(host_end, TOP - host_end),
     ];
+    let report = REPORT.load(Ordering::Relaxed) as u64;
+    let second_ops = stack_at + std::mem::size_of::<Plan>() as u64;
+    let second_messages = second_ops + std::mem::size_of_val(&last) as u64;
     let second = Plan {
-        ops: stack_at + std::mem::size_of::<Plan>() as u64,
+        ops: second_ops,
         count: last.len() as u64,
         rsp,
         jump: host_at + elf.entry,
         next: 0,
+        messages: second_messages,
+        report,
     };
     let mut tail = bytes_of(&[second]).to_vec();
     tail.extend_from_slice(bytes_of(&last));
+    tail.extend_from_slice(&messages(&last, second_messages, (host_at, host_end)));
+    if tail.len() as u64 > STACK {
+        return Err("the move's last steps do not fit in the copy's stack".into());
+    }
 
     // Where the first plan runs from: outside the host's pages, and free.
     let hop = dsx_hop as *const () as u64;
@@ -459,11 +583,17 @@ fn place(start: Start) -> std::result::Result<i32, Failure> {
     );
     let code_len = hop_end - hop;
     let planned = PAGE;
-    let bounce_len =
-        PAGE + layout::up(planned) + layout::up(first.len() as u64) + layout::up(tail.len() as u64);
+    // The first plan's lines: each step's is at most this long.
+    let told = (MOST_OPS as u64) * 16 + (MOST_OPS as u64) * 320;
+    let bounce_len = PAGE
+        + layout::up(planned)
+        + layout::up(first.len() as u64)
+        + layout::up(tail.len() as u64)
+        + layout::up(told);
     let bounce = free_outside(bounce_len, (host_at, host_end))?;
     let (plan_at, first_at) = (bounce + PAGE, bounce + PAGE + layout::up(planned));
     let tail_at = first_at + layout::up(first.len() as u64);
+    let told_at = tail_at + layout::up(tail.len() as u64);
 
     // The first plan: the host's pages are taken whole, then the copy is mapped into them.
     let private = libc::MAP_PRIVATE;
@@ -537,7 +667,14 @@ fn place(start: Start) -> std::result::Result<i32, Failure> {
         // The copy's own instructions, at the same place in it as in this program.
         jump: host_at + (hop - base),
         next: stack_at,
+        messages: told_at,
+        report,
     };
+    let lines = messages(&ops, told_at, (host_at, host_end));
+    if lines.len() as u64 > told {
+        return Err("the move's steps take more words to report than it has room for".into());
+    }
+    let_go_of_restartable_sequences()?;
 
     // SAFETY: new private memory at addresses this process does not use.
     let made = unsafe {
@@ -566,6 +703,7 @@ fn place(start: Start) -> std::result::Result<i32, Failure> {
         );
         std::ptr::copy_nonoverlapping(first.as_ptr(), first_at as *mut u8, first.len());
         std::ptr::copy_nonoverlapping(tail.as_ptr(), tail_at as *mut u8, tail.len());
+        std::ptr::copy_nonoverlapping(lines.as_ptr(), told_at as *mut u8, lines.len());
         if libc::mprotect(
             bounce as *mut libc::c_void,
             PAGE as usize,
