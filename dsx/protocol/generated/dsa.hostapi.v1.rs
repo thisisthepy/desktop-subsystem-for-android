@@ -2605,6 +2605,31 @@ pub struct LogEntries {
     #[prost(string, tag = "3")]
     pub error: ::prost::alloc::string::String,
 }
+/// Asks for a connection to logd's reader socket of the caller's Android, where its kernel is a
+/// program of this host and carries the connection. Only the service and the kernel's process may
+/// open that connection, so the service opens it and gives it to the calling process, which the
+/// operating system names (on Windows), or passes it with its answer over the local connection
+/// (on Unix sockets); the service then neither reads nor keeps what goes over it. The caller
+/// reads logd over it itself: it sends logd's request, and gets logd's records, each message
+/// behind its length in four bytes, lowest byte first. A length whose top bit is set is no
+/// message: its other bits count the records the kernel dropped there because the caller did not
+/// take them in time. The service answers LogReaderGiven.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct OpenLogReader {}
+/// The answer to OpenLogReader.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct LogReaderGiven {
+    /// The connection's handle in the calling process (Windows), which the caller now owns. 0 when
+    /// it is passed instead, or when the caller's Android sends its log through the service (an
+    /// Android in a VM): the caller then reads it with WatchLog.
+    #[prost(uint64, tag = "1")]
+    pub handle: u64,
+    /// The connection came with this answer over the local connection, as a descriptor of the
+    /// caller's own (SCM_RIGHTS over a Unix socket). The service ends the local connection after
+    /// it.
+    #[prost(bool, tag = "2")]
+    pub passed: bool,
+}
 /// Gathers the diagnostics of the caller's Android and of DSA on this computer into one zip
 /// archive. The service answers Done, then the connection carries only DiagnosticsData frames
 /// from the service, the archive's bytes in order, the last with `end` set.
@@ -4413,7 +4438,7 @@ pub struct Request {
     pub id: u64,
     #[prost(
         oneof = "request::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 800, 810, 820, 821, 840, 841, 842, 843, 844, 845"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 75, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 800, 810, 820, 821, 840, 841, 842, 843, 844, 845"
     )]
     pub body: ::core::option::Option<request::Body>,
 }
@@ -4511,6 +4536,8 @@ pub mod request {
         WatchLog(super::WatchLog),
         #[prost(message, tag = "71")]
         CollectDiagnostics(super::CollectDiagnostics),
+        #[prost(message, tag = "75")]
+        OpenLogReader(super::OpenLogReader),
         #[prost(message, tag = "37")]
         StopApp(super::StopApp),
         #[prost(message, tag = "120")]
@@ -4685,7 +4712,7 @@ pub struct Response {
     pub id: u64,
     #[prost(
         oneof = "response::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 623, 660, 700, 740, 760, 763, 767, 840, 841"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 623, 660, 700, 740, 760, 763, 767, 840, 841, 75"
     )]
     pub body: ::core::option::Option<response::Body>,
 }
@@ -4773,6 +4800,8 @@ pub mod response {
         GraphicsMemoryGrowth(super::GraphicsMemoryGrowth),
         #[prost(message, tag = "841")]
         GraphicsMemoryPieces(super::GraphicsMemoryPieces),
+        #[prost(message, tag = "75")]
+        LogReaderGiven(super::LogReaderGiven),
     }
 }
 /// The one message type on the wire. Each frame carries exactly one.
