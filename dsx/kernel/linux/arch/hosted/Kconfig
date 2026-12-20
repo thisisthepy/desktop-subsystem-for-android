@@ -56,6 +56,12 @@ config HOSTED_ARM64
 config HOSTED_X86_64
 	def_bool !HOSTED_ARM64
 
+# Android before 17 shares memory through a memfd only when the memfd also answers the ioctls of
+# its old ashmem driver, which this kernel does not have.
+config HOSTED_MEMFD_ASHMEM
+	bool "Answer the ashmem driver's ioctls on a memfd"
+	depends on MEMFD_CREATE
+
 config 64BIT
 	def_bool y
 
