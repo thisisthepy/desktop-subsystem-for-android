@@ -23,12 +23,34 @@
 // The Vulkan specification makes the memory types of a buffer depend only on its flags, its
 // usage and its external handle types, so one answer holds for every buffer made with the same
 // flags and usage on a device.
+//
+// A grant is only of use where a buffer made for imported host memory can be bound to it.
+// Dozen (Mesa's Vulkan on Direct3D 12) imports host memory into its host-visible types but
+// gives a buffer with any external handle type none of them: it reports only its device-local
+// type for it. Every buffer made for a grant then lost every host-visible type, and ANGLE,
+// which needs one for its staging buffers, stopped at its start with
+// VK_ERROR_FEATURE_NOT_PRESENT. So a type is a grant's only when some buffer made for imported
+// host memory may be bound to it (`grantTypes`). On Dozen none is, no memory is shared, and
+// every buffer keeps all its types.
 
 #pragma once
 
 #include <cstdint>
 
 namespace dsx {
+
+// The single usages a buffer made with flags 0 can have in Vulkan 1.0
+// (VkBufferUsageFlagBits). A usage that holds more bits has a subset of the memory types of
+// each of its bits, so a type no single usage offers is offered to no buffer.
+inline constexpr uint32_t kSingleBufferUsages[] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x20, 0x40, 0x80,
+                                                   0x100};
+
+// The types the shared graphics memory may be granted in: the ones the driver imports host
+// memory into (`importBits`) that a buffer made for imported host memory may be bound to
+// (`importBufferBits`, the union of its types over `kSingleBufferUsages`).
+inline uint32_t grantTypes(uint32_t importBits, uint32_t importBufferBits) {
+    return importBits & importBufferBits;
+}
 
 struct BufferImportChoice {
     // Made with the host-allocation handle type, so a grant may be bound to it.
