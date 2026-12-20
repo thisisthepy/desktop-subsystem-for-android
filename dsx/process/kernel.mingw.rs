@@ -13,6 +13,7 @@ use std::collections::BTreeMap;
 use std::ffi::c_void;
 use std::io::{Result, Write};
 use std::os::windows::io::{AsRawHandle, IntoRawHandle, OwnedHandle};
+use std::os::windows::process::CommandExt;
 use std::path::Path;
 use std::process::{Child, Command, ExitStatus, Stdio};
 use std::ptr::null;
@@ -20,7 +21,8 @@ use std::sync::{Arc, Condvar, Mutex, Weak};
 use std::time::Instant;
 use windows_sys::Win32::Foundation::HANDLE;
 use windows_sys::Win32::System::Threading::{
-    CloseThreadpoolWait, CreateThreadpoolWait, SetThreadpoolWait, PTP_CALLBACK_INSTANCE, PTP_WAIT,
+    CloseThreadpoolWait, CreateThreadpoolWait, SetThreadpoolWait, DETACHED_PROCESS,
+    PTP_CALLBACK_INSTANCE, PTP_WAIT,
 };
 
 /// A guest process, from the kernel's side.
@@ -184,7 +186,14 @@ impl Guest {
         let control = Arc::new(Channel::create(Channel::SPIN)?);
         let stops = Stops::create()?;
         steps.done("channels");
-        let mut child = Command::new(program).stdin(Stdio::piped()).spawn()?;
+        // No console. With one, each guest process connects to the console host of the
+        // kernel's process in its start, before any of its own code runs, and that one host
+        // serves the connections of every guest process in turn. Its output goes to the
+        // handles it inherits, which need no console.
+        let mut child = Command::new(program)
+            .stdin(Stdio::piped())
+            .creation_flags(DETACHED_PROCESS)
+            .spawn()?;
         steps.done("host process");
         let line = (&*channel, &*control, &stops);
         // The tie comes before the process is told what it is: it runs nothing of a guest
