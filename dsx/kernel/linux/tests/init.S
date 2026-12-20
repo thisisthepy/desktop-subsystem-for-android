@@ -171,7 +171,10 @@
  * many pages at a time: an eighth as many reads as pages at most, as /proc/self/mountstats
  * counts them. The host's file of that file holds none of what it wrote, only
  * cipher text. A file it removes leaves its host's file, empty, for the next file of the
- * number. tests/disk.sh makes the disk; a kernel that was given none passes over the check.
+ * number. Then it lays dm-bow over the disk, as Android does for a checkpoint after an update,
+ * and mounts both again: a file it changes is as it was once the ext4 is given back without the
+ * checkpoint's mark, and keeps the change when the ext4 has the mark or the checkpoint is
+ * committed. tests/disk.sh makes the disk; a kernel that was given none passes over the check.
  *
  * Then it checks that the kernel's own code takes interrupts: 40. two threads on two processors
  * each have the kernel make the other pass a barrier, again and again, at the same time, so that
@@ -500,6 +503,21 @@
 #define SET_POLICY	0x800c6613	/* FS_IOC_SET_ENCRYPTION_POLICY */
 #define DATA_PLAIN	0x4e49414c50585344	/* "DSXPLAIN" */
 #define DATA_MARK	0x4b52414d4b52414d	/* "MARKMARK" */
+/* Its checkpoint: a file of two pages, and three things it holds in turn. */
+#define CP_BYTES	(2 * PAGE)
+#define CP_BEFORE	0x45524f4645425043	/* "CPBEFORE" */
+#define CP_CHANGED	0x4445474e41484343	/* "CCHANGED" */
+#define CP_COMMITTED	0x4454494d4d4f4343	/* "CCOMMITD" */
+/* The device mapper's control device (10:236), the size of a disk, and what it is asked. */
+#define DM_CONTROL	0xaec
+#define BLKGETSIZE64	0x80081272
+#define DM_DEV_CREATE	0xc138fd03
+#define DM_DEV_REMOVE	0xc138fd04
+#define DM_DEV_SUSPEND	0xc138fd06
+#define DM_TABLE_LOAD	0xc138fd09
+/* struct dm_ioctl: its size, and where its dev is. */
+#define DM_IO_HEAD	312
+#define DM_IO_DEV	40
 #define DATA_CHUNKS	128
 /* Where in this file the thirty-ninth check is, for what it says when it fails there. */
 #define DATA_STEP	movl	$__LINE__, data_step(%rip)
@@ -3404,6 +3422,201 @@ probed_fault_after:
 	movl	$1, %edi
 	leaq	reused_line(%rip), %rsi
 	movl	$(reused_line_end - reused_line), %edx
+	DATA_STEP
+	syscall
+	/*
+	 * Android's checkpoint, as the first start after an update has it: the ext4 on dm-bow,
+	 * which hosted_data finds when it is mounted. A file changed during it is as it was once
+	 * the ext4 is given back without the checkpoint's mark (dm-bow's rollback takes the mark
+	 * away with everything else written since), and a change stays when the ext4 has the mark
+	 * or the checkpoint is committed.
+	 */
+	leaq	checkpointed_path(%rip), %rdi
+	DATA_STEP
+	call	open_new
+	movl	$173, %ebx
+	js	data_failed
+	movabsq	$CP_BEFORE, %rax
+	call	cp_fill
+	DATA_STEP
+	call	cp_write
+	jnz	data_failed
+	movl	$3, %eax		/* close */
+	movq	%r12, %rdi
+	syscall
+	movl	$3, %eax		/* close */
+	movq	data_fd(%rip), %rdi
+	syscall
+	DATA_STEP
+	call	cp_unmount
+	jnz	data_failed
+	/* dm-bow over the data's disk, as Android lays it. */
+	movl	$133, %eax		/* mknod */
+	leaq	dm_control_path(%rip), %rdi
+	movl	$A_CHARACTER_DEVICE, %esi
+	movl	$DM_CONTROL, %edx
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	movl	$2, %eax		/* open */
+	leaq	dm_control_path(%rip), %rdi
+	movl	$O_RDWR, %esi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	js	data_failed
+	movq	%rax, %r13
+	movl	$2, %eax		/* open */
+	leaq	meta_path(%rip), %rdi
+	xorl	%esi, %esi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	js	data_failed
+	movq	%rax, %r12
+	movl	$16, %eax		/* ioctl */
+	movq	%r12, %rdi
+	movl	$BLKGETSIZE64, %esi
+	leaq	dm_spec + 8(%rip), %rdx
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	shrq	$9, dm_spec + 8(%rip)	/* in sectors */
+	movl	$3, %eax		/* close */
+	movq	%r12, %rdi
+	syscall
+	movl	$DM_DEV_CREATE, %esi
+	xorl	%edx, %edx
+	DATA_STEP
+	call	cp_dm
+	jnz	data_failed
+	movl	$DM_TABLE_LOAD, %esi
+	movl	$1, %edx
+	DATA_STEP
+	call	cp_dm
+	jnz	data_failed
+	movl	$DM_DEV_SUSPEND, %esi	/* without the flag that suspends: it resumes */
+	xorl	%edx, %edx
+	DATA_STEP
+	call	cp_dm
+	jnz	data_failed
+	movl	$133, %eax		/* mknod */
+	leaq	bow_path(%rip), %rdi
+	movl	$A_DISK, %esi
+	movl	dm_io + DM_IO_DEV(%rip), %edx
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	leaq	bow_path(%rip), %rdi
+	DATA_STEP
+	call	cp_mount
+	jnz	data_failed
+	/* The checkpoint began, and its number is on the host's disk. */
+	movl	$4, %eax		/* stat */
+	leaq	cp_id_path(%rip), %rdi
+	leaq	about_file(%rip), %rsi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	cmpq	$8, about_file + STAT_SIZE(%rip)
+	jne	data_failed
+	/* A change, the mark that init writes after dm-bow keeps blocks, and the rollback. */
+	movabsq	$CP_CHANGED, %rax
+	DATA_STEP
+	call	cp_change
+	jnz	data_failed
+	leaq	cp_mark_options(%rip), %r8
+	DATA_STEP
+	call	cp_remount
+	jnz	data_failed
+	movl	$197, %eax		/* removexattr */
+	leaq	meta_root(%rip), %rdi
+	leaq	cp_mark_name(%rip), %rsi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	DATA_STEP
+	call	cp_again
+	jnz	data_failed
+	movabsq	$CP_BEFORE, %rax
+	DATA_STEP
+	call	cp_holds
+	jne	data_failed
+	/* A change whose checkpoint has its mark at the next mount stays. */
+	movabsq	$CP_CHANGED, %rax
+	DATA_STEP
+	call	cp_change
+	jnz	data_failed
+	leaq	cp_mark_options(%rip), %r8
+	DATA_STEP
+	call	cp_remount
+	jnz	data_failed
+	DATA_STEP
+	call	cp_again
+	jnz	data_failed
+	movabsq	$CP_CHANGED, %rax
+	DATA_STEP
+	call	cp_holds
+	jne	data_failed
+	/* A change whose checkpoint is committed stays, and the checkpoint is gone. */
+	movabsq	$CP_COMMITTED, %rax
+	DATA_STEP
+	call	cp_change
+	jnz	data_failed
+	leaq	cp_commit_options(%rip), %r8
+	DATA_STEP
+	call	cp_remount
+	jnz	data_failed
+	movl	$4, %eax		/* stat */
+	leaq	cp_id_path(%rip), %rdi
+	leaq	about_file(%rip), %rsi
+	DATA_STEP
+	syscall
+	cmpq	$-ENOENT, %rax
+	jne	data_failed
+	movabsq	$CP_COMMITTED, %rax
+	DATA_STEP
+	call	cp_holds
+	jne	data_failed
+	movl	$87, %eax		/* unlink */
+	leaq	checkpointed_path(%rip), %rdi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	jnz	data_failed
+	/* The data's disk again, without dm-bow, for the next time the kernel runs. */
+	DATA_STEP
+	call	cp_unmount
+	jnz	data_failed
+	movl	$DM_DEV_REMOVE, %esi
+	xorl	%edx, %edx
+	DATA_STEP
+	call	cp_dm
+	jnz	data_failed
+	movl	$3, %eax		/* close */
+	movq	%r13, %rdi
+	syscall
+	leaq	meta_path(%rip), %rdi
+	DATA_STEP
+	call	cp_mount
+	jnz	data_failed
+	movl	$2, %eax		/* open */
+	leaq	data_root(%rip), %rdi
+	movl	$O_DIRECTORY, %esi
+	DATA_STEP
+	syscall
+	testq	%rax, %rax
+	js	data_failed
+	movq	%rax, data_fd(%rip)
+	movl	$1, %eax		/* write */
+	movl	$1, %edi
+	leaq	checkpoint_line(%rip), %rsi
+	movl	$(checkpoint_line_end - checkpoint_line), %edx
 	DATA_STEP
 	syscall
 data_done:
@@ -7144,6 +7357,152 @@ lost_writer:
 	jmp	failed
 
 /* Opens the file named at rdi, new and empty, as r12. */
+/* The thirty-ninth check's checkpoint: the CP_BYTES at text, the eight bytes of rax over and over. */
+cp_fill:
+	leaq	text(%rip), %rdi
+	movl	$(CP_BYTES / 8), %ecx
+	rep stosq
+	ret
+
+/* Writes the CP_BYTES at text at the start of file r12, and syncs it: ZF set when it did. */
+cp_write:
+	movl	$18, %eax		/* pwrite64 */
+	movq	%r12, %rdi
+	leaq	text(%rip), %rsi
+	movl	$CP_BYTES, %edx
+	xorl	%r10d, %r10d
+	syscall
+	cmpq	$CP_BYTES, %rax
+	jne	1f
+	movl	$74, %eax		/* fsync */
+	movq	%r12, %rdi
+	syscall
+	testq	%rax, %rax
+1:	ret
+
+/* Has the checkpoint's file hold the eight bytes of rax over and over: ZF set when it does. */
+cp_change:
+	movq	%rax, %r14
+	movl	$2, %eax		/* open */
+	leaq	checkpointed_path(%rip), %rdi
+	movl	$O_RDWR, %esi
+	syscall
+	testq	%rax, %rax
+	js	1f
+	movq	%rax, %r12
+	movq	%r14, %rax
+	call	cp_fill
+	call	cp_write
+	jnz	1f
+	movl	$3, %eax		/* close */
+	movq	%r12, %rdi
+	syscall
+	testq	%rax, %rax
+1:	ret
+
+/* Whether the checkpoint's file holds the eight bytes of rax over and over: ZF set when it does. */
+cp_holds:
+	movq	%rax, %r14
+	movl	$2, %eax		/* open */
+	leaq	checkpointed_path(%rip), %rdi
+	xorl	%esi, %esi
+	syscall
+	testq	%rax, %rax
+	js	1f
+	movq	%rax, %r12
+	movl	$17, %eax		/* pread64 */
+	movq	%r12, %rdi
+	leaq	text(%rip), %rsi
+	movl	$CP_BYTES, %edx
+	xorl	%r10d, %r10d
+	syscall
+	movq	%rax, %r15
+	movl	$3, %eax		/* close */
+	movq	%r12, %rdi
+	syscall
+	cmpq	$CP_BYTES, %r15
+	jne	1f
+	movq	%r14, %rax
+	leaq	text(%rip), %rdi
+	movl	$(CP_BYTES / 8), %ecx
+	repe scasq
+1:	ret
+
+/* Unmounts /data and the ext4 under it: ZF set when both went. */
+cp_unmount:
+	movl	$166, %eax		/* umount2 */
+	leaq	data_root(%rip), %rdi
+	xorl	%esi, %esi
+	syscall
+	testq	%rax, %rax
+	jnz	1f
+	movl	$166, %eax		/* umount2 */
+	leaq	meta_root(%rip), %rdi
+	xorl	%esi, %esi
+	syscall
+	testq	%rax, %rax
+1:	ret
+
+/* Mounts the ext4 of the disk at rdi at /meta_root, and hosted_data over it: ZF set when it did. */
+cp_mount:
+	movl	$165, %eax		/* mount */
+	leaq	meta_root(%rip), %rsi
+	leaq	ext4_name(%rip), %rdx
+	xorl	%r10d, %r10d
+	xorl	%r8d, %r8d
+	syscall
+	testq	%rax, %rax
+	jnz	1f
+	jmp	cp_mount_data
+1:	ret
+
+/* Unmounts /data and mounts it again over the same ext4: ZF set when it did. */
+cp_again:
+	movl	$166, %eax		/* umount2 */
+	leaq	data_root(%rip), %rdi
+	xorl	%esi, %esi
+	syscall
+	testq	%rax, %rax
+	jnz	1f
+cp_mount_data:
+	movl	$165, %eax		/* mount */
+	leaq	meta_root(%rip), %rdi
+	leaq	data_root(%rip), %rsi
+	leaq	data_name(%rip), %rdx
+	xorl	%r10d, %r10d
+	leaq	data_options(%rip), %r8
+	syscall
+	testq	%rax, %rax
+1:	ret
+
+/* Mounts /data again with the options at r8: ZF set when it did. */
+cp_remount:
+	movl	$165, %eax		/* mount */
+	leaq	meta_root(%rip), %rdi
+	leaq	data_root(%rip), %rsi
+	leaq	data_name(%rip), %rdx
+	movl	$MS_REMOUNT, %r10d
+	syscall
+	testq	%rax, %rax
+	ret
+
+/* Asks the device mapper (r13) for esi, about dm_io and edx targets after it: ZF set when done. */
+cp_dm:
+	movl	%edx, dm_io + 20(%rip)		/* target_count */
+	movl	$4, dm_io(%rip)			/* version */
+	movl	$0, dm_io + 4(%rip)
+	movl	$0, dm_io + 8(%rip)
+	movl	$(dm_io_end - dm_io), dm_io + 12(%rip)	/* data_size */
+	movl	$DM_IO_HEAD, dm_io + 16(%rip)	/* data_start */
+	movl	$0, dm_io + 28(%rip)		/* flags */
+	movl	$0, dm_io + 32(%rip)		/* event_nr */
+	movl	$16, %eax		/* ioctl */
+	movq	%r13, %rdi
+	leaq	dm_io(%rip), %rdx
+	syscall
+	testq	%rax, %rax
+	ret
+
 open_new:
 	movl	$2, %eax		/* open */
 	movl	$(O_RDWR | O_CREAT | O_TRUNC), %esi
@@ -8305,6 +8664,23 @@ data_name:
 	.asciz	"hosted_data"
 data_options:
 	.asciz	"contents=shared/contents"
+checkpointed_path:
+	.asciz	"/data/checkpointed"
+dm_control_path:
+	.asciz	"/dm-control"
+bow_path:
+	.asciz	"/bow"
+cp_id_path:
+	.asciz	"/host/contents/checkpoint/id"
+cp_mark_name:
+	.asciz	"trusted.dsx.checkpoint"
+cp_mark_options:
+	.asciz	"checkpoint=mark"
+cp_commit_options:
+	.asciz	"checkpoint=commit"
+checkpoint_line:
+	.ascii	"init: a change to /data during a checkpoint went back with the ext4\n"
+checkpoint_line_end:
 data_folder:
 	.asciz	"/data/the-thirty-ninth-checks-folder"
 kept_path:
@@ -8544,6 +8920,25 @@ one_processor:
 
 	.data
 	.balign	8
+/*
+ * struct dm_ioctl for the device "dsx-bow", and after it the one target its table has (struct
+ * dm_target_spec and its argument): dm-bow over the data's disk, as long as the disk.
+ */
+dm_io:
+	.long	4, 0, 0			/* version */
+	.long	0, 0, 0, 0, 0, 0, 0	/* data_size to padding */
+	.quad	0			/* dev */
+	.asciz	"dsx-bow"
+	.fill	DM_IO_HEAD - 48 - 8, 1, 0	/* the rest of the name, the uuid and data */
+dm_spec:
+	.quad	0			/* sector_start */
+	.quad	0			/* length */
+	.long	0, 0			/* status, next */
+	.asciz	"bow"
+	.fill	16 - 4, 1, 0
+	.asciz	"259:2"
+	.balign	8
+dm_io_end:
 /*
  * struct fscrypt_add_key_arg: a key named by its identifier, 64 bytes of it. Written: the
  * kernel puts the identifier in it, which the policy takes.

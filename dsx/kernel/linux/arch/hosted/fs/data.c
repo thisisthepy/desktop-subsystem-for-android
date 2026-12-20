@@ -39,9 +39,18 @@
  *
  * fs-verity keeps its tree after the end of the file in the host's file, encrypted as the file
  * is, and where it is in an extended attribute of ext4's that programs cannot reach.
+ *
+ * Android keeps /data as it was before an update until the update is known to start
+ * ("checkpoint=block"): dm-bow under the ext4 keeps every block the ext4 changes, and a start
+ * that fails gives the ext4 back as it was. The host's files are not on that disk, so while the
+ * ext4 is on dm-bow, this file system keeps what the host's files held as well (see "Android's
+ * checkpoint" below), lets go of it when Android commits the update, and puts it back when the
+ * ext4 was given back.
  */
 
 #include <linux/backing-dev.h>
+#include <linux/blkdev.h>
+#include <linux/crc32.h>
 #include <linux/cred.h>
 #include <linux/dcache.h>
 #include <linux/falloc.h>
@@ -52,6 +61,7 @@
 #include <linux/fscrypt.h>
 #include <linux/fsverity.h>
 #include <linux/init.h>
+#include <linux/kernfs.h>
 #include <linux/magic.h>
 #include <linux/mm.h>
 #include <linux/mount.h>
@@ -60,6 +70,8 @@
 #include <linux/pagevec.h>
 #include <linux/posix_acl.h>
 #include <linux/posix_acl_xattr.h>
+#include <linux/random.h>
+#include <linux/rwsem.h>
 #include <linux/sched.h>
 #include <linux/security.h>
 #include <linux/seq_file.h>
@@ -95,6 +107,8 @@
 #define PATH_ROOM	(CONTENTS_MAX + 40)
 /* Where fs-verity's descriptor is in the host's file: an attribute nobody else may use. */
 #define VERITY_PLACE	XATTR_TRUSTED_PREFIX "dsx.verity"
+/* The mark of Android's checkpoint on the ext4's root, which programs cannot reach either. */
+#define CHECKPOINT_MARK	XATTR_TRUSTED_PREFIX "dsx.checkpoint"
 /* How many faults that read may find no page read ahead before faults read only their page. */
 #define DATA_LOTSAMISS	100
 /* The flags of ext4's inode that this one has as well. */
@@ -121,7 +135,21 @@ struct data_fs {
 	wait_queue_head_t released;
 	/* How many times the host's files were read. */
 	atomic_long_t reads;
+	/*
+	 * Android's checkpoint. Whatever changes a host file holds cp_sem to read, so a checkpoint
+	 * begins and ends between changes; cp_lock keeps the records of the pages kept.
+	 */
+	struct rw_semaphore cp_sem;
+	struct mutex cp_lock;
+	bool cp_on;
+	u64 cp_id;
+	/* What is kept of each number's host file (struct data_kept). */
+	struct xarray cp_files;
+	/* What a remount asks of the checkpoint (DATA_CP_*). */
+	int cp_ask;
 };
+
+enum { DATA_CP_NONE, DATA_CP_MARK, DATA_CP_COMMIT };
 
 struct data_inode {
 	struct inode vfs;
@@ -319,6 +347,645 @@ static long data_open_host(struct data_fs *fs, unsigned long ino, struct hosted_
 	return answer ?: (long)open;
 }
 
+/* -------- Android's checkpoint -------- */
+
+/*
+ * While the ext4 is on dm-bow, the folder "checkpoint" of the contents keeps what the host's
+ * files held when the checkpoint began:
+ *
+ *   id            the checkpoint's number, there while the checkpoint lasts;
+ *   <n>.undo      the length the host file of number <n> had, then each page of it that has
+ *                 changed since, as it was, kept before its first change;
+ *   <n>.whole     the host file of a file removed during the checkpoint, moved there instead
+ *                 of emptied.
+ *
+ * Android lays dm-bow under an ext4 only for a checkpoint, and touches nothing of /data between
+ * that mount and the moment dm-bow begins keeping blocks ("vdc checkpoint prepareCheckpoint",
+ * the first thing of post-fs-data), so the checkpoint begins when this file system is mounted.
+ * After prepareCheckpoint, init remounts /data with checkpoint=mark, which writes the number to
+ * the ext4's root (CHECKPOINT_MARK): dm-bow keeps that write too. When Android commits, init
+ * remounts with checkpoint=commit, and what was kept goes.
+ *
+ * A start that fails gives the ext4 back as it was, without the mark. So at the next mount, a
+ * checkpoint whose number the ext4 has was committed (and the commit's remount did not come),
+ * and what was kept goes; one whose number the ext4 lacks was given back, and each host file
+ * gets back its kept pages, from the newest record to the oldest so the page as it first was
+ * wins, and its length. The kept pages and the moved files take room on the host's disk only
+ * while the checkpoint lasts; nothing is set aside before.
+ */
+
+#define KEEP_MAGIC	0x315045454b585344ULL	/* "DSXKEEP1" */
+#define KEEP_TAIL	0x4b454550U		/* "PEEK" */
+
+/* The start of <n>.undo. */
+struct data_kept_head {
+	__le64 magic;
+	__le64 id;
+	__le64 length;
+};
+
+/* After each page of <n>.undo: which page it was, and a sum that a record cut short fails. */
+struct data_kept_tail {
+	__le64 index;
+	__le32 sum;
+	__le32 magic;
+};
+
+#define KEEP_HEAD	sizeof(struct data_kept_head)
+#define KEEP_RECORD	(PAGE_SIZE + sizeof(struct data_kept_tail))
+
+/* What is kept of one number's host file while a checkpoint lasts. */
+struct data_kept {
+	/* <n>.undo, open: 0 until the first page is kept. */
+	unsigned long undo;
+	/* The host file's length when the checkpoint began: pages after it need no keeping. */
+	loff_t length;
+	unsigned long records;
+	/* The host file was moved whole: what the number's next file holds is no one's to keep. */
+	bool whole;
+	/* The pages kept. */
+	struct xarray pages;
+};
+
+/* The path of `name` in the folder of the checkpoint ("" for the folder), in `room`. */
+static int data_cp_path(struct data_fs *fs, const char *name, char *room, size_t size)
+{
+	return snprintf(room, size, "%s/checkpoint%s%s", fs->contents, *name ? "/" : "", name);
+}
+
+/* Opens `name` of the checkpoint to do `how` with it, made first with `make`. */
+static long data_cp_open(struct data_fs *fs, const char *name, unsigned long how,
+			 struct hosted_about *about, bool make)
+{
+	char path[PATH_ROOM];
+	unsigned long open;
+	long answer;
+	int length = data_cp_path(fs, name, path, sizeof(path));
+
+	if (length >= sizeof(path))
+		return -ENAMETOOLONG;
+	if (make) {
+		answer = hosted_host->file_make(fs->folder, path, length, HOSTED_FILE, about);
+		if (answer && answer != -EEXIST)
+			return answer;
+	}
+	answer = hosted_host->file_open(fs->folder, path, length, how, about, &open);
+	return answer ?: (long)open;
+}
+
+/* Returns when the names of the checkpoint's folder are on the host's disk. */
+static long data_cp_sync_folder(struct data_fs *fs)
+{
+	struct hosted_about about;
+	long open = data_cp_open(fs, "", HOSTED_READ, &about, false);
+	long answer;
+
+	if (open < 0)
+		return open;
+	answer = hosted_host->file_sync(open);
+	hosted_host->file_close(open);
+	return answer;
+}
+
+/* The number of a file of the checkpoint named "<hex><suffix>", 0 when it is not one. */
+static unsigned long data_cp_number(const char *name, unsigned int length, const char *suffix)
+{
+	size_t tail = strlen(suffix);
+	unsigned long ino;
+	char digits[24];
+
+	if (length <= tail || length - tail >= sizeof(digits) ||
+	    memcmp(name + length - tail, suffix, tail))
+		return 0;
+	memcpy(digits, name, length - tail);
+	digits[length - tail] = '\0';
+	return kstrtoul(digits, 16, &ino) ? 0 : ino;
+}
+
+/*
+ * Calls `each` for every file of the checkpoint's folder whose name ends with `suffix`, with its
+ * number. Stops at the first error.
+ */
+static int data_cp_each(struct data_fs *fs, const char *suffix,
+			int (*each)(struct data_fs *fs, unsigned long ino, u64 id), u64 id)
+{
+	struct hosted_about about;
+	unsigned long from = 0;
+	long open, answer;
+	char *names;
+	int err = 0;
+
+	open = data_cp_open(fs, "", HOSTED_READ, &about, false);
+	if (open == -ENOENT)
+		return 0;
+	if (open < 0)
+		return open;
+	names = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	if (!names) {
+		hosted_host->file_close(open);
+		return -ENOMEM;
+	}
+	while (!err && (answer = hosted_host->file_list(open, from, names, PAGE_SIZE)) > 0) {
+		long at = 0;
+
+		while (!err && at < answer) {
+			const struct hosted_name *name = (const void *)(names + at);
+			unsigned long ino = data_cp_number(name->name, name->length, suffix);
+
+			if (ino)
+				err = each(fs, ino, id);
+			from++;
+			at += ALIGN(sizeof(*name) + name->length, 8);
+		}
+	}
+	if (!err && answer < 0)
+		err = answer;
+	kfree(names);
+	hosted_host->file_close(open);
+	return err;
+}
+
+/*
+ * Removes the checkpoint's folder and what it holds, "id" first and on the host's disk before
+ * the rest, so that a crash on the way leaves no checkpoint behind.
+ */
+static int data_cp_clear(struct data_fs *fs)
+{
+	char path[PATH_ROOM];
+	struct hosted_about about;
+	unsigned long from = 0;
+	long open, answer;
+	char *names = NULL;
+	int length;
+
+	length = data_cp_path(fs, "id", path, sizeof(path));
+	answer = hosted_host->file_remove(fs->folder, path, length, HOSTED_FILE);
+	if (answer && answer != -ENOENT)
+		return answer;
+	open = data_cp_open(fs, "", HOSTED_READ, &about, false);
+	if (open == -ENOENT)
+		return 0;
+	if (open < 0)
+		return open;
+	answer = hosted_host->file_sync(open);
+	if (!answer) {
+		names = kmalloc(PAGE_SIZE, GFP_KERNEL);
+		if (!names)
+			answer = -ENOMEM;
+	}
+	while (!answer && (answer = hosted_host->file_list(open, from, names, PAGE_SIZE)) > 0) {
+		long at = 0, listed = answer;
+
+		answer = 0;
+		while (!answer && at < listed) {
+			const struct hosted_name *name = (const void *)(names + at);
+			char one[PATH_ROOM];
+			int one_length = snprintf(one, sizeof(one), "%s/checkpoint/%.*s",
+						  fs->contents, (int)name->length, name->name);
+
+			if (one_length >= sizeof(one))
+				answer = -ENAMETOOLONG;
+			else
+				answer = hosted_host->file_remove(fs->folder, one, one_length,
+								  name->kind);
+			if (answer == -ENOENT)
+				answer = 0;
+			from++;
+			at += ALIGN(sizeof(*name) + name->length, 8);
+		}
+	}
+	kfree(names);
+	hosted_host->file_close(open);
+	if (answer)
+		return answer;
+	length = data_cp_path(fs, "", path, sizeof(path));
+	answer = hosted_host->file_remove(fs->folder, path, length, HOSTED_FOLDER);
+	return answer == -ENOENT ? 0 : answer;
+}
+
+/* Puts the host file that <ino>.whole holds back where the number's host file is. */
+static int data_cp_put_whole(struct data_fs *fs, unsigned long ino, u64 id)
+{
+	char from[PATH_ROOM], to[PATH_ROOM], name[32];
+	struct hosted_about about;
+	int from_length, to_length;
+	long answer;
+
+	snprintf(name, sizeof(name), "%lx.whole", ino);
+	from_length = data_cp_path(fs, name, from, sizeof(from));
+	to_length = data_path(fs, ino, to, sizeof(to));
+	if (from_length >= sizeof(from) || to_length >= sizeof(to))
+		return -ENAMETOOLONG;
+	answer = hosted_host->file_rename(fs->folder, from, from_length, to, to_length, 1);
+	if (answer == -ENOENT) {
+		/* The folder of the number's 4096 host files. */
+		answer = hosted_host->file_make(fs->folder, to, strrchr(to, '/') - to,
+						HOSTED_FOLDER, &about);
+		if (answer && answer != -EEXIST)
+			return answer;
+		answer = hosted_host->file_rename(fs->folder, from, from_length, to, to_length, 1);
+	}
+	return answer;
+}
+
+/* Gives the host file of `ino` back the pages and the length that <ino>.undo kept. */
+static int data_cp_put_pages(struct data_fs *fs, unsigned long ino, u64 id)
+{
+	struct data_kept_head head;
+	struct data_kept_tail tail;
+	struct hosted_about about;
+	struct page *page = NULL;
+	unsigned long records;
+	long undo, host = 0, answer;
+	char name[32];
+	loff_t length;
+
+	snprintf(name, sizeof(name), "%lx.undo", ino);
+	undo = data_cp_open(fs, name, HOSTED_READ, &about, false);
+	if (undo < 0)
+		return undo == -ENOENT ? 0 : undo;
+	answer = hosted_host->file_read(undo, 0, (char *)&head, sizeof(head));
+	/* Cut short as it was made: nothing of the file changed after it. */
+	if (answer != sizeof(head) || le64_to_cpu(head.magic) != KEEP_MAGIC ||
+	    le64_to_cpu(head.id) != id) {
+		answer = answer < 0 ? answer : 0;
+		goto out;
+	}
+	length = le64_to_cpu(head.length);
+	records = about.size < KEEP_HEAD ? 0 : (about.size - KEEP_HEAD) / KEEP_RECORD;
+	host = data_open_host(fs, ino, &about, true);
+	answer = host;
+	if (host <= 0)
+		goto out;
+	page = alloc_page(GFP_KERNEL);
+	answer = -ENOMEM;
+	if (!page)
+		goto out;
+	answer = 0;
+	while (records--) {
+		loff_t at = KEEP_HEAD + (loff_t)records * KEEP_RECORD;
+		u64 index;
+
+		answer = hosted_host->file_read(undo, at, page_address(page), PAGE_SIZE);
+		if (answer == PAGE_SIZE)
+			answer = hosted_host->file_read(undo, at + PAGE_SIZE, (char *)&tail,
+							sizeof(tail));
+		if (answer < 0)
+			goto out;
+		index = le64_to_cpu(tail.index);
+		/* A record a crash cut short: its page had not changed yet. */
+		if (answer != sizeof(tail) || le32_to_cpu(tail.magic) != KEEP_TAIL ||
+		    le32_to_cpu(tail.sum) != crc32c(crc32c(~0U, &tail.index, sizeof(tail.index)),
+						    page_address(page), PAGE_SIZE) ||
+		    (loff_t)(index << PAGE_SHIFT) >= length) {
+			answer = 0;
+			continue;
+		}
+		answer = hosted_host->file_write(host, index << PAGE_SHIFT, page_address(page),
+						 PAGE_SIZE);
+		if (answer < 0)
+			goto out;
+		if (answer != PAGE_SIZE) {
+			answer = -ENOSPC;
+			goto out;
+		}
+		answer = 0;
+	}
+	answer = hosted_host->file_resize(host, length) ?: hosted_host->file_sync(host);
+out:
+	if (page)
+		__free_page(page);
+	if (host > 0)
+		hosted_host->file_close(host);
+	hosted_host->file_close(undo);
+	return answer;
+}
+
+/* What was kept of `ino`'s host file: made the first time it is asked for. */
+static struct data_kept *data_kept_of(struct data_fs *fs, unsigned long ino)
+{
+	struct data_kept *kept = xa_load(&fs->cp_files, ino);
+
+	if (kept)
+		return kept;
+	kept = kzalloc(sizeof(*kept), GFP_KERNEL | __GFP_NOFAIL);
+	xa_init(&kept->pages);
+	xa_store(&fs->cp_files, ino, kept, GFP_KERNEL | __GFP_NOFAIL);
+	return kept;
+}
+
+/* Lets go of what is kept in memory: the host's files stay as they are. */
+static void data_cp_forget(struct data_fs *fs)
+{
+	struct data_kept *kept;
+	unsigned long ino;
+
+	xa_for_each(&fs->cp_files, ino, kept) {
+		if (kept->undo)
+			hosted_host->file_close(kept->undo);
+		xa_destroy(&kept->pages);
+		kfree(kept);
+	}
+	xa_destroy(&fs->cp_files);
+}
+
+/* Makes <ino>.undo for the host file `host`, with the length the file has now. */
+static int data_kept_begin(struct data_fs *fs, struct data_kept *kept, unsigned long ino,
+			   unsigned long host)
+{
+	struct data_kept_head head;
+	struct hosted_about about;
+	char name[32];
+	long undo, answer;
+
+	answer = hosted_host->file_about(host, &about);
+	if (answer)
+		return answer;
+	head.magic = cpu_to_le64(KEEP_MAGIC);
+	head.id = cpu_to_le64(fs->cp_id);
+	head.length = cpu_to_le64(about.size);
+	snprintf(name, sizeof(name), "%lx.undo", ino);
+	undo = data_cp_open(fs, name, HOSTED_READ | HOSTED_WRITE, &about, true);
+	if (undo < 0)
+		return undo;
+	answer = hosted_host->file_resize(undo, 0);
+	if (!answer) {
+		answer = hosted_host->file_write(undo, 0, (const char *)&head, sizeof(head));
+		answer = answer == sizeof(head) ? 0 : answer < 0 ? answer : -ENOSPC;
+	}
+	if (answer) {
+		hosted_host->file_close(undo);
+		return answer;
+	}
+	kept->undo = undo;
+	kept->length = le64_to_cpu(head.length);
+	return 0;
+}
+
+/*
+ * Keeps the pages of `inode`'s host file `host` from byte `from` to byte `to` that the
+ * checkpoint has not kept yet, before they change: they are on the host's disk when it
+ * returns. The caller holds cp_sem to read.
+ */
+static int data_keep(struct inode *inode, unsigned long host, loff_t from, loff_t to)
+{
+	struct data_fs *fs = FS(inode->i_sb);
+	struct data_kept_tail tail;
+	struct page *page = NULL;
+	struct data_kept *kept;
+	bool wrote = false;
+	pgoff_t index, end;
+	long answer;
+	int err = 0;
+
+	if (!fs->cp_on || from >= to)
+		return 0;
+	mutex_lock(&fs->cp_lock);
+	kept = data_kept_of(fs, inode->i_ino);
+	if (kept->whole)
+		goto out;
+	if (!kept->undo) {
+		err = data_kept_begin(fs, kept, inode->i_ino, host);
+		if (err)
+			goto out;
+		wrote = true;
+	}
+	/* What lies after the length the file had goes with that length. */
+	end = DIV_ROUND_UP(min(to, kept->length), PAGE_SIZE);
+	for (index = from >> PAGE_SHIFT; index < end; index++) {
+		loff_t at = KEEP_HEAD + (loff_t)kept->records * KEEP_RECORD;
+
+		if (xa_load(&kept->pages, index))
+			continue;
+		if (!page) {
+			page = alloc_page(GFP_KERNEL);
+			if (!page) {
+				err = -ENOMEM;
+				break;
+			}
+		}
+		answer = hosted_host->file_read(host, (loff_t)index << PAGE_SHIFT,
+						page_address(page), PAGE_SIZE);
+		if (answer < 0) {
+			err = answer;
+			break;
+		}
+		/* The end of the host's file: what follows reads as zeros. */
+		memset(page_address(page) + answer, 0, PAGE_SIZE - answer);
+		tail.index = cpu_to_le64(index);
+		tail.sum = cpu_to_le32(crc32c(crc32c(~0U, &tail.index, sizeof(tail.index)),
+					      page_address(page), PAGE_SIZE));
+		tail.magic = cpu_to_le32(KEEP_TAIL);
+		answer = hosted_host->file_write(kept->undo, at, page_address(page), PAGE_SIZE);
+		if (answer == PAGE_SIZE)
+			answer = hosted_host->file_write(kept->undo, at + PAGE_SIZE,
+							 (const char *)&tail, sizeof(tail));
+		if (answer != sizeof(tail)) {
+			err = answer < 0 ? answer : -ENOSPC;
+			break;
+		}
+		wrote = true;
+		/* Unmarked, the page is kept again the next time: its older record still wins. */
+		err = xa_err(xa_store(&kept->pages, index, xa_mk_value(1), GFP_KERNEL));
+		kept->records++;
+		if (err)
+			break;
+	}
+	if (wrote) {
+		answer = hosted_host->file_sync(kept->undo);
+		if (!err)
+			err = answer;
+	}
+out:
+	mutex_unlock(&fs->cp_lock);
+	if (page)
+		__free_page(page);
+	return err;
+}
+
+/*
+ * A removed file's host file, which is emptied for the number's next file: while a checkpoint
+ * lasts it is moved to the checkpoint whole instead, as a rollback gives the file back. Returns
+ * true when there is nothing to empty. The caller holds cp_sem to read.
+ */
+static bool data_keep_whole(struct data_fs *fs, unsigned long ino)
+{
+	char from[PATH_ROOM], to[PATH_ROOM], name[32];
+	struct hosted_about about;
+	struct data_kept *kept;
+	int from_length, to_length;
+	long answer;
+
+	if (!fs->cp_on)
+		return false;
+	mutex_lock(&fs->cp_lock);
+	kept = data_kept_of(fs, ino);
+	/* A file the number had after one that was moved: nobody wants it back. */
+	if (kept->whole) {
+		mutex_unlock(&fs->cp_lock);
+		return false;
+	}
+	snprintf(name, sizeof(name), "%lx.whole", ino);
+	from_length = data_path(fs, ino, from, sizeof(from));
+	to_length = data_cp_path(fs, name, to, sizeof(to));
+	answer = hosted_host->file_rename(fs->folder, from, from_length, to, to_length, 0);
+	/* No host file: the file held nothing, which an empty one says as well. */
+	if (answer == -ENOENT)
+		answer = hosted_host->file_make(fs->folder, to, to_length, HOSTED_FILE, &about);
+	if (!answer)
+		kept->whole = true;
+	else
+		pr_warn_ratelimited("hosted_data: moving the host file of %lx for the checkpoint: %ld\n",
+				    ino, answer);
+	mutex_unlock(&fs->cp_lock);
+	/*
+	 * Moved or not, it is not emptied here: the number's next file keeps its pages before it
+	 * empties it (data_host), as for what a crash left.
+	 */
+	return true;
+}
+
+/* Whether the ext4 is on dm-bow, which Android lays under it only for a checkpoint. */
+static bool data_on_bow(struct data_fs *fs)
+{
+	struct block_device *bdev = fs->lower_sb->s_bdev;
+	struct kernfs_node *bow;
+
+	if (!bdev)
+		return false;
+	bow = kernfs_find_and_get(disk_to_dev(bdev->bd_disk)->kobj.sd, "bow");
+	if (!bow)
+		return false;
+	kernfs_put(bow);
+	return true;
+}
+
+/* Begins a checkpoint: a new number in "id", on the host's disk before anything changes. */
+static int data_cp_begin(struct data_fs *fs)
+{
+	struct hosted_about about;
+	char path[PATH_ROOM];
+	__le64 id;
+	long open, answer;
+	int length;
+
+	do
+		fs->cp_id = get_random_u64();
+	while (!fs->cp_id);
+	id = cpu_to_le64(fs->cp_id);
+	length = data_cp_path(fs, "", path, sizeof(path));
+	answer = hosted_host->file_make(fs->folder, path, length, HOSTED_FOLDER, &about);
+	if (answer && answer != -EEXIST)
+		return answer;
+	open = data_cp_open(fs, "id", HOSTED_READ | HOSTED_WRITE, &about, true);
+	if (open < 0)
+		return open;
+	answer = hosted_host->file_write(open, 0, (const char *)&id, sizeof(id));
+	answer = answer == sizeof(id) ? hosted_host->file_sync(open) :
+		 answer < 0 ? answer : -ENOSPC;
+	hosted_host->file_close(open);
+	if (!answer)
+		answer = data_cp_sync_folder(fs);
+	if (answer)
+		return answer;
+	fs->cp_on = true;
+	return 0;
+}
+
+/* The number of the checkpoint "id" names: -ENOENT when there is none. */
+static int data_cp_read_id(struct data_fs *fs, u64 *id)
+{
+	struct hosted_about about;
+	__le64 bytes;
+	long open, answer;
+
+	open = data_cp_open(fs, "id", HOSTED_READ, &about, false);
+	if (open < 0)
+		return open;
+	answer = hosted_host->file_read(open, 0, (char *)&bytes, sizeof(bytes));
+	hosted_host->file_close(open);
+	if (answer < 0)
+		return answer;
+	/* Cut short as it was made: nothing changed after it. */
+	if (answer != sizeof(bytes))
+		return -ENOENT;
+	*id = le64_to_cpu(bytes);
+	return 0;
+}
+
+/*
+ * At a mount: a checkpoint that a crash, a shutdown or a start that failed left behind is let
+ * go of when the ext4 has its mark, and its host files get back what was kept when the ext4
+ * lacks it.
+ */
+static int data_cp_settle(struct data_fs *fs)
+{
+	struct dentry *root = fs->lower_mnt->mnt_root;
+	__le64 mark;
+	ssize_t got;
+	u64 id;
+	int err;
+
+	err = data_cp_read_id(fs, &id);
+	if (err == -ENOENT)
+		return data_cp_clear(fs);
+	if (err)
+		return err;
+	got = __vfs_getxattr(root, d_inode(root), CHECKPOINT_MARK, &mark, sizeof(mark));
+	if (got != sizeof(mark) || le64_to_cpu(mark) != id) {
+		pr_info("hosted_data: the ext4 is as it was before checkpoint %llx, and so are the host's files\n",
+			id);
+		/* Moved files first: what was kept of them is older still. */
+		err = data_cp_each(fs, ".whole", data_cp_put_whole, id) ?:
+		      data_cp_each(fs, ".undo", data_cp_put_pages, id);
+		if (err)
+			return err;
+	}
+	return data_cp_clear(fs);
+}
+
+/* checkpoint=mark: the ext4's root gets the checkpoint's number, which dm-bow keeps. */
+static int data_cp_mark(struct data_fs *fs)
+{
+	struct dentry *root = fs->lower_mnt->mnt_root;
+	__le64 mark;
+	int err = 0;
+
+	down_read(&fs->cp_sem);
+	if (!fs->cp_on)
+		goto out;
+	mark = cpu_to_le64(fs->cp_id);
+	err = mnt_want_write(fs->lower_mnt);
+	if (err)
+		goto out;
+	inode_lock(d_inode(root));
+	err = __vfs_setxattr_noperm(&nop_mnt_idmap, root, CHECKPOINT_MARK, &mark, sizeof(mark),
+				    0);
+	inode_unlock(d_inode(root));
+	mnt_drop_write(fs->lower_mnt);
+	if (err)
+		goto out;
+	down_read(&fs->lower_sb->s_umount);
+	err = sync_filesystem(fs->lower_sb);
+	up_read(&fs->lower_sb->s_umount);
+out:
+	up_read(&fs->cp_sem);
+	return err;
+}
+
+/* checkpoint=commit: Android keeps the update, and what was kept goes. */
+static int data_cp_commit(struct data_fs *fs)
+{
+	bool was;
+
+	down_write(&fs->cp_sem);
+	was = fs->cp_on;
+	fs->cp_on = false;
+	data_cp_forget(fs);
+	up_write(&fs->cp_sem);
+	return was ? data_cp_clear(fs) : 0;
+}
+
 /*
  * The host's open file of `inode`, which `make` makes when there is none: 0 when there is none
  * and nothing is to be written. The caller holds host_lock.
@@ -339,8 +1006,15 @@ static long data_host(struct inode *inode, bool make)
 		return open;
 	di->host = open;
 	if (di->fresh && about.size) {
-		/* An earlier file's bytes, which a crash left: nothing of this file's. */
-		long answer = hosted_host->file_resize(open, 0);
+		/*
+		 * An earlier file's bytes, which a crash left: nothing of this file's. A checkpoint
+		 * keeps them all the same, as a rollback may give that file back.
+		 */
+		long answer;
+
+		down_read(&fs->cp_sem);
+		answer = data_keep(inode, open, 0, about.size) ?: hosted_host->file_resize(open, 0);
+		up_read(&fs->cp_sem);
 
 		if (answer) {
 			hosted_host->file_close(open);
@@ -403,8 +1077,14 @@ static int data_clear_tail(struct inode *inode, unsigned long host, loff_t size)
 		if (answer)
 			return answer;
 	}
-	if (di->host_end > end)
-		answer = hosted_host->file_clear(host, end, di->host_end - end);
+	if (di->host_end > end) {
+		struct data_fs *fs = FS(inode->i_sb);
+
+		down_read(&fs->cp_sem);
+		answer = data_keep(inode, host, end, di->host_end) ?:
+			 hosted_host->file_clear(host, end, di->host_end - end);
+		up_read(&fs->cp_sem);
+	}
 	if (!answer)
 		di->tail_clean = true;
 	return answer;
@@ -606,6 +1286,7 @@ static int data_put_pages(struct inode *inode, unsigned long host, loff_t pos,
 			  struct page *page, unsigned int count, bool locked)
 {
 	struct data_inode *di = DI(inode);
+	struct data_fs *fs = FS(inode->i_sb);
 	size_t length = (size_t)count << PAGE_SHIFT;
 	bool first = false;
 	unsigned int i;
@@ -617,7 +1298,10 @@ static int data_put_pages(struct inode *inode, unsigned long host, loff_t pos,
 		if (err)
 			return err;
 	}
-	put = hosted_host->file_write(host, pos, page_address(page), length);
+	down_read(&fs->cp_sem);
+	put = data_keep(inode, host, pos, pos + length) ?:
+	      hosted_host->file_write(host, pos, page_address(page), length);
+	up_read(&fs->cp_sem);
 	if (put < 0)
 		return put;
 	if (put != length)
@@ -1335,7 +2019,12 @@ static int data_zero_range(struct inode *inode, loff_t pos, loff_t length)
 	if (host <= 0)
 		return host;
 	if (inner < outer) {
-		err = hosted_host->file_clear(host, inner, outer - inner);
+		struct data_fs *fs = FS(inode->i_sb);
+
+		down_read(&fs->cp_sem);
+		err = data_keep(inode, host, inner, outer) ?:
+		      hosted_host->file_clear(host, inner, outer - inner);
+		up_read(&fs->cp_sem);
 		if (err)
 			return err;
 	}
@@ -2009,11 +2698,11 @@ static ssize_t data_listxattr(struct dentry *dentry, char *list, size_t size)
 	length = lower_inode->i_op->listxattr(lower, list, size);
 	if (length <= 0 || !size)
 		return length;
-	/* Where fs-verity's descriptor is, which is this file system's own. */
+	/* Where fs-verity's descriptor is, and the checkpoint's mark: this file system's own. */
 	for (name = list; name < list + length;) {
 		size_t one = strnlen(name, list + length - name) + 1;
 
-		if (!strcmp(name, VERITY_PLACE)) {
+		if (!strcmp(name, VERITY_PLACE) || !strcmp(name, CHECKPOINT_MARK)) {
 			memmove(name, name + one, list + length - name - one);
 			length -= one;
 			continue;
@@ -2103,7 +2792,7 @@ static int data_xattr_get(const struct xattr_handler *handler, struct dentry *de
 	struct dentry *lower = dentry ? data_lower(dentry) : NULL;
 	int err;
 
-	if (!strcmp(name, VERITY_PLACE))
+	if (!strcmp(name, VERITY_PLACE) || !strcmp(name, CHECKPOINT_MARK))
 		return -ENODATA;
 	if (lower)
 		return __vfs_getxattr(lower, DI(inode)->lower, name, value, size);
@@ -2123,7 +2812,7 @@ static int data_xattr_set(const struct xattr_handler *handler, struct mnt_idmap 
 	struct dentry *lower = data_lower(dentry);
 	int err;
 
-	if (!strcmp(name, VERITY_PLACE))
+	if (!strcmp(name, VERITY_PLACE) || !strcmp(name, CHECKPOINT_MARK))
 		return -EPERM;
 	err = mnt_want_write(fs->lower_mnt);
 	if (err)
@@ -2461,13 +3150,19 @@ static void data_evict_inode(struct inode *inode)
 static void data_empty(struct data_fs *fs, unsigned long ino)
 {
 	struct hosted_about about;
-	long open = data_open_host(fs, ino, &about, false);
+	long open;
 
+	down_read(&fs->cp_sem);
+	if (data_keep_whole(fs, ino))
+		goto out;
+	open = data_open_host(fs, ino, &about, false);
 	if (open <= 0)
-		return;
+		goto out;
 	if (about.size)
 		hosted_host->file_resize(open, 0);
 	hosted_host->file_close(open);
+out:
+	up_read(&fs->cp_sem);
 }
 
 /* Cuts the host's file of `inode` at the page of its end. */
@@ -2481,10 +3176,16 @@ static void data_trim(struct inode *inode)
 	mutex_lock(&di->host_lock);
 	end = round_up(i_size_read(inode), PAGE_SIZE);
 	host = data_host(inode, false);
-	if (host > 0 && !IS_VERITY(inode) && di->host_end > end &&
-	    !hosted_host->file_resize(host, end)) {
-		di->host_end = end;
-		di->tail_clean = true;
+	if (host > 0 && !IS_VERITY(inode) && di->host_end > end) {
+		struct data_fs *fs = FS(inode->i_sb);
+
+		down_read(&fs->cp_sem);
+		if (!data_keep(inode, host, end, di->host_end) &&
+		    !hosted_host->file_resize(host, end)) {
+			di->host_end = end;
+			di->tail_clean = true;
+		}
+		up_read(&fs->cp_sem);
 	}
 	mutex_unlock(&di->host_lock);
 	inode_unlock(inode);
@@ -2607,6 +3308,8 @@ static void data_fs_free(struct data_fs *fs)
 		kern_unmount(fs->lower_mnt);
 	if (fs->creds)
 		put_cred(fs->creds);
+	/* A checkpoint that lasts past the mount: the next mount settles it. */
+	data_cp_forget(fs);
 	xa_destroy(&fs->pending);
 	kfree(fs->devname);
 	kfree(fs->folder_name);
@@ -2657,13 +3360,19 @@ static int data_fill_super(struct super_block *sb, struct fs_context *fc)
 	if (!sb->s_root)
 		return -ENOMEM;
 	sb->s_root->d_fsdata = dget(root);
-	return 0;
+	/* The host's files are as the ext4 says before anything reads them. */
+	err = data_cp_settle(fs);
+	if (!err && data_on_bow(fs))
+		err = data_cp_begin(fs);
+	return err;
 }
 
-enum { OPT_CONTENTS };
+enum { OPT_CONTENTS, OPT_CHECKPOINT };
 
 static const struct fs_parameter_spec data_parameters[] = {
 	fsparam_string("contents", OPT_CONTENTS),
+	/* For a remount: mark or commit Android's checkpoint. */
+	fsparam_string("checkpoint", OPT_CHECKPOINT),
 	{}
 };
 
@@ -2676,6 +3385,15 @@ static int data_parse_param(struct fs_context *fc, struct fs_parameter *param)
 
 	if (option < 0)
 		return option;
+	if (option == OPT_CHECKPOINT) {
+		if (!strcmp(param->string, "mark"))
+			fs->cp_ask = DATA_CP_MARK;
+		else if (!strcmp(param->string, "commit"))
+			fs->cp_ask = DATA_CP_COMMIT;
+		else
+			return invalf(fc, "hosted_data: checkpoint is mark or commit");
+		return 0;
+	}
 	/* <the host's folder>/<the path in it> */
 	slash = strchr(param->string, '/');
 	if (!slash || slash == param->string)
@@ -2713,6 +3431,8 @@ static int data_get_tree(struct fs_context *fc)
 		return invalf(fc, "hosted_data: the folder of an ext4 is missing");
 	if (!fs->contents)
 		return invalf(fc, "hosted_data: contents=<folder>/<path> is missing");
+	if (fs->cp_ask)
+		return invalf(fc, "hosted_data: checkpoint= is for a remount");
 	answer = hosted_host->folder_find(fs->folder_name, strlen(fs->folder_name));
 	if (answer < 0)
 		return answer;
@@ -2767,9 +3487,24 @@ static void data_free_context(struct fs_context *fc)
 	data_fs_free(fc->s_fs_info);
 }
 
+/* A remount: what it asks of the checkpoint. */
+static int data_reconfigure(struct fs_context *fc)
+{
+	struct data_fs *fs = FS(fc->root->d_sb);
+
+	switch (((struct data_fs *)fc->s_fs_info)->cp_ask) {
+	case DATA_CP_MARK:
+		return data_cp_mark(fs);
+	case DATA_CP_COMMIT:
+		return data_cp_commit(fs);
+	}
+	return 0;
+}
+
 static const struct fs_context_operations data_context_operations = {
 	.parse_param	= data_parse_param,
 	.get_tree	= data_get_tree,
+	.reconfigure	= data_reconfigure,
 	.free		= data_free_context,
 };
 
@@ -2784,6 +3519,9 @@ static int data_init_context(struct fs_context *fc)
 	INIT_WORK(&fs->release_work, data_release_work);
 	xa_init(&fs->pending);
 	init_waitqueue_head(&fs->released);
+	init_rwsem(&fs->cp_sem);
+	mutex_init(&fs->cp_lock);
+	xa_init(&fs->cp_files);
 	fc->s_fs_info = fs;
 	fc->ops = &data_context_operations;
 	return 0;

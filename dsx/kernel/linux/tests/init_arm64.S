@@ -178,7 +178,10 @@
  * many pages at a time: an eighth as many reads as pages at most, as /proc/self/mountstats
  * counts them. The host's file of that file holds none of what it wrote, only
  * cipher text. A file it removes leaves its host's file, empty, for the next file of the
- * number. tests/disk.sh makes the disk; a kernel that was given none passes over the check.
+ * number. Then it lays dm-bow over the disk, as Android does for a checkpoint after an update,
+ * and mounts both again: a file it changes is as it was once the ext4 is given back without the
+ * checkpoint's mark, and keeps the change when the ext4 has the mark or the checkpoint is
+ * committed. tests/disk.sh makes the disk; a kernel that was given none passes over the check.
  *
  * Then it checks that the kernel's own code takes interrupts: 40. two threads on two processors
  * each have the kernel make the other pass a barrier, again and again, at the same time, so that
@@ -260,6 +263,7 @@
  * preprocessor's names: call_kernel joins SYS_ to its argument when the assembler expands it,
  * after the preprocessor has run, so a #define would leave an unknown symbol to relocate.
  */
+.equ	SYS_removexattr, 14
 .equ	SYS_getcwd, 17
 .equ	SYS_epoll_create1, 20
 .equ	SYS_epoll_ctl, 21
@@ -604,6 +608,21 @@
 #define SET_POLICY	0x800c6613	/* FS_IOC_SET_ENCRYPTION_POLICY */
 #define DATA_PLAIN	0x4e49414c50585344	/* "DSXPLAIN" */
 #define DATA_MARK	0x4b52414d4b52414d	/* "MARKMARK" */
+/* Its checkpoint: a file of two pages, and three things it holds in turn. */
+#define CP_BYTES	(2 * PAGE)
+#define CP_BEFORE	0x45524f4645425043	/* "CPBEFORE" */
+#define CP_CHANGED	0x4445474e41484343	/* "CCHANGED" */
+#define CP_COMMITTED	0x4454494d4d4f4343	/* "CCOMMITD" */
+/* The device mapper's control device (10:236), the size of a disk, and what it is asked. */
+#define DM_CONTROL	0xaec
+#define BLKGETSIZE64	0x80081272
+#define DM_DEV_CREATE	0xc138fd03
+#define DM_DEV_REMOVE	0xc138fd04
+#define DM_DEV_SUSPEND	0xc138fd06
+#define DM_TABLE_LOAD	0xc138fd09
+/* struct dm_ioctl: its size, and where its dev is. */
+#define DM_IO_HEAD	312
+#define DM_IO_DEV	40
 #define DATA_CHUNKS	128
 /* Where in this file the thirty-ninth check is, for what it says when it fails there. */
 #define DATA_STEP	mov w16, #__LINE__; adrp x17, data_step; add x17, x17, :lo12:data_step; str w16, [x17]
@@ -6383,6 +6402,198 @@ checks_38:
 	ldr	x2, =(reused_line_end - reused_line)
 	DATA_STEP
 	call_kernel write
+	/*
+	 * Android's checkpoint, as the first start after an update has it: the ext4 on dm-bow,
+	 * which hosted_data finds when it is mounted. A file changed during it is as it was once
+	 * the ext4 is given back without the checkpoint's mark (dm-bow's rollback takes the mark
+	 * away with everything else written since), and a change stays when the ext4 has the mark
+	 * or the checkpoint is committed.
+	 */
+	addr	x0, checkpointed_path
+	DATA_STEP
+	bl	open_new
+	mov	w19, #173
+	b.mi	data_failed
+	mov	x0, x22
+	call_kernel close
+	ldr	x0, =CP_BEFORE
+	DATA_STEP
+	bl	cp_change
+	cbnz	x0, data_failed
+	ldr_at	x0, data_fd
+	call_kernel close
+	DATA_STEP
+	bl	cp_unmount
+	cbnz	x0, data_failed
+	/* dm-bow over the data's disk, as Android lays it. */
+	mov	x0, #AT_FDCWD
+	addr	x1, dm_control_path
+	mov	x2, #A_CHARACTER_DEVICE
+	mov	x3, #DM_CONTROL
+	DATA_STEP
+	call_kernel mknodat
+	cbnz	x0, data_failed
+	mov	x0, #AT_FDCWD
+	addr	x1, dm_control_path
+	mov	x2, #O_RDWR
+	mov	x3, #0
+	DATA_STEP
+	call_kernel openat
+	cmp	x0, #0
+	b.lt	data_failed
+	str_at	x0, dm_fd
+	mov	x0, #AT_FDCWD
+	addr	x1, meta_path
+	mov	x2, #0
+	mov	x3, #0
+	DATA_STEP
+	call_kernel openat
+	cmp	x0, #0
+	b.lt	data_failed
+	mov	x22, x0
+	ldr	x1, =BLKGETSIZE64
+	addr	x2, dm_spec
+	add	x2, x2, #8
+	DATA_STEP
+	call_kernel ioctl
+	cbnz	x0, data_failed
+	addr	x9, dm_spec
+	ldr	x10, [x9, #8]
+	lsr	x10, x10, #9		/* in sectors */
+	str	x10, [x9, #8]
+	mov	x0, x22
+	call_kernel close
+	ldr	x1, =DM_DEV_CREATE
+	mov	x2, #0
+	DATA_STEP
+	bl	cp_dm
+	cbnz	x0, data_failed
+	ldr	x1, =DM_TABLE_LOAD
+	mov	x2, #1
+	DATA_STEP
+	bl	cp_dm
+	cbnz	x0, data_failed
+	ldr	x1, =DM_DEV_SUSPEND	/* without the flag that suspends: it resumes */
+	mov	x2, #0
+	DATA_STEP
+	bl	cp_dm
+	cbnz	x0, data_failed
+	mov	x0, #AT_FDCWD
+	addr	x1, bow_path
+	mov	x2, #A_DISK
+	addr	x9, dm_io
+	ldr	w3, [x9, #DM_IO_DEV]
+	DATA_STEP
+	call_kernel mknodat
+	cbnz	x0, data_failed
+	addr	x0, bow_path
+	DATA_STEP
+	bl	cp_mount
+	cbnz	x0, data_failed
+	/* The checkpoint began, and its number is on the host's disk. */
+	mov	x0, #AT_FDCWD
+	addr	x1, cp_id_path
+	addr	x2, about_file
+	mov	x3, #0
+	DATA_STEP
+	call_kernel newfstatat
+	cbnz	x0, data_failed
+	ldr_at	x9, about_file+STAT_SIZE
+	cmp	x9, #8
+	b.ne	data_failed
+	/* A change, the mark that init writes after dm-bow keeps blocks, and the rollback. */
+	ldr	x0, =CP_CHANGED
+	DATA_STEP
+	bl	cp_change
+	cbnz	x0, data_failed
+	addr	x4, cp_mark_options
+	DATA_STEP
+	bl	cp_remount
+	cbnz	x0, data_failed
+	addr	x0, meta_root
+	addr	x1, cp_mark_name
+	DATA_STEP
+	call_kernel removexattr
+	cbnz	x0, data_failed
+	DATA_STEP
+	bl	cp_again
+	cbnz	x0, data_failed
+	ldr	x0, =CP_BEFORE
+	DATA_STEP
+	bl	cp_holds
+	cbnz	x0, data_failed
+	/* A change whose checkpoint has its mark at the next mount stays. */
+	ldr	x0, =CP_CHANGED
+	DATA_STEP
+	bl	cp_change
+	cbnz	x0, data_failed
+	addr	x4, cp_mark_options
+	DATA_STEP
+	bl	cp_remount
+	cbnz	x0, data_failed
+	DATA_STEP
+	bl	cp_again
+	cbnz	x0, data_failed
+	ldr	x0, =CP_CHANGED
+	DATA_STEP
+	bl	cp_holds
+	cbnz	x0, data_failed
+	/* A change whose checkpoint is committed stays, and the checkpoint is gone. */
+	ldr	x0, =CP_COMMITTED
+	DATA_STEP
+	bl	cp_change
+	cbnz	x0, data_failed
+	addr	x4, cp_commit_options
+	DATA_STEP
+	bl	cp_remount
+	cbnz	x0, data_failed
+	mov	x0, #AT_FDCWD
+	addr	x1, cp_id_path
+	addr	x2, about_file
+	mov	x3, #0
+	DATA_STEP
+	call_kernel newfstatat
+	cmn	x0, #ENOENT
+	b.ne	data_failed
+	ldr	x0, =CP_COMMITTED
+	DATA_STEP
+	bl	cp_holds
+	cbnz	x0, data_failed
+	mov	x0, #AT_FDCWD
+	addr	x1, checkpointed_path
+	mov	x2, #0
+	DATA_STEP
+	call_kernel unlinkat
+	cbnz	x0, data_failed
+	/* The data's disk again, without dm-bow, for the next time the kernel runs. */
+	DATA_STEP
+	bl	cp_unmount
+	cbnz	x0, data_failed
+	ldr	x1, =DM_DEV_REMOVE
+	mov	x2, #0
+	DATA_STEP
+	bl	cp_dm
+	cbnz	x0, data_failed
+	ldr_at	x0, dm_fd
+	call_kernel close
+	addr	x0, meta_path
+	DATA_STEP
+	bl	cp_mount
+	cbnz	x0, data_failed
+	mov	x0, #AT_FDCWD
+	addr	x1, data_root
+	mov	x2, #O_DIRECTORY
+	mov	x3, #0
+	DATA_STEP
+	call_kernel openat
+	cmp	x0, #0
+	b.lt	data_failed
+	str_at	x0, data_fd
+	mov	x0, #1
+	addr	x1, checkpoint_line
+	ldr	x2, =(checkpoint_line_end - checkpoint_line)
+	DATA_STEP
+	call_kernel write
 data_done:
 	b	checks_40
 
@@ -8028,6 +8239,137 @@ ask:
 	ret
 
 /* Opens the file named at x0, new and empty, as x22. */
+/*
+ * The thirty-ninth check's checkpoint: has the checkpoint's file hold the eight bytes of x0 over
+ * and over, written and synced. x0 is 0 when it does.
+ */
+cp_change:
+	mov	x9, x0
+	addr	x1, text
+	mov	x2, #(CP_BYTES / 8)
+1:	str	x9, [x1], #8
+	subs	x2, x2, #1
+	b.ne	1b
+	mov	x0, #AT_FDCWD
+	addr	x1, checkpointed_path
+	mov	x2, #O_RDWR
+	mov	x3, #0
+	call_kernel openat
+	cmp	x0, #0
+	b.lt	3f
+	mov	x22, x0
+	addr	x1, text
+	mov	x2, #CP_BYTES
+	mov	x3, #0
+	call_kernel pwrite64
+	cmp	x0, #CP_BYTES
+	b.ne	2f
+	mov	x0, x22
+	call_kernel fsync
+	cbnz	x0, 3f
+	mov	x0, x22
+	call_kernel close
+	ret
+2:	movn	x0, #0
+3:	ret
+
+/* Whether the checkpoint's file holds the eight bytes of x0 over and over: x0 is 0 when it does. */
+cp_holds:
+	mov	x9, x0
+	mov	x0, #AT_FDCWD
+	addr	x1, checkpointed_path
+	mov	x2, #0
+	mov	x3, #0
+	call_kernel openat
+	cmp	x0, #0
+	b.lt	3f
+	mov	x22, x0
+	addr	x1, text
+	mov	x2, #CP_BYTES
+	mov	x3, #0
+	call_kernel pread64
+	mov	x10, x0
+	mov	x0, x22
+	call_kernel close
+	cmp	x10, #CP_BYTES
+	b.ne	2f
+	addr	x1, text
+	mov	x2, #(CP_BYTES / 8)
+1:	ldr	x3, [x1], #8
+	cmp	x3, x9
+	b.ne	2f
+	subs	x2, x2, #1
+	b.ne	1b
+	mov	x0, #0
+	ret
+2:	movn	x0, #0
+3:	ret
+
+/* Unmounts /data and the ext4 under it: x0 is 0 when both went. */
+cp_unmount:
+	addr	x0, data_root
+	mov	x1, #0
+	call_kernel umount2
+	cbnz	x0, 1f
+	addr	x0, meta_root
+	mov	x1, #0
+	call_kernel umount2
+1:	ret
+
+/* Mounts the ext4 of the disk at x0 at /meta_root, and hosted_data over it: x0 is 0 when it did. */
+cp_mount:
+	addr	x1, meta_root
+	addr	x2, ext4_name
+	mov	x3, #0
+	mov	x4, #0
+	call_kernel mount
+	cbnz	x0, 1f
+	b	cp_mount_data
+1:	ret
+
+/* Unmounts /data and mounts it again over the same ext4: x0 is 0 when it did. */
+cp_again:
+	addr	x0, data_root
+	mov	x1, #0
+	call_kernel umount2
+	cbnz	x0, 1f
+cp_mount_data:
+	addr	x0, meta_root
+	addr	x1, data_root
+	addr	x2, data_name
+	mov	x3, #0
+	addr	x4, data_options
+	call_kernel mount
+1:	ret
+
+/* Mounts /data again with the options at x4: x0 is 0 when it did. */
+cp_remount:
+	addr	x0, meta_root
+	addr	x1, data_root
+	addr	x2, data_name
+	mov	x3, #MS_REMOUNT
+	call_kernel mount
+	ret
+
+/* Asks the device mapper (dm_fd) for x1, about dm_io and x2 targets after it: x0 is 0 when done. */
+cp_dm:
+	addr	x9, dm_io
+	mov	w10, #4
+	str	w10, [x9]			/* version */
+	str	wzr, [x9, #4]
+	str	wzr, [x9, #8]
+	ldr	w10, =(dm_io_end - dm_io)
+	str	w10, [x9, #12]			/* data_size */
+	mov	w10, #DM_IO_HEAD
+	str	w10, [x9, #16]			/* data_start */
+	str	w2, [x9, #20]			/* target_count */
+	str	wzr, [x9, #28]			/* flags */
+	str	wzr, [x9, #32]			/* event_nr */
+	ldr_at	x0, dm_fd
+	mov	x2, x9
+	call_kernel ioctl
+	ret
+
 open_new:
 	mov	x1, x0
 	mov	x0, #AT_FDCWD
@@ -8546,6 +8888,23 @@ data_name:
 	.asciz	"hosted_data"
 data_options:
 	.asciz	"contents=shared/contents"
+checkpointed_path:
+	.asciz	"/data/checkpointed"
+dm_control_path:
+	.asciz	"/dm-control"
+bow_path:
+	.asciz	"/bow"
+cp_id_path:
+	.asciz	"/host/contents/checkpoint/id"
+cp_mark_name:
+	.asciz	"trusted.dsx.checkpoint"
+cp_mark_options:
+	.asciz	"checkpoint=mark"
+cp_commit_options:
+	.asciz	"checkpoint=commit"
+checkpoint_line:
+	.ascii	"init: a change to /data during a checkpoint went back with the ext4\n"
+checkpoint_line_end:
 data_folder:
 	.asciz	"/data/the-thirty-ninth-checks-folder"
 kept_path:
@@ -8730,6 +9089,28 @@ one_processor:
 
 	.data
 	.balign	8
+/*
+ * struct dm_ioctl for the device "dsx-bow", and after it the one target its table has (struct
+ * dm_target_spec and its argument): dm-bow over the data's disk, as long as the disk.
+ */
+dm_io:
+	.long	4, 0, 0			/* version */
+	.long	0, 0, 0, 0, 0, 0, 0	/* data_size to padding */
+	.quad	0			/* dev */
+	.asciz	"dsx-bow"
+	.fill	DM_IO_HEAD - 48 - 8, 1, 0	/* the rest of the name, the uuid and data */
+dm_spec:
+	.quad	0			/* sector_start */
+	.quad	0			/* length */
+	.long	0, 0			/* status, next */
+	.asciz	"bow"
+	.fill	16 - 4, 1, 0
+	.asciz	"259:2"
+	.balign	8
+dm_io_end:
+/* The device mapper's control device, while the checkpoint is checked. */
+dm_fd:
+	.quad	0
 /*
  * struct fscrypt_add_key_arg: a key named by its identifier, 64 bytes of it. Written: the
  * kernel puts the identifier in it, which the policy takes.
