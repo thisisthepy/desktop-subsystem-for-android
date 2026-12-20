@@ -91,6 +91,17 @@ bool hosted_page_elsewhere(const void *page)
 	return owner && READ_ONCE(owner->space);
 }
 
+bool hosted_page_elsewhere_for(const void *page, struct mm_struct *mm)
+{
+	struct hosted_owner *owner = owner_of(__pa(page));
+	unsigned long space;
+
+	if (!owner)
+		return false;
+	space = READ_ONCE(owner->space);
+	return space && space != mm->context.space;
+}
+
 /* Has the bytes of the page at `page` be in the kernel's memory, for good. */
 void hosted_page_here(const void *page)
 {
