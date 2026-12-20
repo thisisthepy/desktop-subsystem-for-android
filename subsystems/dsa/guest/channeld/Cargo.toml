@@ -21,6 +21,7 @@ path = "src/su.rs"
 
 [dependencies]
 dsa-ext4.workspace = true
+dsa-logd.workspace = true
 dsa-transport.workspace = true
 dsa-protocol.workspace = true
 dsx-files.workspace = true
