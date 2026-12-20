@@ -266,6 +266,7 @@ public sealed class LogViewModel : ObservableObject
         _error = null;
         Lines.Clear();
         ChangedAll();
+        Task? pump = null;
         try
         {
             // The log is read off the page's thread and shown at most ten times a second, one
@@ -273,7 +274,7 @@ public sealed class LogViewModel : ObservableObject
             var queue = new ConcurrentQueue<string>();
             var stream = _stream;
             var priority = _priority;
-            var pump = Task.Run(async () =>
+            pump = Task.Run(async () =>
             {
                 await foreach (var output in stream.LinesAsync(Arguments(priority), reading.Token).ConfigureAwait(false))
                 {
@@ -317,6 +318,23 @@ public sealed class LogViewModel : ObservableObject
             if (ReferenceEquals(_reading, reading))
             {
                 _reading = null;
+            }
+            if (pump is not null)
+            {
+                try
+                {
+                    await pump.ConfigureAwait(true);
+                }
+                catch (OperationCanceledException)
+                {
+                }
+                catch (Exception e)
+                {
+                    if (!reading.IsCancellationRequested && _error is null)
+                    {
+                        _error = Format.Problem(_text, e);
+                    }
+                }
             }
             reading.Dispose();
             ChangedAll();
