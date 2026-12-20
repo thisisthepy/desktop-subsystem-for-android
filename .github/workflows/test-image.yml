@@ -1525,8 +1525,24 @@ jobs:
             -KernelProgram "$scratch\kernel-programs\dsx-process-kernel.exe" `
             -Programs "$scratch\programs" `
             -Image $env:KERNEL_BOOT_IMAGE `
-            -Work "$env:RUNNER_TEMP\dsa-kernel-boot"
+            -Work "$scratch\work"
           exit $LASTEXITCODE
+
+      # upload-artifact takes files under one root folder only, so what the user's profile
+      # logged is copied beside the boot's own logs first.
+      - name: Gather the user's DSA logs beside the boot's
+        if: failure()
+        shell: pwsh
+        run: |
+          $into = "$env:GITHUB_WORKSPACE\.scratch\kernel-boot\work\logs\profile"
+          $from = "$env:LOCALAPPDATA\DSA"
+          if (Test-Path -LiteralPath $from) {
+            Get-ChildItem -LiteralPath $from -Recurse -File -Filter '*.log' | ForEach-Object {
+              $to = Join-Path $into ($_.FullName.Substring($from.Length).TrimStart('\'))
+              New-Item -ItemType Directory -Force (Split-Path $to) | Out-Null
+              Copy-Item -LiteralPath $_.FullName -Destination $to
+            }
+          }
 
       - name: Keep the kernel's console log and Android's log
         if: failure()
@@ -1534,9 +1550,8 @@ jobs:
         with:
           name: kernel-boot-logs-android-${{ matrix.android }}
           path: |
-            ${{ runner.temp }}/dsa-kernel-boot/logs/
-            ${{ runner.temp }}/dsa-kernel-boot/dsa-hostd.json
-            ~/AppData/Local/DSA/**/*.log
+            .scratch/kernel-boot/work/logs/
+            .scratch/kernel-boot/work/dsa-hostd.json
           if-no-files-found: ignore
 
   # The image booted under crosvm by the service, once per check, each on a runner of its own

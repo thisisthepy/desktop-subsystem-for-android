@@ -510,6 +510,16 @@ impl Container {
         start.StartupInfo.hStdOutput = streams[1].0;
         start.StartupInfo.hStdError = streams[2].0;
         start.lpAttributeList = attributes;
+        // A program started as a user from a service would get the service's window station,
+        // which the user may not open: its user32 then fails to start (0xC0000142) before it
+        // runs anything. It gets the user's interactive desktop instead.
+        let mut desktop: Vec<u16> = "winsta0\\default"
+            .encode_utf16()
+            .chain(std::iter::once(0))
+            .collect();
+        if user.is_some() {
+            start.StartupInfo.lpDesktop = desktop.as_mut_ptr();
+        }
         let mut made = PROCESS_INFORMATION::default();
         let hands = i32::from(!handed.is_empty());
         let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED;
