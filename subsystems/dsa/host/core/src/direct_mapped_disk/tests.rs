@@ -1109,3 +1109,24 @@ fn nfr1_a_boot_uses_the_image_disk_until_the_copy_is_made_and_checked() {
     again.stop();
     let _ = fs::remove_dir_all(&root);
 }
+
+/// A kernel that is a program of the host boots nothing but the copy, so an image that brings
+/// no direct-mapped system disk cannot boot on any host: the start blames the image, and an
+/// update on trial is undone.
+#[test]
+fn fr14_an_image_without_a_direct_mapped_disk_is_the_images_problem() {
+    let root = scratch("no-support");
+    let dir = root.join("images").join("16.0.2");
+    fs::create_dir_all(&dir).unwrap();
+    fs::write(dir.join("system.vhdx"), b"not an image").unwrap();
+    let images = DirectMappedImages::start(
+        Store::new(root.join("direct-mapped")),
+        Box::new(|| None),
+        Box::new(|| Ok(())),
+        Arc::new(|_: &str| {}),
+    );
+    let why = images.boot_disk_made("16.0.2", &dir).unwrap_err();
+    assert!(crate::start_failure::is_image_problem(&why), "{why}");
+    images.stop();
+    let _ = fs::remove_dir_all(&root);
+}

@@ -465,6 +465,8 @@ mod windows_host {
             for why in dsa_host_windows::installed_apps::remove_for_user(&sid, &profile) {
                 eprintln!("{why}");
             }
+            // Android's kernel is let out of the folders the user shared with it.
+            dsa_host_windows::kernel_process::KernelShares::new(&sid).let_go();
         }
     }
 

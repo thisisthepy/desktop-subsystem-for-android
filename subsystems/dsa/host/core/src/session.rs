@@ -1218,6 +1218,9 @@ struct Shared {
     /// The host's file server once the platform serves one: its port, and the folder in the
     /// guest's shared storage the shared folders go under.
     share_server: Mutex<Option<(u32, String)>>,
+    /// Lets the kernel into the user's folders as they are shared, where its process is a
+    /// program of the host ([`Session::share_through_the_kernel`]).
+    kernel_shares: Mutex<Option<FollowSharing>>,
     /// The token in the address of the guest's shared storage on the host, while the host
     /// serves it.
     /// Says the device name the guest's agent is given each time it connects.
@@ -1414,6 +1417,10 @@ struct TaskHub {
     table: TaskTable,
     watchers: Vec<crate::queue::Sender<TaskEvent>>,
 }
+
+/// What lets the kernel into the user's folders that are shared, and out of the others
+/// ([`Session::share_through_the_kernel`]).
+pub type FollowSharing = Arc<dyn Fn(&Sharing) + Send + Sync>;
 
 impl Shared {
     /// What the guest is told of the shared folders, once the host serves them.
@@ -2190,6 +2197,7 @@ impl Session {
             dns_by_processes: AtomicBool::new(false),
             file_sharing: Arc::new(Mutex::new(Sharing::default())),
             share_server: Mutex::new(None),
+            kernel_shares: Mutex::new(None),
             device_name: Mutex::new(None),
             display_monitors: Mutex::new(None),
             root_config: Mutex::new(RootElevationNow::default()),
@@ -2506,10 +2514,42 @@ impl Session {
             changed
         };
         if changed {
+            let follow = self
+                .shared
+                .kernel_shares
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            // The kernel is let into a folder before the guest mounts it, and out of it after.
+            if let Some(follow) = follow {
+                follow(&self.sharing());
+            }
             if let Some(body) = self.shared.file_sharing_body() {
                 send_quietly(&self.shared, &self.commands, body);
             }
         }
+    }
+
+    /// Shares the user's folders through the guest's kernel, where its process is a program of
+    /// the host: the kernel uses each folder with the host's own file calls, as the user, and
+    /// the guest mounts it with the kernel's file system for the host's folders
+    /// ([`crate::hosted_boot::shared_folder`]). No file server and no connection carries the
+    /// files. `follow` lets the kernel into the folders shared now and out of the others, now
+    /// and after each change of the setting, before the guest is told; `location` is the folder
+    /// in the guest's shared storage they go under.
+    pub fn share_through_the_kernel(&self, location: String, follow: FollowSharing) {
+        *self
+            .shared
+            .share_server
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            Some((crate::hosted_boot::KERNEL_FOLDERS, location));
+        *self
+            .shared
+            .kernel_shares
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&follow));
+        follow(&self.sharing());
     }
 
     /// Sets the user's root elevation settings: the computer's switch and the apps with a

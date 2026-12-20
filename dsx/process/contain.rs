@@ -32,6 +32,14 @@ impl Container {
         host::Container::open_for(name, user).map(Self)
     }
 
+    /// The container `name` as far as letting it into folders goes, and nothing else: no
+    /// program is started in it, and the host is not asked to make it. Where it is not made yet,
+    /// what is let in is the container's once it is.
+    #[cfg(windows)]
+    pub fn named(name: &str) -> Result<Self> {
+        host::Container::named(name).map(Self)
+    }
+
     /// Has the host forget the container `name`. Programs still running inside go on.
     pub fn remove(name: &str) -> Result<()> {
         host::Container::remove(name)

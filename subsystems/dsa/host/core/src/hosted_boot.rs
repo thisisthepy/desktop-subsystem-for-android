@@ -35,6 +35,16 @@ pub const IMAGE_FOLDER: &str = "image";
 pub const USER_FOLDER: &str = "user";
 /// The user's disk, in [`USER_FOLDER`].
 pub const DATA_FILE: &str = "data.img";
+/// What the guest's shared folders are reached by instead of a port: the guest mounts each
+/// with the kernel's own file system for the host's folders, by [`shared_folder`]. The port
+/// of the shared folders' file server, where a VM has one, is never 0.
+pub const KERNEL_FOLDERS: u32 = 0;
+
+/// The name the kernel gives the user's host folder `folder` (one of
+/// [`crate::file_share::FOLDERS`]), which the guest mounts as one of the host's folders.
+pub fn shared_folder(folder: &str) -> String {
+    format!("share-{folder}")
+}
 /// The size of the `misc` partition, which the bootloader messages are kept in.
 pub const MISC_BYTES: u64 = 1 << 20;
 /// The size of the `metadata` partition: the encryption keys' metadata and the checkpoints.

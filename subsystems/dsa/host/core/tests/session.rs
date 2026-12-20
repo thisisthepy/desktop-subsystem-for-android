@@ -4845,6 +4845,64 @@ fn fr29_the_guest_is_told_to_mount_the_shared_folders_and_to_take_them_away() {
     assert!(!session.sharing().shares("Documents"));
 }
 
+/// Where the guest's kernel is a program of the host, the folders are the kernel's own: it is
+/// let into each before the guest is told to mount it, and out of it once it is no longer
+/// shared. No port carries them.
+#[test]
+fn fr29_the_kernel_is_let_into_a_shared_folder_before_the_guest_mounts_it() {
+    use dsa_host_core::hosted_boot::{shared_folder, KERNEL_FOLDERS};
+    use std::sync::Mutex;
+    let (session, mut agent, _launcher) = active_session();
+    /// Each setting the kernel was told to follow: on, and the folders.
+    type Followed = Arc<Mutex<Vec<(bool, Vec<String>)>>>;
+    let followed: Followed = Arc::default();
+    let follow = {
+        let followed = Arc::clone(&followed);
+        Arc::new(move |sharing: &dsa_host_core::file_share::Sharing| {
+            followed
+                .lock()
+                .unwrap()
+                .push((sharing.on, sharing.folders.clone()))
+        })
+    };
+    session.share_through_the_kernel("Host".into(), follow);
+    // The setting as it is when the service begins: nothing shared yet.
+    assert_eq!(followed.lock().unwrap().as_slice(), [(false, Vec::new())]);
+    session.share_folders(true, vec!["Pictures".into()]);
+    // Let in before the guest hears of it.
+    assert_eq!(
+        followed.lock().unwrap().last(),
+        Some(&(true, vec!["Pictures".to_string()]))
+    );
+    let told = Body::FileSharing(dsa_protocol::control::FileSharing {
+        on: true,
+        port: KERNEL_FOLDERS,
+        location: "Host".into(),
+        folders: vec!["Pictures".into()],
+    });
+    assert_eq!(next_body(&mut agent), told);
+    session.share_folders(false, vec!["Pictures".into()]);
+    assert_eq!(
+        next_body(&mut agent),
+        file_sharing_on(false, KERNEL_FOLDERS)
+    );
+    assert_eq!(
+        followed.lock().unwrap().last(),
+        Some(&(false, vec!["Pictures".to_string()]))
+    );
+    assert_ne!(KERNEL_FOLDERS, dsa_host_core::file_share::SHARE_PORT);
+    assert_eq!(shared_folder("Pictures"), "share-Pictures");
+}
+
+fn file_sharing_on(on: bool, port: u32) -> Body {
+    Body::FileSharing(dsa_protocol::control::FileSharing {
+        on,
+        port,
+        location: "Host".into(),
+        folders: Vec::new(),
+    })
+}
+
 #[test]
 fn fr29_the_guest_is_told_nothing_of_folders_while_the_host_serves_none() {
     let (session, mut agent, _launcher) = active_session();

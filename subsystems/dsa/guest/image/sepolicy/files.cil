@@ -44,8 +44,11 @@
 (allow dsa_sharemount media_userdir_file (dir (search)))
 (allow dsa_sharemount media_rw_data_file (dir (search getattr create write add_name remove_name rmdir setattr mounton)))
 ; The host's folders carry the shared storage's own label, so the media provider and the apps
-; it serves reach them under the same rules as the rest of the storage.
+; it serves reach them under the same rules as the rest of the storage. In a VM they are 9p's;
+; where the kernel is a program of the host they are its own folders of the host ("hosted"),
+; which it mounts by name with no connection, so nothing above about the socket applies there.
 (genfscon 9p "/" (u object_r media_rw_data_file ((s0) (s0))))
+(genfscon hosted "/" (u object_r media_rw_data_file ((s0) (s0))))
 (allow media_rw_data_file media_rw_data_file (filesystem (associate)))
 (allow dsa_sharemount media_rw_data_file (filesystem (mount unmount)))
 

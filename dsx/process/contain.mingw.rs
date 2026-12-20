@@ -17,8 +17,7 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 use windows_sys::Win32::Foundation::{
     CloseHandle, DuplicateHandle, LocalFree, DUPLICATE_SAME_ACCESS, ERROR_ALREADY_EXISTS,
-    ERROR_SUCCESS, GENERIC_EXECUTE, GENERIC_READ, GENERIC_WRITE, HANDLE, INVALID_HANDLE_VALUE,
-    WAIT_ABANDONED, WAIT_OBJECT_0,
+    ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE, WAIT_ABANDONED, WAIT_OBJECT_0,
 };
 use windows_sys::Win32::Security::Authorization::{
     GetNamedSecurityInfoW, SetEntriesInAclW, SetNamedSecurityInfoW, EXPLICIT_ACCESS_W,
@@ -34,7 +33,9 @@ use windows_sys::Win32::Security::{
     DACL_SECURITY_INFORMATION, INHERIT_ONLY_ACE, PSID, SECURITY_CAPABILITIES, SID_AND_ATTRIBUTES,
     SUB_CONTAINERS_AND_OBJECTS_INHERIT, TOKEN_ALL_ACCESS,
 };
-use windows_sys::Win32::Storage::FileSystem::DELETE;
+use windows_sys::Win32::Storage::FileSystem::{
+    DELETE, FILE_GENERIC_EXECUTE, FILE_GENERIC_READ, FILE_GENERIC_WRITE,
+};
 use windows_sys::Win32::System::Console::{
     GetStdHandle, STD_ERROR_HANDLE, STD_INPUT_HANDLE, STD_OUTPUT_HANDLE,
 };
@@ -320,6 +321,20 @@ impl Container {
         }
     }
 
+    pub(crate) fn named(name: &str) -> Result<Self> {
+        let name = wide(name.as_ref());
+        let mut this: PSID = null_mut();
+        // SAFETY: the name ends with a zero.
+        match unsafe { DeriveAppContainerSidFromAppContainerName(name.as_ptr(), &mut this) } {
+            0 => Ok(Container {
+                this,
+                granted: Vec::new(),
+                user: None,
+            }),
+            result => Err(failed(result)),
+        }
+    }
+
     pub(crate) fn identity(name: &str) -> Result<String> {
         let name = wide(name.as_ref());
         let mut this: PSID = null_mut();
@@ -366,7 +381,11 @@ impl Container {
         if read != ERROR_SUCCESS {
             return Err(Error::from_raw_os_error(read as i32));
         }
-        let reads = GENERIC_READ | GENERIC_EXECUTE;
+        // The file rights themselves, not GENERIC_*: Windows keeps an inheritable entry with
+        // generic rights as two (the rights mapped for the folder, and the generic ones for what
+        // is below), so the list read back never equals the one asked for and every start would
+        // write it again.
+        let reads = FILE_GENERIC_READ | FILE_GENERIC_EXECUTE;
         let entry = |rights, inheritance| EXPLICIT_ACCESS_W {
             grfAccessPermissions: rights,
             grfAccessMode: if right == Right::None {
@@ -389,7 +408,7 @@ impl Container {
         // remove what is in it by a right to each file, not by one to the folder.
         let entries = match right {
             Right::Write => &[
-                entry(reads | GENERIC_WRITE, below),
+                entry(reads | FILE_GENERIC_WRITE, below),
                 entry(DELETE, below | INHERIT_ONLY_ACE),
             ][..],
             _ => &[entry(reads, below)],
@@ -398,6 +417,18 @@ impl Container {
         // SAFETY: as many entries are given as said, and `list` is the folder's list read above.
         let mut done =
             unsafe { SetEntriesInAclW(entries.len() as u32, entries.as_ptr(), list, &mut changed) };
+        // A folder that already lets the container in as asked is not written again: writing its
+        // list passes it down to every file below, which for a user's own folder is a walk of
+        // all their files.
+        // SAFETY: both lists are whole lists the calls above made or read, each `AclSize` long.
+        if done == ERROR_SUCCESS && unsafe { same_list(list, changed) } {
+            // SAFETY: both were allocated by the calls above, and `list` points into `descriptor`.
+            unsafe {
+                LocalFree(changed.cast());
+                LocalFree(descriptor);
+            }
+            return Ok(());
+        }
         if done == ERROR_SUCCESS {
             // SAFETY: the path ends with a zero and `changed` is the list made above.
             done = unsafe {
@@ -745,4 +776,23 @@ impl Drop for Contained {
         // SAFETY: the handle is this value's own.
         unsafe { CloseHandle(self.process) };
     }
+}
+
+/// Whether two access lists are the same, byte for byte.
+///
+/// # Safety
+///
+/// Each is null or a whole access list, `AclSize` bytes long.
+unsafe fn same_list(one: *const ACL, other: *const ACL) -> bool {
+    if one.is_null() || other.is_null() {
+        return one == other;
+    }
+    // SAFETY: as the caller says.
+    let (one_size, other_size) = unsafe { ((*one).AclSize, (*other).AclSize) };
+    one_size == other_size
+        // SAFETY: as the caller says, each is that many bytes.
+        && unsafe {
+            std::slice::from_raw_parts(one.cast::<u8>(), usize::from(one_size))
+                == std::slice::from_raw_parts(other.cast::<u8>(), usize::from(other_size))
+        }
 }

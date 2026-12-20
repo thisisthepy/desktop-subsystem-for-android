@@ -9,13 +9,31 @@
 //! permissions Android gives each app. Mounts made under `/data/media` reach the media
 //! provider's view of it because the mount is shared with its namespace.
 //!
-//! Each mount is one connection to the host's file server: the daemon connects, proves it
-//! knows the boot's secret, and hands the socket to the kernel (`trans=fd`), which speaks
-//! 9P2000.L on it from then on. The folder names and the location come from the host, and
+//! In a VM, each mount is one connection to the host's file server: the daemon connects, proves
+//! it knows the boot's secret, and hands the socket to the kernel (`trans=fd`), which speaks
+//! 9P2000.L on it from then on. Where the kernel is a program of the host, the host says so with
+//! the port [`KERNEL_FOLDERS`]: each folder is then one of the kernel's own folders of the host,
+//! mounted with its file system for them (`hosted`) by the name [`kernel_folder`] gives, and
+//! no connection carries the files. The folder names and the location come from the host, and
 //! are checked here as well: each is one plain name, so a mount never lands outside the
 //! storage.
 
 use dsa_protocol::control::FileSharing;
+
+/// The port the host names when the kernel has the shared folders itself, where its process is
+/// a program of the host. The file server's port, where a VM has one, is never 0.
+pub const KERNEL_FOLDERS: u32 = 0;
+
+/// The name the kernel gives the host's shared folder `folder`, as the host names it.
+pub fn kernel_folder(folder: &str) -> String {
+    format!("share-{folder}")
+}
+
+/// The mount options of one of the kernel's own folders: its files are `media_rw`'s, as the
+/// rest of the storage is.
+pub fn kernel_folder_options() -> String {
+    format!("uid={MEDIA_RW},gid={MEDIA_RW}")
+}
 
 /// The property that carries what the host shares: [`property_value`].
 pub const PROPERTY: &str = "vendor.dsa.shares";
@@ -104,7 +122,8 @@ pub fn parse(value: &str) -> Option<Wanted> {
     })
 }
 
-/// The 9p mount points under `storage` in `mounts` (as `/proc/mounts` lists them).
+/// The mount points of the host's folders under `storage` in `mounts` (as `/proc/mounts` lists
+/// them): 9p in a VM, the kernel's `hosted` where its process is a program of the host.
 pub fn mounted(mounts: &str, storage: &str) -> Vec<String> {
     let prefix = format!("{}/", storage.trim_end_matches('/'));
     mounts
@@ -114,7 +133,7 @@ pub fn mounted(mounts: &str, storage: &str) -> Vec<String> {
             let (_source, target, kind) = (fields.next()?, fields.next()?, fields.next()?);
             // /proc/mounts writes a space in a path as \040.
             let target = target.replace("\\040", " ");
-            (kind == "9p" && target.starts_with(&prefix)).then_some(target)
+            (matches!(kind, "9p" | "hosted") && target.starts_with(&prefix)).then_some(target)
         })
         .collect()
 }
@@ -244,6 +263,15 @@ fn apply(wanted: Option<&Wanted>, say: &dyn Fn(&str)) {
     let Some(wanted) = wanted else {
         return;
     };
+    if wanted.port == KERNEL_FOLDERS {
+        for (folder, target) in &plan.mount {
+            match sys::mount_kernel_folder(folder, target) {
+                Ok(()) => say(&format!("mounted the host's {folder} at {target}")),
+                Err(error) => say(&format!("could not mount the host's {folder}: {error}")),
+            }
+        }
+        return;
+    }
     let secret = match std::fs::read_to_string("/proc/bootconfig")
         .ok()
         .and_then(|text| dsa_protocol::auth::secret_from_bootconfig(&text))
@@ -315,6 +343,36 @@ mod sys {
             return Err(io::Error::last_os_error());
         }
         Ok(socket)
+    }
+
+    /// Mounts the kernel's own folder of the host's `folder` at `target`. The kernel uses the
+    /// host's file with the host's own calls, so there is nothing to connect to and nothing to
+    /// prove: only the kernel's own folders can be mounted so.
+    pub fn mount_kernel_folder(folder: &str, target: &str) -> io::Result<()> {
+        let target_path = std::path::Path::new(target);
+        if let Some(location) = target_path.parent() {
+            make_dir(location)?;
+        }
+        make_dir(target_path)?;
+        let source =
+            CString::new(super::kernel_folder(folder)).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let target_c = CString::new(target).map_err(|_| io::ErrorKind::InvalidInput)?;
+        let kind = CString::new("hosted").expect("no NUL");
+        let options = CString::new(super::kernel_folder_options()).expect("no NUL");
+        // SAFETY: NUL-terminated strings.
+        let mounted = unsafe {
+            libc::mount(
+                source.as_ptr(),
+                target_c.as_ptr(),
+                kind.as_ptr(),
+                libc::MS_NOSUID | libc::MS_NODEV | libc::MS_NOEXEC,
+                options.as_ptr().cast(),
+            )
+        };
+        if mounted != 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(())
     }
 
     pub fn mount_share(
@@ -430,6 +488,28 @@ mod tests {
             changed.mount,
             vec![("Music".to_string(), "/data/media/0/Host/Music".to_string())]
         );
+    }
+
+    /// Where the kernel is a program of the host, the folders are its own: the host names no
+    /// file server, and each folder is mounted by the kernel's name for it.
+    #[test]
+    fn fr29_the_kernels_own_folders_are_mounted_by_their_names() {
+        let mut kernel = sharing(true, &["Pictures"]);
+        kernel.port = KERNEL_FOLDERS;
+        let wanted = parse(&property_value(&kernel)).unwrap();
+        assert_eq!(wanted.port, KERNEL_FOLDERS);
+        assert_eq!(kernel_folder("Pictures"), "share-Pictures");
+        assert_eq!(kernel_folder_options(), "uid=1023,gid=1023");
+        // Its mounts are taken away as 9p's are.
+        let mounts = "share-Pictures /data/media/0/Host/Pictures hosted rw 0 0\n\
+                      user /data/media/0/other hosted rw 0 0\n";
+        let now = mounted(mounts, STORAGE);
+        assert_eq!(now.len(), 2);
+        assert_eq!(
+            plan(Some(&wanted), &now, STORAGE).unmount,
+            ["/data/media/0/other"]
+        );
+        assert_eq!(plan(None, &now, STORAGE).unmount, now);
     }
 
     #[test]

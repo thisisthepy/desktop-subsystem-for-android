@@ -218,10 +218,15 @@ impl DirectMappedImages {
     fn make_now(&self, version: &str, dir: &Path, because: &str) -> Result<(), String> {
         let log = &self.log;
         let support = ImageSupport::from_image_dir(dir).ok_or_else(|| {
-            format!("the image {version} has no direct-mapped system disk this host makes")
+            crate::start_failure::image_problem(&format!(
+                "the image {version} has no direct-mapped system disk this host makes"
+            ))
         })?;
-        let source = image_system_disk(dir)
-            .ok_or_else(|| format!("the image {version} has no system disk to copy"))?;
+        let source = image_system_disk(dir).ok_or_else(|| {
+            crate::start_failure::image_problem(&format!(
+                "the image {version} has no system disk to copy"
+            ))
+        })?;
         {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             state.checked.remove(version);

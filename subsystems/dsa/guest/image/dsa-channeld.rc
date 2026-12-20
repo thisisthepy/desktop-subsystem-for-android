@@ -227,8 +227,9 @@ on property:sys.usb.config=none && property:vendor.dsa.adb=1
 
 # File sharing: the user's host folders in the shared storage. dsa-channeld sets
 # vendor.dsa.shares as the host says ("off", or the port, the location and the folders), and
-# dsa-channeld --share-mount mounts each folder with 9p at /data/media/0/<location>/<folder>
-# and takes away the ones no longer shared. It runs as root, which mounting needs, in a domain
+# dsa-channeld --share-mount mounts each folder at /data/media/0/<location>/<folder> (with 9p in
+# a VM, as one of the kernel's own folders where the kernel is a program of the host) and takes
+# away the ones no longer shared. It runs as root, which mounting needs, in a domain
 # of its own (files.cil), and only once Android has finished booting, when the storage is
 # there.
 service dsa_sharemount /vendor/bin/dsa-channeld --share-mount

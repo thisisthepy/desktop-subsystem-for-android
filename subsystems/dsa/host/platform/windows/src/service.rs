@@ -650,7 +650,8 @@ fn create_kernel_android(
                 + dsa_host_core::adb_links::BOOTCONFIG
         }),
     )
-    .with_data_disk_key(data_disk_key);
+    .with_data_disk_key(data_disk_key)
+    .with_shares(crate::kernel_process::KernelShares::new(sid));
     let launcher = if config.keep_window_manager {
         let mut keeper =
             WindowManagerKeeper::new(UserWindowManager::new(sid), dsa_host_core::IDENTITY);
@@ -864,8 +865,8 @@ fn serve_android(
     // The PC's name becomes the guest's device name.
     session.set_device_name_source(Arc::new(move || boot_identity.device_name()));
     match config.kernel_process {
-        // The host cannot open a socket of such a guest, and its kernel mounts the shared
-        // folders itself.
+        // The host cannot open a socket of such a guest: what the host reaches in it, the guest
+        // connects to through its kernel.
         Some(_) => {
             let port = dsa_host_core::adb_bridge::GUEST_ADB_PORT;
             let listener = served_as(port, device::ADB, guest_address::Form::Bytes);
@@ -880,6 +881,13 @@ fn serve_android(
                     eprintln!("{sid}: Android's files cannot be shown at \\\\dsx\\Android: {why}");
                 }
             }
+            // The user's folders are the kernel's own, used with the user's rights while they
+            // share them: no file server is in between.
+            let shares = crate::kernel_process::KernelShares::new(sid);
+            session.share_through_the_kernel(
+                dsa_host_core::file_share::LOCATION.to_owned(),
+                Arc::new(move |sharing| shares.follow(sharing)),
+            );
             // Its apps' connections are this computer's own, so Android shows them the same one.
             if let Err(why) = session.follow_host_connection(sid) {
                 eprintln!("{sid}: Android cannot show this computer's connection: {why}");

@@ -106,6 +106,25 @@ fn fr29_a_file_is_read_as_the_host_has_it() {
     assert_eq!(folders.read(open, 0, &mut bytes), Err(errno::EBADF));
 }
 
+/// The kernel is given every folder the user may share when it starts, and the host lets it into
+/// one only while the user shares it: until then the folder is the guest's by name, and nothing
+/// of it can be had.
+#[test]
+fn fr29_a_folder_the_host_lets_in_after_the_start_is_reached_from_then_on() {
+    let scratch = Scratch::new("later");
+    let later = scratch.0.join("later");
+    let folders = Folders::new(&[("later".into(), later.clone())]).unwrap();
+    let folder = folders.find("later").unwrap();
+    assert_eq!(folders.look(folder, b"/"), Err(errno::ENOENT));
+
+    std::fs::create_dir(&later).unwrap();
+    std::fs::write(later.join("now.txt"), b"here").unwrap();
+    assert_eq!(folders.look(folder, b"/").unwrap().kind, FOLDER);
+    assert_eq!(folders.look(folder, b"/now.txt").unwrap().size, 4);
+    // It stays one folder: a path still does not leave it.
+    assert_ne!(folders.look(folder, b"/../secret.txt").map(|_| ()), Ok(()));
+}
+
 #[test]
 fn fr29_a_folder_lists_its_names_with_what_they_are() {
     let scratch = Scratch::new("list");

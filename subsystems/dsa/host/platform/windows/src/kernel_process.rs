@@ -20,6 +20,11 @@
 //! (Android's control channel, its log, KeyMint's root key) it serves on pipes of its own, which
 //! the kernel checks, and lets in the kernel's process alone.
 //!
+//! The user's shared folders are the kernel's own too ([`KernelShares`]): it is given each of
+//! them by name at every start, and Windows lets its container into one only while the user
+//! shares it, so it reads and writes the user's files with Windows' own file calls and no file
+//! server is in between.
+//!
 //! The disk Android's data is on is encrypted by the kernel with a key made from the KeyMint
 //! root key ([`dsa_host_core::data_disk`]). The service writes it at the start of the kernel's
 //! input, the only way into that process no other program has.
@@ -91,6 +96,78 @@ pub type KernelConfigSource = Box<dyn FnMut() -> Result<KernelBoot, String> + Se
 /// names that disk.
 pub type DataDiskKey = Box<dyn FnMut() -> Result<Secret, String> + Send>;
 
+/// The user's folders that their Android may show, as the kernel's own folders: the kernel is
+/// given every one of them at each start ([`KernelShares::folders`]), and its container is let
+/// into one while the user shares it ([`KernelShares::follow`]). What is let in stays so between
+/// starts, as the setting does, so a start writes no folder's access list.
+pub struct KernelShares {
+    /// The SID of the user whose folders they are.
+    user: String,
+}
+
+impl KernelShares {
+    pub fn new(user: &str) -> KernelShares {
+        KernelShares {
+            user: user.to_owned(),
+        }
+    }
+
+    /// Each of the user's folders that their Android may show and that they have, by the name
+    /// the kernel gives it.
+    pub fn folders(&self) -> Vec<(String, PathBuf)> {
+        let host = crate::file_share::UserFolders::new(&self.user);
+        dsa_host_core::file_share::FOLDERS
+            .iter()
+            .filter_map(|name| {
+                use dsa_host_core::file_share::ShareHost;
+                let path = host.folder(name)?;
+                Some((dsa_host_core::hosted_boot::shared_folder(name), path))
+            })
+            .collect()
+    }
+
+    /// Lets the kernel's container into each folder `sharing` shares, and out of the others.
+    pub fn follow(&self, sharing: &dsa_host_core::file_share::Sharing) {
+        self.set(|name| sharing.shares(name));
+    }
+
+    /// Lets the container out of every one of the user's folders, as uninstalling does.
+    pub fn let_go(&self) {
+        self.set(|_| false);
+    }
+
+    fn set(&self, shares: impl Fn(&str) -> bool) {
+        let host = crate::file_share::UserFolders::new(&self.user);
+        let container = match Container::named(KERNEL_CONTAINER) {
+            Ok(container) => container,
+            Err(why) => {
+                eprintln!(
+                    "{}: Android cannot be let into the shared folders: {why}",
+                    self.user
+                );
+                return;
+            }
+        };
+        for name in dsa_host_core::file_share::FOLDERS {
+            use dsa_host_core::file_share::ShareHost;
+            let Some(path) = host.folder(name) else {
+                continue;
+            };
+            let (done, what) = match shares(name) {
+                true => (container.admit_writing(&path), "let into"),
+                false => (container.dismiss(&path), "let out of"),
+            };
+            if let Err(why) = done {
+                eprintln!(
+                    "{}: Android could not be {what} {}: {why}",
+                    self.user,
+                    path.display()
+                );
+            }
+        }
+    }
+}
+
 /// How long the last of the console may take to come once the kernel has ended.
 const CONSOLE_DRAIN: Duration = Duration::from_secs(2);
 
@@ -107,6 +184,8 @@ pub struct KernelLauncher {
     /// Where the data disk's key comes from: none, and a start whose image names that disk
     /// fails.
     data_disk_key: Option<DataDiskKey>,
+    /// The user's folders their Android may show: none, and it shows none.
+    shares: Option<KernelShares>,
     /// `dsx-process-kernel`, beside the program of the guest's processes.
     program: PathBuf,
     console_log: PathBuf,
@@ -234,12 +313,24 @@ fn new_id() -> Result<Guid, String> {
     ))
 }
 
+/// What names each folder the kernel is given, as `--folder` takes it: the folders of
+/// Android's disks, and the user's folders, which the kernel reaches only while the container
+/// is let into them.
+fn folder_arguments(folders: &[KernelFolder], shared: &[(String, PathBuf)]) -> Vec<String> {
+    let disks = folders.iter().map(|folder| (folder.name, &folder.path));
+    let users = shared.iter().map(|(name, path)| (name.as_str(), path));
+    disks
+        .chain(users)
+        .map(|(name, path)| format!("{name}={}", path.display()))
+        .collect()
+}
+
 /// The kernel program's arguments for one start.
 fn arguments(
     vm: &AndroidVmConfig,
     id: Guid,
     first_files: &Path,
-    folders: &[KernelFolder],
+    folders: &[String],
     by_service: bool,
     apps: Option<&Path>,
     data_disk: bool,
@@ -269,10 +360,7 @@ fn arguments(
     }
     option("--icon-group", dsa_exe_resources::ICON_GROUP_ID.to_string());
     for folder in folders {
-        option(
-            "--folder",
-            format!("{}={}", folder.name, folder.path.display()),
-        );
+        option("--folder", folder.clone());
     }
     if data_disk {
         option("--disk-key", dsa_host_core::data_disk::DATA_DISK.to_owned());
@@ -319,6 +407,7 @@ impl KernelLauncher {
             bootconfig,
             prerequisite: None,
             data_disk_key: None,
+            shares: None,
             program: process.program.clone(),
             console_log,
             boot_dir,
@@ -332,6 +421,13 @@ impl KernelLauncher {
     /// Has the data disk's key come from `key` at each start that names that disk.
     pub fn with_data_disk_key(mut self, key: DataDiskKey) -> KernelLauncher {
         self.data_disk_key = Some(key);
+        self
+    }
+
+    /// Gives the kernel the user's folders `shares` names at each start, for their Android to
+    /// show while they share them.
+    pub fn with_shares(mut self, shares: KernelShares) -> KernelLauncher {
+        self.shares = Some(shares);
         self
     }
 
@@ -414,11 +510,12 @@ impl KernelLauncher {
                 None
             }
         };
+        let shared = (self.shares.as_ref()).map_or_else(Vec::new, KernelShares::folders);
         let arguments = arguments(
             &vm,
             id,
             &first_files,
-            &folders,
+            &folder_arguments(&folders, &shared),
             by_service,
             apps.as_deref(),
             data_disk_key.is_some(),
@@ -651,5 +748,24 @@ mod tests {
     #[test]
     fn pr1_every_start_has_an_id_of_its_own() {
         assert_ne!(new_id().unwrap(), new_id().unwrap());
+    }
+
+    /// The user's folders are the kernel's own, by the names the guest mounts them by: no file
+    /// server and no connection carries them.
+    #[test]
+    fn fr29_the_kernel_is_given_the_users_folders_by_the_names_the_guest_mounts() {
+        let disks = [KernelFolder {
+            name: dsa_host_core::hosted_boot::USER_FOLDER,
+            path: PathBuf::from(r"C:\disks"),
+            writable: true,
+        }];
+        let shared = [(
+            dsa_host_core::hosted_boot::shared_folder("Pictures"),
+            PathBuf::from(r"C:\Users\a\Pictures"),
+        )];
+        assert_eq!(
+            folder_arguments(&disks, &shared),
+            [r"user=C:\disks", r"share-Pictures=C:\Users\a\Pictures"]
+        );
     }
 }
