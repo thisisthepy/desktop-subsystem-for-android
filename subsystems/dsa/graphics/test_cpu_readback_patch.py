@@ -130,23 +130,16 @@ class CpuReadbackPatchTests(unittest.TestCase):
         names = sorted(p.name for p in patch.parent.glob("*.patch"))
         self.assertGreater(names.index(patch.name), names.index(PATCH.name))
 
-    def test_pr3_a_submit_is_on_the_device_before_its_buffers_are_read_back(self):
-        # The reading thread waits for the device on its own stream, which the host reads beside
-        # the submitting thread's: an asynchronous submit could still be unread there, and
-        # screencap read zeros.
-        patch = next((HERE.parents[2] / "patches/mesa/guest").glob("0028-*.patch"))
-        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
-        text = "\n".join(added)
-        self.assertIn("    const bool answered = !mCpuReadback.empty();", added)
-        self.assertIn("    if (supportsAsyncQueueSubmit() && !answered) {", added)
-        self.assertEqual(text.count("pSubmits, fence, answered);"), 2)
-        # Decided under the lock that guards the set, before it is let go for the submit.
-        whole = patch.read_text(encoding="utf-8")
-        self.assertLess(whole.index("const bool answered"), whole.index("     lock.unlock();"))
-        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.h")
-        self.assertEqual(added.count("                              bool answered = false);"), 2)
-        names = sorted(p.name for p in patch.parent.glob("*.patch"))
-        self.assertEqual(names[names.index(patch.name) - 1][:5], "0027-")
+    def test_pr3_submits_stay_asynchronous_while_a_cpu_reads_buffers(self):
+        # The host decodes every stream of a process in the order of the sequence number each
+        # packet carries (queue submit with commands), so a reading thread's vkDeviceWaitIdle,
+        # numbered after the submit, never runs before it. A synchronous submit would only add a
+        # round trip to the host to every submit.
+        for patch in sorted((HERE.parents[2] / "patches/mesa/guest").glob("*.patch")):
+            added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+            self.assertFalse(
+                [line for line in added if "supportsAsyncQueueSubmit() &&" in line], patch.name
+            )
 
     def test_pr3_composition_without_cpu_readers_pays_nothing(self):
         added, _ = file_hunks(PATCH, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
