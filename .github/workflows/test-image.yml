@@ -1431,7 +1431,7 @@ jobs:
         shell: bash
     env:
       GH_TOKEN: ${{ github.token }}
-      LVP_ICD: ${{ github.workspace }}\.scratch\lavapipe\lvp_icd.json
+      DZN_ICD: ${{ github.workspace }}\.scratch\dzn\dzn_icd.json
     steps:
       - uses: actions/checkout@v4
 
@@ -1499,26 +1499,39 @@ jobs:
           mkdir -p ../../.scratch/kernel-boot/kernel-programs
           cp target/release/{dsa-kernel,dsa-process}.exe ../../.scratch/kernel-boot/kernel-programs/
 
-      - name: Download software Vulkan (Mesa Lavapipe)
+      # Dozen (Mesa's Vulkan on Direct3D 12) over WARP, not Lavapipe: SurfaceFlinger makes an EGL
+      # image of every buffer, which needs ANGLE's EGL_ANDROID_image_native_buffer, which needs the
+      # guest driver to offer VK_ANDROID_external_memory_android_hardware_buffer, which it offers
+      # only when the host's driver exports memory (the renderer imports a ColorBuffer's memory
+      # into each guest device). Lavapipe on Windows has no external memory extension at all;
+      # Dozen has VK_KHR_external_memory_win32, as the PCs' drivers do.
+      - name: Download software Vulkan (Mesa Dozen over WARP) and set up the DXIL validator
         shell: pwsh
         run: |
-          Invoke-WebRequest -Uri "https://github.com/mmozeiko/build-mesa/releases/download/26.2.5/mesa-lavapipe-x64-26.2.5.7z" -OutFile ".scratch/mesa-lavapipe.7z"
-          New-Item -ItemType Directory -Force .scratch/lavapipe | Out-Null
-          & "C:\Program Files\7-Zip\7z.exe" x .scratch/mesa-lavapipe.7z "-o.scratch/lavapipe" -y
-          if ($LASTEXITCODE -ne 0) { throw "unpacking Lavapipe failed" }
-          $dllPath = (Resolve-Path .scratch/lavapipe/vulkan_lvp.dll).Path
+          Invoke-WebRequest -Uri "https://github.com/mmozeiko/build-mesa/releases/download/26.2.5/mesa-dzn-x64-26.2.5.7z" -OutFile ".scratch/mesa-dzn.7z"
+          New-Item -ItemType Directory -Force .scratch/dzn | Out-Null
+          & "C:\Program Files\7-Zip\7z.exe" x .scratch/mesa-dzn.7z "-o.scratch/dzn" -y
+          if ($LASTEXITCODE -ne 0) { throw "unpacking Dozen failed" }
+          $dll = (Resolve-Path .scratch/dzn/vulkan_dzn.dll).Path
+          # Dozen does not start without the validator. The Windows SDK on the runner carries one.
+          $dxil = Get-ChildItem -Recurse "C:\Program Files (x86)\Windows Kits\10\Redist\D3D\x64", "C:\Program Files (x86)\Windows Kits\10\bin" -Filter dxil.dll -ErrorAction SilentlyContinue |
+            Where-Object { $_.FullName -match '\\x64\\' } | Sort-Object FullName -Descending | Select-Object -First 1
+          if (-not $dxil) { throw "no x64 dxil.dll in the runner's Windows SDK" }
+          Copy-Item $dxil.FullName -Destination (Split-Path $dll) -Force
+          Copy-Item $dxil.FullName -Destination "C:\Windows\System32\dxil.dll" -Force
           [ordered]@{
-              ICD = [ordered]@{ api_version = "1.4.354"; library_path = $dllPath }
+              ICD = [ordered]@{ api_version = "1.2.0"; library_path = $dll }
               file_format_version = "1.0.1"
-          } | ConvertTo-Json | Set-Content -Path $env:LVP_ICD -Encoding utf8
-          & "$env:GITHUB_WORKSPACE/.github/scripts/graphics/register-vulkan-driver.ps1" -Manifest $env:LVP_ICD
+          } | ConvertTo-Json | Set-Content -Path $env:DZN_ICD -Encoding utf8
+          & "$env:GITHUB_WORKSPACE/.github/scripts/graphics/register-vulkan-driver.ps1" -Manifest $env:DZN_ICD
+          Write-Host "Dozen at $dll, dxil.dll from $($dxil.FullName)"
 
       - name: Boot Android ${{ matrix.android }} on the kernel process and open an app's window
         shell: pwsh
         timeout-minutes: 45
         env:
-          VK_ICD_FILENAMES: ${{ env.LVP_ICD }}
-          VK_DRIVER_FILES: ${{ env.LVP_ICD }}
+          VK_ICD_FILENAMES: ${{ env.DZN_ICD }}
+          VK_DRIVER_FILES: ${{ env.DZN_ICD }}
         run: |
           $scratch = "$env:GITHUB_WORKSPACE\.scratch\kernel-boot"
           & "$env:GITHUB_WORKSPACE\.github\scripts\kernel-boot\boot-android.ps1" `
