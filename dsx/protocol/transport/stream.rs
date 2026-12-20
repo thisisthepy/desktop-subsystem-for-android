@@ -66,6 +66,12 @@ pub trait StreamSocket: Read + Write + Send {
             second.lock().unwrap_or_else(|e| e.into_inner()).shutdown();
         }))
     }
+
+    /// The process at the other end, as the operating system names it
+    /// ([`Connection::peer_process`]). `None` when the socket cannot say.
+    fn peer_process(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// A [`Connection`] that frames messages over a [`StreamSocket`].
@@ -222,6 +228,10 @@ impl<S: StreamSocket + 'static> Connection for FramedConnection<S> {
 
     fn closer(&self) -> Result<Closer, TransportError> {
         Ok(self.socket.closer()?)
+    }
+
+    fn peer_process(&self) -> Option<u32> {
+        self.socket.peer_process()
     }
 }
 

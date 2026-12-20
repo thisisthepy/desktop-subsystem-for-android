@@ -268,6 +268,19 @@ fn pr5_the_service_learns_the_clients_user_from_windows() {
 }
 
 #[test]
+fn pr1_the_service_learns_the_clients_process_from_windows() {
+    let name = fresh_name();
+    let mut listener = NamedPipeListener::bind(&name, TEST_SDDL).unwrap();
+    let client = NamedPipeConnector { name }
+        .connect(Duration::from_secs(5))
+        .unwrap();
+    let (connection, _) = listener.accept(Some(Duration::from_secs(5))).unwrap();
+    // Both ends are this process here: each end names the other's process, not its own end.
+    assert_eq!(connection.peer_process(), Some(std::process::id()));
+    assert_eq!(client.peer_process(), Some(std::process::id()));
+}
+
+#[test]
 fn fr17_the_service_learns_whether_the_client_is_an_administrator() {
     let name = fresh_name();
     let mut listener = NamedPipeListener::bind(&name, TEST_SDDL).unwrap();

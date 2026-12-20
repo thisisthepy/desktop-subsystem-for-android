@@ -173,6 +173,13 @@ pub trait Connection: Send {
     fn shared_memory(&self) -> Option<std::sync::Arc<dyn SharedMemory>> {
         None
     }
+
+    /// The process at the other end, as the operating system names it, for a transport whose
+    /// system says: something this end gives that process goes to it and nowhere else. `None`
+    /// for a transport that cannot say.
+    fn peer_process(&self) -> Option<u32> {
+        None
+    }
 }
 
 /// Memory that both ends of a connection map, so that what one writes there the other reads

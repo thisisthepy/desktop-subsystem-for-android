@@ -128,6 +128,55 @@ impl MemoryLocalConnector {
             .map_err(|_| TransportError::Closed)?;
         Ok(ours)
     }
+
+    /// Connects as `peer`, from the process `process`, as the operating system would name it
+    /// to the service ([`Connection::peer_process`]).
+    pub fn connect_as_process(
+        &mut self,
+        peer: Peer,
+        process: u32,
+    ) -> Result<Box<dyn Connection>, TransportError> {
+        let (mut listener, mut connector) = memory::pair();
+        let ours = connector.connect(Duration::ZERO)?;
+        let theirs = listener.accept(Some(Duration::ZERO))?;
+        self.listener
+            .put((Box::new(FromProcess(theirs, process)), peer))
+            .map_err(|_| TransportError::Closed)?;
+        Ok(ours)
+    }
+}
+
+/// The service's end of an in-memory connection, which says what process the client is.
+struct FromProcess(Box<dyn Connection>, u32);
+
+impl Connection for FromProcess {
+    fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
+        self.0.send(frame)
+    }
+
+    fn send_parts(&mut self, parts: &[&[u8]]) -> Result<(), TransportError> {
+        self.0.send_parts(parts)
+    }
+
+    fn recv(&mut self, timeout: Option<Duration>) -> Result<Vec<u8>, TransportError> {
+        self.0.recv(timeout)
+    }
+
+    fn close(&mut self) {
+        self.0.close();
+    }
+
+    fn try_clone_sender(&self) -> Option<Box<dyn crate::FrameSender>> {
+        self.0.try_clone_sender()
+    }
+
+    fn closer(&self) -> Result<Closer, TransportError> {
+        self.0.closer()
+    }
+
+    fn peer_process(&self) -> Option<u32> {
+        Some(self.1)
+    }
 }
 
 /// Connects as the user `test`, so the fake also runs the plain conformance suite.

@@ -38,8 +38,9 @@ use windows_sys::Win32::Storage::FileSystem::{
 };
 use windows_sys::Win32::System::Pipes::{
     ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeClientProcessId,
-    GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW, PIPE_READMODE_BYTE,
-    PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
+    GetNamedPipeInfo, GetNamedPipeServerProcessId, ImpersonateNamedPipeClient, WaitNamedPipeW,
+    PIPE_READMODE_BYTE, PIPE_REJECT_REMOTE_CLIENTS, PIPE_SERVER_END, PIPE_TYPE_BYTE,
+    PIPE_UNLIMITED_INSTANCES, PIPE_WAIT,
 };
 use windows_sys::Win32::System::Threading::{
     CreateEventW, GetCurrentProcess, GetCurrentThread, OpenEventW, OpenProcess, OpenProcessToken,
@@ -282,6 +283,32 @@ impl StreamSocket for PipeStream {
     /// Sets the stream's own stop event, which the read waiting on it wakes for at once.
     fn closer(&self) -> io::Result<Closer> {
         Ok(self.stop.closer())
+    }
+
+    /// The process at the other end, as Windows names it: the one that opened the pipe, from
+    /// the server's end, and the one that serves it, from the client's.
+    fn peer_process(&self) -> Option<u32> {
+        let handle = self.handle.as_ref()?.0;
+        let mut flags = 0;
+        // SAFETY: an open pipe and an out pointer; the rest is not asked for.
+        let known = unsafe {
+            GetNamedPipeInfo(
+                handle,
+                &mut flags,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+            )
+        };
+        if known == 0 {
+            return None;
+        }
+        if flags & PIPE_SERVER_END != 0 {
+            return self.client_process().ok();
+        }
+        let mut process = 0;
+        // SAFETY: a connected pipe and an out pointer.
+        (unsafe { GetNamedPipeServerProcessId(handle, &mut process) } != 0).then_some(process)
     }
 }
 
