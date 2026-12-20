@@ -14,6 +14,13 @@
  * something to read, has room again or ended. A socket that keeps its messages apart (a
  * sequenced-packet socket) has each message go behind its length in four bytes, lowest byte
  * first, both ways.
+ *
+ * What waits for the host has a fixed size: the room the host keeps for the connection, and the
+ * guest's socket's own buffer. A connection that drops (reach_drops) never holds the guest's
+ * program back past that: once the guest's program cannot send any more, the oldest messages that
+ * wait go until it may again, and the host is given their number, behind a length whose top bit is
+ * set, before the next message. A program that sends faster than its reader takes loses messages,
+ * not its own pace, and the reader learns how many.
  */
 
 #include <linux/mm.h>
@@ -24,6 +31,7 @@
 #include <linux/unaligned.h>
 #include <linux/workqueue.h>
 #include <linux/xarray.h>
+#include <net/af_unix.h>
 #include <net/net_namespace.h>
 #include <net/sock.h>
 
@@ -35,6 +43,8 @@
 #define HEAD		4
 /* The longest message that goes to the guest's socket. */
 #define MESSAGE_MOST	(256 << 10)
+/* The bit of a length that says it counts the messages dropped there instead. */
+#define DROPPED		(1U << 31)
 
 struct reach {
 	struct work_struct work;
@@ -42,6 +52,9 @@ struct reach {
 	unsigned long place;	/* the guest's socket's, as reach_path counts */
 	struct socket *sock;	/* once it is connected */
 	bool messages;		/* the guest's socket keeps its messages apart */
+	bool drops;		/* rather than hold the guest's program back */
+	bool shedding;		/* the guest's program was held back, and is not yet free again */
+	unsigned long dropped;	/* messages dropped that the host has not been told of */
 	bool over;
 	/* A message from the host, as it comes: its length, then the message. */
 	u8 head[HEAD];
@@ -125,6 +138,7 @@ static int reach_connect(struct reach *it)
 		if (!error) {
 			it->sock = sock;
 			it->messages = types[i] != SOCK_STREAM;
+			it->drops = it->messages && hosted_host->reach_drops(it->place);
 			hear(it);
 			return 0;
 		}
@@ -221,6 +235,58 @@ static int from_host(struct reach *it)
 }
 
 /*
+ * Drops the oldest message that waits for the host, when the guest's program is held back by
+ * what waits: it cannot send, as its socket's buffer holds as much as it may. Once it could not,
+ * messages go until it may send again, which is when its socket wakes it (a quarter of the
+ * buffer), so it does not wait for the host either. Whether one went.
+ */
+static bool shed(struct reach *it)
+{
+	/* The guest's program's socket, which this one holds while it lives. */
+	struct sock *peer = READ_ONCE(unix_peer(it->sock->sk));
+	unsigned int waiting, room;
+	int got;
+
+	if (!peer)
+		return false;
+	/* Each message that waits here counts against the socket that sent it. */
+	waiting = refcount_read(&peer->sk_wmem_alloc);
+	room = READ_ONCE(peer->sk_sndbuf);
+	if (waiting > room)
+		it->shedding = true;
+	else if ((waiting << 2) <= room)
+		it->shedding = false;
+	if (!it->shedding)
+		return false;
+	got = receive(it, NULL, 0, MSG_TRUNC);
+	if (got < 0 || (!got && guest_ended(it)))
+		return false;
+	it->dropped++;
+	return true;
+}
+
+/* Tells the host how many messages were dropped, where it has room for that. */
+static int tell_dropped(struct reach *it, u8 *to, unsigned long room)
+{
+	u32 count = min_t(unsigned long, it->dropped, DROPPED - 1);
+
+	if (room >= HEAD) {
+		put_unaligned_le32(DROPPED | count, to);
+		hosted_host->link_sent(it->link, HEAD);
+	} else {
+		hosted_host->link_sent(it->link, 0);
+		it->out = kvmalloc(HEAD, GFP_KERNEL);
+		if (!it->out)
+			return -ENOMEM;
+		put_unaligned_le32(DROPPED | count, it->out);
+		it->out_length = HEAD;
+		it->out_put = 0;
+	}
+	it->dropped -= count;
+	return 0;
+}
+
+/*
  * Carries what the guest's program sent to the host. 0 when it waits for more, -ESHUTDOWN once
  * the guest's program ended its side and all it sent is with the host.
  */
@@ -233,8 +299,11 @@ static int to_host(struct reach *it)
 
 	for (;;) {
 		to = hosted_host->link_space(it->link, &room);
-		if (!room)
+		if (!room) {
+			if (it->drops && shed(it))
+				continue;
 			return 0;
+		}
 		if (it->out) {
 			part = min_t(size_t, room, it->out_length - it->out_put);
 			memcpy(to, it->out + it->out_put, part);
@@ -244,6 +313,13 @@ static int to_host(struct reach *it)
 				kvfree(it->out);
 				it->out = NULL;
 			}
+			continue;
+		}
+		/* Those that went are told of in their place, before what came after them. */
+		if (it->dropped) {
+			got = tell_dropped(it, to, room);
+			if (got)
+				return got;
 			continue;
 		}
 		if (!it->messages) {

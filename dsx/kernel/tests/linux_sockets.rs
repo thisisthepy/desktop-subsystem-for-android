@@ -393,6 +393,7 @@ fn fr21_a_program_of_the_host_reaches_a_socket_of_the_guest_through_the_kernel()
         links: guest.links.with_reaches(&[Reach {
             place: at.to_str().unwrap().to_owned(),
             path: "/dev/socket/logdr".to_owned(),
+            drops: false,
         }]),
         raised: guest.raised,
     };

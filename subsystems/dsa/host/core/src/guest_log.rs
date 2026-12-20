@@ -974,14 +974,17 @@ pub fn serve_log_connection(
 /// [`STREAM_TAIL`] records, then each new one as logd sends it. Gives `each` every record that
 /// passes, until it returns false, logd ends the connection, or the connection fails.
 ///
-/// logd itself keeps a slow reader from holding the log back, so nothing here queues records:
-/// each is read when the reader is ready for it.
+/// Nothing here queues records: each is read when the reader is ready for it. What waits for the
+/// reader has a fixed size, in the guest's kernel, and a reader that falls behind loses the
+/// oldest records rather than hold logd back: it gets a record that says how many in their
+/// place ([`LogEntry::dropped`]), as logcat shows it.
 pub fn read_logd(
     connection: &mut (impl std::io::Read + std::io::Write),
     filter: &LogFilter,
     dump: bool,
     each: &mut dyn FnMut(LogEntry) -> bool,
 ) -> Result<(), String> {
+    use dsx_kernel::links::Taken;
     let tail = if dump { 0 } else { STREAM_TAIL };
     let request = dsa_logd::request(filter.buffers, dump, tail, None);
     dsx_kernel::links::send_message(connection, request.as_bytes())
@@ -989,8 +992,14 @@ pub fn read_logd(
     let mut packet = Vec::with_capacity(dsa_logd::MAX_ENTRY);
     loop {
         match dsx_kernel::links::take_message(connection, &mut packet, dsa_logd::MAX_ENTRY) {
-            Ok(true) => {}
-            Ok(false) => return Ok(()),
+            Ok(Taken::Message) => {}
+            Ok(Taken::Dropped(count)) => {
+                if !each(LogEntry::dropped(u64::from(count))) {
+                    return Ok(());
+                }
+                continue;
+            }
+            Ok(Taken::Ended) => return Ok(()),
             Err(e) => return Err(format!("the connection to logd broke: {e}")),
         }
         // An entry logd's own format does not hold is skipped, as logcat skips it.

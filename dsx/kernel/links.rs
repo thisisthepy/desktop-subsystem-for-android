@@ -207,6 +207,13 @@ pub struct Program {
 /// What goes over a connection to a stream socket of the guest are its bytes. A socket of the
 /// guest that keeps its messages apart (a sequenced-packet socket) has each message go behind its
 /// length in four bytes, lowest byte first, both ways.
+///
+/// What waits for a program of the host has a fixed size: the room this process keeps for the
+/// connection ([`ROOM`]) and the guest's socket's own buffer. A connection that `drops` does not
+/// hold the guest's program back once both are full: the oldest message that waits goes, and the
+/// program of the host is told how many went in their place, before the next message it gets
+/// ([`Taken::Dropped`]). It is driven by the guest's program sending and the host's program
+/// taking, never by a clock.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Reach {
     /// Where programs of the host find it. On Windows the name of a named pipe this process
@@ -216,11 +223,59 @@ pub struct Reach {
     pub place: String,
     /// The guest's Unix socket, by its path in the guest.
     pub path: String,
+    /// Whether messages the program of the host is not ready for are dropped rather than hold
+    /// the guest's program back, for a socket that keeps its messages apart. A stream's bytes
+    /// are never dropped.
+    pub drops: bool,
+}
+
+/// What follows a reach's path on the kernel program's command line when it drops
+/// ([`Reach::argument`]).
+const DROPS_SAID: &str = ",drops";
+
+impl Reach {
+    /// How the kernel program's command line gives it: `<place>=<path>`, and `,drops` after it
+    /// for one that drops.
+    pub fn argument(&self) -> String {
+        let drops = if self.drops { DROPS_SAID } else { "" };
+        format!("{}={}{drops}", self.place, self.path)
+    }
+
+    /// The reach the kernel program's command line gives as `said` ([`Reach::argument`]).
+    /// `None` when it names no place, or no path from the guest's root.
+    pub fn from_argument(said: &str) -> Option<Reach> {
+        let (said, drops) = match said.strip_suffix(DROPS_SAID) {
+            Some(said) => (said, true),
+            None => (said, false),
+        };
+        let (place, path) = said.split_once('=')?;
+        (!place.is_empty() && path.starts_with('/')).then(|| Reach {
+            place: place.to_owned(),
+            path: path.to_owned(),
+            drops,
+        })
+    }
 }
 
 /// What a message's length takes before it, on a connection to a guest's socket that keeps its
 /// messages apart.
 const MESSAGE_HEAD: usize = 4;
+
+/// The bit of a length that says it is no message's: the other bits count the messages that
+/// were dropped there ([`Reach::drops`]).
+const DROPPED: u32 = 1 << 31;
+
+/// What came next from a guest's socket that keeps its messages apart ([`take_message`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Taken {
+    /// A message, which is where it was asked to be put.
+    Message,
+    /// This many messages were dropped here, because the program of the host did not take them
+    /// in time ([`Reach::drops`]).
+    Dropped(u32),
+    /// The guest's program ended the connection between two messages.
+    Ended,
+}
 
 /// Sends one message to a guest's socket that keeps its messages apart, behind its length
 /// ([`Reach`]).
@@ -231,26 +286,31 @@ pub fn send_message(to: &mut impl io::Write, message: &[u8]) -> io::Result<()> {
     to.flush()
 }
 
-/// Takes the next message from a guest's socket that keeps its messages apart ([`Reach`]) into
-/// `message`, in place of what it held. False once the guest's program ended the connection
-/// between two messages; an error when it ended in one, or when a message is longer than `most`.
+/// Takes what comes next from a guest's socket that keeps its messages apart ([`Reach`]): a
+/// message, put into `message` in place of what it held; how many messages were dropped there;
+/// or the end, once the guest's program ended the connection between two messages. An error when
+/// it ended in one, or when a message is longer than `most`.
 pub fn take_message(
     from: &mut impl io::Read,
     message: &mut Vec<u8>,
     most: usize,
-) -> io::Result<bool> {
+) -> io::Result<Taken> {
     let mut head = [0; MESSAGE_HEAD];
     let mut got = 0;
     while got < MESSAGE_HEAD {
         match from.read(&mut head[got..]) {
-            Ok(0) if got == 0 => return Ok(false),
+            Ok(0) if got == 0 => return Ok(Taken::Ended),
             Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
             Ok(count) => got += count,
             Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
             Err(error) => return Err(error),
         }
     }
-    let length = u32::from_le_bytes(head) as usize;
+    let head = u32::from_le_bytes(head);
+    if head & DROPPED != 0 {
+        return Ok(Taken::Dropped(head & !DROPPED));
+    }
+    let length = head as usize;
     if length > most {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -259,7 +319,7 @@ pub fn take_message(
     }
     message.resize(length, 0);
     from.read_exact(message)?;
-    Ok(true)
+    Ok(Taken::Message)
 }
 
 /// What a program of the host that serves the guest at `place` is told to say it listens again
@@ -1236,6 +1296,12 @@ impl Links {
     /// ([`Links::with_reaches`]).
     pub fn reach_path(&self, index: usize) -> Option<&str> {
         self.reaches.get(index).map(|reach| reach.path.as_str())
+    }
+
+    /// Whether the connections to the guest's socket `index` drop messages rather than hold the
+    /// guest's program back ([`Reach::drops`]). False for one that is not there.
+    pub fn reach_drops(&self, index: usize) -> bool {
+        self.reaches.get(index).is_some_and(|reach| reach.drops)
     }
 
     /// Takes the connections that came to the guest's sockets, as many as fit: each one's number

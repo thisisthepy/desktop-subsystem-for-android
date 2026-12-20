@@ -2,8 +2,8 @@
 //!
 //! `<kernel program> [--inside <container>] [--guest-program <path>] [--folder <name>=<path>]...
 //! [--link <name>=<place>]... [--service-link <name>=<place>]...
-//! [--link-memory <name>=<read|write>]... [--reach <place>=<path>]... [--memory <MiB>]
-//! [--power-button]
+//! [--link-memory <name>=<read|write>]... [--reach <place>=<path>[,drops]]...
+//! [--memory <MiB>] [--power-button]
 //! [--first-files <archive>] [<the devices' names>]... [--disk-key <disk>]...
 //! <kernel image> [command line]`. The process ends with the code the kernel halted with, or
 //! with 3 when its code faulted, after saying where. Each subsystem ships this program under its
@@ -33,7 +33,9 @@
 //! `path` through this process: the kernel connects each connection that comes to `place` (a
 //! named pipe of this process's on Windows, by its name under `\\.\pipe\LOCAL\`; a Unix socket at
 //! that path on Linux) to that socket itself, and nothing stands between the two
-//! (`dsx_kernel::links::Reach`).
+//! (`dsx_kernel::links::Reach`). With `,drops`, a connection to a socket that keeps its messages
+//! apart drops the oldest messages rather than hold the guest's program back, once what waits for
+//! the host is full, and tells the host how many.
 //!
 //! `--memory` says how much memory the kernel has, 64 MiB when it is not given. The host computer
 //! gives a page when it is first used. `--first-files` names an archive of the guest's first
@@ -182,14 +184,8 @@ impl Command {
                 Some("--reach") => arguments
                     .next()
                     .as_deref()
-                    .and_then(|reach| reach.to_str()?.split_once('='))
-                    .filter(|(place, path)| !place.is_empty() && path.starts_with('/'))
-                    .map(|(place, path)| {
-                        command.reaches.push(Reach {
-                            place: place.to_owned(),
-                            path: path.to_owned(),
-                        })
-                    }),
+                    .and_then(|reach| Reach::from_argument(reach.to_str()?))
+                    .map(|reach| command.reaches.push(reach)),
                 Some("--folder") => arguments
                     .next()
                     .as_deref()
@@ -234,7 +230,7 @@ pub fn usage(name: &str) -> String {
         "usage: {name} [--inside <container>] [--guest-program <path>] \
          [--folder <name>=<path>]... [--link <name>=<place>]... \
          [--service-link <name>=<place>]... [--link-memory <name>=<read|write>]... \
-         [--reach <place>=<path>]... [--memory <MiB>] [--power-button] \
+         [--reach <place>=<path>[,drops]]... [--memory <MiB>] [--power-button] \
          [--first-files <archive>] {} [--disk-key <disk>]... <kernel image> [command line]",
         host::NAME_USAGE
     )
@@ -314,7 +310,7 @@ fn inside(
     }
     for reach in reaches {
         arguments.push("--reach".to_owned());
-        arguments.push(format!("{}={}", reach.place, reach.path));
+        arguments.push(reach.argument());
     }
     if let Some(files) = &first_files {
         arguments.push("--first-files".to_owned());

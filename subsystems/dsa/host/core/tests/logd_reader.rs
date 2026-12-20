@@ -7,7 +7,7 @@ use std::io::{Cursor, Read, Write};
 use dsa_host_core::guest_log::{
     read_logd, LogBuffer, LogEntry, LogFilter, DEFAULT_BUFFERS, INFO, WARN,
 };
-use dsx_kernel::links::{send_message, take_message};
+use dsx_kernel::links::{send_message, take_message, Taken};
 
 /// One logd entry as logd sends it: a v4 header, then priority, tag and message.
 fn packet(lid: u32, priority: u8, tag: &str, message: &str) -> Vec<u8> {
@@ -50,7 +50,10 @@ impl Connection {
     /// The request logd got.
     fn request(&self) -> String {
         let mut message = Vec::new();
-        assert!(take_message(&mut Cursor::new(&self.to_logd), &mut message, 1024).unwrap());
+        assert_eq!(
+            take_message(&mut Cursor::new(&self.to_logd), &mut message, 1024).unwrap(),
+            Taken::Message
+        );
         String::from_utf8(message).unwrap()
     }
 }
@@ -150,4 +153,33 @@ fn fr21_a_connection_that_breaks_in_a_record_is_an_error() {
     connection.from_logd.get_mut().truncate(cut);
     let error = read_logd(&mut connection, &LogFilter::default(), false, &mut |_| true);
     assert!(error.is_err());
+}
+
+#[test]
+fn fr21_records_dropped_for_a_slow_reader_come_as_one_record_in_their_place() {
+    let mut connection = Connection::new(&[packet(0, INFO, "A", "before")]);
+    // What the guest's kernel sends in place of the records it dropped, then the next one.
+    let wire = connection.from_logd.get_mut();
+    wire.extend_from_slice(&((1u32 << 31) | 37).to_le_bytes());
+    send_message(wire, &packet(0, INFO, "A", "after")).unwrap();
+    // A filter that would pass none of them still gets the count.
+    let filter = LogFilter {
+        buffers: DEFAULT_BUFFERS,
+        tags: vec![("*".into(), WARN)],
+    };
+    let entries = read(&mut connection, &filter, false);
+    assert_eq!(entries, [LogEntry::dropped(37)]);
+    let entries = read(
+        &mut Connection {
+            from_logd: Cursor::new(connection.from_logd.into_inner()),
+            to_logd: Vec::new(),
+        },
+        &LogFilter::default(),
+        false,
+    );
+    let messages: Vec<String> = entries.iter().map(LogEntry::threadtime).collect();
+    assert_eq!(messages.len(), 3);
+    assert!(messages[0].ends_with("before"));
+    assert_eq!(messages[1], "--------- 37 records dropped");
+    assert!(messages[2].ends_with("after"));
 }

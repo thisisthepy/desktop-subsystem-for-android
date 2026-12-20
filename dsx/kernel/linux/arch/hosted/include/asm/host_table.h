@@ -767,6 +767,15 @@ struct hosted_host {
 	 */
 	unsigned long (*reach_path)(unsigned long index, char *path, unsigned long capacity);
 	unsigned long (*reach_came)(unsigned long *links, unsigned long *places, unsigned long capacity);
+	/*
+	 * Whether a connection to the guest's socket `index`, counted as reach_path counts, drops
+	 * messages for the host rather than hold the guest's program back: 1 when it does. Once the
+	 * host has no room and the guest's socket has none either, the oldest message that waits goes,
+	 * and before the next one the host is given a length whose top bit is set and whose other
+	 * bits count the messages that went. 0 for one that drops nothing, and for one that is not
+	 * there.
+	 */
+	unsigned long (*reach_drops)(unsigned long index);
 };
 
 #endif

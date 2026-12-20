@@ -496,6 +496,12 @@ fn reach_path(index: u64, path: *mut u8, capacity: u64) -> u64 {
 }
 
 kernel_abi! {
+fn reach_drops(index: u64) -> u64 {
+    links().is_some_and(|links| links.reach_drops(index as usize)) as u64
+}
+}
+
+kernel_abi! {
 fn reach_came(numbers: *mut u64, places: *mut u64, capacity: u64) -> u64 {
     // SAFETY: the kernel passes room of its own for so many words in each, which nothing else
     // uses meanwhile.
