@@ -1,0 +1,93 @@
+Subject: Have the host answer a submit before its buffers are read back
+
+`screencap` still gave a picture of zeros now and then: one of six pictures in the image test's
+system screens of runs 50598212277 and 50633285391 (2026-12-20), with no error in the guest log.
+A thread that reads the drawing back for a CPU waits with vkDeviceWaitIdle on its own stream to
+the host. The thread that submitted the drawing sent it with vkQueueSubmitAsyncGOOGLE on its
+stream, and the host reads each stream on a thread of its own, so the wait could end before the
+host had even read the submit. The buffer was marked as drawn into, read back undrawn, and no
+longer pending, and the fence went out over a buffer of zeros.
+
+While the process has buffers a CPU reads, its submits now go as vkQueueSubmit, which the host
+answers once it has given the submit to the device. Only then are the buffers marked as drawn
+into, so any later wait for the device covers the drawing. A process with no such buffer keeps
+the asynchronous submit.
+
+Applies after 0027 in patches/mesa/guest, on Mesa 224e91e39836d3ca31f80df2e0379e55c70574f8.
+---
+diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
+--- a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
++++ b/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
+@@ -7181,8 +7181,9 @@ VkResult ResourceTracker::on_vkQueueSubmit2(void* context, VkResult input_result
+ }
+ 
+ VkResult ResourceTracker::vkQueueSubmitEnc(VkEncoder* enc, VkQueue queue, uint32_t submitCount,
+-                                           const VkSubmitInfo* pSubmits, VkFence fence) {
+-    if (supportsAsyncQueueSubmit()) {
++                                           const VkSubmitInfo* pSubmits, VkFence fence,
++                                           bool answered) {
++    if (supportsAsyncQueueSubmit() && !answered) {
+         enc->vkQueueSubmitAsyncGOOGLE(queue, submitCount, pSubmits, fence, true /* do lock */);
+         return VK_SUCCESS;
+     } else {
+@@ -7191,8 +7192,9 @@ VkResult ResourceTracker::vkQueueSubmitEnc(VkEncoder* enc, VkQueue queue, uint32
+ }
+ 
+ VkResult ResourceTracker::vkQueueSubmitEnc(VkEncoder* enc, VkQueue queue, uint32_t submitCount,
+-                                           const VkSubmitInfo2* pSubmits, VkFence fence) {
+-    if (supportsAsyncQueueSubmit()) {
++                                           const VkSubmitInfo2* pSubmits, VkFence fence,
++                                           bool answered) {
++    if (supportsAsyncQueueSubmit() && !answered) {
+         enc->vkQueueSubmitAsync2GOOGLE(queue, submitCount, pSubmits, fence, true /* do lock */);
+         return VK_SUCCESS;
+     } else {
+@@ -7287,10 +7289,20 @@ VkResult ResourceTracker::on_vkQueueSubmitTemplate(void* context, VkResult input
+             }
+         }
+     }
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++    // A thread that reads the drawing back for a CPU waits for the device on its own stream to
++    // the host, which the host reads beside this thread's: an asynchronous submit could still be
++    // unread there when that wait ends, and the buffer was read back before it was drawn
++    // (screencap gave zeros). While the process has buffers a CPU reads, the host answers the
++    // submit once it has given it to the device, before the buffers are marked as drawn into.
++    const bool answered = !mCpuReadback.empty();
++#else
++    const bool answered = false;
++#endif
+     lock.unlock();
+ 
+     if (pre_signal_semaphores.empty()) {
+-        input_result = vkQueueSubmitEnc(enc, queue, submitCount, pSubmits, fence);
++        input_result = vkQueueSubmitEnc(enc, queue, submitCount, pSubmits, fence, answered);
+         if (input_result != VK_SUCCESS) return input_result;
+     } else {
+         // Schedule waits on the OS external objects and
+@@ -7324,7 +7336,7 @@ VkResult ResourceTracker::on_vkQueueSubmitTemplate(void* context, VkResult input
+             .signalSemaphoreCount = static_cast<uint32_t>(pre_signal_semaphores.size()),
+             .pSignalSemaphores = pre_signal_semaphores.data()};
+         vkQueueSubmitEnc(enc, queue, 1, &submit_info, VK_NULL_HANDLE);
+-        input_result = vkQueueSubmitEnc(enc, queue, submitCount, pSubmits, fence);
++        input_result = vkQueueSubmitEnc(enc, queue, submitCount, pSubmits, fence, answered);
+         if (input_result != VK_SUCCESS) return input_result;
+     }
+     lock.lock();
+diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.h b/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
+--- a/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
++++ b/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
+@@ -724,10 +724,12 @@ class ResourceTracker {
+                              const VkSubmitInfoType* pSubmits);
+ 
+     VkResult vkQueueSubmitEnc(VkEncoder* enc, VkQueue queue, uint32_t submitCount,
+-                              const VkSubmitInfo* pSubmits, VkFence fence);
++                              const VkSubmitInfo* pSubmits, VkFence fence,
++                              bool answered = false);
+ 
+     VkResult vkQueueSubmitEnc(VkEncoder* enc, VkQueue queue, uint32_t submitCount,
+-                              const VkSubmitInfo2* pSubmits, VkFence fence);
++                              const VkSubmitInfo2* pSubmits, VkFence fence,
++                              bool answered = false);
+ 
+     VkResult initDescriptorUpdateTemplateBuffers(
+         const VkDescriptorUpdateTemplateCreateInfo* pCreateInfo,
