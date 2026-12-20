@@ -501,6 +501,100 @@ impl<H: Host> Default for Held<H> {
     }
 }
 
+/// Times a new program's start in a process (`Renew`) or a process's end (`End`), whichever way
+/// the call returns.
+enum Timed {
+    Renew {
+        from: u64,
+        to: u64,
+        started: std::time::Instant,
+    },
+    End {
+        space: u64,
+        started: std::time::Instant,
+    },
+}
+
+impl Drop for Timed {
+    fn drop(&mut self) {
+        match *self {
+            Timed::Renew { from, to, started } => lives::renewed(from, to, started.elapsed()),
+            Timed::End { space, started } => lives::ended(space, started),
+        }
+    }
+}
+
+/// The lives of guest processes, said as tallies of their steps, so that one boot's log shows
+/// where the time of its thousands of short processes goes and whether they overlap.
+mod lives {
+    use dsx_kernel::tally::Tally;
+    use std::collections::BTreeMap;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    static STARTS: Tally = Tally::new("guest process start us");
+    static ALIVE: Tally = Tally::new("guest processes alive at a start");
+    static SINCE_END: Tally = Tally::new("guest process start after the last end us");
+    static RENEWS: Tally = Tally::new("guest process new program us");
+    static LIVED: Tally = Tally::new("guest process first word to end us");
+    static ENDS: Tally = Tally::new("guest process end us");
+
+    struct Lives {
+        /// Each running process's space, with when it said its first word.
+        running: BTreeMap<u64, Instant>,
+        /// When the last process's end was over.
+        last_end: Option<Instant>,
+    }
+
+    static LIVES: Mutex<Lives> = Mutex::new(Lives {
+        running: BTreeMap::new(),
+        last_end: None,
+    });
+
+    fn lives() -> std::sync::MutexGuard<'static, Lives> {
+        LIVES.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// The process of `space` said its first word, `took` after its start began.
+    pub(super) fn started(space: u64, took: Duration) {
+        let now = Instant::now();
+        let (alive, since) = {
+            let mut lives = lives();
+            let alive = lives.running.len() as u64;
+            lives.running.insert(space, now);
+            (alive, lives.last_end.map(|end| now - (end.min(now))))
+        };
+        STARTS.add(took);
+        ALIVE.add_value(alive);
+        if let Some(since) = since {
+            SINCE_END.add(since);
+        }
+    }
+
+    /// The process of `from` went on in `to` with a new program, which took `took`.
+    pub(super) fn renewed(from: u64, to: u64, took: Duration) {
+        {
+            let mut lives = lives();
+            if let Some(first) = lives.running.remove(&from) {
+                lives.running.insert(to, first);
+            }
+        }
+        RENEWS.add(took);
+    }
+
+    /// The process of `space` ended; its end began at `started`.
+    pub(super) fn ended(space: u64, started: Instant) {
+        let now = Instant::now();
+        // A space that had no running process (one a new program left) ends no process.
+        let Some(first) = lives().running.remove(&space) else {
+            return;
+        };
+        lives().last_end = Some(now);
+        ENDS.add(now - started);
+        LIVED.add(started.saturating_duration_since(first));
+    }
+}
+
 fn locked<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(|held| held.into_inner())
 }
@@ -1487,6 +1581,10 @@ impl<H: Host> Spaces for Guests<H> {
     }
 
     fn close(&self, space: u64, shared: bool) {
+        let _timed = Timed::End {
+            space,
+            started: std::time::Instant::now(),
+        };
         if let (true, Some(owners)) = (shared, self.owners.get()) {
             let _moving = self.moving();
             self.bring_pages(owners, &owners.held_by(space), None);
@@ -1653,6 +1751,11 @@ impl<H: Host> Spaces for Guests<H> {
     }
 
     fn pass(&self, from: u64, to: u64, thread: u64) {
+        let _timed = Timed::Renew {
+            from,
+            to,
+            started: std::time::Instant::now(),
+        };
         let Some(memory) = self.memory.get() else {
             return;
         };
@@ -1758,6 +1861,7 @@ impl<H: Host> Spaces for Guests<H> {
                 };
                 if let Some(starting) = started {
                     let now = std::time::Instant::now();
+                    lives::started(space, now - starting);
                     eprintln!(
                         "guest process started in {} us: {}, first word {} us",
                         (now - starting).as_micros(),

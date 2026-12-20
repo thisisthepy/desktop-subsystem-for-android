@@ -92,6 +92,7 @@ pub mod processors;
 pub mod shown;
 #[cfg(any(windows, target_os = "linux"))]
 pub mod spaces;
+pub mod tally;
 
 #[cfg(all(target_arch = "aarch64", any(windows, target_os = "linux")))]
 mod code;
