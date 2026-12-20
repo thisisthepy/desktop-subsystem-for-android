@@ -1216,7 +1216,13 @@ impl AndroidApi {
                 });
                 if let Err(why) = connection.send_passing(&frame, passed) {
                     eprintln!("local API: logd's reader for {}: {why}", peer.user);
+                    return None;
                 }
+                // The connection, and what it passed with it, stays until the client has taken
+                // it: until the client goes, or asks anything more, which it does only once the
+                // answer came. A descriptor whose only reference is in flight may be lost on
+                // some hosts while the other end receives it, so it is never left only there.
+                let _ = connection.recv(None);
                 None
             }
             Err(why) => {

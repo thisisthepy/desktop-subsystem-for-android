@@ -19,12 +19,21 @@ use dsa_transport::{Closer, Connection, Connector, Passed, TransportError};
 use crate::wake::ListenWake;
 
 /// A connection of the local API. What comes passed with its bytes (descriptors, `SCM_RIGHTS`)
-/// waits in `passed`, which every handle on the socket shares, until it is taken.
-struct Socket(UnixStream, Arc<Mutex<VecDeque<OwnedFd>>>);
+/// waits in the second field until it is taken. What this end passed stays open in the third
+/// until the connection ends: a descriptor whose only reference is a message in flight is what
+/// macOS's collector of unreachable descriptors looks for, and one it takes while the other end
+/// receives it is flushed, so that its reads end at once although it arrived. Held here, it is
+/// never only in flight, and the other end has it long before the connection ends. Every handle
+/// on the socket shares both.
+struct Socket(
+    UnixStream,
+    Arc<Mutex<VecDeque<OwnedFd>>>,
+    Arc<Mutex<Vec<OwnedFd>>>,
+);
 
 impl Socket {
     fn new(stream: UnixStream) -> Socket {
-        Socket(stream, Arc::default())
+        Socket(stream, Arc::default(), Arc::default())
     }
 }
 
@@ -51,7 +60,11 @@ impl StreamSocket for Socket {
         shut_down_both_ways(|how| self.0.shutdown(how));
     }
     fn try_clone(&self) -> io::Result<Self> {
-        Ok(Socket(self.0.try_clone()?, Arc::clone(&self.1)))
+        Ok(Socket(
+            self.0.try_clone()?,
+            Arc::clone(&self.1),
+            Arc::clone(&self.2),
+        ))
     }
 
     /// Passes a descriptor ([`OwnedFd`]) with the first of `bytes`.
@@ -62,7 +75,9 @@ impl StreamSocket for Socket {
                 "only a descriptor passes over a Unix socket",
             )
         })?;
-        crate::fd_frames::send_all(self.0.as_raw_fd(), bytes, &[fd.as_fd()])
+        crate::fd_frames::send_all(self.0.as_raw_fd(), bytes, &[fd.as_fd()])?;
+        self.2.lock().unwrap_or_else(|e| e.into_inner()).push(fd);
+        Ok(())
     }
 
     fn take_passed(&mut self) -> Option<Passed> {
