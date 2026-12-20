@@ -143,6 +143,8 @@ git -C $GfxstreamDir clean -fdx
 # Without 0058 a guest that asks whether a hardware buffer format is supported without asking
 # for its external memory properties, as Android's swapchain does, ends the renderer on Dozen,
 # which writes those properties through a null pointer.
+# Without 0059 a read of a ColorBuffer that found nothing to read answers as if it read, and the
+# guest copies untouched memory, zeros, into the buffer a CPU reads.
 # A patch that does not apply stops the fetch.
 $PatchDir = Join-Path $RepoRoot "patches/gfxstream"
 $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
@@ -199,7 +201,8 @@ $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0055-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0056-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0057-*.patch") +
-    @(Get-ChildItem -Path $PatchDir -Filter "0058-*.patch")
+    @(Get-ChildItem -Path $PatchDir -Filter "0058-*.patch") +
+    @(Get-ChildItem -Path $PatchDir -Filter "0059-*.patch")
 foreach ($Patch in $Patches) {
     Write-Host "Applying patch: $($Patch.Name)"
     git -C $GfxstreamDir apply --recount $Patch.FullName
