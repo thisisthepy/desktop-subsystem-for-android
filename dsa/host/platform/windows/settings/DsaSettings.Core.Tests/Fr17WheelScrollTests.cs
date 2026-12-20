@@ -64,4 +64,24 @@ public class Fr17WheelScrollTests
         Assert.True(WheelScroll.CanMove(50, 100, 120));
         Assert.True(WheelScroll.CanMove(50, 100, -120));
     }
+
+    [Fact]
+    public void fr17_a_viewer_with_both_scrollbars_disabled_does_not_pan()
+    {
+        Assert.Equal(PanningAxes.None, WheelScroll.PanningFor(false, false));
+    }
+
+    [Fact]
+    public void fr17_a_single_line_text_box_host_does_not_take_touch_panning()
+    {
+        Assert.Equal(PanningAxes.None, WheelScroll.PanningFor(true, true, isSingleLineTextHost: true));
+    }
+
+    [Fact]
+    public void fr17_panning_axes_follow_the_enabled_scrollbars()
+    {
+        Assert.Equal(PanningAxes.VerticalOnly, WheelScroll.PanningFor(false, true));
+        Assert.Equal(PanningAxes.HorizontalOnly, WheelScroll.PanningFor(true, false));
+        Assert.Equal(PanningAxes.Both, WheelScroll.PanningFor(true, true));
+    }
 }
