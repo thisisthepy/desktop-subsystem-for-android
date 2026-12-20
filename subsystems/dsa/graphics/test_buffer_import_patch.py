@@ -12,7 +12,7 @@ from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
 HOST_PATCH = next((HERE.parents[2] / "patches" / "gfxstream").glob("0055-*.patch"))
-GUEST_PATCH = next((HERE.parents[2] / "patches" / "mesa" / "guest").glob("0022-*.patch"))
+GUEST_PATCH = next((HERE.parents[2] / "patches" / "mesa" / "guest").glob("0022-say-the-device-maps-the-shared-memory-before-its-first-buffer.patch"))
 
 
 def read(path):
