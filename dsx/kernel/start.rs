@@ -1633,9 +1633,16 @@ fn file_resize(open: u64, size: u64) -> i64 {
 
 kernel_abi! {
 fn file_sync(open: u64) -> i64 {
-    with_folders(|folders| folders.sync(open).map(|()| 0))
+    let started = std::time::Instant::now();
+    let synced = with_folders(|folders| folders.sync(open).map(|()| 0));
+    FILE_SYNCS.add(started.elapsed());
+    synced
 }
 }
+
+/// How long the host takes to put a file of a folder or a disk on its disk: an fsync of the
+/// guest, or a flush of its disks.
+static FILE_SYNCS: crate::tally::Tally = crate::tally::Tally::new("host file sync us");
 
 kernel_abi! {
 fn file_make(
