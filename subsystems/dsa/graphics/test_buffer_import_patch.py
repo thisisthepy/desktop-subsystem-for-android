@@ -51,7 +51,7 @@ class HostPatchTests(unittest.TestCase):
         # Dozen gives such a buffer no host-visible type; granting those types left ANGLE no
         # staging memory and surfaceflinger stopped at its start.
         self.assertIn("for (uint32_t usage : dsx::kSingleBufferUsages) {", self.text)
-        self.assertIn("deviceInfo->dsaImportTypes = dsx::grantTypes(importTypes, importBufferTypes);",
+        self.assertIn("dsx::grantTypes(importTypes, importBufferTypes, hostVisibleTypes);",
                       self.text)
 
     def test_pr7_the_patch_changes_only_the_decoder(self):
