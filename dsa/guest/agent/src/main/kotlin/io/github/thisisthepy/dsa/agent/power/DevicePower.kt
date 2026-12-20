@@ -47,6 +47,12 @@ interface DevicePower {
     fun setPowerSaver(on: Boolean)
 
     /**
+     * Has Android leave battery saver to [setPowerSaver]: no automatic turn-on at a low charge,
+     * and no turn-off, nor a notice of it, when the device is charged enough while plugged in.
+     */
+    fun holdBatterySaverToHost()
+
+    /**
      * Holds the display at [hz]: the framework's refresh rate range becomes that one rate, so
      * the display switches to it at once, without a restart.
      */
@@ -75,6 +81,7 @@ interface DevicePower {
             override fun listenIdle(onChange: () -> Unit) = Unit
             override fun listenDozeWakeEnded(onEnded: () -> Unit) = Unit
             override fun setPowerSaver(on: Boolean) = Unit
+            override fun holdBatterySaverToHost() = Unit
             override fun setRefreshRate(hz: Int) = Unit
             override fun setTime(unixTimeMillis: Long) = Unit
             override fun shutDown() = Unit

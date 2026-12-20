@@ -124,6 +124,21 @@ class AndroidDevicePower(private val context: Context, private val log: Log) : D
     }
 
     /**
+     * Android's battery saver state machine turns a saver that was set by hand off when the
+     * device is plugged in at or above `low_power_sticky_auto_disable_level` (90 by default) and
+     * posts a notice that it did, and it turns saver on by itself below `low_power_trigger_level`.
+     * The saver here is the host's, so both are switched off: the sticky auto-disable, the
+     * trigger level and the automatic mode. The settings exist on every supported release; they
+     * are hidden, and WRITE_SECURE_SETTINGS lets the agent write them.
+     */
+    override fun holdBatterySaverToHost() {
+        val resolver = context.contentResolver
+        Settings.Global.putInt(resolver, LOW_POWER_STICKY_AUTO_DISABLE_ENABLED, 0)
+        Settings.Global.putInt(resolver, LOW_POWER_TRIGGER_LEVEL, 0)
+        Settings.Global.putInt(resolver, AUTOMATIC_POWER_SAVE_MODE, 0)
+    }
+
+    /**
      * Sets the lowest and highest refresh rate the framework may choose (the settings the
      * "smooth display" switch of a phone writes) both to [hz]. The display manager follows
      * them at once and has SurfaceFlinger switch the display to the hwcomposer's configuration
@@ -185,6 +200,11 @@ class AndroidDevicePower(private val context: Context, private val log: Log) : D
         /** What framework patch 0029 sends, and the permission its receiver must hold. */
         const val ACTION_DOZE_WAKE_ENDED = "io.github.thisisthepy.dsa.agent.action.DOZE_WAKE_ENDED"
         const val DEVICE_POWER = "android.permission.DEVICE_POWER"
+        // Settings.Global.LOW_POWER_MODE_STICKY_AUTO_DISABLE_ENABLED, LOW_POWER_MODE_TRIGGER_LEVEL
+        // and AUTOMATIC_POWER_SAVE_MODE, hidden from the SDK.
+        const val LOW_POWER_STICKY_AUTO_DISABLE_ENABLED = "low_power_sticky_auto_disable_enabled"
+        const val LOW_POWER_TRIGGER_LEVEL = "low_power_trigger_level"
+        const val AUTOMATIC_POWER_SAVE_MODE = "automatic_power_save_mode"
         // Settings.System.MIN_REFRESH_RATE and PEAK_REFRESH_RATE, hidden from the SDK.
         const val MIN_REFRESH_RATE = "min_refresh_rate"
         const val PEAK_REFRESH_RATE = "peak_refresh_rate"

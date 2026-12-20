@@ -23,6 +23,10 @@ import io.github.thisisthepy.dsa.control.v1.PowerState
  * a battery is a full battery on AC power there. The HAL cannot turn battery saver on or off,
  * so that alone stays here.
  *
+ * Battery saver is the host's alone: when the agent starts it has Android stop turning saver on
+ * or off by itself (its automatic trigger and its sticky auto-disable, which posts a "battery
+ * saver turned off" notice each time the device is charged enough).
+ *
  * The agent tells the host whether the device is in deep idle whenever it changes, so the
  * host knows when the guest is dozing. The host takes it not to be when the agent connects.
  * It also tells the host each time a wake that began in deep idle (an alarm, a push) ends
@@ -54,8 +58,17 @@ class Lifecycle(
     private var screenOn = true
     private var reported = false
 
+    /**
+     * What battery saver was last set to: the host's saver, and whether the host is on AC power.
+     * Android's own state machine refuses to turn saver on while the device is plugged in and
+     * turns a sticky one off when it is, so the saver is set again only when one of the two
+     * changed, not on every power frame (the battery percentage changes them all the time).
+     */
+    private var saverApplied: Pair<Boolean, Boolean>? = null
+
     /** Starts following the device's idle state; [post] runs work on the agent's thread. */
     fun start(post: (() -> Unit) -> Unit) {
+        attempt("leaving battery saver to the host") { power.holdBatterySaverToHost() }
         try {
             power.listenIdle { post(::report) }
         } catch (e: Exception) {
@@ -177,7 +190,14 @@ class Lifecycle(
      * setting them here as well would stop the battery service from following the HAL.
      */
     private fun follow(state: PowerState) {
-        attempt("setting battery saver") { power.setPowerSaver(state.powerSaver) }
+        val wanted = state.powerSaver to state.acOnline
+        if (wanted == saverApplied) return
+        try {
+            power.setPowerSaver(state.powerSaver)
+            saverApplied = wanted
+        } catch (e: Exception) {
+            log.warn("setting battery saver failed", e)
+        }
     }
 
     /** Tells the host whether the device is in deep idle, if that changed since it was told. */

@@ -27,6 +27,7 @@ class FakePower : DevicePower {
     var idle = false
     var saver: Boolean? = null
     var failing = false
+    var saverFails = false
     private var onIdle: (() -> Unit)? = null
 
     override fun screenOff() {
@@ -97,7 +98,16 @@ class FakePower : DevicePower {
     }
 
     override fun setPowerSaver(on: Boolean) {
+        if (saverFails) throw IllegalStateException("setPowerSaveModeEnabled failed")
+        saverSets++
         saver = on
+    }
+
+    var saverSets = 0
+    var heldToHost = 0
+
+    override fun holdBatterySaverToHost() {
+        heldToHost++
     }
 
     val refreshRates = mutableListOf<Int>()
@@ -343,6 +353,48 @@ class LifecycleTest {
                 assertEquals("$case, battery saver $saver", saver, power.saver)
             }
         }
+    }
+
+    @Test
+    fun fr10_battery_saver_is_set_once_while_only_the_charge_changes() {
+        // On AC with the host's saver on, the charge goes 100, 99, 100, 99: the loop that posted
+        // "battery saver turned off, charged enough" again and again.
+        started()
+        for (percent in listOf(100, 99, 100, 99, 100)) {
+            hostPower(battery(ac = true, percent = percent).setPowerSaver(true))
+        }
+
+        assertEquals(1, power.saverSets)
+        assertEquals(true, power.saver)
+    }
+
+    @Test
+    fun fr10_battery_saver_is_set_again_when_the_host_unplugs() {
+        // Android refuses saver on AC, so it is asked for again when the AC line goes away.
+        started()
+        hostPower(battery(ac = true, percent = 99).setPowerSaver(true))
+        hostPower(battery(ac = false, percent = 98).setPowerSaver(true))
+        hostPower(battery(ac = false, percent = 97).setPowerSaver(true))
+
+        assertEquals(2, power.saverSets)
+    }
+
+    @Test
+    fun fr10_a_failed_battery_saver_call_is_tried_again_on_the_next_frame() {
+        started()
+        power.saverFails = true
+        hostPower(battery(ac = true, percent = 99).setPowerSaver(true))
+        power.saverFails = false
+        hostPower(battery(ac = true, percent = 98).setPowerSaver(true))
+
+        assertEquals(true, power.saver)
+    }
+
+    @Test
+    fun fr10_android_is_told_at_start_to_leave_battery_saver_to_the_host() {
+        started()
+
+        assertEquals(1, power.heldToHost)
     }
 
     @Test
