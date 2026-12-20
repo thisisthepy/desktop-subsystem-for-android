@@ -309,16 +309,26 @@ impl<H: Hypervisor> Partition<H> {
 
 impl<H: Hypervisor> Compartment<H> {
     pub fn new(trap: SyscallTrap, ways: Ways<H::Format>) -> Result<Self, Error> {
-        Ok(Compartment {
+        Ok(Self::with(trap, ways, Some(Partition::new(trap)?)))
+    }
+
+    /// A compartment that rests from the start: its partition is made by the first call that
+    /// needs it ([`Compartment::awake`]), on whichever thread makes that call first.
+    pub fn resting(trap: SyscallTrap, ways: Ways<H::Format>) -> Self {
+        Self::with(trap, ways, None)
+    }
+
+    fn with(trap: SyscallTrap, ways: Ways<H::Format>, partition: Option<Partition<H>>) -> Self {
+        Compartment {
             trap,
-            partition: RwLock::new(Some(Partition::new(trap)?)),
+            partition: RwLock::new(partition),
             waking: Mutex::default(),
             regions: Mutex::default(),
             ways: Mutex::new(ways),
             seats: Seats::default(),
             forgets: AtomicU64::new(0),
             followed: (Mutex::new(()), Condvar::new()),
-        })
+        }
     }
 
     /// The partition, or `None` while the compartment rests.
