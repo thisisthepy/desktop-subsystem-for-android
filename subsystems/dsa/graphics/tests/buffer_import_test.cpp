@@ -109,7 +109,7 @@ void pr7_on_dozen_no_type_is_granted_and_buffers_keep_their_host_visible_types()
     // host memory into 1 and 2, or cannot say, and a buffer with an external handle type gets
     // only 0. ANGLE needs a host-visible type for every staging buffer.
     for (const uint32_t imports : {0b110u, ~0u}) {
-        const uint32_t grants = dsx::grantTypes(imports, 0b001);
+        const uint32_t grants = dsx::grantTypes(imports, 0b001, 0b110);
         check(grants == 0, test, "no type a buffer for imported memory skips is granted");
         const uint32_t plain = 0b111, external = 0b001;
         const auto choice = dsx::chooseBufferImport(plain, external, grants, kAdrenoTypes, 3);
@@ -122,9 +122,14 @@ void pr7_on_dozen_no_type_is_granted_and_buffers_keep_their_host_visible_types()
 void pr7_adreno_keeps_its_grant_types() {
     const char* test = __func__;
     // A buffer made for imported memory is kept to the cached type, which is the one imported.
-    check(dsx::grantTypes(0b100, 0b100) == 0b100, test, "the cached type is still granted");
+    check(dsx::grantTypes(0b100, 0b100, 0b110) == 0b100, test,
+          "the cached type is still granted");
     // A driver that keeps every type for such a buffer keeps every import type.
-    check(dsx::grantTypes(0b110, 0b111) == 0b110, test, "every import type is granted");
+    check(dsx::grantTypes(0b110, 0b111, 0b110) == 0b110, test, "every import type is granted");
+    // A driver that cannot say which types it imports into has only host-visible ones granted:
+    // the shared memory is host memory the guest maps.
+    check(dsx::grantTypes(~0u, 0b111, 0b110) == 0b110, test,
+          "no device-local type is granted when the import types are unknown");
 }
 
 }  // namespace
