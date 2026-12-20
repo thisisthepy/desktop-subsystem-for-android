@@ -94,6 +94,17 @@ class AndroidKernelConfigTests(unittest.TestCase):
         self.assertIn(".unlocked_ioctl\t= shmem_file_ioctl,", patch)
         self.assertIn("config MEMFD_ASHMEM_SHIM", patch)
 
+    def test_fr1_memfds_of_the_hosted_kernel_answer_the_ashmem_ioctls_too(self):
+        # The kernel that runs as a host process has no ashmem driver either: without this,
+        # Android 16's system_server stops with "Failed to create ashmem".
+        self.assertIn("CONFIG_HOSTED_MEMFD_ASHMEM=y", fragment_lines(HOSTED_CONFIG))
+        arch = Path(__file__).resolve().parents[2] / "dsx/kernel/linux/arch/hosted"
+        self.assertIn("config HOSTED_MEMFD_ASHMEM", (arch / "Kconfig").read_text())
+        self.assertIn("#define sys_ioctl hosted_sys_ioctl", (arch / "kernel/syscall_table.c").read_text())
+        source = (arch / "kernel/memfd_ashmem.c").read_text()
+        self.assertIn("case ASHMEM_GET_SIZE:", source)
+        self.assertIn("security_file_ioctl(", source)
+
     def test_fr1_the_arm64_hyper_v_initcall_returns_where_there_is_no_hyper_v(self):
         # The WSL kernel moved Hyper-V detection to hyperv_early_init() and left hyperv_init()
         # without the check, so on Apple's Virtualization framework the arm64 guest went on to
