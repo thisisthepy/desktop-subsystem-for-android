@@ -28,9 +28,10 @@ use dsx_syscall::{Call, Channel, Reply, Request};
 use std::fs::File;
 use std::io::{Error, Result, Write};
 use std::os::fd::{AsRawFd, FromRawFd, IntoRawFd, OwnedFd, RawFd};
-use std::os::unix::process::CommandExt;
+use std::os::unix::process::{CommandExt, ExitStatusExt};
 use std::path::Path;
 use std::process::{Child, Command, Stdio};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 
 /// The descriptors the host process starts with, past its input, output and error.
@@ -219,6 +220,9 @@ pub struct Guest {
     handing: Mutex<()>,
     /// The channels of the process's threads, closed when it ends.
     channels: Arc<Mutex<Vec<Weak<Channel>>>>,
+    /// Set when the kernel lets go of the process and ends it itself: an end after that is no
+    /// failure to report.
+    let_go: Arc<AtomicBool>,
     _bell: Hearing,
     _end: Hearing,
 }
@@ -335,6 +339,8 @@ impl Guest {
             true
         })?;
         let (ended, watched) = (child.clone(), channels.clone());
+        let let_go = Arc::new(AtomicBool::new(false));
+        let ours = let_go.clone();
         let end = hear(process, move |_| {
             // Whatever the process held is gone: nobody waits for its threads any more.
             for channel in locked(&watched).iter() {
@@ -342,7 +348,30 @@ impl Guest {
                     channel.close();
                 }
             }
-            let _ = locked(&ended).try_wait();
+            let status = locked(&ended).try_wait();
+            // A process the kernel did not end itself failed: the guest's kernel sees only that
+            // its threads are gone, so how it ended is said here.
+            if !ours.load(Ordering::Acquire) {
+                match status {
+                    Ok(Some(status)) => match status.signal() {
+                        Some(signal) => eprintln!(
+                            "the host process {pid} of a guest process was ended by signal \
+                             {signal} ({})",
+                            signal_name(signal)
+                        ),
+                        None => eprintln!(
+                            "the host process {pid} of a guest process ended by itself with \
+                             status {}",
+                            status.code().unwrap_or(-1)
+                        ),
+                    },
+                    Ok(None) => {}
+                    Err(why) => eprintln!(
+                        "the host process {pid} of a guest process ended, and how is not known: \
+                         {why}"
+                    ),
+                }
+            }
             if let Some(asked) = asked.get() {
                 asked();
             }
@@ -364,6 +393,7 @@ impl Guest {
             passing: Mutex::new(()),
             handing: Mutex::new(()),
             channels,
+            let_go,
             _bell: bell,
             _end: end,
         })
@@ -542,6 +572,20 @@ impl Guest {
     }
 }
 
+/// The name of the host's signal `signal`, as the host's C library has it.
+fn signal_name(signal: i32) -> String {
+    // SAFETY: the call returns a string of the C library's that stays valid until the next call
+    // of it on this thread, which is after the copy.
+    let name = unsafe { libc::strsignal(signal) };
+    if name.is_null() {
+        return "a signal the host does not name".into();
+    }
+    // SAFETY: a NUL-terminated string, as said above.
+    unsafe { std::ffi::CStr::from_ptr(name) }
+        .to_string_lossy()
+        .into_owned()
+}
+
 /// What the thread on `thread` says it did, as the host's kernel returns it.
 fn done(thread: &Channel) -> i64 {
     match thread.next() {
@@ -553,6 +597,7 @@ fn done(thread: &Channel) -> i64 {
 impl Drop for Guest {
     fn drop(&mut self) {
         // The kernel lets go of the process: it ends here, whatever its threads are doing.
+        self.let_go.store(true, Ordering::Release);
         let mut child = locked(&self.child);
         let _ = child.kill();
         let _ = child.wait();
