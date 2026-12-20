@@ -205,8 +205,73 @@ impl DirectMappedImages {
             Err(why) if self.has_failed(version) => return Err(why),
             Err(_) => {}
         }
-        self.make_now(version, dir, "is not made and checked yet")?;
+        self.make_missing(version, dir)?;
         self.boot_disk(version, dir)
+    }
+
+    /// Makes the copy of the image `version` in `dir` for a boot that has no other disk, unless
+    /// the background thread made and checked it while the boot waited for the store; a copy
+    /// that is there but not checked by this run is checked instead of made again.
+    fn make_missing(&self, version: &str, dir: &Path) -> Result<(), String> {
+        let log = &self.log;
+        let support = ImageSupport::from_image_dir(dir).ok_or_else(|| {
+            crate::start_failure::image_problem(&format!(
+                "the image {version} has no direct-mapped system disk this host makes"
+            ))
+        })?;
+        let source = image_system_disk(dir).ok_or_else(|| {
+            crate::start_failure::image_problem(&format!(
+                "the image {version} has no system disk to copy"
+            ))
+        })?;
+        log(&format!(
+            "direct-mapped: the system disk copy of {version} is not made and checked yet; \
+             this start makes it from {} unless it is there once the copy in hand is done",
+            source.display()
+        ));
+        let started = Instant::now();
+        let stop = || self.stopping();
+        let checked = || {
+            self.state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .checked
+                .contains(version)
+        };
+        let result = self.store.make_unless_there(
+            version,
+            &source,
+            &support.system_disk,
+            &support.verified_partitions,
+            &mut self.progress_log(version),
+            &stop,
+            &checked,
+        );
+        match result {
+            Ok((ready, made)) => {
+                log(&format!(
+                    "direct-mapped: {} {} for this start in {:.0} s; it matches the image's hash",
+                    ready.path.display(),
+                    if made {
+                        "made"
+                    } else {
+                        "was already there and checked"
+                    },
+                    started.elapsed().as_secs_f64()
+                ));
+                self.mark_checked(version);
+                Ok(())
+            }
+            Err(Failure::Stopped) => Err(format!(
+                "the service stopped while the system disk copy of {version} was made"
+            )),
+            Err(why) => {
+                self.mark_failed(version);
+                Err(format!(
+                    "the system disk copy of {version} cannot be made: {why}"
+                ))
+            }
+        }
     }
 
     fn has_failed(&self, version: &str) -> bool {
