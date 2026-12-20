@@ -88,6 +88,13 @@ fn running_vms() -> &'static Mutex<HashMap<u32, u32>> {
     VMS.get_or_init(Default::default)
 }
 
+/// crosvm's own log (its standard error), beside the guest's console log `console_log`. It
+/// is a file of its own: the console log holds only what the guest printed, after each boot's
+/// header, and crosvm writes from its own thread at any moment of the boot.
+pub fn crosvm_log_of(console_log: &Path) -> PathBuf {
+    console_log.with_file_name("crosvm.log")
+}
+
 /// The process ID of the crosvm that runs the VM at `cid`.
 pub fn vm_process(cid: u32) -> Option<u32> {
     running_vms()
@@ -526,8 +533,9 @@ impl LinuxVmLauncher {
         }
         (!report.is_empty()).then(|| {
             format!(
-                "{report}The whole boot is in {}.",
-                self.console_log.display()
+                "{report}The whole boot is in {}, and crosvm's own log in {}.",
+                self.console_log.display(),
+                crosvm_log_of(&self.console_log).display()
             )
         })
     }
@@ -810,7 +818,7 @@ impl LinuxVmLauncher {
             readers.extend(
                 capture(
                     err,
-                    Some(self.console_log.clone()),
+                    Some(crosvm_log_of(&self.console_log)),
                     None,
                     self.vmm_tail.clone(),
                     Arc::clone(&self.signs),
