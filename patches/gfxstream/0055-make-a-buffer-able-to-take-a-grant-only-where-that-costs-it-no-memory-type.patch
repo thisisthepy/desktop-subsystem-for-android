@@ -179,7 +179,7 @@ diff --git a/host/vulkan/VkDecoderGlobalState.cpp b/host/vulkan/VkDecoderGlobalS
          dsx::GrantRefusal why = dsx::GrantRefusal::NotRefused;
          auto grant = dsx::graphicsMemory().allocate(allocInfo.allocationSize, owner, &why);
          if (!grant) {
-@@ -6421,6 +6542,24 @@ class VkDecoderGlobalState::Impl {
+@@ -6421,6 +6542,46 @@ class VkDecoderGlobalState::Impl {
                  if (!deviceInfo) return VK_ERROR_DEVICE_LOST;
                  deviceInfo->dsaMapsSharedMemory = true;
                  deviceInfo->dsaGuestProcess = dsx::currentGraphicsOwner();
@@ -189,18 +189,40 @@ diff --git a/host/vulkan/VkDecoderGlobalState.cpp b/host/vulkan/VkDecoderGlobalS
 +                auto vk = dispatch_VkDevice(boxed_device);
 +                VkMemoryHostPointerPropertiesEXT hostPointer = {
 +                    VK_STRUCTURE_TYPE_MEMORY_HOST_POINTER_PROPERTIES_EXT, nullptr, 0};
++                uint32_t importTypes = ~0u;
 +                if (m_vkEmulation->supportsExternalMemoryHostProperties() &&
 +                    vk->vkGetMemoryHostPointerPropertiesEXT && dsx::graphicsMemory().table() &&
 +                    vk->vkGetMemoryHostPointerPropertiesEXT(
 +                        device, VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT,
 +                        dsx::graphicsMemory().table(), &hostPointer) == VK_SUCCESS) {
-+                    deviceInfo->dsaImportTypes = hostPointer.memoryTypeBits;
-+                } else {
-+                    // Not known before a grant: every type may be one, each allocation asks
-+                    // the driver for its own pages, and every buffer that can take a grant is
-+                    // made so, as before the driver was asked here.
-+                    deviceInfo->dsaImportTypes = ~0u;
++                    importTypes = hostPointer.memoryTypeBits;
 +                }
++                // Otherwise not known before a grant: every type may be one, and each
++                // allocation asks the driver for its own pages. Either way only a type some
++                // buffer made for imported host memory may be bound to is granted: Dozen gives
++                // such a buffer no host-visible type, so there no memory is shared and every
++                // buffer keeps its host-visible types.
++                VkExternalMemoryBufferCreateInfo importCI = {
++                    VK_STRUCTURE_TYPE_EXTERNAL_MEMORY_BUFFER_CREATE_INFO, nullptr,
++                    VK_EXTERNAL_MEMORY_HANDLE_TYPE_HOST_ALLOCATION_BIT_EXT};
++                VkBufferCreateInfo importBufferCI = {VK_STRUCTURE_TYPE_BUFFER_CREATE_INFO,
++                                                     &importCI};
++                importBufferCI.size = 65536;
++                importBufferCI.sharingMode = VK_SHARING_MODE_EXCLUSIVE;
++                uint32_t importBufferTypes = 0;
++                for (uint32_t usage : dsx::kSingleBufferUsages) {
++                    importBufferCI.usage = usage;
++                    VkBuffer probe = VK_NULL_HANDLE;
++                    if (vk->vkCreateBuffer(device, &importBufferCI, nullptr, &probe) !=
++                        VK_SUCCESS) {
++                        continue;
++                    }
++                    VkMemoryRequirements reqs = {};
++                    vk->vkGetBufferMemoryRequirements(device, probe, &reqs);
++                    vk->vkDestroyBuffer(device, probe, nullptr);
++                    importBufferTypes |= reqs.memoryTypeBits;
++                }
++                deviceInfo->dsaImportTypes = dsx::grantTypes(importTypes, importBufferTypes);
                  *pAddress = dsx::kGraphicsMemoryHello;
                  *pSize = dsx::graphicsMemory().length();
                  *pHostmemId = dsx::graphicsMemory().regionId();
