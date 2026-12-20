@@ -295,8 +295,10 @@ fn nfr5_a_fault_in_the_kernels_code_is_reported_and_the_host_process_goes_on() {
     assert_eq!(
         fault.to_string(),
         format!(
-            "the kernel ran an instruction that cannot run at image offset {:#x}",
-            CODE + 2
+            "the kernel ran an instruction that cannot run at image offset {:#x}, stack pointer {:#x}{}",
+            CODE + 2,
+            fault.stack,
+            fault.top.map(|top| format!(" holding {top:#x}")).unwrap_or_default()
         )
     );
 
