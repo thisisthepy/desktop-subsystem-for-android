@@ -4231,6 +4231,9 @@ DISPLAY_BOOTCONFIG = {
 
 # Turns on the zram swap fstab.dsa declares, and tunes the kernel for it.
 MEMORY_RC = "VENDOR/etc/init/dsa-memory.rc"
+# Tells the kernel's /data (hosted_data) when Android's checkpoint after an update keeps blocks,
+# and when it is committed, so the host's files follow the ext4.
+DATA_RC = "VENDOR/etc/init/dsa-data.rc"
 # Sets the density SurfaceFlinger starts at from the boot's androidboot.lcd_density.
 DISPLAY_RC = "VENDOR/etc/init/dsa-display.rc"
 # The window manager's base settings for the guest's display, which it reads from the product
@@ -7481,6 +7484,7 @@ def update_vendor_filesystem_config(fs_config_text, channeld=False, hwcomposer=F
         ("vendor/lib64/hw/vulkan.ranchu.so", "vendor/lib64/hw/vulkan.ranchu.so 0 0 644 capabilities=0x0"),
         ("vendor/lib64/libOpenglSystemCommon.so", "vendor/lib64/libOpenglSystemCommon.so 0 0 644 capabilities=0x0"),
         ("vendor/etc/init/dsa-memory.rc", "vendor/etc/init/dsa-memory.rc 0 0 644 capabilities=0x0"),
+        ("vendor/etc/init/dsa-data.rc", "vendor/etc/init/dsa-data.rc 0 0 644 capabilities=0x0"),
         ("vendor/etc/init/dsa-display.rc", "vendor/etc/init/dsa-display.rc 0 0 644 capabilities=0x0"),
         ("vendor/etc/display_settings.xml", "vendor/etc/display_settings.xml 0 0 644 capabilities=0x0"),
         ("vendor/etc/selinux/vendor_property_contexts",
@@ -8634,6 +8638,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             zout.writestr(directory + DIRECT_MAPPED_FSTAB, mapped_fstab)
             zout.writestr(directory + HOSTED_FSTAB, kernel_fstab)
         zout.writestr(MEMORY_RC, (HERE / "dsa-memory.rc").read_bytes())
+        zout.writestr(DATA_RC, (HERE / "dsa-data.rc").read_bytes())
         if data_template is not None:
             zout.writestr(DATA_TEMPLATE, data_template)
         zout.writestr(DISPLAY_RC, (HERE / "dsa-display.rc").read_bytes())

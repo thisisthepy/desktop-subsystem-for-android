@@ -13,3 +13,7 @@
 ; folder when it mounts, as init; the platform labels /mnt/vendor mnt_vendor_file and keeps the
 ; system's other domains out of it.
 (allow init mnt_vendor_file (dir (create search getattr setattr open read write add_name mounton)))
+
+; Android's checkpoint after an update: init remounts /data to tell hosted_data when dm-bow keeps
+; the ext4's blocks and when the update is committed (dsa-data.rc).
+(allow init labeledfs (filesystem (remount)))

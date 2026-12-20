@@ -4502,6 +4502,34 @@ class GuestMemoryTests(unittest.TestCase):
         self.assertEqual(make_image.direct_mapped_problems(set(files), files.__getitem__,
                                                            make_image.direct_mapped_entry(False)), [])
 
+    def test_fr51_the_kernels_data_follows_androids_checkpoint(self):
+        # After an update, dm-bow under userdata's ext4 keeps what the ext4 was until vold
+        # commits; the host's files under hosted_data are kept with it only when the kernel is
+        # told when dm-bow begins keeping blocks (after prepareCheckpoint, the first thing of
+        # init.rc's post-fs-data, which vendor actions follow) and when vold commits. Only the
+        # boot on the kernel process has hosted_data at /data, and a remount names the mount's
+        # flags again.
+        rc = (Path(make_image.__file__).with_name("dsa-data.rc")).read_text()
+        self.assertIn("on post-fs-data && property:ro.boot.fstab_suffix=dsa_hosted\n"
+                      "    mount hosted_data /mnt/vendor/dsa-data /data remount nosuid nodev noatime "
+                      "checkpoint=mark\n", rc)
+        self.assertIn("on property:vold.checkpoint_committed=1 && "
+                      "property:ro.boot.fstab_suffix=dsa_hosted\n"
+                      "    mount hosted_data /mnt/vendor/dsa-data /data remount nosuid nodev noatime "
+                      "checkpoint=commit\n", rc)
+        self.assertEqual(make_image.HOSTED_FSTAB_SUFFIX, "dsa_hosted")
+        self.assertEqual(make_image.HOSTED_DATA_LOWER, "/mnt/vendor/dsa-data")
+        fstab = (Path(make_image.__file__).with_name("fstab.dsa")).read_text()
+        data = [line.split() for line in make_image.hosted_fstab(fstab).splitlines()
+                if line and not line.startswith("#") and line.split()[1] == "/data"]
+        self.assertEqual(data[0][3].split(",")[:3], ["nodev", "noatime", "nosuid"])
+        self.assertIn("(allow init labeledfs (filesystem (remount)))",
+                      make_image.HOSTED_DATA_POLICY.read_text())
+        with tempfile.TemporaryDirectory() as tmp, self._modify(Path(tmp)) as archive:
+            self.assertEqual(archive.read(make_image.DATA_RC).decode(), rc)
+            self.assertIn("vendor/etc/init/dsa-data.rc 0 0 644 capabilities=0x0",
+                          archive.read("META/vendor_filesystem_config.txt").decode())
+
     def test_nfr1_check_image_refuses_a_kernel_process_table_that_swaps(self):
         fstab = (Path(make_image.__file__).with_name("fstab.dsa")).read_text()
         files = {"VENDOR/etc/fstab.dsa": fstab.encode(),
