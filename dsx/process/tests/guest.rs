@@ -373,6 +373,54 @@ fn libraries_of_guests() -> Vec<String> {
     libraries
 }
 
+/// The processes this process started.
+fn guests_started() -> Vec<u32> {
+    use windows_sys::Win32::Foundation::{CloseHandle, INVALID_HANDLE_VALUE};
+    use windows_sys::Win32::System::Diagnostics::ToolHelp::{
+        CreateToolhelp32Snapshot, Process32FirstW, Process32NextW, PROCESSENTRY32W,
+        TH32CS_SNAPPROCESS,
+    };
+    let mut started = Vec::new();
+    // SAFETY: each entry says its own size, and the list is closed once it was read.
+    unsafe {
+        let list = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
+        assert_ne!(list, INVALID_HANDLE_VALUE);
+        let mut entry: PROCESSENTRY32W = std::mem::zeroed();
+        entry.dwSize = size_of::<PROCESSENTRY32W>() as u32;
+        let mut more = Process32FirstW(list, &mut entry);
+        while more != 0 {
+            if entry.th32ParentProcessID == std::process::id() {
+                started.push(entry.th32ProcessID);
+            }
+            more = Process32NextW(list, &mut entry);
+        }
+        CloseHandle(list);
+    }
+    started
+}
+
+#[test]
+fn fr48_a_guest_process_starts_without_connecting_to_a_console() {
+    use windows_sys::Win32::System::Console::GetConsoleProcessList;
+    if !hypervisor() {
+        return;
+    }
+    let (guest, _second, _pool) = two_threads();
+    let mut attached = vec![0u32; 4096];
+    // SAFETY: the list holds as many entries as its length says.
+    let count = unsafe { GetConsoleProcessList(attached.as_mut_ptr(), attached.len() as u32) };
+    attached.truncate(count.min(attached.len() as u32) as usize);
+    let started = guests_started();
+    assert!(!started.is_empty(), "a guest process runs");
+    for process in started {
+        assert!(
+            !attached.contains(&process),
+            "guest process {process} is attached to this process's console"
+        );
+    }
+    drop(guest);
+}
+
 #[test]
 fn nfr1_a_guest_process_loads_what_reaches_the_network_when_it_first_does() {
     if !hypervisor() {
