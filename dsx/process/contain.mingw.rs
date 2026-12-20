@@ -45,9 +45,9 @@ use windows_sys::Win32::System::Threading::{
     GetCurrentProcess, GetCurrentProcessId, GetExitCodeProcess, GetProcessId,
     InitializeProcThreadAttributeList, ReleaseMutex, ResumeThread, TerminateProcess,
     UpdateProcThreadAttribute, WaitForSingleObject, CREATE_SUSPENDED, CREATE_UNICODE_ENVIRONMENT,
-    EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST, PROCESS_INFORMATION,
-    PROC_THREAD_ATTRIBUTE_HANDLE_LIST, PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES,
-    STARTF_USESTDHANDLES, STARTUPINFOEXW,
+    DETACHED_PROCESS, EXTENDED_STARTUPINFO_PRESENT, INFINITE, LPPROC_THREAD_ATTRIBUTE_LIST,
+    PROCESS_INFORMATION, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
+    PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES, STARTF_USESTDHANDLES, STARTUPINFOEXW,
 };
 
 /// The capabilities of the programs inside: the one the hypervisor's device admits, those for
@@ -512,7 +512,13 @@ impl Container {
         start.lpAttributeList = attributes;
         let mut made = PROCESS_INFORMATION::default();
         let hands = i32::from(!handed.is_empty());
-        let flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED;
+        let mut flags = EXTENDED_STARTUPINFO_PRESENT | CREATE_SUSPENDED;
+        // A program told where its input and output are needs no console. Started from a
+        // service, which has none, it would otherwise get a console host of its own, and every
+        // program it starts would connect to that host.
+        if told.is_some() {
+            flags |= DETACHED_PROCESS;
+        }
         // SAFETY: the line ends with a zero and may be written to, the start information is
         // the extended one the flag announces, and only the handles in its list are inherited.
         // A user's token and variables are open while they are used.
