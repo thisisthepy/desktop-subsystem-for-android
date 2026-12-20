@@ -9,6 +9,10 @@ typedef long (*hosted_syscall_t)(unsigned long, unsigned long, unsigned long,
 				 unsigned long, unsigned long, unsigned long);
 
 #define __SYSCALL_NORETURN __SYSCALL
+/* A memfd answers the ashmem driver's ioctls too (memfd_ashmem.c). */
+#ifdef CONFIG_HOSTED_MEMFD_ASHMEM
+#define sys_ioctl hosted_sys_ioctl
+#endif
 /* A guest process runs the 64-bit programs alone: a call's 32-bit form is not this kernel's. */
 #define __SYSCALL_WITH_COMPAT(nr, native, compat) __SYSCALL(nr, native)
 
