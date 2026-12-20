@@ -40,26 +40,56 @@ public partial class WidgetsPage : Page
             await ViewModel.RefreshAsync();
             if (_watch is null && IsLoaded)
             {
-                _watch = new CancellationTokenSource();
-                await ViewModel.WatchAsync(_turns, _watch.Token);
+                var watch = new CancellationTokenSource();
+                _watch = watch;
+                // The watch runs dsa as a child process; it ends with the app, not after it.
+                Dispatcher.ShutdownStarted -= OnShutdownStarted;
+                Dispatcher.ShutdownStarted += OnShutdownStarted;
+                try
+                {
+                    await ViewModel.WatchAsync(_turns, watch.Token);
+                }
+                finally
+                {
+                    Dispatcher.ShutdownStarted -= OnShutdownStarted;
+                    if (ReferenceEquals(_watch, watch))
+                    {
+                        _watch = null;
+                    }
+                    watch.Dispose();
+                }
             }
         };
         Unloaded += (_, _) =>
         {
+            Dispatcher.ShutdownStarted -= OnShutdownStarted;
             StopWatching();
             // The previews are images of every widget the user looked at; a page that is not
             // shown keeps none of them.
             ViewModel.ReleasePreviews();
         };
-        // The watch runs dsa as a child process; it ends with the app, not after it.
-        Dispatcher.ShutdownStarted += (_, _) => StopWatching();
+    }
+
+    private void OnShutdownStarted(object? sender, EventArgs e)
+    {
+        Dispatcher.ShutdownStarted -= OnShutdownStarted;
+        StopWatching();
     }
 
     private void StopWatching()
     {
-        _watch?.Cancel();
-        _watch?.Dispose();
+        var watch = _watch;
         _watch = null;
+        if (watch is not null)
+        {
+            try
+            {
+                watch.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+            }
+        }
     }
 
     private async void OnRefresh(object sender, RoutedEventArgs e) => await ViewModel.RefreshAsync();

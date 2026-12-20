@@ -164,4 +164,12 @@ public class Nfr1SettingsAppMemoryTests
         var installer = File.ReadAllText(Find("..", "installer", "dsa.wxs"));
         Assert.Contains("NgenInstallSettings", installer);
     }
+
+    [Fact]
+    public void Nfr1_widgets_page_unsubscribes_shutdown_handler_when_unloaded()
+    {
+        var page = File.ReadAllText(Find("DsaSettings", "Pages", "WidgetsPage.xaml.cs"));
+        Assert.DoesNotContain("Dispatcher.ShutdownStarted += (", page);
+        Assert.Contains("Dispatcher.ShutdownStarted -= OnShutdownStarted;", page);
+    }
 }
