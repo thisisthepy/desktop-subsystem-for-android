@@ -929,34 +929,42 @@ impl Doorway {
         let Some(handle) = pipe.handle() else {
             return false;
         };
-        // SAFETY: a connected pipe; standing for the client ends below on every path.
-        if unsafe { ImpersonateNamedPipeClient(handle) } == 0 {
-            return false;
-        }
         let mut room: Told = [0; 64];
-        let mut length = 0;
-        // SAFETY: the thread's own token as it stands for the client, which a thread may always
-        // read through this handle; room of the size given, aligned for the answer.
-        let told = unsafe {
-            GetTokenInformation(
-                THREAD_EFFECTIVE_TOKEN,
-                TokenUser,
-                room.as_mut_ptr().cast(),
-                size_of::<Told>() as u32,
-                &mut length,
-            )
-        };
-        // SAFETY: ends what began above.
-        unsafe { RevertToSelf() };
-        // SAFETY: what was just written, when it was.
-        told != 0
-            && unsafe {
-                IsWellKnownSid(
-                    (*room.as_ptr().cast::<TOKEN_USER>()).User.Sid,
-                    WinLocalSystemSid,
-                ) != 0
-            }
+        // SAFETY: what client_user wrote into the room, which lives on.
+        client_user(handle, &mut room)
+            .is_some_and(|user| unsafe { IsWellKnownSid(user, WinLocalSystemSid) } != 0)
     }
+}
+
+/// The user of the program at the client end of the connected pipe `pipe`, read into `room`.
+///
+/// This process stands for the client only to learn who it is. The host's service opens the pipe
+/// with SECURITY_SQOS_PRESENT | SECURITY_IDENTIFICATION, and Windows lets any process take on a
+/// client at that level, an AppContainer's too: it needs no SeImpersonatePrivilege. The token is
+/// then read through the thread's effective-token pseudo-handle, which has TOKEN_QUERY without
+/// opening the token: an identification token cannot be used to open an object, and the
+/// client's token does not let this process's user in.
+fn client_user(pipe: HANDLE, room: &mut Told) -> Option<PSID> {
+    // SAFETY: a connected pipe; standing for the client ends below on every path.
+    if unsafe { ImpersonateNamedPipeClient(pipe) } == 0 {
+        return None;
+    }
+    let mut length = 0;
+    // SAFETY: the thread's own token as it stands for the client, which a thread may always
+    // read through this handle; room of the size given, aligned for the answer.
+    let told = unsafe {
+        GetTokenInformation(
+            THREAD_EFFECTIVE_TOKEN,
+            TokenUser,
+            room.as_mut_ptr().cast(),
+            size_of::<Told>() as u32,
+            &mut length,
+        )
+    };
+    // SAFETY: ends what began above.
+    unsafe { RevertToSelf() };
+    // SAFETY: what was just written, when it was.
+    (told != 0).then(|| unsafe { (*room.as_ptr().cast::<TOKEN_USER>()).User.Sid })
 }
 
 /// The token the calling thread works with (`GetCurrentThreadEffectiveToken`): the one it stands
@@ -982,5 +990,34 @@ fn came_in(doorway: &Arc<Doorway>, result: u32, _: usize) {
     }
     if let Err(why) = next {
         eprintln!("programs of the host cannot reach the guest's socket any more: {why}");
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// The host's service opens a guest socket's pipe at identification level, and the kernel's
+    /// process learns from that alone who opened it: the user here, as this test runs as one.
+    #[test]
+    fn pr1_the_kernel_learns_who_opened_its_pipe_at_identification_level() {
+        let place = format!("dsx-test-{}-who", std::process::id());
+        let pipe = door_pipe(&wide(&format!(r"\\.\pipe\LOCAL\{place}")), true).unwrap();
+        // Opened as the host's service opens it, and connected already.
+        let client = reach(&place, None).unwrap();
+        // SAFETY: the instance made above, which the client holds the other end of.
+        let connected = unsafe { ConnectNamedPipe(pipe, std::ptr::null_mut()) };
+        assert!(
+            connected != 0
+                || io::Error::last_os_error().raw_os_error() == Some(ERROR_PIPE_CONNECTED as i32)
+        );
+        let (mut room, mut own): (Told, Told) = ([0; 64], [0; 64]);
+        let user = client_user(pipe, &mut room).expect("the client's user could not be read");
+        let own = keeper_sid(Keeper::User, &mut own).unwrap();
+        // SAFETY: both SIDs lie in rooms that live on.
+        assert!(unsafe { EqualSid(user, own) } != 0);
+        drop(client);
+        // SAFETY: made above, and closed once.
+        unsafe { CloseHandle(pipe) };
     }
 }
