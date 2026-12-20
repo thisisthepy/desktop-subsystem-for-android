@@ -1484,6 +1484,11 @@ impl<H: Host> Spaces for Guests<H> {
         let Some(owners) = self.owners.get() else {
             return;
         };
+        // A bring under way decided from the page's owner what to do with the page once the
+        // process has given its bytes back, and may zero it then. The kernel may fill a page it
+        // freed with a file's bytes at once, so the page is not freed before that bring is over.
+        // Lock order: `moving`, then a space, then `held`.
+        let _moving = self.moving();
         for page in 0..pages {
             let at = at + page * PAGE;
             let owner = owners.of(at);
