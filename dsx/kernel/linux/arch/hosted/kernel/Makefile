@@ -6,6 +6,7 @@ obj-y := setup.o process.o time.o irq.o ptrace.o stacktrace.o guest.o syscall.o 
 obj-$(CONFIG_TTY) += console.o
 obj-$(CONFIG_SMP) += smp.o
 obj-$(CONFIG_HW_RANDOM) += hwrng.o
+obj-$(CONFIG_HOSTED_MEMFD_ASHMEM) += memfd_ashmem.o
 obj-$(CONFIG_PERF_EVENTS) += callchain.o
 
 # What the host's processor is: its registers, how a task's stack is switched and an interrupt
