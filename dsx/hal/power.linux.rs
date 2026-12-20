@@ -417,13 +417,53 @@ impl MemoryWatch {
             }
         };
         // The kernel reads the trigger up to its NUL (psi.rst's example writes it with the NUL).
-        match trigger.write_all(format!("{trigger_line}\0").as_bytes()) {
-            Ok(()) => MemoryWatch::Trigger(trigger),
-            Err(e) => MemoryWatch::Poll {
-                why: format!("the kernel took no memory pressure trigger: {e}"),
-            },
+        let refused = match trigger.write_all(format!("{trigger_line}\0").as_bytes()) {
+            Ok(()) => return MemoryWatch::Trigger(trigger),
+            Err(e) => e,
+        };
+        // A process without CAP_SYS_RESOURCE, as the service runs on a desktop, is refused any
+        // window that is not a multiple of 2 s (EINVAL): it asks again for the same share of
+        // stall over the shortest window it may have. A refused trigger leaves none set, so
+        // the same file takes the second one.
+        if refused.raw_os_error() == Some(EINVAL) {
+            if let Some(wider) = unprivileged_trigger(trigger_line) {
+                match trigger.write_all(format!("{wider}\0").as_bytes()) {
+                    Ok(()) => return MemoryWatch::Trigger(trigger),
+                    Err(e) => {
+                        return MemoryWatch::Poll {
+                            why: format!(
+                                "the kernel took no memory pressure trigger: {refused}, and \
+                                 {e} for {wider:?}"
+                            ),
+                        }
+                    }
+                }
+            }
+        }
+        MemoryWatch::Poll {
+            why: format!("the kernel took no memory pressure trigger: {refused}"),
         }
     }
+}
+
+/// `EINVAL`: what Linux answers a trigger it does not take as written.
+const EINVAL: i32 = 22;
+
+/// The trigger `line` asks for (psi.rst's `<some|full> <stall us> <window us>`) as the same share
+/// of stall over the shortest window a process without `CAP_SYS_RESOURCE` may ask for: Linux
+/// takes only windows that are a multiple of 2 s from such a process (`kernel/sched/psi.c`).
+/// None when the window already is one, or the line cannot be read.
+pub fn unprivileged_trigger(line: &str) -> Option<String> {
+    const STEP_US: u64 = 2_000_000;
+    let mut fields = line.split_whitespace();
+    let kind = fields.next()?;
+    let stall: u64 = fields.next()?.parse().ok()?;
+    let window: u64 = fields.next()?.parse().ok()?;
+    if fields.next().is_some() || window == 0 || window % STEP_US == 0 {
+        return None;
+    }
+    let wider = window.div_ceil(STEP_US) * STEP_US;
+    Some(format!("{kind} {} {wider}", stall * wider / window))
 }
 
 /// The computer's memory and the memory available, in KiB, from `/proc/meminfo`.
@@ -868,6 +908,23 @@ mod tests {
         let _ = fs::remove_file(&psi);
         assert!(matches!(watch, MemoryWatch::Trigger(_)), "{watch:?}");
         assert_eq!(written, b"some 70000 1000000\0".to_vec());
+    }
+
+    #[test]
+    fn nfr3_an_unprivileged_service_asks_for_the_same_share_over_a_two_second_window() {
+        // The runner's kernel refused "some 70000 1000000" from the unprivileged service with
+        // EINVAL, and the memory was read every 10 s.
+        assert_eq!(
+            unprivileged_trigger("some 70000 1000000").as_deref(),
+            Some("some 140000 2000000")
+        );
+        assert_eq!(
+            unprivileged_trigger("full 150000 3000000").as_deref(),
+            Some("full 200000 4000000")
+        );
+        assert_eq!(unprivileged_trigger("some 100000 2000000"), None);
+        assert_eq!(unprivileged_trigger("some x 1000000"), None);
+        assert_eq!(unprivileged_trigger("some 1 2 3"), None);
     }
 
     #[test]
