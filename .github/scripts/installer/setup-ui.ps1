@@ -19,17 +19,37 @@ public static class DsaSetupWindows {
     [DllImport("user32.dll")] private static extern bool EnumWindows(EnumProc proc, IntPtr data);
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(IntPtr window, out uint process);
     [DllImport("user32.dll")] private static extern bool IsWindowVisible(IntPtr window);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetClassName(IntPtr window, System.Text.StringBuilder name, int size);
+    [DllImport("user32.dll", CharSet = CharSet.Unicode)] private static extern int GetWindowText(IntPtr window, System.Text.StringBuilder text, int size);
+    [DllImport("user32.dll")] private static extern IntPtr SendMessage(IntPtr window, uint message, IntPtr wParam, IntPtr lParam);
 
-    // The visible top-level windows of the process, owned ones included.
+    // The top-level windows of the process, owned ones and hidden ones included.
     public static IntPtr[] Of(int processId) {
         var found = new List<IntPtr>();
         EnumWindows((window, data) => {
             uint process;
             GetWindowThreadProcessId(window, out process);
-            if (process == (uint)processId && IsWindowVisible(window)) { found.Add(window); }
+            if (process == (uint)processId) { found.Add(window); }
             return true;
         }, IntPtr.Zero);
         return found.ToArray();
+    }
+
+    public static string ClassOf(IntPtr window) {
+        var name = new System.Text.StringBuilder(256);
+        GetClassName(window, name, name.Capacity);
+        return name.ToString();
+    }
+
+    public static string Describe(IntPtr window) {
+        var text = new System.Text.StringBuilder(256);
+        GetWindowText(window, text, text.Capacity);
+        return string.Format("0x{0:X} class '{1}' title '{2}' visible {3}", window.ToInt64(), ClassOf(window), text, IsWindowVisible(window));
+    }
+
+    // Presses a task dialog's button by its id, as the dialog's own TDM_CLICK_BUTTON does.
+    public static void ClickTaskDialogButton(IntPtr dialog, int id) {
+        SendMessage(dialog, 0x0400 + 102, new IntPtr(id), IntPtr.Zero);
     }
 }
 '@
@@ -87,38 +107,35 @@ function Invoke-SetupButton([string]$Id, [int]$Seconds = 60) {
 
 # Waits for the end of an installation from the setup window, and answers on the way the question
 # setup asks on a computer whose virtualization is off: install, and leave it as it is. A runner
-# is one or the other. The question is a task dialog of its own, which the setup window owns.
-# UI Automation lists it neither under the desktop nor under the setup window's WPF element (an
-# arm64 runner's screen showed it while neither search found it), so the process's windows are
-# taken from Windows itself (EnumWindows) and each is opened in UI Automation by its handle.
+# is one or the other. The question is a Windows task dialog (window class #32770) that the setup
+# process opens over its window. UI Automation did not find its buttons on the arm64 runner, not
+# under the desktop, the setup window or the dialog's own handle, while setup's log showed it
+# waiting in the question; so the dialog is found by its class among the process's windows and
+# answered with the task dialog's own message, TDM_CLICK_BUTTON, with the button's id in setup
+# (InstallWithoutId in VirtualizationQuestion.cs).
+$script:InstallWithoutTurningOnId = 101
 function Wait-SetupInstalled([int]$Seconds = 300) {
     $done = New-Object System.Windows.Automation.PropertyCondition($Auto::AutomationIdProperty, 'DoneButton')
-    $without = New-Object System.Windows.Automation.AndCondition(
-        (New-Object System.Windows.Automation.PropertyCondition($Auto::NameProperty, 'Install without turning on')),
-        (New-Object System.Windows.Automation.PropertyCondition($Auto::IsInvokePatternAvailableProperty, $true)))
     $deadline = (Get-Date).AddSeconds($Seconds)
+    $answered = @{}
+    $processId = $null
     while ((Get-Date) -lt $deadline) {
         $window = Find-SetupWindow
         if ($window) {
+            $processId = $window.Current.ProcessId
             $control = $window.FindFirst($Scope::Descendants, $done)
             if ($control -and -not $control.Current.IsOffscreen) { return }
-            $tops = @($window) + @([DsaSetupWindows]::Of($window.Current.ProcessId) | ForEach-Object {
-                try { $Auto::FromHandle($_) } catch { }
-            })
-            foreach ($top in $tops) {
-                if (-not $top) { continue }
-                $answer = $top.FindFirst($Scope::Descendants, $without)
-                if (-not $answer) { continue }
-                Write-Host "setup asked whether to turn virtualization on; installing without it"
-                try {
-                    $answer.GetCurrentPattern([System.Windows.Automation.InvokePattern]::Pattern).Invoke()
-                } catch [System.Windows.Automation.ElementNotAvailableException] {
-                    # The question closed at the press before this one.
-                }
-                break
+            foreach ($top in [DsaSetupWindows]::Of($processId)) {
+                if ([DsaSetupWindows]::ClassOf($top) -ne '#32770' -or $answered.ContainsKey($top)) { continue }
+                Write-Host "setup asked whether to turn virtualization on ($([DsaSetupWindows]::Describe($top))); installing without it"
+                [DsaSetupWindows]::ClickTaskDialogButton($top, $script:InstallWithoutTurningOnId)
+                $answered[$top] = $true
             }
         }
         Start-Sleep -Milliseconds 250
+    }
+    if ($processId) {
+        [DsaSetupWindows]::Of($processId) | ForEach-Object { Write-Host "setup window $([DsaSetupWindows]::Describe($_))" }
     }
     Show-Desktop "timeout-install"
     throw "setup.exe did not end the installation within $Seconds seconds"
