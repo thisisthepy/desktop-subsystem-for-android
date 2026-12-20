@@ -2,7 +2,7 @@
 //!
 //! `<kernel program> [--inside <container>] [--guest-program <path>] [--folder <name>=<path>]...
 //! [--link <name>=<place>]... [--service-link <name>=<place>]...
-//! [--link-memory <name>=<read|write>]... [--reach <place>=<path>[,drops]]...
+//! [--link-memory <name>=<read|write>]... [--reach <place>=<path>[,drops][,service]]...
 //! [--memory <MiB>] [--power-button]
 //! [--first-files <archive>] [<the devices' names>]... [--disk-key <disk>]...
 //! <kernel image> [command line]`. The process ends with the code the kernel halted with, or
@@ -35,7 +35,8 @@
 //! that path on Linux) to that socket itself, and nothing stands between the two
 //! (`dsx_kernel::links::Reach`). With `,drops`, a connection to a socket that keeps its messages
 //! apart drops the oldest messages rather than hold the guest's program back, once what waits for
-//! the host is full, and tells the host how many.
+//! the host is full, and tells the host how many. With `,service`, only the host's service may
+//! connect, which hands the connection on to whom it may; this program's user cannot.
 //!
 //! `--memory` says how much memory the kernel has, 64 MiB when it is not given. The host computer
 //! gives a page when it is first used. `--first-files` names an archive of the guest's first
@@ -230,7 +231,7 @@ pub fn usage(name: &str) -> String {
         "usage: {name} [--inside <container>] [--guest-program <path>] \
          [--folder <name>=<path>]... [--link <name>=<place>]... \
          [--service-link <name>=<place>]... [--link-memory <name>=<read|write>]... \
-         [--reach <place>=<path>[,drops]]... [--memory <MiB>] [--power-button] \
+         [--reach <place>=<path>[,drops][,service]]... [--memory <MiB>] [--power-button] \
          [--first-files <archive>] {} [--disk-key <disk>]... <kernel image> [command line]",
         host::NAME_USAGE
     )

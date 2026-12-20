@@ -296,8 +296,15 @@ fn pr1_a_program_that_is_not_the_keeper_cannot_say_it_listens_again() {
     assert_eq!(presence_news(&guest), 0);
 }
 
-/// The kernel's side of the guest's sockets that programs of the host reach at `places`.
+/// The kernel's side of the guest's sockets that programs of the host reach at `places`, which
+/// this process's user may connect to.
 fn reaching(places: &[&str]) -> Guest {
+    reaching_as(places, Keeper::User)
+}
+
+/// The kernel's side of the guest's sockets that programs of the host reach at `places`, which
+/// those `keeper` lets in may connect to.
+fn reaching_as(places: &[&str], keeper: Keeper) -> Guest {
     let (raise, raised) = channel();
     let raise = std::sync::Mutex::new(raise);
     let reaches: Vec<Reach> = (places.iter().enumerate())
@@ -305,6 +312,7 @@ fn reaching(places: &[&str]) -> Guest {
             place: (*place).to_owned(),
             path: format!("/dev/socket/test{index}"),
             drops: false,
+            keeper,
         })
         .collect();
     let links = Links::new(&[], move || {
@@ -397,4 +405,90 @@ fn pr1_a_guests_socket_has_one_place_that_nobody_else_made() {
     let (mut links, mut places) = ([0; 4], [0; 4]);
     assert_eq!(second.links.reached(&mut links, &mut places), 0);
     first.links.close(link);
+}
+
+/// Whether this process runs as the host's own service account (LocalSystem).
+fn runs_as_the_service() -> bool {
+    use windows_sys::Win32::Foundation::{CloseHandle, HANDLE};
+    use windows_sys::Win32::Security::{
+        GetTokenInformation, IsWellKnownSid, TokenUser, WinLocalSystemSid, TOKEN_QUERY, TOKEN_USER,
+    };
+    use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
+    let mut token: HANDLE = std::ptr::null_mut();
+    // SAFETY: this process's own token, closed below.
+    assert_ne!(
+        unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut token) },
+        0
+    );
+    let mut room = [0u64; 32];
+    let mut size = 0;
+    // SAFETY: room of the size given, aligned for TOKEN_USER.
+    let read = unsafe {
+        GetTokenInformation(
+            token,
+            TokenUser,
+            room.as_mut_ptr().cast(),
+            std::mem::size_of_val(&room) as u32,
+            &mut size,
+        )
+    };
+    // SAFETY: opened above.
+    unsafe { CloseHandle(token) };
+    assert_ne!(read, 0);
+    // SAFETY: GetTokenInformation wrote a TOKEN_USER at the start.
+    let user = unsafe { &*room.as_ptr().cast::<TOKEN_USER>() };
+    // SAFETY: the SID the token names, inside `room`.
+    unsafe { IsWellKnownSid(user.User.Sid, WinLocalSystemSid) != 0 }
+}
+
+#[test]
+fn pr1_a_user_process_cannot_open_the_logs_pipe() {
+    // The service itself may; this test speaks for any other program.
+    if runs_as_the_service() {
+        return;
+    }
+    let place = format!("dsx-reach-service-{}", std::process::id());
+    let guest = reaching_as(&[&place], Keeper::Service);
+    let refused = dsx_kernel::links::reach(&place, None)
+        .expect_err("a user's program opened a pipe only the service may open");
+    assert_eq!(refused.kind(), std::io::ErrorKind::PermissionDenied);
+    // Nor can the user, who owns the pipe, give themselves the right to open it.
+    let path: Vec<u16> = format!(r"\\.\pipe\LOCAL\{place}")
+        .encode_utf16()
+        .chain([0])
+        .collect();
+    // SAFETY: the name ends with a zero; the handle is closed when it was opened at all.
+    let opened = unsafe {
+        windows_sys::Win32::Storage::FileSystem::CreateFileW(
+            path.as_ptr(),
+            windows_sys::Win32::Foundation::GENERIC_READ
+                | windows_sys::Win32::Storage::FileSystem::WRITE_DAC,
+            0,
+            std::ptr::null(),
+            windows_sys::Win32::Storage::FileSystem::OPEN_EXISTING,
+            0,
+            std::ptr::null_mut(),
+        )
+    };
+    if opened != INVALID_HANDLE_VALUE {
+        // SAFETY: opened just now.
+        unsafe { windows_sys::Win32::Foundation::CloseHandle(opened) };
+        panic!("the pipe's owner could change who may open it");
+    }
+    // SAFETY: plain call.
+    assert_eq!(
+        unsafe { GetLastError() },
+        windows_sys::Win32::Foundation::ERROR_ACCESS_DENIED
+    );
+    // A pipe of the user's own keeps letting the user in beside it.
+    let open = format!("dsx-reach-user-{}", std::process::id());
+    let other = reaching(&[&open]);
+    let mut host = reach(&open);
+    host.write_all(b"?").unwrap();
+    let (link, at) = came(&other);
+    assert_eq!(at, 0);
+    other.links.close(link);
+    // Nothing came to the service's socket.
+    let (mut links, mut places) = ([0; 4], [0; 4]);
+    assert_eq!(guest.links.reached(&mut links, &mut places), 0);
 }

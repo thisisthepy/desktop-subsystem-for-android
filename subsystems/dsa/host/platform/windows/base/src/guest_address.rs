@@ -145,8 +145,9 @@ mod listen {
 
     /// Connects to the guest's socket that the kernel process `kernel`, in the host's session
     /// `session`, gives programs of the host as `name` (such as [`super::LOG_READER`]). The
-    /// kernel's process lets in only its own user and the service, and carries the connection to
-    /// the guest's socket itself.
+    /// kernel's process lets in the service, and for some sockets its own user too (not
+    /// [`super::LOG_READER`], which only the service opens), and carries the connection to the
+    /// guest's socket itself.
     pub fn reach(kernel: Guid, session: u32, name: &str) -> std::io::Result<std::fs::File> {
         let container = Container::identity(KERNEL_CONTAINER)?;
         dsx_kernel::links::reach(

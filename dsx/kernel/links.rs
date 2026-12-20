@@ -101,7 +101,12 @@ mod host {
     /// Nothing reaches the guest on these hosts.
     pub(super) struct Door;
 
-    pub(super) fn door(_: usize, _: &str, _: &Arc<super::Shared>) -> std::io::Result<Door> {
+    pub(super) fn door(
+        _: usize,
+        _: &str,
+        _: super::Keeper,
+        _: &Arc<super::Shared>,
+    ) -> std::io::Result<Door> {
         Err(std::io::ErrorKind::Unsupported.into())
     }
 }
@@ -227,33 +232,55 @@ pub struct Reach {
     /// the guest's program back, for a socket that keeps its messages apart. A stream's bytes
     /// are never dropped.
     pub drops: bool,
+    /// Who may connect. [`Keeper::User`]: the user this process runs for, and the host's
+    /// service. [`Keeper::Service`]: the host's service alone, for a socket no user's program
+    /// may reach by itself; the service connects and hands the connection on to whom it may.
+    pub keeper: Keeper,
 }
 
 /// What follows a reach's path on the kernel program's command line when it drops
 /// ([`Reach::argument`]).
-const DROPS_SAID: &str = ",drops";
+const DROPS_SAID: &str = "drops";
+
+/// What follows a reach's path on the kernel program's command line when only the host's
+/// service may connect ([`Reach::argument`]).
+const SERVICE_SAID: &str = "service";
 
 impl Reach {
-    /// How the kernel program's command line gives it: `<place>=<path>`, and `,drops` after it
-    /// for one that drops.
+    /// How the kernel program's command line gives it: `<place>=<path>`, then `,drops` for one
+    /// that drops and `,service` for one only the host's service may connect to.
     pub fn argument(&self) -> String {
-        let drops = if self.drops { DROPS_SAID } else { "" };
-        format!("{}={}{drops}", self.place, self.path)
+        let mut said = format!("{}={}", self.place, self.path);
+        if self.drops {
+            said = format!("{said},{DROPS_SAID}");
+        }
+        if self.keeper == Keeper::Service {
+            said = format!("{said},{SERVICE_SAID}");
+        }
+        said
     }
 
     /// The reach the kernel program's command line gives as `said` ([`Reach::argument`]).
-    /// `None` when it names no place, or no path from the guest's root.
+    /// `None` when it names no place, no path from the guest's root, or something after the
+    /// path that is not one of the above.
     pub fn from_argument(said: &str) -> Option<Reach> {
-        let (said, drops) = match said.strip_suffix(DROPS_SAID) {
-            Some(said) => (said, true),
-            None => (said, false),
-        };
-        let (place, path) = said.split_once('=')?;
-        (!place.is_empty() && path.starts_with('/')).then(|| Reach {
+        let (place, rest) = said.split_once('=')?;
+        let mut parts = rest.split(',');
+        let path = parts.next()?;
+        let mut reach = Reach {
             place: place.to_owned(),
             path: path.to_owned(),
-            drops,
-        })
+            drops: false,
+            keeper: Keeper::User,
+        };
+        for part in parts {
+            match part {
+                DROPS_SAID if !reach.drops => reach.drops = true,
+                SERVICE_SAID if reach.keeper == Keeper::User => reach.keeper = Keeper::Service,
+                _ => return None,
+            }
+        }
+        (!place.is_empty() && path.starts_with('/')).then_some(reach)
     }
 }
 
@@ -1275,8 +1302,8 @@ impl Links {
     /// whose place the host cannot make is said why of and left out: nobody reaches it.
     pub fn with_reaches(mut self, reaches: &[Reach]) -> Self {
         self.doors = (reaches.iter().enumerate())
-            .map(
-                |(index, reach)| match host::door(index, &reach.place, &self.shared) {
+            .map(|(index, reach)| {
+                match host::door(index, &reach.place, reach.keeper, &self.shared) {
                     Ok(door) => Some(door),
                     Err(why) => {
                         eprintln!(
@@ -1285,8 +1312,8 @@ impl Links {
                         );
                         None
                     }
-                },
-            )
+                }
+            })
             .collect();
         self.reaches = reaches.to_vec();
         self

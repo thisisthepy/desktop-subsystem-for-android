@@ -1,7 +1,7 @@
 //! The messages of a guest's socket that keeps them apart, as a program of the host sends and
 //! takes them over its connection through the kernel.
 
-use dsx_kernel::links::{send_message, take_message, Reach, Taken};
+use dsx_kernel::links::{send_message, take_message, Keeper, Reach, Taken};
 use std::io::{Cursor, ErrorKind};
 
 #[test]
@@ -73,6 +73,7 @@ fn fr21_a_reach_says_on_the_command_line_whether_it_drops() {
         place: "dsa.1.logdr".into(),
         path: "/dev/socket/logdr".into(),
         drops: true,
+        keeper: Keeper::User,
     };
     assert_eq!(reach.argument(), "dsa.1.logdr=/dev/socket/logdr,drops");
     assert_eq!(Reach::from_argument(&reach.argument()), Some(reach.clone()));
@@ -84,4 +85,32 @@ fn fr21_a_reach_says_on_the_command_line_whether_it_drops() {
     assert_eq!(Reach::from_argument(&kept.argument()), Some(kept));
     assert_eq!(Reach::from_argument("=/dev/socket/logdr"), None);
     assert_eq!(Reach::from_argument("place=dev/socket/logdr"), None);
+}
+
+#[test]
+fn pr1_a_reach_says_on_the_command_line_that_only_the_service_connects() {
+    let reach = Reach {
+        place: "dsa.1.logdr".into(),
+        path: "/dev/socket/logdr".into(),
+        drops: true,
+        keeper: Keeper::Service,
+    };
+    assert_eq!(
+        reach.argument(),
+        "dsa.1.logdr=/dev/socket/logdr,drops,service"
+    );
+    assert_eq!(Reach::from_argument(&reach.argument()), Some(reach.clone()));
+    let kept = Reach {
+        drops: false,
+        ..reach
+    };
+    assert_eq!(kept.argument(), "dsa.1.logdr=/dev/socket/logdr,service");
+    assert_eq!(Reach::from_argument(&kept.argument()), Some(kept));
+    // Something after the path that the kernel does not know is no reach at all, rather than
+    // one that lets in more than was meant.
+    assert_eq!(Reach::from_argument("p=/dev/socket/logdr,servce"), None);
+    assert_eq!(
+        Reach::from_argument("p=/dev/socket/logdr,service,service"),
+        None
+    );
 }

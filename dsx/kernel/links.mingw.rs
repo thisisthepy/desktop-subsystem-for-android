@@ -29,9 +29,9 @@ use windows_sys::Win32::Foundation::{
 use windows_sys::Win32::Security::{
     AddAccessAllowedAce, CreateWellKnownSid, EqualSid, GetKernelObjectSecurity,
     GetSecurityDescriptorOwner, GetTokenInformation, InitializeAcl, InitializeSecurityDescriptor,
-    IsWellKnownSid, SetSecurityDescriptorDacl, TokenOwner, TokenUser, WinLocalSystemSid,
-    OWNER_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR, TOKEN_OWNER,
-    TOKEN_QUERY, TOKEN_USER,
+    IsWellKnownSid, SetSecurityDescriptorDacl, TokenOwner, TokenUser, WinCreatorOwnerRightsSid,
+    WinLocalSystemSid, OWNER_SECURITY_INFORMATION, PSID, SECURITY_ATTRIBUTES, SECURITY_DESCRIPTOR,
+    TOKEN_OWNER, TOKEN_QUERY, TOKEN_USER,
 };
 use windows_sys::Win32::Storage::FileSystem::{
     CreateFileW, ReadFile, WriteFile, FILE_APPEND_DATA, FILE_FLAG_FIRST_PIPE_INSTANCE,
@@ -431,6 +431,25 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// The owner rights SID (`S-1-3-4`), written in `room`, where the result points: what a list
+/// says of it replaces what an object's owner may otherwise always do.
+fn owner_rights_sid(room: &mut Told) -> io::Result<PSID> {
+    let mut size = size_of::<Told>() as u32;
+    // SAFETY: room of the size given.
+    let made = unsafe {
+        CreateWellKnownSid(
+            WinCreatorOwnerRightsSid,
+            std::ptr::null_mut(),
+            room.as_mut_ptr().cast(),
+            &mut size,
+        )
+    };
+    if made == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(room.as_mut_ptr().cast())
+}
+
 /// Who `keeper` is, written in `room`, where the result points.
 fn keeper_sid(keeper: Keeper, room: &mut Told) -> Option<PSID> {
     let mut size = size_of::<Told>() as u32;
@@ -708,12 +727,23 @@ pub fn reach(place: &str, inside: Option<Inside<'_>>) -> io::Result<std::fs::Fil
     }
 }
 
-/// Makes an instance of this process's pipe at `place`, which this process's user and the host's
-/// service may open to read and write, and nobody may make another instance of. The `first` is
-/// the only pipe of that name: it fails when somebody has one already.
-fn door_pipe(place: &[u16], first: bool) -> io::Result<HANDLE> {
+/// Makes an instance of this process's pipe at `place`, which the host's service may open to
+/// read and write, and with [`Keeper::User`] this process's user too, and nobody may make
+/// another instance of. The `first` is the only pipe of that name: it fails when somebody has
+/// one already.
+///
+/// The pipe's owner is this process's user, whom Windows would let change who may open it
+/// whatever the list says. So a pipe for the service alone also says that its owner may do
+/// nothing (the owner rights SID with no access), and the user cannot let themselves in.
+fn door_pipe(place: &[u16], keeper: Keeper, first: bool) -> io::Result<HANDLE> {
     let (mut user, mut service): (Told, Told) = ([0; 64], [0; 64]);
-    let user = keeper_sid(Keeper::User, &mut user).ok_or_else(io::Error::last_os_error)?;
+    let (user, mask) = match keeper {
+        Keeper::User => (
+            keeper_sid(Keeper::User, &mut user).ok_or_else(io::Error::last_os_error)?,
+            USE,
+        ),
+        Keeper::Service => (owner_rights_sid(&mut user)?, 0),
+    };
     let service = keeper_sid(Keeper::Service, &mut service).ok_or_else(io::Error::last_os_error)?;
     let mut list = [0u64; 32];
     // SAFETY: zeros are what is made below.
@@ -727,7 +757,7 @@ fn door_pipe(place: &[u16], first: bool) -> io::Result<HANDLE> {
             size_of_val(&list) as u32,
             LIST_REVISION,
         ) != 0
-            && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, USE, user) != 0
+            && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, mask, user) != 0
             && AddAccessAllowedAce(list.as_mut_ptr().cast(), LIST_REVISION, USE, service) != 0
             && InitializeSecurityDescriptor(descriptor_at, DESCRIPTOR_REVISION) != 0
             && SetSecurityDescriptorDacl(descriptor_at, 1, list.as_ptr().cast(), 0) != 0
@@ -772,6 +802,8 @@ struct Doorway {
     /// The socket's place among them.
     index: usize,
     place: Vec<u16>,
+    /// Who may open the pipe besides the host's service.
+    keeper: Keeper,
     links: Weak<Shared>,
     /// The instance that waits for the next program, until one comes.
     waiting: Mutex<Option<Busy>>,
@@ -794,10 +826,17 @@ impl Drop for Door {
 }
 
 /// Takes the connections to the guest's socket `index` at `\\.\pipe\LOCAL\<place>`, which this
-/// process makes. An error when it cannot, or when somebody has a pipe of that name.
-pub(super) fn door(index: usize, place: &str, links: &Arc<Shared>) -> io::Result<Door> {
+/// process makes and those `keeper` lets in may open. An error when it cannot, or when somebody
+/// has a pipe of that name.
+pub(super) fn door(
+    index: usize,
+    place: &str,
+    keeper: Keeper,
+    links: &Arc<Shared>,
+) -> io::Result<Door> {
     let doorway = Arc::new(Doorway {
         index,
+        keeper,
         place: wide(&format!(r"\\.\pipe\LOCAL\{place}")),
         links: Arc::downgrade(links),
         waiting: Mutex::new(None),
@@ -812,7 +851,7 @@ impl Doorway {
     /// it.
     fn wait(self: &Arc<Self>, mut first: bool) -> io::Result<()> {
         loop {
-            let pipe = door_pipe(&self.place, std::mem::take(&mut first))?;
+            let pipe = door_pipe(&self.place, self.keeper, std::mem::take(&mut first))?;
             // SAFETY: the pipe was just made for such use, and nobody else has it.
             let pipe = unsafe { Busy::new(pipe, close_pipe) }?;
             let mut waiting = self.waiting.lock().unwrap_or_else(|held| held.into_inner());

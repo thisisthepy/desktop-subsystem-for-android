@@ -1114,6 +1114,8 @@ pub(super) struct Door {
 struct Doorway {
     /// The socket's place among them.
     index: usize,
+    /// Who may connect besides the host's service.
+    keeper: Keeper,
     socket: Busy,
     links: Weak<Shared>,
 }
@@ -1127,20 +1129,27 @@ impl Drop for Door {
 }
 
 /// Connects to the guest's socket that the kernel's process gives programs of the host at the
-/// path `place` ([`super::Reach`]). The kernel's process says who may: this process's user and
-/// the host's service. An error when no kernel's process has such a place, which is so when none
-/// runs.
+/// path `place` ([`super::Reach`]). The kernel's process says who may: the host's service, and
+/// for a reach kept by [`Keeper::User`] its own user too; it ends at once the connection of
+/// anyone else. An error when no kernel's process has such a place, which is so when none runs.
 pub fn reach(place: &str) -> io::Result<std::os::unix::net::UnixStream> {
     std::os::unix::net::UnixStream::connect(place)
 }
 
 /// Takes the connections to the guest's socket `index` at the path `place`, where this process
-/// makes a socket. An error when it cannot, or when somebody listens there.
-pub(super) fn door(index: usize, place: &str, links: &Arc<Shared>) -> io::Result<Door> {
+/// makes a socket, of those `keeper` lets in. An error when it cannot, or when somebody listens
+/// there.
+pub(super) fn door(
+    index: usize,
+    place: &str,
+    keeper: Keeper,
+    links: &Arc<Shared>,
+) -> io::Result<Door> {
     let path = PathBuf::from(place);
     let socket = listens_socket(&path).and_then(Busy::new)?;
     let doorway = Arc::new(Doorway {
         index,
+        keeper,
         socket,
         links: Arc::downgrade(links),
     });
@@ -1149,8 +1158,8 @@ pub(super) fn door(index: usize, place: &str, links: &Arc<Shared>) -> io::Result
 }
 
 impl Doorway {
-    /// Takes everyone who connected: this process's user and the host's service each have a
-    /// connection to the guest's socket.
+    /// Takes everyone who connected: the host's service, and this process's user where the
+    /// door lets the user in, each have a connection to the guest's socket.
     fn came(&self) {
         loop {
             let taken = self.socket.with(|fd| poll::accept(fd, false));
@@ -1160,7 +1169,8 @@ impl Doorway {
             // SAFETY: made just now, and this function's own.
             let taken = unsafe { OwnedFd::from_raw_fd(taken as RawFd) };
             let fd = taken.as_raw_fd();
-            if !kept_by(fd, Keeper::User) && !kept_by(fd, Keeper::Service) {
+            let user_may = self.keeper == Keeper::User && kept_by(fd, Keeper::User);
+            if !user_may && !kept_by(fd, Keeper::Service) {
                 continue;
             }
             let (Ok(pipe), Some(links)) = (Busy::new(taken), self.links.upgrade()) else {
