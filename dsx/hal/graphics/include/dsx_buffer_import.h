@@ -46,10 +46,14 @@ inline constexpr uint32_t kSingleBufferUsages[] = {0x1, 0x2, 0x4, 0x8, 0x10, 0x2
                                                    0x100};
 
 // The types the shared graphics memory may be granted in: the ones the driver imports host
-// memory into (`importBits`) that a buffer made for imported host memory may be bound to
-// (`importBufferBits`, the union of its types over `kSingleBufferUsages`).
-inline uint32_t grantTypes(uint32_t importBits, uint32_t importBufferBits) {
-    return importBits & importBufferBits;
+// memory into (`importBits`, all ones when the driver cannot say) that a buffer made for
+// imported host memory may be bound to (`importBufferBits`, the union of its types over
+// `kSingleBufferUsages`) and that are host visible (`hostVisibleBits`). A grant is host memory
+// the guest maps, so it is never a type the guest cannot map: a driver that cannot say which
+// types it imports into would otherwise have its device-local types granted.
+inline uint32_t grantTypes(uint32_t importBits, uint32_t importBufferBits,
+                           uint32_t hostVisibleBits) {
+    return importBits & importBufferBits & hostVisibleBits;
 }
 
 struct BufferImportChoice {
