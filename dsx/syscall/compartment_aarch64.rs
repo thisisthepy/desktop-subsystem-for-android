@@ -200,7 +200,35 @@ impl Compartment {
     /// The hypervisor lets only the host thread that made a processor run it, so a thread runs
     /// on the host thread that made it, and cannot be sent to another one.
     pub fn thread(&self, entry: u64, stack: u64) -> Result<Thread<'_>, Error> {
-        let host = self.host.thread()?;
+        self.seat()?.thread(entry, stack)
+    }
+
+    /// A place for a thread, which takes no processor and no partition: what a thread says of
+    /// itself before its registers are set ([`Seat::thread`]). It fails when the compartment
+    /// already has [`Compartment::MAX_THREADS`]. The host thread that takes the place is the one
+    /// the thread runs on.
+    pub fn seat(&self) -> Result<Seat<'_>, Error> {
+        Ok(Seat {
+            host: self.host.thread()?,
+        })
+    }
+}
+
+/// A thread's place in its compartment, before the thread is put on a processor.
+pub struct Seat<'a> {
+    host: HostThread<'a>,
+}
+
+impl<'a> Seat<'a> {
+    /// As [`Thread::place`].
+    pub fn place(&self) -> usize {
+        self.host.place()
+    }
+
+    /// The thread of this place, as [`Compartment::thread`] makes it. This puts it on a
+    /// processor, which makes the compartment's partition if it rests.
+    pub fn thread(self, entry: u64, stack: u64) -> Result<Thread<'a>, Error> {
+        let host = self.host;
         let thread = Thread {
             host,
             stop_owed: false,
