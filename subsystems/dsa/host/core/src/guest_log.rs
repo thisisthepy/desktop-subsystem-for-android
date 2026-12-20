@@ -972,7 +972,9 @@ pub fn serve_log_connection(
 /// to logd's reader socket, which keeps its messages apart. Asks for what `filter` picks: with
 /// `dump`, what logd holds now, and the connection ends after it; without, the newest
 /// [`STREAM_TAIL`] records, then each new one as logd sends it. Gives `each` every record that
-/// passes, until it returns false, logd ends the connection, or the connection fails.
+/// passes, until it returns false, logd ends the connection, or the connection fails. A record
+/// that logd's format does not hold ends the stream with an error: it says the connection no
+/// longer carries logd's records, and it ends this reader's stream alone.
 ///
 /// Nothing here queues records: each is read when the reader is ready for it. What waits for the
 /// reader has a fixed size, in the guest's kernel, and a reader that falls behind loses the
@@ -1002,13 +1004,9 @@ pub fn read_logd(
             Ok(Taken::Ended) => return Ok(()),
             Err(e) => return Err(format!("the connection to logd broke: {e}")),
         }
-        // An entry logd's own format does not hold is skipped, as logcat skips it.
-        let Some(entry) = dsa_logd::parse_entry(&packet)
-            .ok()
-            .and_then(|record| LogEntry::from_control(record).ok())
-        else {
-            continue;
-        };
+        let entry = dsa_logd::parse_entry(&packet)
+            .and_then(LogEntry::from_control)
+            .map_err(|e| format!("logd sent a record that is not one: {e}"))?;
         if filter.passes(&entry) && !each(entry) {
             return Ok(());
         }

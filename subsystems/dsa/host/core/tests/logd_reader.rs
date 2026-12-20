@@ -183,3 +183,29 @@ fn fr21_records_dropped_for_a_slow_reader_come_as_one_record_in_their_place() {
     assert_eq!(messages[1], "--------- 37 records dropped");
     assert!(messages[2].ends_with("after"));
 }
+
+#[test]
+fn fr21_a_malformed_record_ends_only_the_log_stream() {
+    // A record whose payload is longer than what came.
+    let mut broken = packet(0, INFO, "A", "broken");
+    broken.truncate(broken.len() - 4);
+    let mut connection = Connection::new(&[
+        packet(0, INFO, "A", "before"),
+        broken,
+        packet(0, INFO, "A", "after"),
+    ]);
+    let mut messages = Vec::new();
+    let ended = read_logd(
+        &mut connection,
+        &LogFilter::default(),
+        false,
+        &mut |entry| {
+            messages.push(entry.message);
+            true
+        },
+    );
+    // The reader is told why its stream ended, and nothing after the broken record is taken
+    // for a record.
+    assert!(ended.unwrap_err().contains("not one"));
+    assert_eq!(messages, ["before"]);
+}
