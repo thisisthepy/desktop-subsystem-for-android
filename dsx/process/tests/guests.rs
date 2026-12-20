@@ -395,6 +395,37 @@ fn fr44_a_freed_page_holds_nothing_of_the_process_that_had_it() {
     guest.guests.close(space, false);
 }
 
+/// The kernel frees a page of a process that is closing while the host brings that process's
+/// pages, and fills it with a file's bytes at once. The bring does not write over them.
+#[test]
+fn fr44_a_page_freed_while_its_process_closes_keeps_what_the_kernel_puts_in_it() {
+    let Some(guest) = Adders::new() else { return };
+    let file = [0x5A; 64];
+    for _ in 0..50 {
+        let (space, thread) = guest.process(0);
+        guest.hand_out(space);
+        assert_eq!(guest.add(thread), Left::Syscall);
+        guest.guests.thread_close(thread);
+        let start = std::sync::Barrier::new(2);
+        std::thread::scope(|scope| {
+            let (guest, start) = (&guest, &start);
+            scope.spawn(move || {
+                start.wait();
+                guest.guests.close(space, true);
+            });
+            start.wait();
+            guest.guests.drop_pages(PAGE_AT, 1);
+            guest.pool.write(PAGE_AT, &file).unwrap();
+        });
+        let mut there = [0; 64];
+        guest.pool.read(PAGE_AT, &mut there).unwrap();
+        assert_eq!(
+            there, file,
+            "the closing process's bring wrote over a page the kernel had freed"
+        );
+    }
+}
+
 #[test]
 fn fr44_a_new_page_for_a_program_that_does_not_run_yet_is_zeros_in_the_kernels_memory() {
     let Some(guest) = Adders::new() else { return };
