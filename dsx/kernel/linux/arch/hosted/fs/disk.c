@@ -60,6 +60,8 @@ struct disk {
 	struct mutex showing;
 	/* The keys of every page (data, tweaks), NULL for a disk the host has no key for. */
 	struct crypto_aes_ctx *cipher;
+	/* The block device's name, for what the kernel's log says of it. */
+	char name[DISK_NAME_LEN];
 };
 
 /* The most bytes one call moves through pages of its own. */
@@ -73,11 +75,18 @@ static long piece_show(struct disk *disk, unsigned long number)
 	long shown;
 	int error;
 
-	if (place < 0)
+	if (place < 0) {
+		pr_err_ratelimited("%s: no place to show bytes %lu to %lu of its file in: %ld\n",
+				   disk->name, number << PIECE_SHIFT, (number + 1) << PIECE_SHIFT,
+				   place);
 		return place;
+	}
 	shown = hosted_host->file_show(disk->open, (unsigned long)disk, number << PIECE_SHIFT,
 				       place_at(place), false);
 	if (shown <= 0) {
+		pr_err_ratelimited("%s: the host does not show bytes %lu to %lu of its file: %ld\n",
+				   disk->name, number << PIECE_SHIFT, (number + 1) << PIECE_SHIFT,
+				   shown);
 		place_give(place);
 		return shown ?: -EIO;
 	}
@@ -85,6 +94,9 @@ static long piece_show(struct disk *disk, unsigned long number)
 	/* Less than the file had when the kernel started: somebody else made it shorter. */
 	if (shown >> PAGE_SHIFT >= min(PIECE_PAGES, disk->pages - number * PIECE_PAGES))
 		error = xa_err(xa_store(&disk->pieces, number, xa_mk_value(place), GFP_NOFS));
+	else
+		pr_err_ratelimited("%s: the host shows %ld bytes from byte %lu of its file, fewer than the disk has there\n",
+				   disk->name, shown, number << PIECE_SHIFT);
 	if (error) {
 		hosted_host->file_hide(place_at(place));
 		place_give(place);
@@ -186,9 +198,12 @@ static int disk_move(struct disk *disk, char *bytes, unsigned long at, unsigned 
 		moved = hosted_host->file_write(disk->open, at, bytes, length);
 	else
 		moved = hosted_host->file_read(disk->open, at, bytes, length);
-	if (moved != length)
-		return moved < 0 ? moved : -EIO;
-	return 0;
+	if (moved == length)
+		return 0;
+	/* The bio fails as a whole: no part of it is taken as read or written. */
+	pr_err_ratelimited("%s: %s %lu bytes at byte %lu of its file moved %ld\n", disk->name,
+			   write ? "writing" : "reading", length, at, moved);
+	return moved < 0 ? moved : -EIO;
 }
 
 /*
@@ -403,6 +418,7 @@ static int __init disk_add(struct device *parent, const char *name, const char *
 		return -ENOMEM;
 	xa_init(&disk->pieces);
 	mutex_init(&disk->showing);
+	strscpy(disk->name, name, DISK_NAME_LEN);
 	error = file_find(path,
 			  writable ? HOSTED_READ | HOSTED_WRITE | HOSTED_DIRECT : HOSTED_READ, &about,
 			  &disk->open);
