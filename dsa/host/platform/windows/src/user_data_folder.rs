@@ -84,6 +84,7 @@ pub fn apply_change(
             (Ok(old), Ok(new)) => (old, new),
             (Err(why), _) | (_, Err(why)) => {
                 notes.push(format!("{sid}: the DSA folder stays where it is: {why}"));
+                complete = false;
                 continue;
             }
         };
@@ -318,6 +319,44 @@ mod tests {
         assert!(notes.iter().all(|n| !n.contains("stays")), "{notes:?}");
         assert_eq!(applied(&machine), current);
         assert!(apply_change(&machine, &current, &[sid], &variable).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr19_user_data_folder_change_retries_when_a_users_variable_cannot_be_resolved() {
+        let dir = scratch("unresolved");
+        let sid = crate::pipe::current_user_sid().unwrap();
+        let machine = MachineRoot::at(dir.join("ProgramData").join("DSA"));
+        let local = dir.join("Local");
+        let old = UserRoot::in_local_app_data(&local);
+        fs::create_dir_all(old.dir()).unwrap();
+        fs::write(old.android_disk(), b"disk").unwrap();
+        let current = UserDataLocation::Shared(dir.join("shared"));
+
+        let missing = |_: &str, name: &str| -> Result<PathBuf, String> {
+            Err(format!("{name} not loaded yet"))
+        };
+        let notes = apply_change(&machine, &current, std::slice::from_ref(&sid), &missing);
+        assert!(
+            notes.iter().any(|n| n.contains("stays where it is")),
+            "{notes:?}"
+        );
+        assert!(
+            !applied_file(&machine).exists(),
+            "the migration record must not be written while a user's variable failed to resolve"
+        );
+
+        let resolved = |_: &str, name: &str| -> Result<PathBuf, String> {
+            match name {
+                "LOCALAPPDATA" => Ok(local.clone()),
+                other => Err(format!("{other} unknown")),
+            }
+        };
+        let notes = apply_change(&machine, &current, std::slice::from_ref(&sid), &resolved);
+        assert!(notes.iter().all(|n| !n.contains("stays")), "{notes:?}");
+        let new = current.root_with(&sid, &|_| Err(String::new())).unwrap();
+        assert_eq!(fs::read(new.android_disk()).unwrap(), b"disk");
+        assert_eq!(applied(&machine), current);
         let _ = fs::remove_dir_all(&dir);
     }
 }
