@@ -710,8 +710,9 @@ jobs:
             echo "the file the program mapped is not in the host's folder as it wrote it" >&2
             exit 1
           fi
-          # The guest's data: what it wrote, synced, read back and removed.
-          for line in "init: a file of /data was written and synced" "init: /data read 8 MiB and the kernel kept none of it" "init: a mapped file of /data was read from the host many pages at a time" "init: /data's host files hold only cipher text" "init: a file of /data that was removed left its host file for the next"; do
+          # The guest's data: what it wrote, synced, read back and removed, and a change undone
+          # with the ext4 when a checkpoint went back.
+          for line in "init: a file of /data was written and synced" "init: /data read 8 MiB and the kernel kept none of it" "init: a mapped file of /data was read from the host many pages at a time" "init: /data's host files hold only cipher text" "init: a file of /data that was removed left its host file for the next" "init: a change to /data during a checkpoint went back with the ext4"; do
             if ! grep -q "$line" "$RUNNER_TEMP/guest.txt"; then
               echo "the guest's data did not do what it should: $line" >&2
               exit 1
@@ -1240,8 +1241,9 @@ jobs:
             echo "the file the program mapped is not in the host's folder as it wrote it" >&2
             exit 1
           fi
-          # The guest's data: what it wrote, synced, read back and removed.
-          for line in "init: a file of /data was written and synced" "init: /data read 8 MiB and the kernel kept none of it" "init: a mapped file of /data was read from the host many pages at a time" "init: /data's host files hold only cipher text" "init: a file of /data that was removed left its host file for the next"; do
+          # The guest's data: what it wrote, synced, read back and removed, and a change undone
+          # with the ext4 when a checkpoint went back.
+          for line in "init: a file of /data was written and synced" "init: /data read 8 MiB and the kernel kept none of it" "init: a mapped file of /data was read from the host many pages at a time" "init: /data's host files hold only cipher text" "init: a file of /data that was removed left its host file for the next" "init: a change to /data during a checkpoint went back with the ext4"; do
             if ! grep -q "$line" "$RUNNER_TEMP/guest.txt"; then
               echo "the guest's data did not do what it should: $line" >&2
               exit 1
