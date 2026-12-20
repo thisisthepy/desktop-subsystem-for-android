@@ -209,6 +209,7 @@ fn fill(
     block: u64,
     buf: &mut [u8],
 ) -> Result<u64, String> {
+    let started = std::time::Instant::now();
     let mut written = 0u64;
     let mut done = 0u64;
     let filled = pattern.repeat((buf.len() as u64).min(len) as usize / pattern.len());
@@ -238,6 +239,12 @@ fn fill(
             .map_err(|e| format!("/data's partition could not be written: {e}"))?;
         written += n as u64;
     }
+    eprintln!(
+        "dsa-channeld: filled {} MiB of /data's template in {} ms, {} MiB of it written",
+        len >> 20,
+        started.elapsed().as_millis(),
+        written >> 20
+    );
     Ok(written)
 }
 
