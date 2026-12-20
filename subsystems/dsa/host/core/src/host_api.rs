@@ -1084,6 +1084,15 @@ pub type ImageBuildSource = Arc<dyn Fn(&str) -> Option<ImageBuild> + Send + Sync
 /// those of the processes in that user's session, never another user's.
 pub type HostLogs = Arc<dyn Fn(&str) -> Vec<HostFile> + Send + Sync>;
 
+/// Gives a caller of the local API logd's reader connection of its Android: called with the
+/// Android's runtime ID ([`UserGuest::vm_id`]), the caller's user, and the process the operating
+/// system named for the caller's connection. It opens the connection where only the service and
+/// the kernel's process may, checks that the process runs as that user, and puts the connection
+/// into that process, which owns it from then on; it returns the value that names it there. The
+/// service neither reads nor keeps what goes over it. `None` for an Android whose log comes
+/// through the service instead (one in a VM).
+pub type LogReaders = Arc<dyn Fn(&str, &str, u32) -> Result<Option<u64>, String> + Send + Sync>;
+
 /// Now as an ISO 8601 UTC stamp, as the root approval log writes times.
 pub(crate) fn now_stamp() -> String {
     resize_trace::utc_stamp(
@@ -1423,6 +1432,20 @@ impl HostApiClient {
             identity: Some(crate::device_identity::to_wire(identity)),
         });
         identity_report(self.exchange(body, self.timeout())?)
+    }
+
+    /// Asks for logd's reader connection of the caller's Android, to read its log from logd
+    /// itself ([`crate::guest_log::read_logd`]): the value that names the connection in this
+    /// process, which owns it from then on (a handle on Windows). `None` when the caller's
+    /// Android sends its log through the service, to be read with [`HostApiClient::watch_log`].
+    pub fn open_log_reader(&mut self) -> Result<Option<u64>, ClientError> {
+        let body = request::Body::OpenLogReader(types::OpenLogReader {});
+        match self.exchange(body, self.timeout())? {
+            response::Body::LogReaderGiven(given) => Ok(Some(given.handle).filter(|&h| h != 0)),
+            _ => Err(ClientError::Malformed(
+                "expected logd's reader connection".into(),
+            )),
+        }
     }
 
     /// The path every program of the caller opens their Android's whole file tree at

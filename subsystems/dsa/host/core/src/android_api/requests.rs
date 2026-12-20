@@ -1175,6 +1175,45 @@ impl AndroidApi {
         }
     }
 
+    /// Gives the caller logd's reader connection of its own Android, put into `process`, the
+    /// process the operating system named for the caller's connection: the caller reads logd
+    /// itself, and nothing here reads or keeps the log. An Android whose log comes through the
+    /// service, or that does not run now, is answered with no connection, and the caller reads
+    /// its log with WatchLog.
+    fn open_log_reader(
+        &self,
+        service: &HostApiService,
+        peer: &Peer,
+        process: Option<u32>,
+    ) -> response::Body {
+        let given = |handle| response::Body::LogReaderGiven(types::LogReaderGiven { handle });
+        let android = match service.guests().guest(&peer.user) {
+            Ok(android) => android,
+            Err(why) => return error(ErrorCode::Unavailable, why),
+        };
+        let (Some(readers), Some(vm_id)) = (&self.log_readers, android.vm_id()) else {
+            return given(0);
+        };
+        let Some(process) = process else {
+            return error(
+                ErrorCode::Unavailable,
+                "the operating system does not say which process made this connection, so \
+                 logd's reader cannot be given to it; read the log through the service instead"
+                    .into(),
+            );
+        };
+        match readers(&vm_id, &peer.user, process) {
+            Ok(handle) => given(handle.unwrap_or(0)),
+            Err(why) => {
+                eprintln!("local API: logd's reader for {}: {why}", peer.user);
+                error(
+                    ErrorCode::Unavailable,
+                    format!("Android's log cannot be read: {why}"),
+                )
+            }
+        }
+    }
+
     /// Serves `body` from `peer`: one of the requests Android's part answers here, or an
     /// unknown request. Returns the connection with the answer to send on it, or `None` when
     /// a request that streams on a connection of its own kept it.
@@ -1290,6 +1329,9 @@ impl AndroidApi {
                         response::Body::Done(types::Done {})
                     }
                 }
+            }
+            Some(request::Body::OpenLogReader(_)) => {
+                self.open_log_reader(service, peer, connection.peer_process())
             }
             Some(request::Body::ResetData(_)) => self.reset_data(service, peer),
             Some(request::Body::BackupNow(_)) => self.backup_now(service, peer),

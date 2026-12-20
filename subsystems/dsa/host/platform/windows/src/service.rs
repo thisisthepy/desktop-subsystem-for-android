@@ -1252,6 +1252,9 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
             let config = config.clone();
             Arc::new(move |sid: &str| host_logs_of(&config, sid))
         })
+        // `dsa logcat` reads logd through Android's kernel: the service opens that connection,
+        // which no user's program may, and gives it to the caller.
+        .with_log_readers(Arc::new(guest_address::give_log_reader))
         .with_device_identities(
             Arc::new(FileDeviceIdentities::new(config.settings_dir())),
             {

@@ -63,7 +63,9 @@ impl FromStr for GuestAddress {
 }
 
 #[cfg(windows)]
-pub use listen::{listen_kernel, listen_kernel_as_service, listening_again, pass_on, reach, Form};
+pub use listen::{
+    give_log_reader, listen_kernel, listen_kernel_as_service, listening_again, pass_on, reach, Form,
+};
 
 #[cfg(windows)]
 mod listen {
@@ -154,6 +156,80 @@ mod listen {
                 container: &container,
             }),
         )
+    }
+
+    /// Gives the process `process`, which must run as `user` (a SID), a connection to logd's
+    /// reader socket of the guest at `address` (a [`GuestAddress`]'s text): the value of the
+    /// handle in that process, which owns it from then on. This process opens the connection, as
+    /// the service only it and the kernel's process may, and keeps no copy of it, so it neither
+    /// reads nor keeps the log. `None` for a guest in a VM, whose log comes through the service.
+    pub fn give_log_reader(address: &str, user: &str, process: u32) -> Result<Option<u64>, String> {
+        use std::os::windows::io::AsRawHandle;
+        use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
+        use windows_sys::Win32::Security::TOKEN_QUERY;
+        use windows_sys::Win32::System::Threading::{
+            GetCurrentProcess, OpenProcess, OpenProcessToken, PROCESS_DUP_HANDLE,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        };
+
+        let Ok(GuestAddress::Kernel(kernel, session)) = address.parse::<GuestAddress>() else {
+            return Ok(None);
+        };
+        // The process is held from here on, so the one checked is the one given to, whatever
+        // its number names by then.
+        // SAFETY: plain values; the handle is closed by OwnedHandle.
+        let target = unsafe {
+            OpenProcess(
+                PROCESS_DUP_HANDLE | PROCESS_QUERY_LIMITED_INFORMATION,
+                0,
+                process,
+            )
+        };
+        if target.is_null() {
+            return Err(format!(
+                "process {process} cannot be reached: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let target = OwnedHandle(target);
+        let mut token: HANDLE = std::ptr::null_mut();
+        // SAFETY: a process handle with query access, and an out pointer.
+        if unsafe { OpenProcessToken(target.0, TOKEN_QUERY, &mut token) } == 0 {
+            return Err(format!(
+                "who runs process {process} cannot be read: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let runs_as = crate::pipe::token_user_sid(&OwnedHandle(token))
+            .map_err(|why| format!("who runs process {process} cannot be read: {why}"))?;
+        if runs_as != user {
+            return Err(format!(
+                "process {process} runs as {runs_as}, not as {user}, whose Android it is"
+            ));
+        }
+        let connection = reach(kernel, session, super::LOG_READER)
+            .map_err(|why| format!("logd is not reachable through Android's kernel: {why}"))?;
+        let mut given: HANDLE = std::ptr::null_mut();
+        // SAFETY: this process's open connection, a process handle with the right to take a
+        // handle, and an out pointer. This process's own handle closes when `connection` goes.
+        let duplicated = unsafe {
+            DuplicateHandle(
+                GetCurrentProcess(),
+                connection.as_raw_handle(),
+                target.0,
+                &mut given,
+                0,
+                0,
+                DUPLICATE_SAME_ACCESS,
+            )
+        };
+        if duplicated == 0 {
+            return Err(format!(
+                "the connection cannot be given to process {process}: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        Ok(Some(given as usize as u64))
     }
 
     /// Listens as this process's user for the guest behind the kernel process `kernel`, in the

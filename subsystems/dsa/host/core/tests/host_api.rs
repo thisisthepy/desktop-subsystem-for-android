@@ -1682,3 +1682,88 @@ fn nfr12_a_service_without_a_guests_own_part_answers_those_requests_as_unknown()
     ));
     assert!(client.status().is_ok());
 }
+
+/// Connects as a chosen user from a chosen process, as if the OS had reported both.
+struct FromProcess(MemoryLocalConnector, &'static str, u32);
+
+impl Connector for FromProcess {
+    fn connect(&mut self, _: Duration) -> Result<Box<dyn Connection>, TransportError> {
+        self.0.connect_as_process(
+            Peer {
+                user: self.1.into(),
+                administrator: false,
+            },
+            self.2,
+        )
+    }
+}
+
+#[test]
+fn pr1_the_local_api_gives_a_user_only_their_own_androids_log_reader() {
+    use dsa_host_core::host_api::ClientError;
+    use dsa_protocol::host_api::types::ErrorCode;
+    let (listener, connector) = local::pair();
+    let androids = Arc::new(FakeAndroids::default());
+    // Stands in for the host's side: it records whose connection it was asked to open and into
+    // which process, and names the handle after them.
+    let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String, u32)>::new()));
+    let readers: dsa_host_core::host_api::LogReaders = {
+        let asked = asked.clone();
+        Arc::new(move |vm_id: &str, user: &str, process: u32| {
+            asked
+                .lock()
+                .unwrap()
+                .push((vm_id.to_owned(), user.to_owned(), process));
+            Ok(Some(u64::from(process) * 4))
+        })
+    };
+    let service = dsa_host_core::android_api::service(androids.clone(), "test service")
+        .with_log_readers(readers);
+    let _service = RunningService::start_service(Box::new(listener), service);
+
+    let mut alice =
+        HostApiClient::connect(&mut FromProcess(connector.clone(), "alice", 11), "a", WAIT)
+            .unwrap();
+    let mut bob =
+        HostApiClient::connect(&mut FromProcess(connector.clone(), "bob", 22), "b", WAIT).unwrap();
+
+    // An Android that does not run has no logd to reach: nothing is opened, and the caller
+    // reads through the service.
+    assert_eq!(alice.open_log_reader().unwrap(), None);
+    assert!(asked.lock().unwrap().is_empty());
+
+    alice.start().unwrap();
+    assert_eq!(alice.open_log_reader().unwrap(), Some(44));
+    // Bob's Android does not run, so alice's running one is not opened for him.
+    assert_eq!(bob.open_log_reader().unwrap(), None);
+    bob.start().unwrap();
+    assert_eq!(bob.open_log_reader().unwrap(), Some(88));
+    // Each connection went to its caller's own Android, as its caller, into its caller's
+    // process; nothing a message says chooses any of the three.
+    assert_eq!(
+        *asked.lock().unwrap(),
+        [
+            ("fake-vm-id-1234".to_owned(), "alice".to_owned(), 11),
+            ("fake-vm-id-1234".to_owned(), "bob".to_owned(), 22),
+        ]
+    );
+
+    // A connection whose process the operating system does not name is given nothing.
+    let mut unnamed = HostApiClient::connect(&mut As(connector, "alice"), "a", WAIT).unwrap();
+    match unnamed.open_log_reader() {
+        Err(ClientError::Service { code, .. }) => assert_eq!(code, ErrorCode::Unavailable),
+        other => panic!("expected the service to refuse, got {other:?}"),
+    }
+    assert_eq!(asked.lock().unwrap().len(), 2);
+}
+
+#[test]
+fn pr1_without_a_way_to_hand_logd_over_the_log_comes_through_the_service() {
+    let (listener, connector) = local::pair();
+    let androids = Arc::new(FakeAndroids::default());
+    let _service = RunningService::start(Box::new(listener), androids);
+    let mut alice =
+        HostApiClient::connect(&mut FromProcess(connector, "alice", 11), "a", WAIT).unwrap();
+    alice.start().unwrap();
+    assert_eq!(alice.open_log_reader().unwrap(), None);
+}

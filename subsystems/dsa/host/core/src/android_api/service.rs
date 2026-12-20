@@ -28,7 +28,7 @@ use crate::device_identity::{ComputerSource, DeviceIdentityStore};
 use crate::gapps::{self, GappsPackage, GuestGapps};
 use crate::host_api::{
     error, installed_of, not_a_package, now_stamp, on_off, GuestApi, GuestSettingsWire,
-    HostApiService, HostLogs, ImageBuildSource, PolicyFollower, UserAndroid,
+    HostApiService, HostLogs, ImageBuildSource, LogReaders, PolicyFollower, UserAndroid,
 };
 use crate::memory::HostMemory;
 
@@ -92,6 +92,9 @@ pub struct AndroidApi {
     pub(super) memory_wait: Duration,
     /// The host's logs that go in a user's diagnostics, by user.
     pub(super) host_logs: Option<HostLogs>,
+    /// Gives a caller logd's reader connection of its Android, where its kernel is a program of
+    /// this host. Without it every Android's log comes through the service.
+    pub(super) log_readers: Option<LogReaders>,
     /// Where each user's device identity is kept, and what the image's build says.
     pub(super) identities: Option<(Arc<dyn DeviceIdentityStore>, ImageBuildSource)>,
     /// Reads what the computer says it is, for the identity's defaults; without it they are
@@ -131,6 +134,7 @@ impl Default for AndroidApi {
             host_memory: None,
             memory_wait: MEMORY_WAIT,
             host_logs: None,
+            log_readers: None,
             identities: None,
             computer: None,
             data_reset: None,
@@ -212,6 +216,10 @@ pub trait AndroidService {
 
     /// Puts the host log files `host_logs` names for a user in that user's diagnostics.
     fn with_host_logs(self, host_logs: HostLogs) -> HostApiService;
+
+    /// Gives a caller logd's reader connection of its Android through `log_readers`, so the
+    /// caller reads the log from logd itself.
+    fn with_log_readers(self, log_readers: LogReaders) -> HostApiService;
 
     /// Measures the host processes of each user's Android with `host_memory`, for
     /// `dsa memory`.
@@ -298,6 +306,10 @@ impl AndroidService for HostApiService {
 
     fn with_host_logs(self, host_logs: HostLogs) -> HostApiService {
         with_android(self, |android| android.host_logs = Some(host_logs))
+    }
+
+    fn with_log_readers(self, log_readers: LogReaders) -> HostApiService {
+        with_android(self, |android| android.log_readers = Some(log_readers))
     }
 
     fn with_host_memory(self, host_memory: Arc<dyn HostMemory>) -> HostApiService {

@@ -1,10 +1,12 @@
 //! `dsa logcat` and `dsa logs collect`: Android's log as it streams, and the diagnostics
 //! archive. Nothing is kept on disk but the archive the user asks for.
 //!
-//! Where Android's kernel is a program of this host, `dsa logcat` connects to logd's reader
-//! socket itself, through the kernel's process, and prints what logd sends: nothing between the
-//! two keeps the log. Android in a VM sends its log through the service instead (the local API's
-//! `WatchLog`), and so does the diagnostics archive, which the service puts together.
+//! Where Android's kernel is a program of this host, `dsa logcat` reads logd's reader socket
+//! itself, over a connection the kernel's process carries: only the service and the kernel's
+//! process may open it, so the service opens it and hands it to this process (the local API's
+//! `OpenLogReader`), and nothing between the two reads or keeps the log. Android in a VM sends
+//! its log through the service instead (`WatchLog`), and so does the diagnostics archive, which
+//! the service puts together.
 
 use std::io::Write;
 use std::path::Path;
@@ -122,25 +124,30 @@ pub fn collect(client: HostApiClient, path: &Path) -> Result<String, String> {
 }
 
 /// The connection to logd's reader socket of the caller's Android, where its kernel is a program
-/// of this host and carries it: the kernel's process lets in only the user whose Android it is
-/// and the service. None for Android in a VM, whose log comes through the service.
-#[cfg(windows)]
+/// of this host and carries it, which the service opened and handed to this process. None for
+/// Android in a VM, whose log comes through the service.
 fn logd(client: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
-    use dsa_host_windows::guest_address::{reach, GuestAddress, LOG_READER};
-    let address = client
-        .vm_id()
-        .map_err(|e| format!("Android's log cannot be read: {e}"))?
-        .and_then(|address| address.parse::<GuestAddress>().ok());
-    let Some(GuestAddress::Kernel(kernel, session)) = address else {
-        return Ok(None);
-    };
-    reach(kernel, session, LOG_READER)
-        .map(Some)
-        .map_err(|e| format!("Android's log cannot be read: logd is not reachable ({e})"))
+    let given = client
+        .open_log_reader()
+        .map_err(|e| format!("Android's log cannot be read: {e}"))?;
+    given.map(handed).transpose()
 }
 
-/// Android runs in a VM on this host, and its log comes through the service.
+/// The connection the service put into this process as the handle `handle`, which this process
+/// owns from now on.
+#[cfg(windows)]
+fn handed(handle: u64) -> Result<std::fs::File, String> {
+    use std::os::windows::io::FromRawHandle;
+    // SAFETY: the service made this handle in this process for it alone, and nothing else here
+    // has it.
+    Ok(unsafe { std::fs::File::from_raw_handle(handle as usize as *mut std::ffi::c_void) })
+}
+
+/// The service hands no connection over on these hosts: Android's log comes through it.
 #[cfg(not(windows))]
-fn logd(_: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
-    Ok(None)
+fn handed(_: u64) -> Result<std::fs::File, String> {
+    Err(
+        "Android's log cannot be read: the service handed over a connection this host cannot use"
+            .into(),
+    )
 }
