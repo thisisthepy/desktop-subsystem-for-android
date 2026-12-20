@@ -247,7 +247,25 @@ impl Compartment {
     /// its place before. It fails when the compartment already has
     /// [`Compartment::MAX_THREADS`].
     pub fn thread(&self, entry: u64, stack: u64) -> Result<Thread<'_>, Error> {
-        let host = self.host.thread()?;
+        self.seat()?.thread(entry, stack)
+    }
+
+    /// A place for a thread, which takes no processor and no partition: what a thread says of
+    /// itself before its registers are set ([`Seat::thread`]). It fails when the compartment
+    /// already has [`Compartment::MAX_THREADS`].
+    pub fn seat(&self) -> Result<Seat<'_>, Error> {
+        Ok(Seat {
+            host: self.host.thread()?,
+            compartment: self,
+        })
+    }
+
+    fn ready<'a>(
+        &'a self,
+        host: HostThread<'a>,
+        entry: u64,
+        stack: u64,
+    ) -> Result<Thread<'a>, Error> {
         // A thread's area with nothing in it, as long as the hypervisor's own: the first
         // thread's, cleared. Every thread of the compartment has the same layout.
         let blank = match self.blank.get() {
@@ -297,6 +315,25 @@ impl Compartment {
         thread.set(&start)?;
         thread.set(&cleared)?;
         Ok(thread)
+    }
+}
+
+/// A thread's place in its compartment, before the thread is put on a processor.
+pub struct Seat<'a> {
+    host: HostThread<'a>,
+    compartment: &'a Compartment,
+}
+
+impl<'a> Seat<'a> {
+    /// As [`Thread::place`].
+    pub fn place(&self) -> usize {
+        self.host.place()
+    }
+
+    /// The thread of this place, as [`Compartment::thread`] makes it. This puts it on a
+    /// processor, which makes the compartment's partition if it rests.
+    pub fn thread(self, entry: u64, stack: u64) -> Result<Thread<'a>, Error> {
+        self.compartment.ready(self.host, entry, stack)
     }
 }
 
