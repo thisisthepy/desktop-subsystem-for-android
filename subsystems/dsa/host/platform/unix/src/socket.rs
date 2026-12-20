@@ -1,26 +1,36 @@
 //! Unix socket listener and connector for the local API.
 
+use std::collections::VecDeque;
 use std::fs;
 use std::io::{self, Read, Write};
-use std::os::fd::AsRawFd;
+use std::os::fd::{AsFd, AsRawFd, OwnedFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use dsa_transport::local::{LocalListener, Peer};
 use dsa_transport::stream::{
     accept_when_ready, shut_down_both_ways, FramedConnection, StreamSocket,
 };
-use dsa_transport::{Closer, Connection, Connector, TransportError};
+use dsa_transport::{Closer, Connection, Connector, Passed, TransportError};
 
 use crate::wake::ListenWake;
 
-struct Socket(UnixStream);
+/// A connection of the local API. What comes passed with its bytes (descriptors, `SCM_RIGHTS`)
+/// waits in `passed`, which every handle on the socket shares, until it is taken.
+struct Socket(UnixStream, Arc<Mutex<VecDeque<OwnedFd>>>);
+
+impl Socket {
+    fn new(stream: UnixStream) -> Socket {
+        Socket(stream, Arc::default())
+    }
+}
 
 impl Read for Socket {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        self.0.read(buf)
+        crate::fd_frames::receive(self.0.as_raw_fd(), buf, &self.1)
     }
 }
 
@@ -41,7 +51,27 @@ impl StreamSocket for Socket {
         shut_down_both_ways(|how| self.0.shutdown(how));
     }
     fn try_clone(&self) -> io::Result<Self> {
-        self.0.try_clone().map(Socket)
+        Ok(Socket(self.0.try_clone()?, Arc::clone(&self.1)))
+    }
+
+    /// Passes a descriptor ([`OwnedFd`]) with the first of `bytes`.
+    fn write_passing(&mut self, bytes: &[u8], passed: Passed) -> io::Result<()> {
+        let fd = passed.take::<OwnedFd>().map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "only a descriptor passes over a Unix socket",
+            )
+        })?;
+        crate::fd_frames::send_all(self.0.as_raw_fd(), bytes, &[fd.as_fd()])
+    }
+
+    fn take_passed(&mut self) -> Option<Passed> {
+        let fd = self
+            .1
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .pop_front()?;
+        Some(Passed::new(fd))
     }
 }
 
@@ -193,7 +223,7 @@ impl LocalListener for UnixLocalListener {
             user: format!("uid:{uid}"),
             administrator: uid == 0,
         };
-        Ok((Box::new(FramedConnection::new(Socket(stream))), peer))
+        Ok((Box::new(FramedConnection::new(Socket::new(stream))), peer))
     }
 
     fn closer(&self) -> Closer {
@@ -210,6 +240,6 @@ impl Connector for UnixLocalConnector {
     fn connect(&mut self, _timeout: Duration) -> Result<Box<dyn Connection>, TransportError> {
         // A local connect either succeeds or fails at once; there is nothing to wait for.
         let stream = UnixStream::connect(&self.path)?;
-        Ok(Box::new(FramedConnection::new(Socket(stream))))
+        Ok(Box::new(FramedConnection::new(Socket::new(stream))))
     }
 }

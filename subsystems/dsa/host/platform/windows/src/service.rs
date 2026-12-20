@@ -1254,7 +1254,10 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
         })
         // `dsa logcat` reads logd through Android's kernel: the service opens that connection,
         // which no user's program may, and gives it to the caller.
-        .with_log_readers(Arc::new(guest_address::give_log_reader))
+        .with_log_readers(Arc::new(|address, user, process| {
+            guest_address::give_log_reader(address, user, process)
+                .map(|handle| handle.map(dsa_host_core::host_api::LogReader::Put))
+        }))
         .with_device_identities(
             Arc::new(FileDeviceIdentities::new(config.settings_dir())),
             {

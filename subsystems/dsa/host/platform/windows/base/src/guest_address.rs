@@ -164,7 +164,11 @@ mod listen {
     /// handle in that process, which owns it from then on. This process opens the connection, as
     /// the service only it and the kernel's process may, and keeps no copy of it, so it neither
     /// reads nor keeps the log. `None` for a guest in a VM, whose log comes through the service.
-    pub fn give_log_reader(address: &str, user: &str, process: u32) -> Result<Option<u64>, String> {
+    pub fn give_log_reader(
+        address: &str,
+        user: &str,
+        process: Option<u32>,
+    ) -> Result<Option<u64>, String> {
         use std::os::windows::io::AsRawHandle;
         use windows_sys::Win32::Foundation::{DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
         use windows_sys::Win32::Security::TOKEN_QUERY;
@@ -175,6 +179,13 @@ mod listen {
 
         let Ok(GuestAddress::Kernel(kernel, session)) = address.parse::<GuestAddress>() else {
             return Ok(None);
+        };
+        let Some(process) = process else {
+            return Err(
+                "Windows does not say which process asked, so the connection cannot be \
+                        given to it"
+                    .into(),
+            );
         };
         // The process is held from here on, so the one checked is the one given to, whatever
         // its number names by then.

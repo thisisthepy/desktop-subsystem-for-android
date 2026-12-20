@@ -177,6 +177,14 @@ impl Connection for FromProcess {
     fn peer_process(&self) -> Option<u32> {
         Some(self.1)
     }
+
+    fn send_passing(&mut self, frame: &[u8], passed: crate::Passed) -> Result<(), TransportError> {
+        self.0.send_passing(frame, passed)
+    }
+
+    fn take_passed(&mut self) -> Option<crate::Passed> {
+        self.0.take_passed()
+    }
 }
 
 /// Connects as the user `test`, so the fake also runs the plain conformance suite.

@@ -9,7 +9,8 @@ use dsa_host_core::android_api::conformance::{
 use dsa_host_core::android_api::{AndroidClient, AndroidService};
 use dsa_host_core::android_settings::{AndroidMachineOptions, AndroidOptionsOf, AndroidSettings};
 use dsa_host_core::host_api::{
-    HostApiClient, PerUser, UserAndroid, UserAndroids, UserGuest, UserGuests,
+    GivenLogReader, HostApiClient, LogReader, PerUser, UserAndroid, UserAndroids, UserGuest,
+    UserGuests,
 };
 use dsa_host_core::ime::ImeEvent;
 use dsa_host_core::input::PointerEvent;
@@ -1683,6 +1684,15 @@ fn nfr12_a_service_without_a_guests_own_part_answers_those_requests_as_unknown()
     assert!(client.status().is_ok());
 }
 
+/// The handle logd's reader was put in this process by, if it was.
+fn handle(given: Option<GivenLogReader>) -> Option<u64> {
+    match given {
+        None => None,
+        Some(GivenLogReader::Handle(handle)) => Some(handle),
+        Some(GivenLogReader::Passed(_)) => panic!("expected a handle, and something was passed"),
+    }
+}
+
 /// Connects as a chosen user from a chosen process, as if the OS had reported both.
 struct FromProcess(MemoryLocalConnector, &'static str, u32);
 
@@ -1709,12 +1719,14 @@ fn pr1_the_local_api_gives_a_user_only_their_own_androids_log_reader() {
     let asked = Arc::new(std::sync::Mutex::new(Vec::<(String, String, u32)>::new()));
     let readers: dsa_host_core::host_api::LogReaders = {
         let asked = asked.clone();
-        Arc::new(move |vm_id: &str, user: &str, process: u32| {
+        Arc::new(move |vm_id: &str, user: &str, process: Option<u32>| {
+            // As on Windows, the connection goes only into a process the system named.
+            let process = process.ok_or("no process was named")?;
             asked
                 .lock()
                 .unwrap()
                 .push((vm_id.to_owned(), user.to_owned(), process));
-            Ok(Some(u64::from(process) * 4))
+            Ok(Some(LogReader::Put(u64::from(process) * 4)))
         })
     };
     let service = dsa_host_core::android_api::service(androids.clone(), "test service")
@@ -1729,15 +1741,15 @@ fn pr1_the_local_api_gives_a_user_only_their_own_androids_log_reader() {
 
     // An Android that does not run has no logd to reach: nothing is opened, and the caller
     // reads through the service.
-    assert_eq!(alice.open_log_reader().unwrap(), None);
+    assert_eq!(handle(alice.open_log_reader().unwrap()), None);
     assert!(asked.lock().unwrap().is_empty());
 
     alice.start().unwrap();
-    assert_eq!(alice.open_log_reader().unwrap(), Some(44));
+    assert_eq!(handle(alice.open_log_reader().unwrap()), Some(44));
     // Bob's Android does not run, so alice's running one is not opened for him.
-    assert_eq!(bob.open_log_reader().unwrap(), None);
+    assert_eq!(handle(bob.open_log_reader().unwrap()), None);
     bob.start().unwrap();
-    assert_eq!(bob.open_log_reader().unwrap(), Some(88));
+    assert_eq!(handle(bob.open_log_reader().unwrap()), Some(88));
     // Each connection went to its caller's own Android, as its caller, into its caller's
     // process; nothing a message says chooses any of the three.
     assert_eq!(
@@ -1765,5 +1777,5 @@ fn pr1_without_a_way_to_hand_logd_over_the_log_comes_through_the_service() {
     let mut alice =
         HostApiClient::connect(&mut FromProcess(connector, "alice", 11), "a", WAIT).unwrap();
     alice.start().unwrap();
-    assert_eq!(alice.open_log_reader().unwrap(), None);
+    assert_eq!(handle(alice.open_log_reader().unwrap()), None);
 }

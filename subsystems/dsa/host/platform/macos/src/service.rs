@@ -1094,6 +1094,9 @@ pub fn serve(
     let identity_shared = Arc::clone(&shared);
     let mut service = dsa_host_core::android_api::service(androids.clone(), build)
         .with_data_reset(Arc::new(reset))
+        // `dsa logcat` reads logd through Android's kernel where it is a program of this host:
+        // the service connects, and passes the connection on.
+        .with_log_readers(Arc::new(dsa_host_unix::log_reader::pass_log_reader))
         .with_settings(Arc::clone(&settings), facts)
         .with_organization_policy(Arc::clone(&org_policy))
         .with_host_memory(Arc::clone(&host_memory))

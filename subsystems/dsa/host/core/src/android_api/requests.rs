@@ -1180,36 +1180,52 @@ impl AndroidApi {
     /// itself, and nothing here reads or keeps the log. An Android whose log comes through the
     /// service, or that does not run now, is answered with no connection, and the caller reads
     /// its log with WatchLog.
+    ///
+    /// The connection is put into the caller's process, or passed with the answer over
+    /// `connection`, which then ends: the caller needs nothing more from it.
     fn open_log_reader(
         &self,
         service: &HostApiService,
+        mut connection: Box<dyn Connection>,
         peer: &Peer,
-        process: Option<u32>,
-    ) -> response::Body {
-        let given = |handle| response::Body::LogReaderGiven(types::LogReaderGiven { handle });
+        id: u64,
+    ) -> Option<(Box<dyn Connection>, Response)> {
+        let answer = |body| Response {
+            id,
+            body: Some(body),
+        };
+        let given = |handle, passed| {
+            answer(response::Body::LogReaderGiven(types::LogReaderGiven {
+                handle,
+                passed,
+            }))
+        };
         let android = match service.guests().guest(&peer.user) {
             Ok(android) => android,
-            Err(why) => return error(ErrorCode::Unavailable, why),
+            Err(why) => return Some((connection, answer(error(ErrorCode::Unavailable, why)))),
         };
         let (Some(readers), Some(vm_id)) = (&self.log_readers, android.vm_id()) else {
-            return given(0);
+            return Some((connection, given(0, false)));
         };
-        let Some(process) = process else {
-            return error(
-                ErrorCode::Unavailable,
-                "the operating system does not say which process made this connection, so \
-                 logd's reader cannot be given to it; read the log through the service instead"
-                    .into(),
-            );
-        };
-        match readers(&vm_id, &peer.user, process) {
-            Ok(handle) => given(handle.unwrap_or(0)),
+        match readers(&vm_id, &peer.user, connection.peer_process()) {
+            Ok(None) => Some((connection, given(0, false))),
+            Ok(Some(LogReader::Put(handle))) => Some((connection, given(handle, false))),
+            Ok(Some(LogReader::Passed(passed))) => {
+                let frame = dsa_protocol::host_api::encode(&Envelope {
+                    body: Some(Body::Response(given(0, true))),
+                });
+                if let Err(why) = connection.send_passing(&frame, passed) {
+                    eprintln!("local API: logd's reader for {}: {why}", peer.user);
+                }
+                None
+            }
             Err(why) => {
                 eprintln!("local API: logd's reader for {}: {why}", peer.user);
-                error(
+                let body = error(
                     ErrorCode::Unavailable,
                     format!("Android's log cannot be read: {why}"),
-                )
+                );
+                Some((connection, answer(body)))
             }
         }
     }
@@ -1331,7 +1347,7 @@ impl AndroidApi {
                 }
             }
             Some(request::Body::OpenLogReader(_)) => {
-                self.open_log_reader(service, peer, connection.peer_process())
+                return self.open_log_reader(service, connection, peer, id);
             }
             Some(request::Body::ResetData(_)) => self.reset_data(service, peer),
             Some(request::Body::BackupNow(_)) => self.backup_now(service, peer),

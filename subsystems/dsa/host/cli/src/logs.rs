@@ -13,7 +13,7 @@ use std::path::Path;
 use std::time::Duration;
 
 use dsa_host_core::guest_log::{priority_letter, read_logd, utc_time, LogEntry, LogFilter};
-use dsa_host_core::host_api::HostApiClient;
+use dsa_host_core::host_api::{GivenLogReader, HostApiClient};
 use serde_json::{json, Value};
 
 /// How long `dsa logs collect` waits for each piece of the archive: the service waits up to
@@ -124,8 +124,9 @@ pub fn collect(client: HostApiClient, path: &Path) -> Result<String, String> {
 }
 
 /// The connection to logd's reader socket of the caller's Android, where its kernel is a program
-/// of this host and carries it, which the service opened and handed to this process. None for
-/// Android in a VM, whose log comes through the service.
+/// of this host and carries it, which the service opened and handed to this process: put into
+/// it (Windows) or passed over the local connection (Unix sockets). None for Android in a VM,
+/// whose log comes through the service.
 fn logd(client: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
     let given = client
         .open_log_reader()
@@ -133,21 +134,33 @@ fn logd(client: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
     given.map(handed).transpose()
 }
 
-/// The connection the service put into this process as the handle `handle`, which this process
-/// owns from now on.
+/// The connection the service handed this process, which this process owns from now on.
 #[cfg(windows)]
-fn handed(handle: u64) -> Result<std::fs::File, String> {
+fn handed(given: GivenLogReader) -> Result<std::fs::File, String> {
     use std::os::windows::io::FromRawHandle;
-    // SAFETY: the service made this handle in this process for it alone, and nothing else here
-    // has it.
-    Ok(unsafe { std::fs::File::from_raw_handle(handle as usize as *mut std::ffi::c_void) })
+    match given {
+        // SAFETY: the service made this handle in this process for it alone, and nothing else
+        // here has it.
+        GivenLogReader::Handle(handle) => {
+            Ok(unsafe { std::fs::File::from_raw_handle(handle as usize as *mut std::ffi::c_void) })
+        }
+        GivenLogReader::Passed(_) => Err(UNUSABLE.into()),
+    }
 }
 
-/// The service hands no connection over on these hosts: Android's log comes through it.
-#[cfg(not(windows))]
-fn handed(_: u64) -> Result<std::fs::File, String> {
-    Err(
-        "Android's log cannot be read: the service handed over a connection this host cannot use"
-            .into(),
-    )
+/// The connection the service handed this process, which this process owns from now on.
+#[cfg(unix)]
+fn handed(given: GivenLogReader) -> Result<std::fs::File, String> {
+    match given {
+        GivenLogReader::Passed(passed) => passed
+            .take::<std::os::fd::OwnedFd>()
+            .map(std::fs::File::from)
+            .map_err(|_| UNUSABLE.into()),
+        GivenLogReader::Handle(_) => Err(UNUSABLE.into()),
+    }
 }
+
+/// What `dsa logcat` says of a connection the service handed over in a form this host does not
+/// use.
+const UNUSABLE: &str =
+    "Android's log cannot be read: the service handed over a connection this host cannot use";

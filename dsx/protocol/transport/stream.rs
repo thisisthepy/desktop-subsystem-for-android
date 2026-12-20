@@ -10,7 +10,7 @@ use std::net::Shutdown;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-use crate::{check_frame_len, Closer, Connection, FrameSender, TransportError};
+use crate::{check_frame_len, Closer, Connection, FrameSender, Passed, TransportError};
 
 const HEADER_LEN: usize = 4;
 
@@ -70,6 +70,18 @@ pub trait StreamSocket: Read + Write + Send {
     /// The process at the other end, as the operating system names it
     /// ([`Connection::peer_process`]). `None` when the socket cannot say.
     fn peer_process(&self) -> Option<u32> {
+        None
+    }
+
+    /// Writes all of `bytes`, `passed` going with the first of them
+    /// ([`Connection::send_passing`]). A socket that cannot pass anything says so.
+    fn write_passing(&mut self, bytes: &[u8], passed: Passed) -> io::Result<()> {
+        let _ = (bytes, passed);
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
+
+    /// The oldest of what came passed with the bytes read so far ([`Connection::take_passed`]).
+    fn take_passed(&mut self) -> Option<Passed> {
         None
     }
 }
@@ -232,6 +244,27 @@ impl<S: StreamSocket + 'static> Connection for FramedConnection<S> {
 
     fn peer_process(&self) -> Option<u32> {
         self.socket.peer_process()
+    }
+
+    fn send_passing(&mut self, frame: &[u8], passed: Passed) -> Result<(), TransportError> {
+        check_frame_len(frame.len())?;
+        if self.broken {
+            return Err(TransportError::Closed);
+        }
+        let mut wire = Vec::with_capacity(HEADER_LEN + frame.len());
+        wire.extend_from_slice(&(frame.len() as u32).to_le_bytes());
+        wire.extend_from_slice(frame);
+        self.socket.write_passing(&wire, passed).map_err(|error| {
+            let error = TransportError::from(error);
+            if error == TransportError::Closed {
+                self.broken = true;
+            }
+            error
+        })
+    }
+
+    fn take_passed(&mut self) -> Option<Passed> {
+        self.socket.take_passed()
     }
 }
 

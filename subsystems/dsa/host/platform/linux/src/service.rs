@@ -874,6 +874,9 @@ pub fn serve(config: HostConfig, build: &str, stop_signal: Stop) -> Result<(), S
             config.settings_dir(),
         )))
         .with_host_logs(Arc::new(host_logs_of))
+        // `dsa logcat` reads logd through Android's kernel where it is a program of this host:
+        // the service connects, which no user's program may, and passes the connection on.
+        .with_log_readers(Arc::new(dsa_host_unix::log_reader::pass_log_reader))
         .with_device_identities(
             Arc::new(FileDeviceIdentities::new(config.settings_dir())),
             Arc::new(move |_: &str| {
