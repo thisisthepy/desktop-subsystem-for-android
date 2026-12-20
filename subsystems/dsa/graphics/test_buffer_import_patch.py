@@ -45,7 +45,14 @@ class HostPatchTests(unittest.TestCase):
 
     def test_pr7_a_grant_is_only_ever_a_type_plain_buffers_are_kept_from(self):
         self.assertIn("if (!(importTypes & (1u << allocInfo.memoryTypeIndex))) {", self.text)
-        self.assertIn("deviceInfo->dsaImportTypes = hostPointer.memoryTypeBits;", self.text)
+        self.assertIn("importTypes = hostPointer.memoryTypeBits;", self.text)
+
+    def test_pr7_only_a_type_a_buffer_for_imported_memory_takes_is_granted(self):
+        # Dozen gives such a buffer no host-visible type; granting those types left ANGLE no
+        # staging memory and surfaceflinger stopped at its start.
+        self.assertIn("for (uint32_t usage : dsx::kSingleBufferUsages) {", self.text)
+        self.assertIn("deviceInfo->dsaImportTypes = dsx::grantTypes(importTypes, importBufferTypes);",
+                      self.text)
 
     def test_pr7_the_patch_changes_only_the_decoder(self):
         files = re.findall(r"^diff --git a/(\S+) ", self.patch, flags=re.M)
