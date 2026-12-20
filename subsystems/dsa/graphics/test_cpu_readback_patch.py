@@ -8,8 +8,8 @@ import unittest
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
-PATCH = next((HERE.parents[2] / "patches/mesa/guest").glob("0002-*.patch"))
-LOCK_PATCH = next((HERE.parents[2] / "patches/mesa/guest").glob("0006-*.patch"))
+PATCH = next((HERE.parents[2] / "patches/mesa/guest").glob("0002-read-what-the-gpu-drew-back-for-the-cpu.patch"))
+LOCK_PATCH = next((HERE.parents[2] / "patches/mesa/guest").glob("0006-write-the-drawing-back-through-a-gralloc-lock.patch"))
 FETCH = HERE / "fetch.sh"
 HEADER = HERE.parents[2] / "dsx/hal/graphics/include/dsx_cpu_readback.h"
 TESTS = HERE / "tests/test.sh"
@@ -118,7 +118,7 @@ class CpuReadbackPatchTests(unittest.TestCase):
     def test_pr3_no_thread_says_the_drawing_is_there_while_another_writes_it(self):
         # One thread had taken the buffers and was still reading when the
         # next found none pending and gave out its fence: screencap read zeros.
-        patch = next((HERE.parents[2] / "patches/mesa/guest").glob("0024-*.patch"))
+        patch = next((HERE.parents[2] / "patches/mesa/guest").glob("0024-let-one-thread-at-a-time-read-the-drawing-back.patch"))
         added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
         text = patch.read_text(encoding="utf-8")
         turn = text.index("+    std::lock_guard<std::mutex> turn(mCpuReadbackTurn);")
@@ -135,8 +135,11 @@ class CpuReadbackPatchTests(unittest.TestCase):
         # packet carries (queue submit with commands), so a reading thread's vkDeviceWaitIdle,
         # numbered after the submit, never runs before it. A synchronous submit would only add a
         # round trip to the host to every submit.
+        tracker = "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp"
         for patch in sorted((HERE.parents[2] / "patches/mesa/guest").glob("*.patch")):
-            added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+            if f"diff --git a/{tracker} " not in patch.read_text(encoding="utf-8"):
+                continue
+            added, _ = file_hunks(patch, tracker)
             self.assertFalse(
                 [line for line in added if "supportsAsyncQueueSubmit() &&" in line], patch.name
             )
