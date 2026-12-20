@@ -1,12 +1,16 @@
 //! `dsa logcat` and `dsa logs collect`: Android's log as it streams, and the diagnostics
-//! archive, both through the local API. Nothing is kept on disk but the archive the user
-//! asks for.
+//! archive. Nothing is kept on disk but the archive the user asks for.
+//!
+//! Where Android's kernel is a program of this host, `dsa logcat` connects to logd's reader
+//! socket itself, through the kernel's process, and prints what logd sends: nothing between the
+//! two keeps the log. Android in a VM sends its log through the service instead (the local API's
+//! `WatchLog`), and so does the diagnostics archive, which the service puts together.
 
 use std::io::Write;
 use std::path::Path;
 use std::time::Duration;
 
-use dsa_host_core::guest_log::{priority_letter, utc_time, LogEntry, LogFilter};
+use dsa_host_core::guest_log::{priority_letter, read_logd, utc_time, LogEntry, LogFilter};
 use dsa_host_core::host_api::HostApiClient;
 use serde_json::{json, Value};
 
@@ -48,15 +52,24 @@ pub fn write_entries(out: &mut dyn Write, entries: &[LogEntry], as_json: bool) -
     out.flush().is_ok()
 }
 
-/// Prints the guest log of the caller's Android as `filter` picks it: what the service holds,
-/// then each new record until the output closes; with `dump`, what Android's log holds now.
+/// Prints the guest log of the caller's Android as `filter` picks it: the newest records, then
+/// each new record until the output closes; with `dump`, what Android's log holds now.
 pub fn logcat(
-    client: HostApiClient,
+    mut client: HostApiClient,
     filter: &LogFilter,
     dump: bool,
     as_json: bool,
     out: &mut dyn Write,
 ) -> Result<String, String> {
+    if let Some(mut logd) = logd(&mut client)? {
+        drop(client);
+        // Printing stops once the output closes, as when a pipe's reader has gone.
+        return read_logd(&mut logd, filter, dump, &mut |entry| {
+            write_entries(out, std::slice::from_ref(&entry), as_json)
+        })
+        .map(|()| String::new())
+        .map_err(|why| format!("the log ended: {why}"));
+    }
     let mut reader = client
         .watch_log(filter, dump)
         .map_err(|e| format!("Android's log cannot be read: {e}"))?;
@@ -106,4 +119,28 @@ pub fn collect(client: HostApiClient, path: &Path) -> Result<String, String> {
             Err(format!("the diagnostics were not saved: {error}"))
         }
     }
+}
+
+/// The connection to logd's reader socket of the caller's Android, where its kernel is a program
+/// of this host and carries it: the kernel's process lets in only the user whose Android it is
+/// and the service. None for Android in a VM, whose log comes through the service.
+#[cfg(windows)]
+fn logd(client: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
+    use dsa_host_windows::guest_address::{reach, GuestAddress, LOG_READER};
+    let address = client
+        .vm_id()
+        .map_err(|e| format!("Android's log cannot be read: {e}"))?
+        .and_then(|address| address.parse::<GuestAddress>().ok());
+    let Some(GuestAddress::Kernel(kernel, session)) = address else {
+        return Ok(None);
+    };
+    reach(kernel, session, LOG_READER)
+        .map(Some)
+        .map_err(|e| format!("Android's log cannot be read: logd is not reachable ({e})"))
+}
+
+/// Android runs in a VM on this host, and its log comes through the service.
+#[cfg(not(windows))]
+fn logd(_: &mut HostApiClient) -> Result<Option<std::fs::File>, String> {
+    Ok(None)
 }

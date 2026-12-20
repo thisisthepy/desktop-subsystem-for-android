@@ -49,7 +49,9 @@ use dsx_process::sign::Signing;
 use windows_sys::Win32::System::Pipes::CreatePipe;
 
 use crate::console_log::{boot_header, ConsoleLog};
-use crate::guest_address::{pipe_name, GuestAddress, KERNEL_CONTAINER};
+use crate::guest_address::{
+    pipe_name, GuestAddress, KERNEL_CONTAINER, LOG_READER, LOG_READER_PATH,
+};
 use crate::guest_listener::GuestSlot;
 use crate::guid::Guid;
 use crate::host_config::KernelProcess;
@@ -354,6 +356,12 @@ fn links(id: Guid, by_service: bool) -> Vec<KernelLink> {
         .collect()
 }
 
+/// The guest's socket that the host's log readers reach through the kernel's process: logd's
+/// reader socket, as `--reach` gives it.
+fn log_reader(id: Guid) -> String {
+    format!("{}={LOG_READER_PATH}", pipe_name(id, LOG_READER))
+}
+
 /// The kernel program's arguments for one start.
 #[allow(clippy::too_many_arguments)]
 fn arguments(
@@ -402,6 +410,8 @@ fn arguments(
         folders,
         shared,
         links: &links(id, by_service),
+        // Who reads Android's log reads it from logd through the kernel, with nothing between.
+        reaches: &[log_reader(id)],
         names: &names,
         data_disk,
     })
@@ -771,5 +781,11 @@ mod tests {
     #[test]
     fn pr1_every_start_has_an_id_of_its_own() {
         assert_ne!(new_id().unwrap(), new_id().unwrap());
+    }
+
+    #[test]
+    fn fr21_log_readers_reach_logd_through_the_kernel_of_this_start() {
+        let id = new_id().unwrap();
+        assert_eq!(log_reader(id), format!("dsa.{id}.logdr=/dev/socket/logdr"));
     }
 }

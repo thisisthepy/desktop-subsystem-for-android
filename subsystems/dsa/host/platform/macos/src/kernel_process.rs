@@ -292,6 +292,7 @@ impl KernelLauncher {
             // Android shows none of the user's folders on this kernel yet.
             shared: &[],
             links: &links,
+            reaches: &[],
             names: &names,
             data_disk: data_disk_key.is_some(),
         });

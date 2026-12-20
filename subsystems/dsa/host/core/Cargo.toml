@@ -19,11 +19,14 @@ dsx-api.workspace = true
 dsx-base.workspace = true
 dsx-files.workspace = true
 dsx-hal.workspace = true
+# What goes over a connection to a guest's socket through its kernel, as logd's reader.
+dsx-kernel.workspace = true
 dsx-memory.workspace = true
 dsx-process.workspace = true
 dsx-window.workspace = true
 # The layout of the guest's ext4, for the user's disk file after Android stops.
 dsa-ext4.workspace = true
+dsa-logd.workspace = true
 dsa-transport.workspace = true
 dsa-protocol.workspace = true
 # The last list of a user's apps is kept as the local API's own message.

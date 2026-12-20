@@ -30,6 +30,13 @@ pub fn pipe_name(kernel: Guid, device: &str) -> String {
     format!("dsa.{kernel}.{device}")
 }
 
+/// logd's reader socket, which the host's log readers reach through the kernel's process: by
+/// this name among the kernel's pipes ([`pipe_name`]), and by [`LOG_READER_PATH`] in the guest.
+pub const LOG_READER: &str = "logdr";
+
+/// Where logd's reader socket is in the guest.
+pub const LOG_READER_PATH: &str = "/dev/socket/logdr";
+
 impl fmt::Display for GuestAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
@@ -56,7 +63,7 @@ impl FromStr for GuestAddress {
 }
 
 #[cfg(windows)]
-pub use listen::{listen_kernel, listen_kernel_as_service, listening_again, pass_on, Form};
+pub use listen::{listen_kernel, listen_kernel_as_service, listening_again, pass_on, reach, Form};
 
 #[cfg(windows)]
 mod listen {
@@ -127,6 +134,21 @@ mod listen {
         let container = Container::identity(KERNEL_CONTAINER)?;
         dsx_kernel::links::listening_again(
             &pipe_path(&pipe_name(kernel, device)),
+            Some(Inside {
+                session,
+                container: &container,
+            }),
+        )
+    }
+
+    /// Connects to the guest's socket that the kernel process `kernel`, in the host's session
+    /// `session`, gives programs of the host as `name` (such as [`super::LOG_READER`]). The
+    /// kernel's process lets in only its own user and the service, and carries the connection to
+    /// the guest's socket itself.
+    pub fn reach(kernel: Guid, session: u32, name: &str) -> std::io::Result<std::fs::File> {
+        let container = Container::identity(KERNEL_CONTAINER)?;
+        dsx_kernel::links::reach(
+            &pipe_name(kernel, name),
             Some(Inside {
                 session,
                 container: &container,
