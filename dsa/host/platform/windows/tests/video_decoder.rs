@@ -65,8 +65,16 @@ fn nfr2_the_decoders_let_their_device_go_with_the_last_of_them() {
 
     let let_go = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&let_go);
+    let device_released = Arc::new(AtomicUsize::new(0));
+    let released_log = Arc::clone(&device_released);
     let decoders = MediaFoundationDecoders::lazy(
-        Box::new(|_: &str| {}),
+        Box::new(move |line: &str| {
+            if line.contains(
+                "the last decoder closed; its GPU device and Media Foundation were let go",
+            ) {
+                released_log.fetch_add(1, Ordering::SeqCst);
+            }
+        }),
         Box::new(move || {
             counted.fetch_add(1, Ordering::SeqCst);
         }),
@@ -82,22 +90,33 @@ fn nfr2_the_decoders_let_their_device_go_with_the_last_of_them() {
         .open(Codec::H264, 1280, 720)
         .expect("a second decoder shares the first one's device");
     drop(first);
-    // One decoder still open: what they share stays.
+    // Dropping a decoder notifies the trim hook once, while the shared device stays open
+    // because the second decoder still holds it.
+    let after_first = let_go.load(Ordering::SeqCst);
+    assert_eq!(after_first, 1);
     decoders.all_closed();
-    assert_eq!(let_go.load(Ordering::SeqCst), 0);
+    assert_eq!(let_go.load(Ordering::SeqCst), after_first);
+    assert_eq!(device_released.load(Ordering::SeqCst), 0);
     drop(second);
+    let after_second = let_go.load(Ordering::SeqCst);
+    assert_eq!(after_second, 2);
     decoders.all_closed();
-    assert_eq!(let_go.load(Ordering::SeqCst), 1);
+    assert_eq!(let_go.load(Ordering::SeqCst), after_second + 1);
+    assert_eq!(device_released.load(Ordering::SeqCst), 1);
     // Nothing opened since: nothing more to let go.
     decoders.all_closed();
-    assert_eq!(let_go.load(Ordering::SeqCst), 1);
+    assert_eq!(let_go.load(Ordering::SeqCst), after_second + 1);
+    assert_eq!(device_released.load(Ordering::SeqCst), 1);
     // A decoder opened after that makes a new device, and lets it go in turn.
     let again = decoders
         .open(Codec::H264, 1280, 720)
         .expect("a decoder opens again after the device was let go");
     drop(again);
+    let after_again = let_go.load(Ordering::SeqCst);
+    assert_eq!(after_again, after_second + 2);
     decoders.all_closed();
-    assert_eq!(let_go.load(Ordering::SeqCst), 2);
+    assert_eq!(let_go.load(Ordering::SeqCst), after_again + 1);
+    assert_eq!(device_released.load(Ordering::SeqCst), 2);
 }
 
 #[test]
