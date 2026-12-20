@@ -1098,6 +1098,17 @@ again:
 			folio_put(folio);
 			goto again;
 		}
+		/*
+		 * A page another program mapped first is in that program's memory: one that a
+		 * second program maps is in the kernel's, once, for both. It is brought with the
+		 * folio unlocked, as the program that has it may be waiting for the folio.
+		 */
+		if (hosted_page_elsewhere_for(folio_address(folio), vmf->vma->vm_mm)) {
+			folio_unlock(folio);
+			hosted_page_here(folio_address(folio));
+			folio_put(folio);
+			goto again;
+		}
 		/* A page read ahead was used. */
 		if (!read && READ_ONCE(ra->mmap_miss))
 			WRITE_ONCE(ra->mmap_miss, ra->mmap_miss - 1);
@@ -1189,9 +1200,31 @@ static void data_vma_close(struct vm_area_struct *vma)
 	}
 }
 
+/*
+ * Maps the pages of the cache around a fault, as filemap_map_pages() does, unless one of them is
+ * in another program's memory: this program would map other bytes than the cache holds. The
+ * kernel calls this under rcu_read_lock(), where nothing may be brought, so the fault maps its
+ * own page alone then (data_fault(), which brings it), and each other page as it is touched.
+ */
+static vm_fault_t data_map_pages(struct vm_fault *vmf, pgoff_t start, pgoff_t end)
+{
+	XA_STATE(xas, &vmf->vma->vm_file->f_mapping->i_pages, start);
+	struct folio *folio;
+
+	if (hosted_host->page_owners) {
+		xas_for_each(&xas, folio, end) {
+			if (xas_retry(&xas, folio) || xa_is_value(folio))
+				continue;
+			if (hosted_page_elsewhere_for(folio_address(folio), vmf->vma->vm_mm))
+				return 0;
+		}
+	}
+	return filemap_map_pages(vmf, start, end);
+}
+
 static const struct vm_operations_struct data_vm_ops = {
 	.fault		= data_fault,
-	.map_pages	= filemap_map_pages,
+	.map_pages	= data_map_pages,
 	.page_mkwrite	= data_page_mkwrite,
 	.close		= data_vma_close,
 };
