@@ -145,6 +145,11 @@ pub trait Process: Send + Sync + 'static {
     /// The channel of the process's first thread.
     fn channel(&self) -> Arc<Channel>;
 
+    /// How long each step of the process's start took, as the host names its steps.
+    fn start_steps(&self) -> &str {
+        ""
+    }
+
     /// Starts another thread of the process and returns its channel. The new thread says
     /// [`Request::Start`] on it once it can run, and waits for its registers.
     fn thread(&self) -> std::io::Result<Arc<Channel>>;
@@ -1747,11 +1752,14 @@ impl<H: Host> Spaces for Guests<H> {
         let _moving = early.then(|| self.moving());
         let mut known = locked(&its_space);
         let mut homed = Vec::new();
+        let mut started = None;
         let (guest, channel) = match &known.guest {
             None => {
+                let starting = std::time::Instant::now();
                 let guest = (self.host)
                     .start(&memory, known.queue_at, known.queue_pages, known.host_at)
                     .ok()?;
+                started = Some(starting);
                 known.queue = Some(Changes::new(memory, known.queue_at, known.queue_pages));
                 let guest = Arc::new(guest);
                 known.guest = Some(guest.clone());
@@ -1770,9 +1778,19 @@ impl<H: Host> Spaces for Guests<H> {
         // ([`Spaces::place_thread_host`]), and says where it runs then.
         let place = match self.host.host_thread_pages() {
             0 => {
+                let asked = std::time::Instant::now();
                 let Some(Request::Start { place }) = channel.next() else {
                     return None;
                 };
+                if let Some(starting) = started {
+                    let now = std::time::Instant::now();
+                    eprintln!(
+                        "guest process started in {} us: {}, first word {} us",
+                        (now - starting).as_micros(),
+                        guest.start_steps(),
+                        (now - asked).as_micros()
+                    );
+                }
                 Some(place)
             }
             _ => None,

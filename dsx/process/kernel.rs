@@ -1,8 +1,7 @@
 //! How the kernel's process starts a guest process and reaches it.
 //!
-//! What is the same on every host is here: the watch that closes the channels of a guest
-//! process's threads when its host process ends ([`Watch`]), the process's control channel
-//! ([`Control`]), and how a thread is asked for a socket ([`ask_socket`]). How a host starts the
+//! What is the same on every host is here: the process's control channel ([`Control`]), and how
+//! a thread is asked for a socket ([`ask_socket`]). How a host starts the
 //! process and hands it what it shares with the kernel's process is in that host's file: on
 //! Windows, `kernel.mingw.rs`, with `Guest`; on Linux, `kernel.linux.rs`.
 //!
@@ -25,66 +24,10 @@ pub use host::*;
 use dsx_syscall::channel::Socket;
 use dsx_syscall::{Channel, Reply, Request};
 use std::io::Result;
-use std::process::{Child, ExitStatus};
-use std::sync::mpsc::{self, Receiver};
-use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::sync::{Arc, Mutex, MutexGuard};
 
 fn locked<T>(it: &Mutex<T>) -> MutexGuard<'_, T> {
     it.lock().unwrap_or_else(|held| held.into_inner())
-}
-
-/// The end of a guest process's host process, watched. When the process ends, for whatever
-/// reason, every channel of its threads that the kernel's side still holds is closed: no
-/// thread of the kernel that waits for a request of one of them waits for ever.
-pub struct Watch {
-    /// The channels of the process's threads, for as long as the kernel's side holds them.
-    channels: Arc<Mutex<Vec<Weak<Channel>>>>,
-    ended: Mutex<Receiver<Result<ExitStatus>>>,
-}
-
-impl Watch {
-    /// Watches `child`, whose channels so far are `channels`, from a thread of its own.
-    pub fn start(mut child: Child, channels: &[&Arc<Channel>]) -> Result<Self> {
-        let channels = Arc::new(Mutex::new(
-            (channels.iter())
-                .map(|channel| Arc::downgrade(channel))
-                .collect::<Vec<_>>(),
-        ));
-        let (send, ended) = mpsc::channel();
-        let watched = channels.clone();
-        std::thread::Builder::new()
-            .name("guest process watch".into())
-            .spawn(move || {
-                let status = child.wait();
-                for channel in locked(&watched).iter() {
-                    if let Some(channel) = channel.upgrade() {
-                        channel.close();
-                    }
-                }
-                let _ = send.send(status);
-            })?;
-        Ok(Self {
-            channels,
-            ended: Mutex::new(ended),
-        })
-    }
-
-    /// Closes `channel` too when the process ends. Those the kernel's side let go of are
-    /// forgotten here.
-    pub fn add(&self, channel: &Arc<Channel>) {
-        let mut channels = locked(&self.channels);
-        channels.retain(|known| known.strong_count() > 0);
-        channels.push(Arc::downgrade(channel));
-    }
-
-    /// Waits for the process to end and returns how it ended.
-    pub fn wait(self) -> Result<ExitStatus> {
-        self.ended
-            .into_inner()
-            .unwrap_or_else(|held| held.into_inner())
-            .recv()
-            .unwrap_or_else(|_| Err(std::io::Error::other("the watch of the process is gone")))
-    }
 }
 
 /// A guest process's control channel: one thread of the process waits on it, apart from the
