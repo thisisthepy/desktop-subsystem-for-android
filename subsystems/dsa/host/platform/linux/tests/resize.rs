@@ -70,6 +70,11 @@ const SIZES: [(f64, f64); 8] = [
 /// How long the accessibility client may wait for the app's first tree: long enough for the
 /// guest to bind its accessibility service right after boot, and to ask again once.
 const TREE_WAIT: Duration = Duration::from_secs(60);
+/// How long the app may take to settle after its first tree before the check fails: the end of
+/// the wait is the guest's word, and this only bounds a word that never comes.
+const SETTLE_WAIT: Duration = Duration::from_secs(120);
+/// What Android's user controller says once every receiver of the boot's broadcast has run.
+const BOOT_DONE: &str = "Finished processing BOOT_COMPLETED";
 /// The time between two resizes, as the owner's measurement on a PC used.
 const STEP: Duration = Duration::from_millis(1500);
 /// How long a resize's frame may take before the resize counts as never shown.
@@ -696,8 +701,46 @@ fn fr4_resizing_a_real_app_watched_by_an_accessibility_client_shows_each_size_in
         task.task_id,
         tree_wait.elapsed().as_millis()
     );
-    // The app settles.
-    std::thread::sleep(Duration::from_secs(2));
+    // The app settles: Android says it drew the app in full (or, for an app that never says
+    // so, that it displayed it), and the boot's own work is over.
+    // Until the last receiver of the boot's broadcast has run, system_server and the apps that
+    // start for it take the processors the resize would measure.
+    let settling = Instant::now();
+    let drawn_lines = [format!("Fully drawn {APP}/"), format!("Displayed {APP}/")];
+    let mut settle_seen = 0;
+    loop {
+        let (drawn, booted) = {
+            let log = lock(&log);
+            (
+                log.iter()
+                    .any(|line| drawn_lines.iter().any(|said| line.contains(said))),
+                log.iter().any(|line| line.contains(BOOT_DONE)),
+            )
+        };
+        if drawn && booted {
+            break;
+        }
+        if settling.elapsed() >= SETTLE_WAIT {
+            fail(
+                format!(
+                    "{APP} did not settle in {} s: {}",
+                    SETTLE_WAIT.as_secs(),
+                    match (drawn, booted) {
+                        (false, false) => "Android neither displayed it nor finished its boot",
+                        (false, true) => "Android never said it displayed it",
+                        _ => "Android never finished processing its boot",
+                    }
+                ),
+                &service,
+                &log,
+            );
+        }
+        logged.wait_until(&mut settle_seen, Some(settling + SETTLE_WAIT));
+    }
+    eprintln!(
+        "{APP} settled {} ms after its first tree",
+        settling.elapsed().as_millis()
+    );
 
     let mut measured = Vec::new();
     for step in 0..2 * SIZES.len() {
