@@ -6,6 +6,8 @@
 
 #include <linux/mm.h>
 #include <linux/errno.h>
+#include <linux/fs.h>
+#include <linux/kdev_t.h>
 #include <linux/gfp.h>
 #include <linux/minmax.h>
 #include <linux/mm_types.h>
@@ -129,6 +131,22 @@ static void run_page(struct run *run, unsigned long address, pte_t pte)
 	if (!access) {
 		run_absent(run, address, 1);
 		return;
+	}
+	/*
+	 * A page of a file's cache is the kernel's and every process's that maps it. Should its
+	 * bytes be in one process's memory, another process would map other bytes than the
+	 * kernel's cache holds: said here, where it shows, with what names the page.
+	 */
+	if (at < hosted_host->memory_size && hosted_page_elsewhere(__va(at))) {
+		struct folio *folio = page_folio(pfn_to_page(pte_pfn(pte)));
+
+		if (!folio_test_anon(folio) && folio->mapping && folio->mapping->host)
+			pr_err_ratelimited("hosted: page %lu of file %lu of device %u:%u is mapped at %#lx, but its bytes are in a process's memory\n",
+					   folio->index +
+						   folio_page_idx(folio, pfn_to_page(pte_pfn(pte))),
+					   folio->mapping->host->i_ino,
+					   MAJOR(folio->mapping->host->i_sb->s_dev),
+					   MINOR(folio->mapping->host->i_sb->s_dev), address);
 	}
 	if (run->pages && run->access == access &&
 	    run->guest + (run->pages << PAGE_SHIFT) == address &&
