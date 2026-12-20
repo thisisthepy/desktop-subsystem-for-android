@@ -36,8 +36,36 @@ const LONG: Duration = Duration::from_secs(30);
 /// The whole life of a guest process's host process, from the line the kernel's process
 /// started it with to the status it ends with.
 pub fn main(input: impl BufRead) -> i32 {
-    let entered = (Instant::now(), loaded_in());
-    live(input, |start| run(start, entered))
+    let now = Instant::now();
+    // Keeps the initializer in the program: nothing else names it.
+    std::hint::black_box(&CRT_STARTS);
+    let loaded = loaded_in().map(|loaded| Loaded {
+        loaded,
+        runtime: CRT_STARTED.get().map(|at| now.duration_since(*at)),
+    });
+    live(input, |start| run(start, (now, loaded)))
+}
+
+/// When the C runtime ran its first initializer: the system's loader has mapped the program
+/// and the libraries it imports by then, and only the runtimes' own start is left before
+/// `main`.
+static CRT_STARTED: std::sync::OnceLock<Instant> = std::sync::OnceLock::new();
+
+extern "C" fn crt_started() {
+    let _ = CRT_STARTED.set(Instant::now());
+}
+
+/// Run by the C runtime among its initializers, before `main`.
+#[used]
+#[link_section = ".CRT$XCU"]
+static CRT_STARTS: extern "C" fn() = crt_started;
+
+/// How long this process took from its creation to `main`, and the part of it after the C
+/// runtime's first initializer.
+#[derive(Clone, Copy)]
+struct Loaded {
+    loaded: Duration,
+    runtime: Option<Duration>,
 }
 
 /// How long this process took from its creation to its own first instruction: the system's
@@ -72,7 +100,7 @@ fn loaded_in() -> Option<Duration> {
 
 /// What the first thread's start took on this side, up to its first word to the kernel.
 struct Steps {
-    loaded: Option<Duration>,
+    loaded: Option<Loaded>,
     line: Duration,
     pool: Duration,
     channels: Duration,
@@ -88,8 +116,20 @@ impl Steps {
             "guest process {}: to its first word, loader {}, start line {} us, pool {} us, \
              channels {} us, compartment {} us, threads {} us, seat {} us; then its processor {} us",
             std::process::id(),
-            self.loaded
-                .map_or_else(|| "unknown".to_string(), |it| format!("{} us", us(it))),
+            self.loaded.map_or_else(
+                || "unknown".to_string(),
+                |it| match it.runtime {
+                    // Created to the first initializer: the time it waited to be resumed, the
+                    // system's loader and the libraries it imports; then the runtimes' start.
+                    Some(runtime) => format!(
+                        "{} us (system {} us, runtime {} us)",
+                        us(it.loaded),
+                        us(it.loaded.saturating_sub(runtime)),
+                        us(runtime)
+                    ),
+                    None => format!("{} us", us(it.loaded)),
+                }
+            ),
             us(self.line),
             us(self.pool),
             us(self.channels),
@@ -139,7 +179,7 @@ impl Process {
     }
 }
 
-fn run(start: Start, (entered, loaded): (Instant, Option<Duration>)) -> Result<i32, Failure> {
+fn run(start: Start, (entered, loaded): (Instant, Option<Loaded>)) -> Result<i32, Failure> {
     let line = entered.elapsed();
     let step = Instant::now();
     // SAFETY: the kernel's process made these handles for this process alone, and nothing
