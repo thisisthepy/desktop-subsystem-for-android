@@ -227,8 +227,8 @@ fn tell_image_pages(memory: &Pool, span: u64, from_file: &[Option<u64>]) {
 }
 
 /// Writes `line` where the kernel's console goes, for what the host itself has to say. Only
-/// Windows' fault handler has something to say yet.
-#[cfg(windows)]
+/// Windows' fault handler and the check of a fault's way back use it.
+#[cfg(any(windows, target_arch = "x86_64"))]
 pub(crate) fn say(line: &str) {
     print(line.as_ptr(), line.len() as u64);
 }
