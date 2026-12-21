@@ -348,6 +348,32 @@ static void say_crc(const char *what, int err, u32 got, u32 want, u64 size)
  * and counts them. Then drops the APK's cached pages and reads the range once more, so a page
  * that was wrong only when it was first read is told from one that reads wrong every time.
  */
+/*
+ * Says where on the loop device the wrong bytes of a page are found, as blocks from the one
+ * ext4 has the page in (`expected`): the distance tells a wrong position from bytes that are
+ * nowhere on the device.
+ */
+static void find_page(struct file *loop, const u8 *wrong, u64 expected)
+{
+	loff_t size = i_size_read(loop->f_mapping->host);
+	u8 *page = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	unsigned int found = 0;
+	loff_t at;
+
+	if (!page)
+		return;
+	for (at = 0; at + PAGE_SIZE <= size && found < 4; at += PAGE_SIZE) {
+		if (read_at(loop, page, PAGE_SIZE, at) || memcmp(page, wrong, PAGE_SIZE))
+			continue;
+		found++;
+		pr_err("crc: the wrong bytes are block %lld of the loop device (%+lld blocks from the right one)\n",
+		       at >> PAGE_SHIFT, (at >> PAGE_SHIFT) - (loff_t)expected);
+	}
+	if (!found)
+		pr_err("crc: the wrong bytes are in no block of the loop device\n");
+	kfree(page);
+}
+
 static void compare_blocks(struct file *apk, struct file *loop, loff_t at, u64 length, u32 want)
 {
 	struct inode *inode = file_inode(apk);
@@ -398,6 +424,7 @@ static void compare_blocks(struct file *apk, struct file *loop, loff_t at, u64 l
 			}
 			pr_err("crc: read  %*ph\n", 32, read + (byte & ~31U));
 			pr_err("crc: block %*ph\n", 32, block + (byte & ~31U));
+			find_page(loop, read, (u64)where);
 		}
 	}
 	pr_err("crc: %lu page(s) of resources.arsc differ from their blocks, %lu not mapped\n",
