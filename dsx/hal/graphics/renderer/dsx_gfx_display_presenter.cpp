@@ -19,9 +19,6 @@ namespace dsx::display {
 
 namespace {
 
-constexpr uint32_t kGlRgba = 0x1908;
-constexpr uint32_t kGlUnsignedByte = 0x1401;
-
 /* DRM_FORMAT_ABGR8888: R, G, B, A in memory, as VK_FORMAT_R8G8B8A8_UNORM. */
 constexpr uint32_t kFourccAbgr8888 = 0x34324241;
 constexpr uint64_t kModifierLinear = 0;
@@ -467,32 +464,15 @@ bool present_dmabuf(PixelPresenter& presenter, uint32_t display_id, const Pendin
     return true;
 }
 
-/* Reads the frame back to memory. The frame fills the top-left corner of a ColorBuffer the
- * size of the display, and Vulkan reads back only a whole ColorBuffer (a part of one fails
- * with "unhandled subrect" and leaves nothing), so the whole buffer is read and the frame's
- * rows are kept from it (dsx_frame_crop.h). */
+/* Reads the frame back to memory and hands it to the embedder. */
 void present_pixels(PixelPresenter& presenter, uint32_t display_id, const PendingFrame& frame) {
-    FrameBuffer* fb = FrameBuffer::getFB();
-    if (!fb || !presenter.pixels_cb) {
+    if (!presenter.pixels_cb) {
         return;
     }
-    auto keep_alive = fb->findColorBuffer(frame.color_buffer);
-    if (!keep_alive) {
+    dsx::FrameSize shown;
+    if (!read_frame(frame.color_buffer, frame.width, frame.height, presenter.buffer, &shown)) {
         return;
     }
-    const uint32_t buffer_width = keep_alive->getWidth();
-    const uint32_t buffer_height = keep_alive->getHeight();
-    if (buffer_width == 0 || buffer_height == 0 || buffer_width > kMaxSide ||
-        buffer_height > kMaxSide) {
-        return;
-    }
-    const dsx::FrameSize shown =
-        dsx::frame_in_buffer(buffer_width, buffer_height, frame.width, frame.height);
-    const uint64_t size = uint64_t(buffer_width) * buffer_height * 4;
-    presenter.buffer.resize(size);
-    fb->readColorBuffer(frame.color_buffer, 0, 0, int(buffer_width), int(buffer_height),
-                        kGlRgba, kGlUnsignedByte, presenter.buffer.data(), size);
-    dsx::keep_top_left(presenter.buffer.data(), buffer_width, shown.width, shown.height);
     presenter.pixels_cb(presenter.context, display_id, shown.width, shown.height,
                         presenter.buffer.data());
 }

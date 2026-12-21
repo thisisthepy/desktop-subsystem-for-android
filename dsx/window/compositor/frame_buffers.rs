@@ -160,6 +160,14 @@ pub fn texture_fits(current: (u32, u32), wanted: (u32, u32)) -> bool {
     current == wanted
 }
 
+/// Whether a window texture of `current` pixels can take a frame of `wanted` pixels that was
+/// read back to memory and is written into it by the CPU. Such a frame fills the texture's
+/// top-left corner at its own size, so any texture at least that large in both directions takes
+/// it, and a window being resized keeps its texture until it outgrows it.
+pub fn pixel_texture_fits(current: (u32, u32), wanted: (u32, u32)) -> bool {
+    current.0 >= wanted.0 && current.1 >= wanted.1
+}
+
 /// The visual's scale that shows a frame of `frame` pixels 1:1 when the swapchain's buffers
 /// are `buffers` pixels. The host's compositor stretches a swapchain's source region over the
 /// whole of its buffers, so this brings the frame back to its own size. A frame is never
@@ -495,5 +503,13 @@ mod tests {
     fn fr4_the_shared_texture_is_kept_while_the_color_buffer_keeps_its_size() {
         assert!(texture_fits((1920, 1080), (1920, 1080)));
         assert!(!texture_fits((1920, 1080), (2560, 1440)));
+    }
+
+    #[test]
+    fn pr3_a_read_back_frame_reuses_the_window_texture_while_it_fits() {
+        assert!(pixel_texture_fits((1920, 1080), (1920, 1080)));
+        assert!(pixel_texture_fits((1920, 1080), (800, 600)));
+        assert!(!pixel_texture_fits((1920, 1080), (1921, 600)));
+        assert!(!pixel_texture_fits((1920, 1080), (800, 1081)));
     }
 }
