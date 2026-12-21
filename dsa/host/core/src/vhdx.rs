@@ -1,16 +1,24 @@
 //! Reading the disks of an image's dynamic VHDX files.
 //!
 //! The image ships its disks as dynamic VHDX files, which Hyper-V attaches. A host that needs
-//! the disk's own bytes (a raw copy for crosvm or the Virtualization framework, or the
-//! direct-mapped system disk made from it) reads them through [`layout`] and [`VirtualDisk`].
+//! the disk's own bytes (a raw copy for crosvm or the Virtualization framework, the
+//! direct-mapped system disk made from it, or the kernel's disk a VM user's Android data is
+//! carried to) reads them through [`layout`] and [`VirtualDisk`].
 //!
 //! The reader follows the VHDX format: the file identifier, the two headers (the one with
 //! the higher sequence number wins), the region table that locates the block allocation
 //! table and the metadata, the metadata items that give the block size, the logical sector
-//! size and the virtual size, and the allocation table's payload entries. A file with a log
-//! to replay, or one that is a differencing disk, is refused: the image makes neither.
+//! size and the virtual size, and the allocation table's payload entries. A differencing disk is
+//! refused: the image makes none. A file with a log to replay (its writer ended without closing
+//! it) is read through [`Replayed`], which replays the log over it without writing it; [`layout`]
+//! alone refuses one, and so does [`checked_layout`], whose callers write the file.
 
 use std::io::{self, Read, Seek, SeekFrom};
+
+mod log;
+#[cfg(any(test, feature = "test-images"))]
+pub use log::test_log;
+pub use log::Replayed;
 
 const KIB: u64 = 1024;
 const MIB: u64 = 1024 * KIB;
@@ -395,6 +403,11 @@ impl<F: Read + Seek> VirtualDisk<F> {
     pub fn new(mut file: F) -> io::Result<VirtualDisk<F>> {
         let layout = layout(&mut file)?;
         Ok(VirtualDisk { file, layout })
+    }
+
+    /// Opens the virtual disk of the VHDX `file` as its log's replay leaves it ([`Replayed`]).
+    pub fn open_replayed(file: F) -> io::Result<VirtualDisk<Replayed<F>>> {
+        VirtualDisk::new(Replayed::new(file)?)
     }
 
     /// The virtual disk of the VHDX `file`, whose layout was read already.

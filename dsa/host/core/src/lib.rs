@@ -228,6 +228,7 @@ pub mod touch_gestures;
 pub mod ui_language;
 pub mod ui_text;
 pub mod update;
+pub mod v2_carry;
 pub mod verified_boot;
 pub mod vhdx;
 pub mod video;

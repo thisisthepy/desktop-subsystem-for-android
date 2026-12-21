@@ -9,7 +9,9 @@
 
 use std::io;
 
+pub mod files;
 mod free;
+pub mod journal;
 
 pub use free::free_space;
 

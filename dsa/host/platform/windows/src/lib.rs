@@ -193,6 +193,8 @@ pub mod user_data_folder;
 pub mod user_disk;
 #[cfg(windows)]
 pub mod user_registry;
+#[cfg(windows)]
+pub mod v2_carry;
 pub mod video_decoder;
 pub mod virtualization_fix;
 pub mod vm;
