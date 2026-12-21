@@ -673,6 +673,32 @@ fn fr2_dsa_start_waits_longer_than_android_may_take_to_be_called_stalled() {
 }
 
 #[test]
+fn fr2_dsa_start_wait_goes_on_through_a_stalled_boot_until_android_is_ready() {
+    let ((listener, _, user), endpoint) = local_pair();
+    let androids = Arc::new(FakeAndroids::default());
+    let _service = RunningService::start(listener, androids.clone());
+    // Asking for the status makes the user's Android.
+    assert!(dsa(&endpoint, "status").status.success());
+    let android = androids.of(&user).unwrap();
+    *android.starts_stalled.lock().unwrap() = true;
+    let bell = dsa_host_core::queue::Bell::new();
+    android.ring_on_status_change(&bell);
+    // A first boot past the host's limit: Stalled, then Active once it is done.
+    let booting = Arc::clone(&android);
+    let finisher = std::thread::spawn(move || {
+        let mut seen = 0;
+        while booting.state() != SessionState::Stalled {
+            assert!(bell.wait(&mut seen));
+        }
+        booting.set_state(SessionState::Active);
+    });
+    let started = dsa(&endpoint, "start --wait --timeout 30");
+    finisher.join().unwrap();
+    assert!(started.status.success(), "{}", stderr(&started));
+    assert_eq!(stdout(&started), "Android: Active");
+}
+
+#[test]
 fn fr15_dsa_update_is_parsed() {
     let invocation = parse(&args("update --wait --timeout 300")).unwrap();
     assert_eq!(invocation.command, Cmd::Update);
