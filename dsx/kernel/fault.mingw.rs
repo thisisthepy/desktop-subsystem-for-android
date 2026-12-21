@@ -8,7 +8,7 @@ use std::io;
 use windows_sys::Win32::Foundation::{
     EXCEPTION_ACCESS_VIOLATION, EXCEPTION_ILLEGAL_INSTRUCTION, EXCEPTION_INT_DIVIDE_BY_ZERO,
     EXCEPTION_INT_OVERFLOW, EXCEPTION_IN_PAGE_ERROR, EXCEPTION_PRIV_INSTRUCTION,
-    EXCEPTION_STACK_OVERFLOW,
+    EXCEPTION_SINGLE_STEP, EXCEPTION_STACK_OVERFLOW,
 };
 use windows_sys::Win32::System::Diagnostics::Debug::{
     AddVectoredExceptionHandler, RemoveVectoredExceptionHandler, CONTEXT, EXCEPTION_POINTERS,
@@ -87,11 +87,48 @@ unsafe extern "system" fn taken(exception: *mut EXCEPTION_POINTERS) -> i32 {
             (FaultKind::Instruction, None)
         }
         EXCEPTION_INT_DIVIDE_BY_ZERO | EXCEPTION_INT_OVERFLOW => (FaultKind::Arithmetic, None),
+        // Nothing in this process steps through code, so the trap flag was set by a flags word
+        // that should not have had it (a popf of a wrong word). Without this line the process
+        // ends with no word on where.
+        EXCEPTION_SINGLE_STEP => {
+            say_step(context);
+            (FaultKind::Other, None)
+        }
         // Not a fault of running code: a breakpoint, a debugger's message, a language's own
         // exception.
         _ => return CONTINUE_SEARCH,
     };
     leave(note(pc(context), kind, address, whole), context)
+}
+
+/// Says where a thread of this process stopped on a single step, which nothing here asks for:
+/// the address (also from this function, for the program's map), the stack pointer, the
+/// flags and the two words at the stack pointer.
+fn say_step(context: &CONTEXT) {
+    // A function of this program, for placing the address in its map.
+    let base = say_step as *const () as u64;
+    let at = pc(context);
+    let word = |offset| crate::interrupt::word(sp(context) + offset);
+    let line = format!(
+        "hosted: a processor stopped on a single step at {at:#x} (say_step + {:#x}), \
+         stack {:#x}, flags {:#x}, words at the stack {:x?} {:x?}\n",
+        at.wrapping_sub(base),
+        sp(context),
+        flags(context),
+        word(0),
+        word(8),
+    );
+    crate::start::say(&line);
+}
+
+#[cfg(target_arch = "x86_64")]
+fn flags(context: &CONTEXT) -> u64 {
+    u64::from(context.EFlags)
+}
+
+#[cfg(target_arch = "aarch64")]
+fn flags(context: &CONTEXT) -> u64 {
+    u64::from(context.Cpsr)
 }
 
 /// Has the thread go on at `to`, if the fault was the kernel's.
