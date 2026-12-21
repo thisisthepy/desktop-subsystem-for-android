@@ -16,6 +16,11 @@
 #include <linux/sched.h>
 #include <linux/spinlock.h>
 #include <linux/string.h>
+#include <linux/init.h>
+#include <linux/overflow.h>
+#include <linux/slab.h>
+#include <linux/vmalloc.h>
+#include <linux/xarray.h>
 
 #include <asm/host.h>
 #include <asm/mmu_context.h>
@@ -25,6 +30,9 @@
 #include <asm/processor.h>
 #include <asm/tlbflush.h>
 
+static void views_open(struct mm_struct *mm);
+static void views_end(struct mm_struct *mm);
+
 int init_new_context(struct task_struct *task, struct mm_struct *mm)
 {
 	spin_lock_init(&mm->context.lock);
@@ -32,6 +40,7 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
 	INIT_LIST_HEAD(&mm->context.pieces);
 	mm->context.passes = NULL;
 	mm->context.host_at = 0;
+	views_open(mm);
 	mm->context.queue = __get_free_pages(GFP_KERNEL | __GFP_ZERO, HOSTED_QUEUE_ORDER);
 	if (!mm->context.queue)
 		return -ENOMEM;
@@ -52,6 +61,7 @@ void destroy_context(struct mm_struct *mm)
 	hosted_pass_end(mm);
 	/* The host lets go of the pages before the kernel has them back. */
 	hosted_host->space_close(mm->context.space, mm->context.forked);
+	views_end(mm);
 	free_pages(mm->context.queue, HOSTED_QUEUE_ORDER);
 	mm->context.space = 0;
 	mm->context.queue = 0;
@@ -79,6 +89,7 @@ void hosted_activate_mm(struct mm_struct *prev, struct mm_struct *next)
 
 /* Pages in a row that the host is told of in one call: attached alike, or all absent. */
 struct run {
+	struct mm_struct *mm;
 	unsigned long space;
 	unsigned long guest;
 	unsigned long pages;
@@ -86,10 +97,130 @@ struct run {
 	unsigned int access;
 };
 
+#ifdef CONFIG_HOSTED_TEST_MAPPED_APK
+/*
+ * A test: how many spaces the host was last told show each page of the kernel's memory. A page
+ * the kernel frees while one still does may be read through that space after it holds other
+ * bytes, with no fault the kernel would see. NULL until the counts are made, before the first
+ * program runs: a space made before keeps no record.
+ */
+static atomic_t *view_counts;
+
+static int __init views_start(void)
+{
+	view_counts = vzalloc(array_size(hosted_host->memory_size >> PAGE_SHIFT,
+					 sizeof(*view_counts)));
+	if (!view_counts || !mm->context.views)
+		pr_err("hosted views: no memory to count which pages the spaces show\n");
+	return 0;
+}
+arch_initcall(views_start);
+
+static void view_drop(void *entry)
+{
+	if (xa_is_value(entry))
+		atomic_dec(&view_counts[xa_to_value(entry)]);
+}
+
+/* The space shows nothing from `guest` for `pages` pages any more. */
+static void views_unmap(struct mm_struct *mm, unsigned long guest, unsigned long pages)
+{
+	unsigned long first = guest >> PAGE_SHIFT;
+	unsigned long index;
+	void *entry;
+
+	if (!view_counts || !mm->context.views)
+		return;
+	xa_for_each_range(mm->context.views, index, entry, first, first + pages - 1) {
+		xa_erase(mm->context.views, index);
+		view_drop(entry);
+	}
+}
+
+static void views_map(struct mm_struct *mm, unsigned long guest, unsigned long pages,
+		      unsigned long at)
+{
+	unsigned long i;
+
+	if (!view_counts || !mm->context.views)
+		return;
+	for (i = 0; i < pages; i++) {
+		unsigned long pfn = (at >> PAGE_SHIFT) + i;
+		void *old;
+
+		/* Pages past the kernel's memory are the room's views of host files. */
+		if (pfn >= hosted_host->memory_size >> PAGE_SHIFT) {
+			views_unmap(mm, guest + (i << PAGE_SHIFT), 1);
+			continue;
+		}
+		old = xa_store(mm->context.views, (guest >> PAGE_SHIFT) + i, xa_mk_value(pfn),
+			       GFP_ATOMIC);
+		if (xa_is_err(old)) {
+			pr_err_ratelimited("hosted views: no memory to record a page of pid %d's space\n",
+					   task_tgid_nr(current));
+			continue;
+		}
+		atomic_inc(&view_counts[pfn]);
+		view_drop(old);
+	}
+}
+
+static void views_open(struct mm_struct *mm)
+{
+	mm->context.views = NULL;
+	if (!view_counts)
+		return;
+	mm->context.views = kmalloc(sizeof(*mm->context.views), GFP_KERNEL);
+	if (mm->context.views)
+		xa_init(mm->context.views);
+}
+
+static void views_end(struct mm_struct *mm)
+{
+	unsigned long index;
+	void *entry;
+
+	if (!mm->context.views)
+		return;
+	xa_for_each(mm->context.views, index, entry)
+		view_drop(entry);
+	xa_destroy(mm->context.views);
+	kfree(mm->context.views);
+	mm->context.views = NULL;
+}
+
+void hosted_views_freed(struct page *page, int order)
+{
+	unsigned long pfn = page_to_pfn(page);
+	unsigned long i;
+
+	if (!view_counts)
+		return;
+	for (i = 0; i < 1UL << order; i++) {
+		int shown = atomic_read(&view_counts[pfn + i]);
+
+		if (shown)
+			pr_err_ratelimited("hosted views: page %#lx is freed while %d space(s) still show it (freed by pid %d (%s))\n",
+					   (pfn + i) << PAGE_SHIFT, shown, task_tgid_nr(current),
+					   current->comm);
+	}
+}
+#else
+static inline void views_unmap(struct mm_struct *mm, unsigned long guest, unsigned long pages) {}
+static inline void views_map(struct mm_struct *mm, unsigned long guest, unsigned long pages,
+			     unsigned long at) {}
+static inline void views_open(struct mm_struct *mm) {}
+static inline void views_end(struct mm_struct *mm) {}
+#endif
+
 static void run_end(struct run *run)
 {
 	if (!run->pages)
 		return;
+	if (run->access)
+		views_map(run->mm, run->guest, run->pages, run->at);
+	else
+		views_unmap(run->mm, run->guest, run->pages);
 	if (run->access)
 		hosted_host->space_map(run->space, run->guest, run->pages, run->at,
 				       run->access);
@@ -183,7 +314,7 @@ static void run_page(struct run *run, unsigned long address, pte_t pte)
 /* Whoever changed the tables calls this, and holds what keeps them in place meanwhile. */
 void hosted_space_sync(struct mm_struct *mm, unsigned long start, unsigned long end)
 {
-	struct run run = { .space = mm->context.space };
+	struct run run = { .mm = mm, .space = mm->context.space };
 	unsigned long address = max(start & PAGE_MASK, hosted_user_start);
 	unsigned long next;
 
