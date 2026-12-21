@@ -141,6 +141,10 @@ if (-not $console) {
     }
     Select-String -LiteralPath $console.FullName -SimpleMatch -Pattern 'avb', 'verity', 'cpuset', 'bow', '/data' |
         Select-Object -First 80 | ForEach-Object { Write-Host $_.Line }
+    # The test kernel's walks of PermissionController.apk, read and mapped, in two programs.
+    $walks = @(Select-String -LiteralPath $console.FullName -SimpleMatch -Pattern 'hosted mapped apk:')
+    $walks | ForEach-Object { Write-Host $_.Line }
+    if ($walks.Count -eq 0) { Write-Host 'the kernel said nothing of PermissionController.apk read and mapped' }
 }
 
 if ($problems.Count -gt 0) {
