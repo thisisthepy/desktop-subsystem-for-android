@@ -49,6 +49,9 @@ pub struct Guest {
     watch: Watch,
     /// How long each step of its start took ([`crate::guests::Process::start_steps`]).
     steps: String,
+    /// The host's number of the process, for what a test build says of it.
+    #[cfg(feature = "settle-dump")]
+    id: u32,
 }
 
 /// The time each step of a start takes, as one line of text.
@@ -195,6 +198,8 @@ impl Guest {
             .creation_flags(DETACHED_PROCESS)
             .spawn()?;
         steps.done("host process");
+        #[cfg(feature = "settle-dump")]
+        let id = child.id();
         let line = (&*channel, &*control, &stops);
         // The tie comes before the process is told what it is: it runs nothing of a guest
         // that it could go on with alone.
@@ -227,6 +232,8 @@ impl Guest {
             control: Control::new(control),
             stops,
             watch,
+            #[cfg(feature = "settle-dump")]
+            id,
         })
     }
 
@@ -406,6 +413,16 @@ impl crate::guests::Process for Guest {
 
     fn settle(&self) -> bool {
         Guest::settle(self)
+    }
+
+    #[cfg(feature = "settle-dump")]
+    fn settle_noting(&self, long: std::time::Duration, note: &dyn Fn(&str)) -> bool {
+        self.control.settle_noting(long, note)
+    }
+
+    #[cfg(feature = "settle-dump")]
+    fn host_id(&self) -> u32 {
+        self.id
     }
 
     fn stop(&self, place: u32) {
