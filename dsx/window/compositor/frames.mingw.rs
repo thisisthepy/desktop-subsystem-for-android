@@ -532,10 +532,7 @@ mod tests {
         fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<Texture>> {
             let mut current = self.current.lock().unwrap();
             let fits = current.as_ref().is_some_and(|t| {
-                dsa_host_core::compositor::frame_buffers::pixel_texture_fits(
-                    t.size,
-                    (width, height),
-                )
+                crate::compositor::frame_buffers::pixel_texture_fits(t.size, (width, height))
             });
             if !fits {
                 *current = Some(Arc::new(Texture {
@@ -680,7 +677,7 @@ mod tests {
     fn pr3_a_driver_that_refuses_the_window_texture_falls_back_to_reading_frames_back() {
         use super::super::frame_section::FrameView;
 
-        let router = FrameRouter::new();
+        let router = FrameRouter::new(QUIET);
         let clock = Window::new(1000);
         router.set_routes([(3, Arc::clone(&clock))]);
 
