@@ -185,6 +185,8 @@ struct hosted_network {
 #define HOSTED_PIECE_SHIFT	16
 
 #define HOSTED_WORD_CMPXCHG	16UL
+/* Reads the word as the process sees it, writing nothing. */
+#define HOSTED_WORD_LOAD	17UL
 
 /* The pieces memory is shared with the host in: as many bytes as the host maps at a time. */
 #define HOSTED_SHARE_PIECE	(64UL << 10)

@@ -84,6 +84,7 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 			hosted_space_around(vma, address);
 		else
 			hosted_space_sync(mm, address, address + PAGE_SIZE);
+		hosted_space_check_back(vma, address);
 		mmap_read_unlock(mm);
 		/*
 		 * A page that was attached already is touched in vain when another thread had
