@@ -451,13 +451,20 @@ fn fr48_a_word_of_the_process_is_reached_where_the_process_has_it() {
             ],
         )
         .unwrap();
-    let word = space.word(AT + 8).expect("attached for writing");
+    let word = space.word(AT + 8, true).expect("attached for writing");
     // SAFETY: the word is aligned and in a page of the pool this process has a view of.
     unsafe { word.write_volatile(0x5a6b_7c8d) };
     let mut read = [0; 4];
     pool.read(VIEW + 8, &mut read).unwrap();
     assert_eq!(u32::from_le_bytes(read), 0x5a6b_7c8d, "the same memory");
-    assert!(space.word(AT + 2).is_none(), "not aligned");
-    assert!(space.word(AT + PAGE).is_none(), "not to be written");
-    assert!(space.word(AT + 2 * PAGE).is_none(), "not attached");
+    assert!(space.word(AT + 2, true).is_none(), "not aligned");
+    assert!(space.word(AT + PAGE, true).is_none(), "not to be written");
+    // Read, the same page is there: what the process sees of a page it may only read.
+    let seen = space.word(AT + PAGE, false).expect("attached for reading");
+    // SAFETY: as above, in the next page of the view.
+    let seen = unsafe { seen.read_volatile() };
+    let mut read = [0; 4];
+    pool.read(VIEW + PAGE, &mut read).unwrap();
+    assert_eq!(seen, u32::from_le_bytes(read), "the same memory, read");
+    assert!(space.word(AT + 2 * PAGE, false).is_none(), "not attached");
 }
