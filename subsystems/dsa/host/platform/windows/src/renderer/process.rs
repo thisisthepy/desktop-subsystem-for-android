@@ -5,7 +5,8 @@
 //! serves the guest's graphics streams the window manager takes on the guest kernel's pipes and
 //! hands over. Each display's frame is copied on the GPU into the texture the window manager hands
 //! over (its NT handle duplicated into this process), and the window manager is told once the
-//! copy is done.
+//! copy is done. Where the Vulkan driver refuses those textures, each frame is read back to
+//! memory and written into a section the window manager hands over instead.
 //!
 //! A window manager that stops the renderer, or says the kernel it served is gone, ends it at once.
 //! One that ends without a word (it crashed, or was ended from outside) leaves it waiting on
@@ -15,6 +16,7 @@
 //! after the window manager restarts. When no window manager takes it over in that time, it
 //! ends, so a renderer is never left holding the guest's graphics streams for nobody.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -42,6 +44,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess}
 
 use super::{adoption_pipe, report_gpu, report_vulkan_driver, request_of, vulkan_driver_of};
 use crate::compositor::adapter::{DisplayPresenter, DisplaySink, GfxstreamAdapter};
+use crate::compositor::frame_section::FrameView;
 use crate::guest_address::GuestAddress;
 use crate::pipe::{
     current_user_only_sddl, given_stream, NamedPipeListener, OwnedHandle, SameUserPipeConnector,
@@ -69,6 +72,8 @@ fn end_now(code: u32) -> ! {
 pub struct RemoteSink {
     link: Arc<WindowManagerLink>,
     held: Mutex<HeldTargets<isize>>,
+    /// The sections read-back frames go into, by their handle, mapped once while held.
+    views: Mutex<HashMap<isize, FrameView>>,
 }
 
 fn close(handle: isize) {
@@ -84,7 +89,17 @@ impl RemoteSink {
             // window outgrows it (`RemoteWindow::texture`), so the one it replaced is closed
             // here as soon as the new one is open rather than kept with nothing to use it.
             held: Mutex::new(HeldTargets::keeping(1)),
+            views: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Lets go of a texture's or a section's handle, and of this process's view of a section.
+    fn release(&self, handle: isize) {
+        self.views
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&handle);
+        close(handle);
     }
 
     /// The window manager that gave the textures is gone: every display lets go of its texture,
@@ -120,7 +135,7 @@ impl RemoteSink {
             .unwrap_or_else(|e| e.into_inner())
             .forget(display_id);
         for handle in released {
-            close(handle);
+            self.release(handle);
         }
     }
 }
@@ -140,7 +155,7 @@ impl DisplaySink for RemoteSink {
             |target| (target.handle != 0).then_some(target.handle as usize as isize),
         );
         for old in release {
-            close(old);
+            self.release(old);
         }
         write
     }
@@ -158,6 +173,47 @@ impl DisplaySink for RemoteSink {
                 width: content.0,
                 height: content.1,
             }));
+        }
+    }
+
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held(display_id);
+        // No answer in time: this frame is dropped, and the section held stays for the next.
+        let Some(target) = self.link.target(display_id, width, height, false, held) else {
+            return;
+        };
+        let (write, release) = self.held.lock().unwrap_or_else(|e| e.into_inner()).take(
+            display_id,
+            &target,
+            |target| (target.handle != 0).then_some(target.handle as usize as isize),
+        );
+        for old in release {
+            self.release(old);
+        }
+        let Some(section) = write else {
+            return;
+        };
+        let written = {
+            let mut views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+            let view = match views.entry(section) {
+                std::collections::hash_map::Entry::Occupied(view) => view.into_mut(),
+                std::collections::hash_map::Entry::Vacant(slot) => match FrameView::map(section) {
+                    Ok(view) => slot.insert(view),
+                    Err(why) => {
+                        self.link
+                            .note(&format!("display {display_id}'s read-back frame: {why}"));
+                        return;
+                    }
+                },
+            };
+            view.write(rgba)
+        };
+        if written {
+            self.frame(display_id, (width, height));
         }
     }
 }

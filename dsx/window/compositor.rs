@@ -98,6 +98,9 @@ pub mod frame_buffers;
 pub mod frame_follow;
 pub mod frame_gate;
 pub mod frame_requests;
+#[cfg(windows)]
+#[path = "compositor/frame_section.mingw.rs"]
+pub mod frame_section;
 pub mod frame_stall;
 #[cfg(windows)]
 #[path = "compositor/frames.mingw.rs"]
