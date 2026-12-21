@@ -61,10 +61,6 @@ SYM_FUNC_START(hosted_switch_stack)
 	pushq	%r15
 	movq	%rsp, (%rdi)
 	movq	%rsi, %rsp
-	testb	$7, %spl
-	jz	1f
-	ud2
-1:
 	popq	%r15
 	popq	%r14
 	popq	%r13
