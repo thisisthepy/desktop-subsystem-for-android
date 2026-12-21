@@ -18,6 +18,7 @@
 #include <asm/irq_regs.h>
 #include <asm/irqflags.h>
 #include <asm/ptrace.h>
+#include <asm/stack.h>
 
 /*
  * The host's words of waiting interrupts, from its table, one for each processor. Nothing waits
@@ -116,6 +117,27 @@ void hosted_irq_deliver_pending(void)
  * machine's interrupt returns to the kernel. It returns with interrupts off, and the code it
  * came from goes on.
  */
+/*
+ * The way out of an interrupt goes back with the record's stack pointer, and takes the flags
+ * and the address below it: one outside the stack the record is on sends the processor
+ * somewhere else. Said with the whole record before it happens.
+ */
+static void __maybe_unused hosted_interrupt_check(struct pt_regs *regs)
+{
+	unsigned long end = (unsigned long)hosted_stack_end();
+	unsigned long sp = hosted_stack_of(regs);
+	unsigned long *words = (unsigned long *)regs;
+	unsigned int i;
+
+	if (sp > (unsigned long)(regs + 1) && sp <= end && !(sp & 7))
+		return;
+	pr_emerg("hosted: interrupt record at %px on processor %d holds stack pointer %#lx, outside its stack (%#lx to %#lx)\n",
+		 regs, raw_smp_processor_id(), sp, end - THREAD_SIZE, end);
+	for (i = 0; i < sizeof(*regs) / sizeof(unsigned long); i++)
+		pr_emerg("hosted: interrupt record word %u: %#lx\n", i, words[i]);
+	BUG();
+}
+
 asmlinkage __visible void hosted_interrupt(struct pt_regs *regs)
 {
 	unsigned long waiting;
@@ -124,6 +146,9 @@ asmlinkage __visible void hosted_interrupt(struct pt_regs *regs)
 		hosted_irq_handle(waiting, regs);
 	if (IS_ENABLED(CONFIG_PREEMPTION) && !preempt_count() && need_resched())
 		preempt_schedule_irq();
+#ifdef __x86_64__
+	hosted_interrupt_check(regs);
+#endif
 }
 
 /*
