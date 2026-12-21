@@ -496,7 +496,10 @@ fn thread(
         }
         let running = Instant::now();
         let exit = thread.run()?;
-        spent.code += running.elapsed();
+        let ran = running.elapsed();
+        spent.code += ran;
+        spent.runs += 1;
+        spent.longest_run = spent.longest_run.max(ran);
         request = registers::request(thread, exit)?;
     }
 }
@@ -512,6 +515,9 @@ struct Spent {
     other: (u64, Duration),
     applied: Duration,
     code: Duration,
+    /// How many times its code ran until it stopped, and the longest of those.
+    runs: u64,
+    longest_run: Duration,
     /// For each call number: how many, their time, and the longest one.
     numbers: Vec<(u64, u64, Duration, Duration)>,
 }
@@ -532,6 +538,8 @@ impl Spent {
             other: (0, Duration::ZERO),
             applied: Duration::ZERO,
             code: Duration::ZERO,
+            runs: 0,
+            longest_run: Duration::ZERO,
             numbers: Vec::new(),
         }
     }
@@ -583,7 +591,7 @@ impl Spent {
         eprintln!(
             "guest thread of process {}: ended {} us after its start: {} calls ({} us waiting \
              for the kernel; by call number {longest}), {} touches ({} us), {} other ({} us), {} \
-             us applying changes, {} us in its own code",
+             us applying changes, {} us in its own code over {} runs (longest {} us)",
             std::process::id(),
             self.started.elapsed().as_micros(),
             self.calls.0,
@@ -594,6 +602,8 @@ impl Spent {
             self.other.1.as_micros(),
             self.applied.as_micros(),
             self.code.as_micros(),
+            self.runs,
+            self.longest_run.as_micros(),
         );
     }
 }
