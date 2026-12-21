@@ -118,7 +118,19 @@ fn record(state: &mut Frame) -> Option<u64> {
 pub(crate) fn resume(ip: u64, sp: u64) -> Option<(u64, u64)> {
     let interrupts = interrupts()?;
     stack_end(sp)?;
-    let at = interrupts.resumes.get(crate::time::processor())?;
+    let processor = crate::time::processor();
+    let at = interrupts.resumes.get(processor)?;
+    // The way back clears the address once it has taken it: one still there was never taken,
+    // and writing over it would send the thread that is to take it somewhere else.
+    let left = at[0].load(Ordering::Relaxed);
+    if left != 0 {
+        crate::start::say(&format!(
+            "hosted: processor {processor} resumes a fault at {ip:#x} (stack {sp:#x}) while the \
+             last one it resumed, at {left:#x} (stack {:#x}), was never taken; the kernel ends\n",
+            at[1].load(Ordering::Relaxed)
+        ));
+        std::process::abort();
+    }
     at[0].store(ip, Ordering::Relaxed);
     at[1].store(sp, Ordering::Relaxed);
     Some((dsx_kernel_resume as *const () as u64, at.as_ptr() as u64))
@@ -242,6 +254,8 @@ std::arch::global_asm!(
     "xchg rax, qword ptr [rsp + 8]",
     "lea rax, [rax - 8]",
     "pop qword ptr [rax]",
+    // Taken: the slot is free for the next fault, which `resume` checks.
+    "mov qword ptr [rsp - 8], 0",
     "xchg rax, qword ptr [rsp]",
     "pop rsp",
     "jmp {back}",
