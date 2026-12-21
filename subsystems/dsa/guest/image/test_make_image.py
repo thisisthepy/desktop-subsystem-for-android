@@ -110,6 +110,17 @@ class ImageLayoutTests(unittest.TestCase):
         self.assertIn("with_capability(CAP_DAC_OVERRIDE", add)
         self.assertIn("inotify_add_watch", add)
 
+    def test_nfr2_the_kernel_process_turns_the_base_device_zram_off_whenever_it_is_set(self):
+        # init.cutf_cvm.rc runs swapon_all once the boot completes while
+        # persist.sys.zram_enabled is 1. Android 16 loads the persistent properties after
+        # zygote-start, so a setprop at a fixed stage is undone; the property's own trigger is not.
+        rc = Path(__file__).with_name("dsa-memory.rc").read_text()
+        commands = [line.strip() for line in rc.splitlines() if line.strip() and not line.lstrip().startswith("#")]
+        trigger = commands.index(
+            "on property:persist.sys.zram_enabled=1 && property:ro.boot.fstab_suffix=dsa_hosted")
+        self.assertEqual(commands[trigger + 1], "setprop persist.sys.zram_enabled 0")
+        self.assertNotIn("on zygote-start && property:ro.boot.fstab_suffix=dsa_hosted", commands)
+
     def test_nfr9_data_is_mounted_with_discard_at_its_whole_size(self):
         # The guest's discards reach the host's sparse disk file, which gives the space back,
         # and df shows /data's whole size, the host volume's, on Android 16 and 17 alike (one
