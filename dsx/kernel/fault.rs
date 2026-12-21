@@ -69,16 +69,6 @@ impl fmt::Display for Fault {
         if let Some(top) = self.top {
             write!(f, " holding {top:#x}")?;
         }
-        if let Some((seen_by, ip, sp)) = crate::interrupt::first_odd_stack() {
-            write!(
-                f,
-                "; the first stack pointer off a word was {sp:#x} at {ip:#x}, seen by {seen_by}"
-            )?;
-            let start = IMAGE_START.load(Ordering::Acquire);
-            if (start..IMAGE_END.load(Ordering::Acquire)).contains(&ip) {
-                write!(f, " (image offset {:#x})", ip - start)?;
-            }
-        }
         Ok(())
     }
 }
@@ -176,7 +166,6 @@ impl Drop for Watch {
 /// the kernel's code, it goes there by the way that brings it to the interrupts that wait
 /// ([`crate::interrupt::resume`]), unless `to` leaves the kernel.
 fn going_on(to: u64, sp: u64) -> (u64, u64) {
-    crate::interrupt::sight(to, sp, 2);
     if to != LEAVE.load(Ordering::Acquire) {
         if let Some(through) = crate::interrupt::resume(to, sp) {
             return through;
