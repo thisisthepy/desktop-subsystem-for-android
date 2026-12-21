@@ -15,12 +15,8 @@
 //! the Google apps; [`image_store`] reads and removes the image of either that an older host
 //! left on the user's disk, which the host moves onto its add-on disk.
 //! [`gamepad`] makes the host's game controllers gamepad devices of the guest.
-//! [`reclaim`] decides when the guest drops its caches so the host gets the memory back,
-//! [`pageout`] pages an idle app out to zram again soon after something woke it, and
-//! [`writeback`] decides when what stays cold in zram goes on to zram's backing device, and
-//! [`zram_backing`] sets that device up (the host's disk for it, encrypted for the boot) and runs
-//! each writeback.
-//! [`pressure`] tells the host how much memory the guest has, so the VM grows and shrinks.
+//! [`pressure`] tells the host how much memory the guest has and when it runs short, and
+//! [`app_cgroups`] when an app's processes exit.
 //! [`host_memory`] names the apps that see the computer's memory as the device's (Google Play).
 //! [`data_disk`] hands `/data`'s ext4 the host volume's size and the room it has, as the host
 //! says, and [`data_template`] lays a small ext4 on a new `/data`, which the kernel grows as it
@@ -70,9 +66,7 @@ pub mod logd;
 pub mod loop_devices;
 pub mod memory_report;
 pub mod page_cache_files;
-pub mod pageout;
 pub mod pressure;
-pub mod reclaim;
 pub mod router;
 pub mod share_mount;
 pub mod shared_memory;
@@ -87,9 +81,6 @@ pub mod su_process;
 pub mod su_relay;
 pub mod su_wire;
 pub mod to_host;
-pub mod writeback;
-pub mod zram_backing;
-pub mod zram_grow;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;

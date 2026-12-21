@@ -85,8 +85,7 @@
 use crate::to_host::ToHost;
 use std::collections::BTreeMap;
 use std::sync::mpsc::Sender;
-use std::sync::{Arc, Condvar, Mutex, MutexGuard};
-use std::time::Duration;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use dsa_protocol::control::envelope::Body;
 use dsa_protocol::control::{
@@ -475,48 +474,7 @@ pub struct Router {
     su_relay: Option<Arc<crate::su_relay::SuRelay>>,
     /// Where the agent's diagnostics go instead of the host's control channel.
     diagnostics: Mutex<Option<Sender<Vec<u8>>>>,
-    /// How many times an app's last task has ended, and the wake-up for whoever waits on it.
-    apps_closed: (Mutex<u64>, Condvar),
-    /// The packages whose last task ended since the reclaim last asked.
-    closed_packages: Mutex<Vec<String>>,
-    /// Whether a reclaim takes the closed packages; on the kernel process none runs.
-    reclaim_follows: bool,
-    /// What the memory threads follow ([`MemoryChanges`]), and the wake-up for whoever waits on
-    /// it.
-    memory_changes: (Mutex<MemoryChanges>, Condvar),
-    /// Called at each change of the tasks and each memory event, for a thread that waits on a
-    /// descriptor of its own beside the kernel's (the reclaim's eventfd).
-    memory_wakes: Mutex<Vec<MemoryWake>>,
 }
-
-/// How many times what the memory threads (the reclaim, the zram writeback) decide by has
-/// changed, so a thread can sleep until it does instead of looking on a clock.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
-pub struct MemoryChanges {
-    /// The tasks the decisions count changed: a task opened or ended, the host showed or hid a
-    /// window, the screen went off or on, or the host's memory ran short or recovered.
-    pub tasks: u64,
-    /// Anything that can move the guest's memory happened: each change of the tasks, and each
-    /// event a thread reports ([`Router::memory_changed`]).
-    pub memory: u64,
-    /// The reclaim gave memory back or moved some to zram ([`Router::reclaimed`]).
-    pub reclaims: u64,
-}
-
-/// Which changes end a wait in [`Router::wait_for_memory_change`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum MemoryFollow {
-    /// Only a change of the tasks.
-    Tasks,
-    /// A change of the tasks or a memory event: what the reclaim follows, which is not woken by
-    /// its own reclaims.
-    Memory,
-    /// Any of them, the reclaims too: what the zram writeback follows while no task is in use.
-    All,
-}
-
-/// Wakes a thread that waits on a descriptor of its own: see [`Router::on_memory_change`].
-type MemoryWake = Box<dyn Fn() + Send + Sync>;
 
 /// Turns the guest's developer mode (adbd) on or off, as the host says.
 type DeveloperModeSwitch = Box<dyn Fn(bool) + Send + Sync>;
@@ -582,161 +540,12 @@ impl Router {
             root_elevation: None,
             su_relay: None,
             diagnostics: Mutex::new(None),
-            apps_closed: (Mutex::new(0), Condvar::new()),
-            closed_packages: Mutex::new(Vec::new()),
-            reclaim_follows: true,
-            memory_changes: (Mutex::new(MemoryChanges::default()), Condvar::new()),
-            memory_wakes: Mutex::new(Vec::new()),
-        }
-    }
-
-    /// How many times the tasks and the guest's memory have changed so far.
-    pub fn memory_changes(&self) -> MemoryChanges {
-        *self
-            .memory_changes
-            .0
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Waits until what `follow` names has changed since `seen`, or `timeout` passes (`None`:
-    /// no limit), and returns the counts then. The zram writeback, which runs only while no
-    /// task is in use, follows only the tasks while one is, so it sleeps through the memory
-    /// events of the apps the user is using.
-    pub fn wait_for_memory_change(
-        &self,
-        seen: MemoryChanges,
-        follow: MemoryFollow,
-        timeout: Option<Duration>,
-    ) -> MemoryChanges {
-        let (changes, wake) = &self.memory_changes;
-        let guard = changes.lock().unwrap_or_else(|e| e.into_inner());
-        let unchanged = |now: &mut MemoryChanges| match follow {
-            MemoryFollow::Tasks => now.tasks == seen.tasks,
-            MemoryFollow::Memory => now.tasks == seen.tasks && now.memory == seen.memory,
-            MemoryFollow::All => *now == seen,
-        };
-        let guard = match timeout {
-            Some(timeout) => {
-                wake.wait_timeout_while(guard, timeout, unchanged)
-                    .unwrap_or_else(|e| e.into_inner())
-                    .0
-            }
-            None => wake
-                .wait_while(guard, unchanged)
-                .unwrap_or_else(|e| e.into_inner()),
-        };
-        *guard
-    }
-
-    /// Calls `wake` at each change of the tasks and each memory event from now on, after the
-    /// counts have moved, for a thread that waits on a descriptor of its own (the reclaim waits
-    /// on the kernel's triggers and an eventfd this writes). It must not block.
-    pub fn on_memory_change(&self, wake: impl Fn() + Send + Sync + 'static) {
-        self.memory_wakes
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(Box::new(wake));
-    }
-
-    /// Something that can move the guest's memory happened outside the router: an app's
-    /// process started, exited, froze, thawed or ran, or the kernel reported a memory stall.
-    /// The memory threads look again.
-    pub fn memory_changed(&self) {
-        self.count_change(
-            |changes| changes.memory = changes.memory.wrapping_add(1),
-            true,
-        );
-    }
-
-    /// The reclaim gave memory back or moved some to zram: the zram writeback looks again. The
-    /// reclaim itself is not woken by its own work.
-    pub fn reclaimed(&self) {
-        self.count_change(
-            |changes| changes.reclaims = changes.reclaims.wrapping_add(1),
-            false,
-        );
-    }
-
-    /// The tasks the memory decisions count changed.
-    fn tasks_changed(&self) {
-        self.count_change(
-            |changes| {
-                changes.tasks = changes.tasks.wrapping_add(1);
-                changes.memory = changes.memory.wrapping_add(1);
-            },
-            true,
-        );
-    }
-
-    /// Counts a change with `count`, wakes the waiters, and calls the descriptor wakes with
-    /// `wake_all`.
-    fn count_change(&self, count: impl FnOnce(&mut MemoryChanges), wake_all: bool) {
-        let (changes, wake) = &self.memory_changes;
-        count(&mut changes.lock().unwrap_or_else(|e| e.into_inner()));
-        wake.notify_all();
-        if wake_all {
-            for wake in self
-                .memory_wakes
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .iter()
-            {
-                wake();
-            }
         }
     }
 
     /// Sends a frame of the daemon's own to the host.
     pub fn to_host(&self, frame: Vec<u8>) {
         let _ = self.to_host.send(frame);
-    }
-
-    /// How many times an app's last task has ended so far.
-    pub fn apps_closed(&self) -> u64 {
-        *self.apps_closed.0.lock().unwrap_or_else(|e| e.into_inner())
-    }
-
-    /// Waits until an app's last task has ended since the count was `seen`, or `timeout`
-    /// passes, and returns the count then. The idle reclaim waits on it so a closed app's
-    /// memory goes back to the host at once rather than at the next periodic look.
-    pub fn wait_for_closed_app(&self, seen: u64, timeout: Duration) -> u64 {
-        let (count, wake) = &self.apps_closed;
-        let guard = count.lock().unwrap_or_else(|e| e.into_inner());
-        let (guard, _) = wake
-            .wait_timeout_while(guard, timeout, |count| *count == seen)
-            .unwrap_or_else(|e| e.into_inner());
-        *guard
-    }
-
-    /// The packages whose last task ended since the last call, oldest first.
-    pub fn take_closed_packages(&self) -> Vec<String> {
-        std::mem::take(
-            &mut *self
-                .closed_packages
-                .lock()
-                .unwrap_or_else(|e| e.into_inner()),
-        )
-    }
-
-    /// A router with no reclaim to hand the closed packages to: the boot on the kernel process,
-    /// whose files are in the host's own cache, so the guest runs no cache policy of its own.
-    /// The closes are still counted for whoever waits on them.
-    pub fn without_reclaim(mut self) -> Router {
-        self.reclaim_follows = false;
-        self
-    }
-
-    fn app_closed(&self, package: &str) {
-        if self.reclaim_follows {
-            self.closed_packages
-                .lock()
-                .unwrap_or_else(|e| e.into_inner())
-                .push(package.to_string());
-        }
-        let (count, wake) = &self.apps_closed;
-        *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
-        wake.notify_all();
     }
 
     /// Hands the host's developer mode to `switch`: `true` when the user turns it on, `false`
@@ -1151,9 +960,6 @@ impl Router {
         if !state.boot_completed {
             state.boot_completed = true;
             let _ = self.to_host.send(state.boot_report());
-            drop(state);
-            // The reclaim and the writeback decide differently once Android has booted.
-            self.tasks_changed();
         }
     }
 
@@ -1319,14 +1125,10 @@ impl Router {
             }
         }
         if let Some(Body::TasksShown(shown)) = &body {
-            // The reclaim keeps less cache for a task the user cannot see, and the agent trims
-            // its app; a client that subscribes later is told the last word too.
+            // The agent trims the app of a task the user cannot see; a client that subscribes
+            // later is told the last word too.
             let mut state = self.lock();
-            let shown = Some(shown.task_ids.iter().copied().collect());
-            if state.shown_tasks != shown {
-                state.shown_tasks = shown;
-                self.tasks_changed();
-            }
+            state.shown_tasks = Some(shown.task_ids.iter().copied().collect());
             state.tasks_shown_frame = Some(frame.to_vec());
         }
         let mut state = self.lock();
@@ -1338,16 +1140,10 @@ impl Router {
             // The display only grows, so the last size is the largest.
             Some(Body::DisplaySize(_)) => state.display_size_frame = Some(frame.to_vec()),
             Some(Body::ScreenState(screen)) => {
-                if state.screen_off == screen.on {
-                    state.screen_off = !screen.on;
-                    self.tasks_changed();
-                }
+                state.screen_off = !screen.on;
             }
             Some(Body::HostMemory(memory)) => {
-                if state.host_memory_low != memory.low {
-                    state.host_memory_low = memory.low;
-                    self.tasks_changed();
-                }
+                state.host_memory_low = memory.low;
             }
             Some(Body::PowerState(_)) => state.power_state = Some(frame.to_vec()),
             Some(
@@ -1418,16 +1214,12 @@ impl Router {
             touchscreen.host_connected();
         }
         let mut state = self.lock();
-        let moved = state.screen_off || state.host_memory_low || state.shown_tasks.is_some();
         // The host takes the screen to be on when it connects, and says so if not; it says
         // again if it is short of memory.
         state.screen_off = false;
         state.host_memory_low = false;
         // It says again which task windows it shows.
         state.shown_tasks = None;
-        if moved {
-            self.tasks_changed();
-        }
         let _ = self.to_host.send(state.boot_report());
         for frame in state.power_modes.values() {
             let _ = self.to_host.send(frame.clone());
@@ -1580,12 +1372,8 @@ impl Router {
             }
             Some(Body::TaskUpdated(updated)) => {
                 let task = state.tasks.entry(updated.task_id).or_default();
-                let opened = task.updated.is_none();
                 task.updated = Some((sender, frame.clone()));
                 task.package = updated.package_name;
-                if opened {
-                    self.tasks_changed();
-                }
                 state.deliver(&frame, Some(sender));
             }
             Some(Body::TaskRemoved(removed)) => {
@@ -1593,11 +1381,6 @@ impl Router {
                     let closed = !state.tasks.values().any(|t| t.package == task.package);
                     if closed {
                         state.apps.remove(&task.package);
-                        self.app_closed(&task.package);
-                    }
-                    // After the count of closed apps: whoever wakes for this finds the close.
-                    if closed || task.updated.is_some() {
-                        self.tasks_changed();
                     }
                 }
                 state.deliver(&frame, Some(sender));
