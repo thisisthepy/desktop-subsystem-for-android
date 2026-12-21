@@ -228,6 +228,11 @@ fn tell_image_pages(memory: &Pool, span: u64, from_file: &[Option<u64>]) {
     print(line.as_ptr(), line.len() as u64);
 }
 
+/// Writes `line` where the kernel's console goes, for what the host itself has to say.
+pub(crate) fn say(line: &str) {
+    print(line.as_ptr(), line.len() as u64);
+}
+
 /// The time of the kernel in this process, found the same way as its output.
 static TIME: AtomicPtr<Shared> = AtomicPtr::new(std::ptr::null_mut());
 
