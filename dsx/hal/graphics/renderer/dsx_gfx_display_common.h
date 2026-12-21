@@ -24,6 +24,7 @@
 #include <cstring>
 #include <map>
 #include <mutex>
+#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -114,6 +115,65 @@ inline bool slow_copy_may_log() {
     last = now;
     return true;
 }
+
+/* The largest frame shown, in pixels on a side. A size beyond it is a broken guest. */
+inline constexpr uint32_t kMaxSide = 16384;
+
+/* Reads a frame back to memory, into `buffer`, which keeps its size from frame to frame. The
+ * frame fills the top-left corner of a ColorBuffer the size of the display, and Vulkan reads
+ * back only a whole ColorBuffer (a part of one fails with "unhandled subrect" and leaves
+ * nothing), so the whole buffer is read and the frame's rows are kept from it
+ * (dsx_frame_crop.h). Returns false when there is no frame to show; otherwise `shown` is the
+ * frame's size, its rows at the start of `buffer` with no padding. */
+inline bool read_frame(uint32_t color_buffer, uint32_t frame_width, uint32_t frame_height,
+                       std::vector<uint8_t>& buffer, dsx::FrameSize* shown) {
+    constexpr uint32_t kGlRgba = 0x1908;
+    constexpr uint32_t kGlUnsignedByte = 0x1401;
+    gfxstream::FrameBuffer* fb = gfxstream::FrameBuffer::getFB();
+    if (!fb) {
+        return false;
+    }
+    auto keep_alive = fb->findColorBuffer(color_buffer);
+    if (!keep_alive) {
+        return false;
+    }
+    const uint32_t buffer_width = keep_alive->getWidth();
+    const uint32_t buffer_height = keep_alive->getHeight();
+    if (buffer_width == 0 || buffer_height == 0 || buffer_width > kMaxSide ||
+        buffer_height > kMaxSide) {
+        return false;
+    }
+    *shown = dsx::frame_in_buffer(buffer_width, buffer_height, frame_width, frame_height);
+    const uint64_t size = uint64_t(buffer_width) * buffer_height * 4;
+    buffer.resize(size);
+    fb->readColorBuffer(color_buffer, 0, 0, int(buffer_width), int(buffer_height), kGlRgba,
+                        kGlUnsignedByte, buffer.data(), size);
+    dsx::keep_top_left(buffer.data(), buffer_width, shown->width, shown->height);
+    return true;
+}
+
+/* Whether the frames go to the window textures on the GPU or are read back to memory. The
+ * first refused import switches to reading back, once, for as long as the renderer runs: the
+ * same driver refuses the next texture too, and trying each frame would cost an import and a
+ * log line a frame. */
+class ImportFallback {
+   public:
+    /* Frames are read back now. */
+    bool reading_back() const { return read_back_; }
+
+    /* An import was refused. Returns true only for the first refusal, when the switch is made
+     * and said. */
+    bool refused() {
+        if (read_back_) {
+            return false;
+        }
+        read_back_ = true;
+        return true;
+    }
+
+   private:
+    bool read_back_ = false;
+};
 
 }  // namespace dsx::display
 
