@@ -730,6 +730,10 @@ static ssize_t data_read_iter(struct kiocb *iocb, struct iov_iter *to)
 			if (folio_test_uptodate(folio)) {
 				data_folio_bytes(folio, page_address(pages + i));
 				cached[i] = true;
+			} else {
+				/* Read from the host's file while the cache still fills it. */
+				pr_info_ratelimited("hosted data: read of page %lu of file %lu (%pD) from the host's file while its cached page is not filled yet\n",
+						    first + i, inode->i_ino, file);
 			}
 			folio_put(folio);
 		}
