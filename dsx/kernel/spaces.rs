@@ -444,6 +444,9 @@ pub const WORD_OR: u32 = 2;
 pub const WORD_ANDN: u32 = 3;
 pub const WORD_XOR: u32 = 4;
 pub const WORD_CMPXCHG: u32 = 16;
+/// Reads the word as the process sees it, writing nothing: a check of what the process has
+/// mapped against the kernel's page.
+pub const WORD_LOAD: u32 = 17;
 
 #[cfg(target_arch = "x86_64")]
 pub const R15: usize = 0;
