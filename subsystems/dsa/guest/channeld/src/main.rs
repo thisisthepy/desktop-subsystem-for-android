@@ -517,6 +517,12 @@ mod daemon {
             .into_owned()
     }
 
+    /// Whether this boot runs on the kernel process (the guest's kernel as a host program). Its
+    /// mount table is `fstab.dsa_hosted`, and it has no zram.
+    fn on_kernel_process() -> bool {
+        read_property("ro.boot.fstab_suffix") == "dsa_hosted"
+    }
+
     /// A Linux system other than Android has no system properties.
     #[cfg(not(target_os = "android"))]
     fn read_property(_name: &str) -> String {
@@ -1115,6 +1121,9 @@ mod daemon {
     /// most, while zram1 is larger than needed and has emptied. zram0 not yet on asks nothing.
     #[cfg(target_os = "android")]
     fn ask_for_zram_extra(memory: &dsa_guest_channeld::reclaim::MemInfo, state: &mut ZramExtra) {
+        if on_kernel_process() {
+            return;
+        }
         use dsa_guest_channeld::zram_grow::{
             ask_again, extra_mib, stored_bytes, REASK_INTERVAL, ZRAM_EXTRA_PROPERTY, ZRAM_PERCENT,
         };
@@ -2222,7 +2231,9 @@ mod daemon {
             let router = Arc::clone(&router);
             thread::spawn(move || page_out_after_wakes(router));
         }
-        {
+        // A boot on the kernel process has no zram: its programs' memory is the host's own,
+        // which the host compresses and pages out itself.
+        if !on_kernel_process() {
             let router = Arc::clone(&router);
             thread::spawn(move || write_back_cold_zram(router));
         }
