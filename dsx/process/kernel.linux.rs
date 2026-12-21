@@ -632,6 +632,16 @@ impl crate::guests::Process for Guest {
         Guest::settle(self)
     }
 
+    #[cfg(feature = "settle-dump")]
+    fn settle_noting(&self, long: std::time::Duration, note: &dyn Fn(&str)) -> bool {
+        self.control.settle_noting(long, note)
+    }
+
+    #[cfg(feature = "settle-dump")]
+    fn host_id(&self) -> u32 {
+        self.pid as u32
+    }
+
     fn stop(&self, place: u32) {
         Guest::stop(self, place)
     }

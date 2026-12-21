@@ -158,6 +158,19 @@ pub trait Process: Send + Sync + 'static {
     /// `false` when the process is gone.
     fn settle(&self) -> bool;
 
+    /// [`Process::settle`] that calls `note` with where the process's control thread is, each
+    /// time a step of it waits longer than `long`.
+    #[cfg(feature = "settle-dump")]
+    fn settle_noting(&self, _long: std::time::Duration, _note: &dyn Fn(&str)) -> bool {
+        self.settle()
+    }
+
+    /// The host's number of the process, 0 when the host gives none.
+    #[cfg(feature = "settle-dump")]
+    fn host_id(&self) -> u32 {
+        0
+    }
+
     /// Asks the thread that said `place` in its [`Request::Start`] to leave its code. Its
     /// request is the news that it did.
     fn stop(&self, place: u32);
@@ -1732,6 +1745,8 @@ impl<H: Host> Spaces for Guests<H> {
     }
 
     fn settle(&self, space: u64) {
+        #[cfg(feature = "settle-dump")]
+        let space_number = space;
         let Some(space) = self.space(space) else {
             return;
         };
@@ -1751,7 +1766,23 @@ impl<H: Host> Spaces for Guests<H> {
                 }
                 (guest, space.queue_late())
             };
-            if !guest.settle() || settled {
+            #[cfg(feature = "settle-dump")]
+            let answered = {
+                let counted = (self.running().values())
+                    .filter(|(running, _)| Arc::ptr_eq(running, &guest))
+                    .count();
+                let away = self.aways.has(&guest);
+                let process = guest.host_id();
+                guest.settle_noting(std::time::Duration::from_secs(10), &|doing| {
+                    eprintln!(
+                        "settle: space {space_number} (host process {process}, {counted} thread(s) \
+                         counted running, one let go: {away}) has not answered for 10 s: {doing}"
+                    )
+                })
+            };
+            #[cfg(not(feature = "settle-dump"))]
+            let answered = guest.settle();
+            if !answered || settled {
                 return;
             }
         }
