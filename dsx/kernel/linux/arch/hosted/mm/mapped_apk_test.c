@@ -353,24 +353,62 @@ static void say_crc(const char *what, int err, u32 got, u32 want, u64 size)
  * ext4 has the page in (`expected`): the distance tells a wrong position from bytes that are
  * nowhere on the device.
  */
-static void find_page(struct file *loop, const u8 *wrong, u64 expected)
+static unsigned int find_in(const char *name, struct file *device, const u8 *wrong, u64 expected,
+			    bool same_block_only, u8 *page)
 {
-	loff_t size = i_size_read(loop->f_mapping->host);
-	u8 *page = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	loff_t size = i_size_read(device->f_mapping->host);
 	unsigned int found = 0;
 	loff_t at;
 
-	if (!page)
-		return;
+	if (same_block_only) {
+		at = (loff_t)expected << PAGE_SHIFT;
+		if (at + PAGE_SIZE <= size && !read_at(device, page, PAGE_SIZE, at) &&
+		    !memcmp(page, wrong, PAGE_SIZE)) {
+			pr_err("crc: the wrong bytes are block %llu of %s, the same block number\n",
+			       expected, name);
+			found++;
+		}
+		return found;
+	}
 	for (at = 0; at + PAGE_SIZE <= size && found < 4; at += PAGE_SIZE) {
-		if (read_at(loop, page, PAGE_SIZE, at) || memcmp(page, wrong, PAGE_SIZE))
+		if (read_at(device, page, PAGE_SIZE, at) || memcmp(page, wrong, PAGE_SIZE))
 			continue;
 		found++;
-		pr_err("crc: the wrong bytes are block %lld of the loop device (%+lld blocks from the right one)\n",
-		       at >> PAGE_SHIFT, (at >> PAGE_SHIFT) - (loff_t)expected);
+		pr_err("crc: the wrong bytes are block %lld of %s (%+lld blocks from the right one)\n",
+		       at >> PAGE_SHIFT, name, (at >> PAGE_SHIFT) - (loff_t)expected);
 	}
+	return found;
+}
+
+/*
+ * Looks for the wrong bytes on every loop and dm device: first at the same block number (a bio
+ * that went to another device), then anywhere (a wrong position). The loop device ext4 is on is
+ * `loop`, which is looked at too, under its own name.
+ */
+static void find_page(struct file *loop, const u8 *wrong, u64 expected)
+{
+	static const char *const kinds[] = { "loop", "dm-" };
+	u8 *page = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	char name[32];
+	unsigned int found = 0, pass, kind, number;
+
+	if (!page)
+		return;
+	pr_err("crc: ext4's loop device is %pD\n", loop);
+	for (pass = 0; pass < 2 && !found; pass++)
+		for (kind = 0; kind < ARRAY_SIZE(kinds); kind++)
+			for (number = 0; number < 128; number++) {
+				struct file *device;
+
+				snprintf(name, sizeof(name), "/dev/block/%s%u", kinds[kind], number);
+				device = filp_open(name, O_RDONLY, 0);
+				if (IS_ERR(device))
+					continue;
+				found += find_in(name, device, wrong, expected, pass == 0, page);
+				fput(device);
+			}
 	if (!found)
-		pr_err("crc: the wrong bytes are in no block of the loop device\n");
+		pr_err("crc: the wrong bytes are in no block of any loop or dm device\n");
 	kfree(page);
 }
 
