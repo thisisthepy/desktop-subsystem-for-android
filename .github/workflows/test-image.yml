@@ -1574,6 +1574,7 @@ jobs:
           path: |
             .scratch/kernel-boot/work/logs/
             .scratch/kernel-boot/work/dsa-hostd.json
+            .scratch/kernel-boot/kernel/vmlinux
           if-no-files-found: ignore
 
   # The image booted under crosvm by the service, once per check, each on a runner of its own
