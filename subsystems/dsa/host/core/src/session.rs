@@ -945,6 +945,9 @@ enum Command {
     Start(String),
     Stop,
     Send(Vec<u8>, Sender<Result<(), SessionError>>),
+    /// Something that opens an app: the guest's screen comes on first, so the app opens on a
+    /// screen that is on, as for a notification's click.
+    Open(Vec<u8>, Sender<Result<(), SessionError>>),
     Shutdown,
     /// Whether any task window is shown.
     WindowsShown(bool),
@@ -4499,9 +4502,16 @@ impl Session {
             // The service takes the answer to a key press; Android has no part in it.
             TaskRequest::AnswerKeys { .. } => return Ok(()),
         };
-        self.send(dsa_protocol::encode(&control::Envelope {
-            body: Some(body),
-        }))?;
+        let frame = dsa_protocol::encode(&control::Envelope { body: Some(body) });
+        if launched.is_some() {
+            let (reply_tx, reply_rx) = mpsc::channel();
+            self.commands
+                .send(Command::Open(frame, reply_tx))
+                .map_err(|_| SessionError::Gone)?;
+            reply_rx.recv().map_err(|_| SessionError::Gone)??;
+        } else {
+            self.send(frame)?;
+        }
         if let Some(package_name) = launched {
             self.shared
                 .publish_task(TaskEvent::Launched { package_name });
@@ -6283,6 +6293,30 @@ impl Worker {
                 self.shutting_down = true;
                 self.stop(StopReason::Requested);
                 false
+            }
+            Command::Open(frame, reply) => {
+                // The app opens on a screen that is on: the guest leaves Doze (or thaws) before
+                // the launch, which it reads after the screen's word on the same channel. The
+                // screen stays on for the doze delay while the app's window comes.
+                if matches!(
+                    self.state(),
+                    SessionState::Active | SessionState::Dozing | SessionState::Frozen
+                ) {
+                    self.lifecycle.touched(Instant::now());
+                    self.wake();
+                }
+                let state = self.state();
+                let result = match state {
+                    SessionState::Active | SessionState::Dozing => {
+                        match self.send_on_channel(&frame) {
+                            Some(sent) => sent.map_err(SessionError::Transport),
+                            None => Err(SessionError::NotActive(state)),
+                        }
+                    }
+                    _ => Err(SessionError::NotActive(state)),
+                };
+                let _ = reply.send(result);
+                self.running()
             }
             Command::Send(frame, reply) => {
                 // Something for a frozen guest, such as input in a window it still shows,
