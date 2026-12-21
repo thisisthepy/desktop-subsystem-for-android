@@ -156,10 +156,26 @@ struct Process {
 impl Process {
     /// Applies the changes the kernel queued.
     fn apply(&self) -> Result<(), Failure> {
+        #[cfg(feature = "settle-dump")]
+        let began = Instant::now();
         let _awake = self.compartment.awake()?;
+        #[cfg(feature = "settle-dump")]
+        let woke = began.elapsed();
         let mut memory = self.memory.lock().unwrap_or_else(|held| held.into_inner());
+        #[cfg(feature = "settle-dump")]
+        let locked = began.elapsed();
         let (space, changes) = &mut *memory;
-        Ok(changes.apply(|taken| space.apply(&self.compartment, taken))?)
+        let applied = changes.apply(|taken| space.apply(&self.compartment, taken));
+        #[cfg(feature = "settle-dump")]
+        if began.elapsed() >= std::time::Duration::from_secs(1) {
+            eprintln!(
+                "settle: process {} applied after {:?}: the compartment awake after {woke:?}, \
+                 the memory's lock after {locked:?}",
+                std::process::id(),
+                began.elapsed()
+            );
+        }
+        Ok(applied?)
     }
 }
 
