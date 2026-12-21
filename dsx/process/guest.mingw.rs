@@ -490,11 +490,13 @@ struct Spent {
     other: (u64, Duration),
     applied: Duration,
     code: Duration,
+    /// For each call number: how many, their time, and the longest one.
+    numbers: Vec<(u64, u64, Duration, Duration)>,
 }
 
 #[derive(Clone, Copy)]
 enum Asked {
-    Call,
+    Call(u64),
     Touch,
     Other,
 }
@@ -508,12 +510,13 @@ impl Spent {
             other: (0, Duration::ZERO),
             applied: Duration::ZERO,
             code: Duration::ZERO,
+            numbers: Vec::new(),
         }
     }
 
     fn kind(request: &Request) -> Asked {
         match request {
-            Request::Syscall(_) | Request::Broke { .. } => Asked::Call,
+            Request::Syscall(call) | Request::Broke { call, .. } => Asked::Call(call.number),
             Request::Memory { .. } => Asked::Touch,
             _ => Asked::Other,
         }
@@ -521,7 +524,17 @@ impl Spent {
 
     fn waited(&mut self, kind: Asked, took: Duration) {
         let count = match kind {
-            Asked::Call => &mut self.calls,
+            Asked::Call(number) => {
+                match self.numbers.iter_mut().find(|n| n.0 == number) {
+                    Some(n) => {
+                        n.1 += 1;
+                        n.2 += took;
+                        n.3 = n.3.max(took);
+                    }
+                    None => self.numbers.push((number, 1, took, took)),
+                }
+                &mut self.calls
+            }
             Asked::Touch => &mut self.touches,
             Asked::Other => &mut self.other,
         };
@@ -529,11 +542,26 @@ impl Spent {
         count.1 += took;
     }
 
-    fn say(&self) {
+    fn say(&mut self) {
+        // The calls that took longest in all, each as number x count = time (longest one).
+        self.numbers.sort_by_key(|a| std::cmp::Reverse(a.2));
+        let longest = self
+            .numbers
+            .iter()
+            .take(4)
+            .map(|(number, count, all, one)| {
+                format!(
+                    "{number}x{count}={}us(max {}us)",
+                    all.as_micros(),
+                    one.as_micros()
+                )
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
         eprintln!(
             "guest thread of process {}: ended {} us after its start: {} calls ({} us waiting \
-             for the kernel), {} touches ({} us), {} other ({} us), {} us applying changes, {} us \
-             in its own code",
+             for the kernel; by call number {longest}), {} touches ({} us), {} other ({} us), {} \
+             us applying changes, {} us in its own code",
             std::process::id(),
             self.started.elapsed().as_micros(),
             self.calls.0,
