@@ -26,6 +26,9 @@
 	.text
 SYM_CODE_START(hosted_interrupt_entry)
 	cld
+	/* A stack pointer off a word ends the kernel where it first shows, not later. */
+	testb	$7, %spl
+	jnz	2f
 	movq	%rsp, %rdi
 	call	hosted_interrupt
 	/* It returns with interrupts off. The end of this stack, as hosted_stack_end() finds it: */
@@ -48,6 +51,8 @@ SYM_INNER_LABEL(hosted_interrupt_on, SYM_L_GLOBAL)
 	movq	$0, -HOSTED_STACK_IRQS_ON * 8(%rax)
 	jmp	hosted_interrupt_entry
 1:
+	testb	$7, HOSTED_PT_SP(%rsp)
+	jnz	2f
 	movq	HOSTED_PT_AX(%rsp), %rax
 	movq	HOSTED_PT_CX(%rsp), %rcx
 	movq	HOSTED_PT_DX(%rsp), %rdx
@@ -64,4 +69,6 @@ SYM_INNER_LABEL(hosted_interrupt_flags, SYM_L_GLOBAL)
 	popfq
 SYM_INNER_LABEL(hosted_interrupt_return, SYM_L_GLOBAL)
 	ret
+2:
+	ud2
 SYM_CODE_END(hosted_interrupt_entry)
