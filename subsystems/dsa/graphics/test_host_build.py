@@ -431,7 +431,7 @@ class HostGraphicsBuildTests(unittest.TestCase):
         # The images are taken over in the first band and handed back in the last.
         self.assertLess(banded.index("if (first) {"), banded.index("if (last) {"))
         # Neither path submits a copy of its own any more.
-        dmabuf = unix[unix.index("bool present_dmabuf("):unix.index("/* Reads the frame back to memory.")]
+        dmabuf = unix[unix.index("bool present_dmabuf("):unix.index("/* Reads the frame back to memory and hands it to the embedder.")]
         self.assertNotIn("vkQueueSubmit", dmabuf)
         self.assertIn("copy_in_bands(*emu, presenter, display_id, source->image, slot.image", dmabuf)
         iosurface = macos[macos.index("bool present_iosurface("):macos.index("bool present_on_host(")]
