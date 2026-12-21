@@ -532,7 +532,8 @@
 //!
 //! `dsa status` says `Active` only once Android has finished booting and its agent is connected.
 //! An Android that runs but has taken too long is `Stalled`, and a line after the state says why
-//! and what to do; so does `problem` in the JSON. `dsa start --wait` fails on it.
+//! and what to do; so does `problem` in the JSON. Android keeps booting, so `dsa start --wait`
+//! goes on waiting for it until `--timeout`, and then says the problem.
 //!
 //! `--json` prints what `status`, `start`, `stop`, `settings`, `memory` and `gpus` report as
 //! one JSON object, for programs such as the settings app. Errors still go to standard error,
@@ -4304,9 +4305,6 @@ fn android_restart(
             if went_down && running.contains(&status.state) {
                 break;
             }
-            if went_down && status.state == SessionState::Stalled {
-                return Err(format!("Android did not start: {}", describe(&status)));
-            }
             status = next(&status, "restarted")?;
         }
         detail
@@ -4323,8 +4321,8 @@ fn android_restart(
                 break;
             }
             // The service answers a start once the session has moved on, so a Stopped
-            // answer means the start has already failed.
-            if matches!(status.state, SessionState::Stopped | SessionState::Stalled) {
+            // answer means the start has already failed. A Stalled Android keeps booting.
+            if status.state == SessionState::Stopped {
                 return Err(format!("Android did not start: {}", describe(&status)));
             }
             status = next(&status, "started")?;
@@ -7561,11 +7559,13 @@ pub fn run_with_starter(
     }
     let deadline = Instant::now() + invocation.timeout;
     // The service answers a start once the session has moved on, so a Stopped answer
-    // means the start has already failed.
+    // means the start has already failed. A Stalled Android still runs and becomes Active
+    // once what held it up is done (a first boot compiles every app), so the wait goes on
+    // until its own time limit, whose message carries the problem.
     let (done, failed): (&[SessionState], &[SessionState]) = match invocation.command {
         Command::Start => (
             &[SessionState::Active, SessionState::Dozing],
-            &[SessionState::Stopped, SessionState::Stalled],
+            &[SessionState::Stopped],
         ),
         _ => (&[SessionState::Stopped], &[]),
     };
