@@ -4,6 +4,11 @@
 //! goes; the UI thread tells it which window shows each display, from
 //! `TaskWindows::routes`. A display without a window gets no texture, so its frames are
 //! dropped before they are copied anywhere.
+//!
+//! A renderer whose Vulkan driver refuses the windows' textures reads the frames back to
+//! memory instead: the router then hands it a section to write each frame into
+//! ([`DisplaySink::pixel_target`]) and writes the frame into the window's texture when it is
+//! there.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -17,6 +22,8 @@ use windows_sys::Win32::System::Threading::{
     WaitForThreadpoolTimerCallbacks, PTP_CALLBACK_INSTANCE, PTP_TIMER,
 };
 
+use crate::compositor::frame_buffers::image_bytes;
+use crate::compositor::frame_section::FrameSection;
 /// The frames' clock and when the last came, shared by the frame path and the alarm's
 /// callback.
 struct FrameClock {
@@ -124,6 +131,14 @@ pub trait FrameTarget: Send + Sync {
     /// The shared handle the renderer opens `texture` by.
     fn handle(texture: &Self::Texture) -> isize;
 
+    /// A texture at least `width` x `height` pixels for the next frame read back to memory,
+    /// or `None` when the window cannot show one. The texture is kept while such frames fit.
+    fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<Self::Texture>>;
+
+    /// Writes a frame of `size` pixels, RGBA rows from the top with no padding, into the
+    /// top-left corner of `texture`. False when it could not.
+    fn upload(&self, texture: &Self::Texture, rgba: &[u8], size: (u32, u32)) -> bool;
+
     /// Shows the frame that was copied into `texture`, which fills its top-left `content`
     /// pixels.
     fn present(&self, texture: &Self::Texture, content: (u32, u32));
@@ -138,6 +153,9 @@ pub struct FrameRouter<T: FrameTarget> {
     /// kept open while the renderer may still write it: until it is given something else for
     /// that display, or the display loses its window.
     given: Mutex<HashMap<u32, Given<T>>>,
+    /// The section each display's read-back frames come in, for a renderer whose driver
+    /// refused the textures; reused while a frame fits, and dropped with the display's route.
+    sections: Mutex<HashMap<u32, FrameSection>>,
     /// Told of each display that lost its window, so the renderer lets go of its copy of the
     /// display's texture at once rather than when a frame that never comes would replace it.
     #[allow(clippy::type_complexity)]
@@ -162,6 +180,7 @@ impl<T: FrameTarget> FrameRouter<T> {
         FrameRouter {
             routes: Mutex::new(HashMap::new()),
             given: Mutex::new(HashMap::new()),
+            sections: Mutex::new(HashMap::new()),
             forget: Mutex::new(None),
             clock: Arc::new(FrameClock {
                 start: Instant::now(),
@@ -245,6 +264,10 @@ impl<T: FrameTarget> FrameRouter<T> {
             }
             gone
         };
+        {
+            let mut sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+            sections.retain(|display, _| routed.contains(display));
+        }
         if gone.is_empty() {
             return;
         }
@@ -272,6 +295,31 @@ impl<T: FrameTarget> FrameRouter<T> {
         displays.sort_unstable();
         displays
     }
+
+    /// The window of `display_id` and a texture of it a read-back frame of `width` x `height`
+    /// pixels fits, kept as the one the display's frames go to; `None` drops the frame.
+    fn give_pixel_texture(&self, display_id: u32, width: u32, height: u32) -> Option<Given<T>> {
+        let window = self
+            .routes
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .get(&display_id)
+            .cloned();
+        let given = window.and_then(|window| {
+            let texture = window.pixel_texture(width, height)?;
+            Some((window, texture))
+        });
+        let mut all = self.given.lock().unwrap_or_else(|e| e.into_inner());
+        match &given {
+            Some(given) => {
+                all.insert(display_id, given.clone());
+            }
+            None => {
+                all.remove(&display_id);
+            }
+        }
+        given
+    }
 }
 
 /// Where each display's frames go.
@@ -291,6 +339,23 @@ pub trait DisplaySink: Send + Sync {
     /// finished copying it. The texture is not written again for this display until this
     /// returns.
     fn frame(&self, display_id: u32, content: (u32, u32));
+
+    /// The display's new frame read back to memory, for a renderer whose Vulkan driver
+    /// refused the textures [`DisplaySink::target`] gives: `width` x `height` pixels, RGBA,
+    /// rows from the top with no padding. Valid only during the call.
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        let _ = (display_id, width, height, rgba);
+    }
+
+    /// Where a frame of `width` x `height` pixels that the renderer read back to memory goes:
+    /// the handle of a file mapping section of at least `width * height * 4` bytes the renderer
+    /// writes the frame's rows into, or `None` to drop the frame. The frame is shown when
+    /// [`DisplaySink::frame`] says it is there. The handle stays open until a later call for
+    /// the same display returns something else.
+    fn pixel_target(&self, display_id: u32, width: u32, height: u32) -> Option<isize> {
+        let _ = (display_id, width, height);
+        None
+    }
 }
 
 impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
@@ -306,6 +371,10 @@ impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
             Some((window, texture))
         });
         let handle = given.as_ref().map(|(_, texture)| T::handle(texture));
+        self.sections
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&display_id);
         let mut all = self.given.lock().unwrap_or_else(|e| e.into_inner());
         match given {
             Some(given) => {
@@ -344,9 +413,60 @@ impl<T: FrameTarget + 'static> DisplaySink for FrameRouter<T> {
             .get(&display_id)
             .cloned();
         if let Some((window, texture)) = given {
+            // A frame read back to memory is in the display's section: it goes into the
+            // window's texture first.
+            {
+                let sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+                if let Some(section) = sections.get(&display_id) {
+                    let len = image_bytes(content) as usize;
+                    let Some(rgba) = section.read(len) else {
+                        return;
+                    };
+                    if !window.upload(&texture, rgba, content) {
+                        return;
+                    }
+                }
+            }
             window.present(&texture, content);
             self.frames_shown.fetch_add(1, Ordering::Relaxed);
         }
+    }
+
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        // The renderer runs in this process: the frame goes straight into the texture.
+        let Some((window, texture)) = self.give_pixel_texture(display_id, width, height) else {
+            return;
+        };
+        if window.upload(&texture, rgba, (width, height)) {
+            self.frame(display_id, (width, height));
+        }
+    }
+
+    fn pixel_target(&self, display_id: u32, width: u32, height: u32) -> Option<isize> {
+        let given = self.give_pixel_texture(display_id, width, height);
+        let mut sections = self.sections.lock().unwrap_or_else(|e| e.into_inner());
+        if given.is_none() {
+            sections.remove(&display_id);
+            return None;
+        }
+        let bytes = image_bytes((width, height)) as usize;
+        if sections
+            .get(&display_id)
+            .is_none_or(|section| section.bytes() < bytes)
+        {
+            // Made at the frame's size; a larger frame makes a larger one. The renderer keeps
+            // its view of the old one until it is handed the new one.
+            match FrameSection::new(bytes) {
+                Ok(section) => {
+                    sections.insert(display_id, section);
+                }
+                Err(_) => {
+                    sections.remove(&display_id);
+                    return None;
+                }
+            }
+        }
+        sections.get(&display_id).map(FrameSection::handle)
     }
 }
 
@@ -379,6 +499,8 @@ mod tests {
         current: Mutex<Option<Arc<Texture>>>,
         /// Each frame shown: the texture's handle, its size, and the frame's content size.
         shown: Mutex<Vec<Shown>>,
+        /// Each frame written by the CPU: the texture's handle and the pixels.
+        uploaded: Mutex<Vec<(isize, Vec<u8>)>>,
         dropped: Arc<AtomicUsize>,
     }
 
@@ -388,6 +510,7 @@ mod tests {
                 base,
                 current: Mutex::new(None),
                 shown: Mutex::new(Vec::new()),
+                uploaded: Mutex::new(Vec::new()),
                 dropped: Arc::new(AtomicUsize::new(0)),
             })
         }
@@ -405,6 +528,30 @@ mod tests {
                 }));
             }
             current.clone()
+        }
+        fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<Texture>> {
+            let mut current = self.current.lock().unwrap();
+            let fits = current.as_ref().is_some_and(|t| {
+                dsa_host_core::compositor::frame_buffers::pixel_texture_fits(
+                    t.size,
+                    (width, height),
+                )
+            });
+            if !fits {
+                *current = Some(Arc::new(Texture {
+                    handle: self.base + width as isize,
+                    size: (width, height),
+                    dropped: Arc::clone(&self.dropped),
+                }));
+            }
+            current.clone()
+        }
+        fn upload(&self, texture: &Texture, rgba: &[u8], _: (u32, u32)) -> bool {
+            self.uploaded
+                .lock()
+                .unwrap()
+                .push((texture.handle, rgba.to_vec()));
+            true
         }
         fn handle(texture: &Texture) -> isize {
             texture.handle
@@ -527,5 +674,51 @@ mod tests {
             ]
         );
         assert_eq!(clock.dropped.load(Ordering::Relaxed), 0);
+    }
+
+    #[test]
+    fn pr3_a_driver_that_refuses_the_window_texture_falls_back_to_reading_frames_back() {
+        use super::super::frame_section::FrameView;
+
+        let router = FrameRouter::new();
+        let clock = Window::new(1000);
+        router.set_routes([(3, Arc::clone(&clock))]);
+
+        // The renderer asks where a read-back frame of 2x1 pixels goes, and writes it there.
+        let section = router
+            .pixel_target(3, 2, 1)
+            .expect("a section for the frame");
+        let frame = [1u8, 2, 3, 4, 5, 6, 7, 8];
+        assert!(FrameView::map(section).unwrap().write(&frame));
+        router.frame(3, (2, 1));
+        assert_eq!(
+            *clock.uploaded.lock().unwrap(),
+            vec![(1002, frame.to_vec())]
+        );
+        assert_eq!(*clock.shown.lock().unwrap(), vec![(1002, (2, 1), (2, 1))]);
+
+        // A smaller frame keeps the section and the texture; a larger one gets new ones.
+        assert_eq!(router.pixel_target(3, 1, 1), Some(section));
+        router.frame(3, (1, 1));
+        assert_eq!(clock.shown.lock().unwrap()[1], (1002, (2, 1), (1, 1)));
+        assert_eq!(clock.uploaded.lock().unwrap()[1].1, vec![1, 2, 3, 4]);
+        let larger = router.pixel_target(3, 64, 64).expect("a larger section");
+        router.frame(3, (64, 64));
+        assert_eq!(clock.shown.lock().unwrap()[2], (1064, (64, 64), (64, 64)));
+        let _ = larger;
+
+        // A display without a window gets nothing, and a closed window's section goes.
+        assert_eq!(router.pixel_target(9, 2, 1), None);
+        router.set_routes(std::iter::empty::<(u32, Arc<Window>)>());
+        assert!(router.sections.lock().unwrap().is_empty());
+
+        // A renderer in this process hands the pixels straight over.
+        router.set_routes([(3, Arc::clone(&clock))]);
+        router.pixels(3, 2, 1, &frame);
+        assert_eq!(
+            clock.uploaded.lock().unwrap().last().unwrap().1,
+            frame.to_vec()
+        );
+        assert_eq!(clock.shown.lock().unwrap().len(), 4);
     }
 }
