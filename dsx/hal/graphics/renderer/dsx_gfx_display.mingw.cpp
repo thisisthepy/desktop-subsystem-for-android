@@ -176,7 +176,9 @@ void log_once(const char* what) {
         }
     }
     said.emplace_back(what);
-    std::fprintf(stderr, "%s: %s\n", dsx_gfx_program_name(), what);
+    /* Through the renderer's log, which the window manager keeps: its standard error is not
+     * kept anywhere. */
+    WARN("%s", what);
 }
 
 VkEmulation* emulation() {
