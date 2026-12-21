@@ -6,10 +6,10 @@
  * system_server cannot load the resources table of PermissionController.apk (14 MiB stored in
  * the APK, mapped with MAP_SHARED and walked in order) on this kernel, while every smaller APK
  * of the APEXes loads. So once the permission APEX is mounted, the next program that starts
- * reads the whole APK and then walks it mapped, page by page and in order, and compares each
- * page with what a read gives. The program after it (another process, as system_server is
- * another process than whoever read the file first) walks it mapped only, and compares the
- * same way. Each page that differs is said on the console with its offset and the first bytes
+ * maps the APK and walks it in order, so that its pages come in through faults on the mapping
+ * as system_server's do, and compares each page with what a read of it gives after. The
+ * program after it (another process, which finds the pages in the cache) walks it mapped as
+ * well, and compares the same way. Each page that differs is said on the console with its offset and the first bytes
  * of both, and each walk ends with a line that counts them.
  *
  * Both walks run in the program's own context, as it returns to its code after exec, so the
@@ -164,7 +164,7 @@ static void first_walk(struct callback_head *work)
 		return;
 	}
 	first_tgid = task_tgid_nr(current);
-	walk(apk, "first (read, then mapped)", true);
+	walk(apk, "first (mapped first, each page read after)", false);
 	fput(apk);
 	atomic_set(&stage, FIRST_DONE);
 }
