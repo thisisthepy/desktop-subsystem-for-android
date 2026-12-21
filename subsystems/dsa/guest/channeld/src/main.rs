@@ -84,8 +84,6 @@ mod daemon {
     use dsa_guest_transport::host::HostConnector;
     use dsa_guest_transport::vsock::VMADDR_CID_HOST;
     use dsa_protocol::auth::{secret_from_bootconfig, BOOTCONFIG_KEY};
-    #[cfg(target_os = "android")]
-    use dsa_protocol::control::MemoryReportReason;
     use dsa_protocol::control::Role;
     use dsa_protocol::handshake::{guest_connect, local_hello};
     use dsa_transport::Connector;
