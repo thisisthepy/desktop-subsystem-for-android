@@ -274,3 +274,40 @@ pub(crate) fn before_entry(ip: u64, sp: u64) -> Option<Frame> {
     set_word(end - IRQS_ON_AT, 1);
     Some(frame)
 }
+
+// The first time the host saw the kernel's code with a stack pointer that is not a whole word,
+// where it saw it (1 a thread it stopped, 2 a fault it resumed) and with what. Every later fault
+// of the kernel says it, so the first wrong stack pointer is known even when the fault comes
+// long after. Atomics only: the host sees it with the thread stopped anywhere.
+static ODD_IP: AtomicU64 = AtomicU64::new(0);
+static ODD_SP: AtomicU64 = AtomicU64::new(0);
+static ODD_WHERE: AtomicU64 = AtomicU64::new(0);
+
+/// Notes `sp` of the kernel's code at `ip` if it is the first stack pointer seen off a word.
+pub(crate) fn sight(ip: u64, sp: u64, seen_by: u64) {
+    if sp & 7 == 0 || !kernel_code(ip) {
+        return;
+    }
+    if ODD_WHERE
+        .compare_exchange(0, seen_by, Ordering::AcqRel, Ordering::Acquire)
+        .is_ok()
+    {
+        ODD_IP.store(ip, Ordering::Release);
+        ODD_SP.store(sp, Ordering::Release);
+    }
+}
+
+/// The first stack pointer off a word that [`sight`] noted: what saw it, the address and the
+/// stack pointer.
+pub(crate) fn first_odd_stack() -> Option<(&'static str, u64, u64)> {
+    let seen_by = match ODD_WHERE.load(Ordering::Acquire) {
+        0 => return None,
+        1 => "a thread the host stopped",
+        _ => "a fault the host resumed",
+    };
+    Some((
+        seen_by,
+        ODD_IP.load(Ordering::Acquire),
+        ODD_SP.load(Ordering::Acquire),
+    ))
+}
