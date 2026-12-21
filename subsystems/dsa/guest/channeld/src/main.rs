@@ -2130,8 +2130,15 @@ mod daemon {
             }
         };
         let adb = adb_link();
+        // On the kernel process no reclaim runs (below), so the router keeps no closed packages.
+        let router = Router::new(to_host, check_agent);
+        let router = if on_kernel_process() {
+            router.without_reclaim()
+        } else {
+            router
+        };
         let router = Arc::new(
-            Router::new(to_host, check_agent)
+            router
                 .bluetooth_hal_check(check_bluetooth_hal)
                 .on_developer_mode(move |on| switch_adb(&adb, on))
                 .on_device_port(count_device_port)
@@ -2223,17 +2230,17 @@ mod daemon {
         }
         serve_clients(&router);
         serve_dns(&credentials, options.cid);
-        {
+        // A boot on the kernel process keeps no memory policy of its own. Its files are in the
+        // host's cache, which the host trims by its own rule, so a reclaim or trim of the
+        // guest's page cache would be a second cache policy. It has no zram: its programs'
+        // memory is the host's own, which the host compresses and pages out itself, so there is
+        // nothing to page out to or write back.
+        if !on_kernel_process() {
             let router = Arc::clone(&router);
             thread::spawn(move || reclaim_idle_memory(router));
-        }
-        {
             let router = Arc::clone(&router);
             thread::spawn(move || page_out_after_wakes(router));
-        }
-        // A boot on the kernel process has no zram: its programs' memory is the host's own,
-        // which the host compresses and pages out itself.
-        if !on_kernel_process() {
+            let router = Arc::clone(&router);
             let router = Arc::clone(&router);
             thread::spawn(move || write_back_cold_zram(router));
         }
