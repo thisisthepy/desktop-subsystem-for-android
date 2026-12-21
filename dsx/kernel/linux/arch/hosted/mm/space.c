@@ -110,7 +110,7 @@ static int __init views_start(void)
 {
 	view_counts = vzalloc(array_size(hosted_host->memory_size >> PAGE_SHIFT,
 					 sizeof(*view_counts)));
-	if (!view_counts || !mm->context.views)
+	if (!view_counts)
 		pr_err("hosted views: no memory to count which pages the spaces show\n");
 	return 0;
 }
