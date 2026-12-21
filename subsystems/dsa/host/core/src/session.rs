@@ -6129,6 +6129,7 @@ impl Worker {
     fn handle_not_running(&mut self, command: Command) {
         match command {
             Command::Send(_, reply)
+            | Command::Open(_, reply)
             | Command::Freeze(reply)
             | Command::Notification(_, reply)
             | Command::Background(_, reply) => {
@@ -8668,6 +8669,7 @@ impl Worker {
         match command {
             Command::Start(_) => true,
             Command::Send(_, reply)
+            | Command::Open(_, reply)
             | Command::Freeze(reply)
             | Command::Notification(_, reply)
             | Command::Background(_, reply) => {
