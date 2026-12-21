@@ -1500,10 +1500,11 @@ jobs:
           mkdir -p ../../.scratch/kernel-boot/programs
           cp target/release/{dsa-hostd,dsa-wm,dsa-gfx,dsa-app-window,dsa}.exe ../../.scratch/kernel-boot/programs/
 
+      # With settle-dump: a test build that says where a settle waits (dsx-process/Cargo.toml).
       - name: Build the kernel program and the program of the guest's processes
         working-directory: dsx
         run: |
-          cargo build --release -p dsx-process
+          cargo build --release -p dsx-process --features dsx-process/settle-dump
           mkdir -p ../.scratch/kernel-boot/kernel-programs
           cp target/release/{dsx-process-kernel,dsx-process-host}.exe ../.scratch/kernel-boot/kernel-programs/
 
