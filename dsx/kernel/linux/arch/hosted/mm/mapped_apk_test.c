@@ -27,6 +27,7 @@
 #include <linux/init.h>
 #include <linux/mm.h>
 #include <linux/mman.h>
+#include <linux/pagemap.h>
 #include <linux/sched.h>
 #include <linux/slab.h>
 #include <linux/string.h>
@@ -341,6 +342,77 @@ static void say_crc(const char *what, int err, u32 got, u32 want, u64 size)
 }
 
 /*
+ * Compares each page of the APK from `at` for `length` bytes, as a read gives it, with the block
+ * ext4 keeps it in, read from the loop device: says the first page that differs (where it is in
+ * the file and in its folio of the APK's cache, the folio's order, and the first bytes of both)
+ * and counts them. Then drops the APK's cached pages and reads the range once more, so a page
+ * that was wrong only when it was first read is told from one that reads wrong every time.
+ */
+static void compare_blocks(struct file *apk, struct file *loop, loff_t at, u64 length, u32 want)
+{
+	struct inode *inode = file_inode(apk);
+	unsigned int bits = inode->i_blkbits;
+	u8 *read = kmalloc(PAGE_SIZE, GFP_KERNEL), *block = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	pgoff_t index, first = at >> PAGE_SHIFT, last = (at + length - 1) >> PAGE_SHIFT;
+	unsigned long differ = 0, unmapped = 0;
+	u32 crc;
+	int err;
+
+	if (!read || !block)
+		goto out;
+	if (bits != PAGE_SHIFT)
+		pr_err("crc: the APK's blocks are %u bytes, not a page\n", 1U << bits);
+	for (index = first; index <= last; index++) {
+		sector_t where = index;
+		struct folio *folio;
+
+		if (bits != PAGE_SHIFT || bmap(inode, &where) || !where) {
+			unmapped++;
+			continue;
+		}
+		err = read_at(apk, read, PAGE_SIZE, (loff_t)index << PAGE_SHIFT);
+		if (!err)
+			err = read_at(loop, block, PAGE_SIZE, (loff_t)where << bits);
+		if (err) {
+			pr_err("crc: page %lu of the APK (block %llu) cannot be read: %d\n", index,
+			       (u64)where, err);
+			break;
+		}
+		if (!memcmp(read, block, PAGE_SIZE))
+			continue;
+		if (!differ++) {
+			unsigned int byte = 0;
+
+			while (byte < PAGE_SIZE && read[byte] == block[byte])
+				byte++;
+			folio = filemap_get_folio(apk->f_mapping, index);
+			pr_err("crc: page %lu of the APK (byte %lld, %lld into resources.arsc) differs from its block %llu on the loop device from byte %u: folio %s\n",
+			       index, (loff_t)index << PAGE_SHIFT,
+			       ((loff_t)index << PAGE_SHIFT) - at, (u64)where, byte,
+			       IS_ERR(folio) ? "not cached" : "cached");
+			if (!IS_ERR(folio)) {
+				pr_err("crc: its folio starts at page %lu, order %u, the page is %lu into it, uptodate %d, mapped %d\n",
+				       folio->index, folio_order(folio), index - folio->index,
+				       folio_test_uptodate(folio), folio_mapped(folio));
+				folio_put(folio);
+			}
+			pr_err("crc: read  %*ph\n", 32, read + (byte & ~31U));
+			pr_err("crc: block %*ph\n", 32, block + (byte & ~31U));
+		}
+	}
+	pr_err("crc: %lu page(s) of resources.arsc differ from their blocks, %lu not mapped\n",
+	       differ, unmapped);
+	err = invalidate_inode_pages2(apk->f_mapping);
+	pr_err("crc: the APK's cached pages dropped: %d (%lu left)\n", err,
+	       apk->f_mapping->nrpages);
+	err = crc_of(apk, at, length, &crc, NULL);
+	say_crc("resources.arsc read again through /apex", err, crc, want, length);
+out:
+	kfree(read);
+	kfree(block);
+}
+
+/*
  * Settles where the APK's bytes go wrong, by the CRCs the archives keep: the decompressed APEX
  * against the capex's original_apex (what apexd wrote), its payload image read from the file
  * and from the loop device apexd made over it (the loop's reads), and the APK's resources table
@@ -408,6 +480,8 @@ table:
 		err = crc_of(apk, table.data, table.size, &crc, NULL);
 		pr_err("crc: resources.arsc at byte %lld of the APK\n", table.data);
 		say_crc("resources.arsc read through /apex", err, crc, table.crc, table.size);
+		if (!err && crc != table.crc && !IS_ERR(loop))
+			compare_blocks(apk, loop, table.data, table.size, table.crc);
 	}
 	kvfree(file_pages);
 	kvfree(loop_pages);
