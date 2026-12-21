@@ -387,6 +387,23 @@ mod tests {
     }
 
     #[test]
+    fn fr48_kernel_code_whose_stack_pointer_is_off_a_word_is_brought_back_where_it_was() {
+        let _one = ONE_AT_A_TIME
+            .lock()
+            .unwrap_or_else(|held| held.into_inner());
+        let kernel = Kernel::new();
+        let end = kernel.stack(true);
+        // A leaf function's `sub rsp, 4`.
+        let sp = end - 1024 - 4;
+        let (_, record) = bring(&frame(CODE_AT + 0x500, sp)).expect("brought");
+        assert!(record + FRAME_BYTES <= sp - 16);
+        // The way out takes them from the stack pointer as it is, not a word below or above.
+        assert_eq!(word(sp - 8), Some(CODE_AT + 0x500));
+        assert_eq!(word(sp - 16), Some(0x246));
+        assert_eq!(word(record + SP as u64 * 8), Some(sp));
+    }
+
+    #[test]
     fn fr48_kernel_code_with_interrupts_off_goes_on() {
         let _one = ONE_AT_A_TIME
             .lock()
