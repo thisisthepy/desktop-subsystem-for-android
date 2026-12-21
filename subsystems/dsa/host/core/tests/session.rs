@@ -5443,6 +5443,58 @@ fn fr8_a_high_priority_notification_while_dozing_shows_and_clicking_it_wakes_the
     assert!(woken.elapsed() >= DOZE_DELAY / 2);
 }
 
+fn launch(package: &str) -> Body {
+    Body::LaunchApp(dsa_protocol::control::LaunchApp {
+        package_name: package.into(),
+        new_window: false,
+    })
+}
+
+#[test]
+fn fr10_launching_an_app_while_dozing_turns_the_screen_on_before_the_launch() {
+    let (session, mut agent, _launcher) = lifecycle_session(None);
+    dozing(&session, &mut agent);
+    session
+        .request(TaskRequest::Launch {
+            package_name: "com.example.clock".into(),
+        })
+        .expect("taken while dozing");
+    // The screen's word comes first on the same channel, so the task starts on a screen that
+    // is on and its window can draw.
+    assert_eq!(next_body(&mut agent), screen(true));
+    assert_eq!(next_body(&mut agent), launch("com.example.clock"));
+    assert_eq!(session.state(), SessionState::Active);
+}
+
+#[test]
+fn fr10_launching_an_app_after_the_screen_went_off_turns_it_on_before_the_launch() {
+    let (session, mut agent, _launcher) = lifecycle_session(None);
+    // No window was shown, so the screen went off, as after an agent that came back late.
+    assert_eq!(next_body(&mut agent), screen(false));
+    session
+        .request(TaskRequest::Launch {
+            package_name: "com.example.clock".into(),
+        })
+        .expect("taken with the screen off");
+    assert_eq!(next_body(&mut agent), screen(true));
+    assert_eq!(next_body(&mut agent), launch("com.example.clock"));
+}
+
+#[test]
+fn fr10_launching_an_app_of_a_frozen_guest_thaws_it_and_turns_the_screen_on_first() {
+    let (session, mut agent, launcher) = lifecycle_session(None);
+    session.freeze().expect("frozen");
+    assert_eq!(next_body(&mut agent), screen(false));
+    session
+        .request(TaskRequest::Launch {
+            package_name: "com.example.clock".into(),
+        })
+        .expect("taken while frozen");
+    assert_eq!(launcher.0.lock().unwrap().thaws, 1);
+    assert_eq!(next_body(&mut agent), screen(true));
+    assert_eq!(next_body(&mut agent), launch("com.example.clock"));
+}
+
 #[test]
 fn fr8_clicking_a_notification_of_a_frozen_guest_thaws_it_first() {
     let (session, mut agent, launcher) = lifecycle_session(None);
