@@ -5,6 +5,8 @@
 #include <linux/spinlock_types.h>
 #include <linux/types.h>
 
+struct xarray;
+
 /*
  * What the host keeps for one address space of guest processes: the memory attached to
  * their compartments. The kernel only holds it and hands it back to the host's calls.
@@ -35,6 +37,13 @@ typedef struct {
 	 * program, which the new one has them at too: the host's code runs there.
 	 */
 	unsigned long host_at;
+#ifdef CONFIG_HOSTED_TEST_MAPPED_APK
+	/*
+	 * A test: the kernel's page that each page of the space shows, as the host was last told
+	 * (mm/space.c), so that a page freed while a space still shows it is said.
+	 */
+	struct xarray *views;
+#endif
 #ifdef CONFIG_HOSTED_ARM64
 	/*
 	 * Where the page is that a signal's handler returns through when its program named no

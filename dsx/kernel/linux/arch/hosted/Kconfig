@@ -182,7 +182,8 @@ config HOSTED_TEST_MAPPED_APK
 	  faults, and the program after that one walks it mapped as well. Each page whose mapped bytes differ from
 	  what a read gives is said on the console. For a kernel that is made to be tested:
 	  system_server cannot load that APK's resources table on this kernel, and this says
-	  which bytes a program sees there.
+	  which bytes a program sees there. It also says each page the kernel frees while the
+	  host was last told that a process still shows it.
 
 source "kernel/Kconfig.hz"
 
