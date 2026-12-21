@@ -72,6 +72,33 @@ impl Control {
         true
     }
 
+    /// [`Control::settle`] that calls `note` with where the control's thread is, each time a
+    /// step of it waits longer than `long`.
+    #[cfg(feature = "settle-dump")]
+    pub fn settle_noting(&self, long: std::time::Duration, note: &dyn Fn(&str)) -> bool {
+        let control = locked(&self.0);
+        let late = |step: &'static str| {
+            let control = &control;
+            move || {
+                note(&format!(
+                    "{step}; the control channel is {}",
+                    control.stage()
+                ))
+            }
+        };
+        let waits = late("waiting for the control thread to wait");
+        if control.next_or_after(long, &waits) != Some(Request::Spawned) {
+            return false;
+        }
+        control.reply(Reply::Apply);
+        let applies = late("asked it to apply");
+        if control.next_or_after(long, &applies) != Some(Request::Applied) {
+            return false;
+        }
+        control.reply(Reply::Resume);
+        true
+    }
+
     /// Has the process let go of the pages of the host's at `at`, of a thread that ended, and
     /// returns once its host thread is gone from them ([`Reply::Release`]). `false` when the
     /// process is gone, and with it the thread.
