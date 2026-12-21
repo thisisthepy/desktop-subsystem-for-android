@@ -479,6 +479,8 @@ pub struct Router {
     apps_closed: (Mutex<u64>, Condvar),
     /// The packages whose last task ended since the reclaim last asked.
     closed_packages: Mutex<Vec<String>>,
+    /// Whether a reclaim takes the closed packages; on the kernel process none runs.
+    reclaim_follows: bool,
     /// What the memory threads follow ([`MemoryChanges`]), and the wake-up for whoever waits on
     /// it.
     memory_changes: (Mutex<MemoryChanges>, Condvar),
@@ -582,6 +584,7 @@ impl Router {
             diagnostics: Mutex::new(None),
             apps_closed: (Mutex::new(0), Condvar::new()),
             closed_packages: Mutex::new(Vec::new()),
+            reclaim_follows: true,
             memory_changes: (Mutex::new(MemoryChanges::default()), Condvar::new()),
             memory_wakes: Mutex::new(Vec::new()),
         }
@@ -716,11 +719,21 @@ impl Router {
         )
     }
 
+    /// A router with no reclaim to hand the closed packages to: the boot on the kernel process,
+    /// whose files are in the host's own cache, so the guest runs no cache policy of its own.
+    /// The closes are still counted for whoever waits on them.
+    pub fn without_reclaim(mut self) -> Router {
+        self.reclaim_follows = false;
+        self
+    }
+
     fn app_closed(&self, package: &str) {
-        self.closed_packages
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(package.to_string());
+        if self.reclaim_follows {
+            self.closed_packages
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .push(package.to_string());
+        }
         let (count, wake) = &self.apps_closed;
         *count.lock().unwrap_or_else(|e| e.into_inner()) += 1;
         wake.notify_all();

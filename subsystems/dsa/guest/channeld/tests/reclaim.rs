@@ -1355,6 +1355,30 @@ fn nfr2_the_router_names_each_app_whose_last_task_ended() {
 }
 
 #[test]
+fn nfr2_a_router_without_a_reclaim_keeps_no_closed_packages() {
+    let (to_host, _host) = dsa_guest_channeld::to_host::channel();
+    let router = Router::new(to_host, |_| Err("no agent here".to_string())).without_reclaim();
+    let agent = Peer(10);
+    router
+        .from_guest(
+            agent,
+            frame(Body::TaskUpdated(TaskUpdated {
+                task_id: 1,
+                package_name: "org.example.a".to_string(),
+                ..Default::default()
+            })),
+        )
+        .unwrap();
+    let closed = router.apps_closed();
+    router
+        .from_guest(agent, frame(Body::TaskRemoved(TaskRemoved { task_id: 1 })))
+        .unwrap();
+    // The close is still counted for whoever waits on it; only the list is not kept.
+    assert_eq!(router.apps_closed(), closed + 1);
+    assert!(router.take_closed_packages().is_empty());
+}
+
+#[test]
 fn nfr2_a_kernel_file_the_reclaimer_cannot_read_is_reported_once() {
     use dsa_guest_channeld::reclaim::ReadFailures;
     use std::io::{Error, ErrorKind};
