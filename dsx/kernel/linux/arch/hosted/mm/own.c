@@ -56,6 +56,7 @@
 #include <asm/host.h>
 #include <asm/own.h>
 #include <asm/records.h>
+#include <asm/tlbflush.h>
 
 /*
  * These read a process's pages in ways of their own: swap when it writes one out, and KSM when
@@ -198,6 +199,7 @@ void arch_free_page(struct page *page, int order)
 	struct hosted_owner *owner = owner_of(at);
 	unsigned long number;
 
+	hosted_views_freed(page, order);
 	/* A page given from a piece of a process's is freed alone, as it was given. */
 	if (!order)
 		own_page_freed(page_to_pfn(page));
