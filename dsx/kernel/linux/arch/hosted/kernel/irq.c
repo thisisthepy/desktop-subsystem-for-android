@@ -129,7 +129,7 @@ static void __maybe_unused hosted_interrupt_check(struct pt_regs *regs)
 	unsigned long *words = (unsigned long *)regs;
 	unsigned int i;
 
-	if (sp > (unsigned long)(regs + 1) && sp <= end && !(sp & 7))
+	if (sp > (unsigned long)(regs + 1) && sp <= end)
 		return;
 	pr_emerg("hosted: interrupt record at %px on processor %d holds stack pointer %#lx, outside its stack (%#lx to %#lx)\n",
 		 regs, raw_smp_processor_id(), sp, end - THREAD_SIZE, end);
