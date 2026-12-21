@@ -1501,13 +1501,14 @@ jobs:
           mkdir -p ../../.scratch/kernel-boot/programs
           cp target/release/{dsa-hostd,dsa-wm,dsa-gfx,dsa-app-window,dsa}.exe ../../.scratch/kernel-boot/programs/
 
+      # With settle-dump: a test build that says where a settle waits (dsx-process/Cargo.toml).
       - name: Build the kernel program and the program of Android's processes
         working-directory: subsystems/dsa
         run: |
-          cargo build --release -p dsa-host-kernel --bin dsa-kernel
+          cargo build --release -p dsa-host-kernel --bin dsa-kernel --features dsx-process/settle-dump
           # As the installer builds it: the C runtime linked in, so a process's start loads no
           # vcruntime140.dll and no ucrtbase.dll with its api-ms-win-crt sets.
-          cargo rustc --release -p dsa-host-kernel --bin dsa-process -- -C target-feature=+crt-static
+          cargo rustc --release -p dsa-host-kernel --bin dsa-process --features dsx-process/settle-dump -- -C target-feature=+crt-static
           mkdir -p ../../.scratch/kernel-boot/kernel-programs
           cp target/release/{dsa-kernel,dsa-process}.exe ../../.scratch/kernel-boot/kernel-programs/
 
