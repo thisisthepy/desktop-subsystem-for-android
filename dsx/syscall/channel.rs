@@ -551,8 +551,30 @@ impl Channel {
 
     /// Waits for the guest thread's next request. `None` when the channel is closed.
     pub fn next(&self) -> Option<Request> {
+        self.take(None)
+    }
+
+    /// [`Channel::next`] that calls `meanwhile` once if the request takes longer than `long`.
+    pub fn next_or_after(&self, long: Duration, meanwhile: &dyn Fn()) -> Option<Request> {
+        self.take(Some((long, meanwhile)))
+    }
+
+    /// Where the channel is, in words: what a side that waits on it longer than it should can
+    /// say about the other side.
+    pub fn stage(&self) -> &'static str {
+        match self.slot().state.load(Ordering::SeqCst) {
+            IDLE => "idle: the thread took the last answer and has not asked again",
+            CALLED => "called: the thread asked and the kernel's side has not taken it",
+            TAKEN => "taken: the kernel's side took the request and has not answered",
+            ANSWERED => "answered: the thread has not taken the answer yet",
+            CLOSED => "closed",
+            _ => "in no known state",
+        }
+    }
+
+    fn take(&self, late: Option<(Duration, &dyn Fn())>) -> Option<Request> {
         let slot = self.slot();
-        if self.wait(Side::Kernel, None, |state| {
+        if self.wait(Side::Kernel, late, |state| {
             state == CALLED || state == CLOSED
         }) == CLOSED
         {

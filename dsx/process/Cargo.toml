@@ -22,6 +22,13 @@ path = "main.rs"
 name = "dsx-process-kernel"
 path = "kernel_main.rs"
 
+[features]
+# For a kernel made to be tested: a settle that a guest process has not answered for ten
+# seconds says which process, how many of its threads were counted running, and where its
+# control thread is; the process says when its own part of a settle was slow. Never in a
+# build that ships.
+settle-dump = []
+
 [dependencies]
 dsx-kernel.workspace = true
 dsx-memory.workspace = true
