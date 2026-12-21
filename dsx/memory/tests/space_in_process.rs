@@ -142,7 +142,9 @@ fn fr49_another_access_changes_only_the_access() {
     g.space.apply([map(g.at, 2, 0, Access::READ)]).unwrap();
     assert_eq!(access_at(g.at).as_deref(), Some("r--s"));
     assert_eq!(read(g.at), page(4));
-    assert_eq!(g.space.word(g.at), None);
+    assert_eq!(g.space.word(g.at, true), None);
+    // Read, it is there: what the process sees of a page it may only read.
+    assert_eq!(g.space.word(g.at, false), Some(g.at as *mut u32));
     assert_eq!(g.space.lookup(g.at + PAGE), Some((PAGE, Access::READ)));
 }
 
@@ -157,7 +159,7 @@ fn fr49_a_page_of_its_own_is_private_memory_at_the_guest_address() {
     let mut pooled = page(1);
     g.pool.read(5 * PAGE, &mut pooled).unwrap();
     assert_eq!(pooled, page(0));
-    assert_eq!(g.space.word(g.at), Some(g.at as *mut u32));
+    assert_eq!(g.space.word(g.at, true), Some(g.at as *mut u32));
 }
 
 #[test]
