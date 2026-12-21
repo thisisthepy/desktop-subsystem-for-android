@@ -20,8 +20,6 @@ using gfxstream::vk::BorrowedImageInfoVk;
 using gfxstream::vk::VkEmulation;
 using gfxstream::vk::VulkanDispatch;
 
-/* The largest frame shown, in pixels on a side. A size beyond it is a broken guest. */
-constexpr uint32_t kMaxSide = 16384;
 
 /* How many images each display cycles through, so the compositor reads one while the next
  * frame is copied into another. */

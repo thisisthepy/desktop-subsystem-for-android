@@ -28,7 +28,7 @@ use windows::Win32::Graphics::Direct3D::{
 };
 use windows::Win32::Graphics::Direct3D11::{
     D3D11CreateDevice, ID3D11Device, ID3D11Device4, ID3D11DeviceContext, ID3D11Multithread,
-    ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE,
+    ID3D11Texture2D, D3D11_BIND_RENDER_TARGET, D3D11_BIND_SHADER_RESOURCE, D3D11_BOX,
     D3D11_CREATE_DEVICE_BGRA_SUPPORT, D3D11_RESOURCE_MISC_SHARED,
     D3D11_RESOURCE_MISC_SHARED_NTHANDLE, D3D11_SDK_VERSION, D3D11_TEXTURE2D_DESC,
     D3D11_USAGE_DEFAULT,
@@ -664,6 +664,44 @@ impl SharedTexture {
     /// The texture itself, on the window manager's devices.
     pub(super) fn texture(&self) -> &ID3D11Texture2D {
         &self._texture
+    }
+
+    /// Writes a frame of `size` pixels, RGBA rows from the top with no padding, into the
+    /// texture's top-left corner: a frame the renderer read back to memory because its driver
+    /// refused the texture. Made under the context's lock, like every copy out of the texture.
+    pub fn upload(&self, rgba: &[u8], size: (u32, u32)) -> Result<(), String> {
+        // A frame larger than the texture, or fewer bytes than it needs, would write past the
+        // texture or read past the pixels.
+        if let Some(why) =
+            crate::compositor::frame_buffers::upload_problem(self.size, size, rgba.len())
+        {
+            return Err(why);
+        }
+        let Some(devices) = &self._devices else {
+            return Err("a task window's texture has no device to write it on".into());
+        };
+        let place = D3D11_BOX {
+            left: 0,
+            top: 0,
+            front: 0,
+            right: size.0,
+            bottom: size.1,
+            back: 1,
+        };
+        let context = devices.context.lock().unwrap_or_else(|e| e.into_inner());
+        // SAFETY: a box inside the texture and `size.0 * 4` bytes a row for `size.1` rows, as
+        // checked above.
+        unsafe {
+            context.UpdateSubresource(
+                &self._texture,
+                0,
+                Some(&place as *const D3D11_BOX),
+                rgba.as_ptr() as *const std::ffi::c_void,
+                size.0 * 4,
+                0,
+            );
+        }
+        Ok(())
     }
 }
 
