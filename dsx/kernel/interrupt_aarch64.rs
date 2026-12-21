@@ -55,6 +55,7 @@ pub(crate) fn bring(frame: &Frame) -> Option<(u64, u64)> {
     }
     let pc = frame[PC];
     let sp = frame[SP];
+    super::sight(pc, sp, 1);
     // On its way back from the host, after it counts as out of the host and before the
     // kernel's code: it looks at its word again from the start, with what it keeps on the
     // stack as it was.
