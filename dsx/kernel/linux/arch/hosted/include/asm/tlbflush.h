@@ -34,6 +34,13 @@ bool hosted_page_attached(struct mm_struct *mm, unsigned long address, unsigned 
  */
 void hosted_space_around(struct vm_area_struct *vma, unsigned long address);
 
+#ifdef CONFIG_HOSTED_TEST_MAPPED_APK
+/* Compares what the process reads at the page of `address` with the kernel's page (a test). */
+void hosted_space_check_back(struct vm_area_struct *vma, unsigned long address);
+#else
+static inline void hosted_space_check_back(struct vm_area_struct *vma, unsigned long address) {}
+#endif
+
 void flush_tlb_all(void);
 void flush_tlb_mm(struct mm_struct *mm);
 void flush_tlb_page(struct vm_area_struct *vma, unsigned long address);
