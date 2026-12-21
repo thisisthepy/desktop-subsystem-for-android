@@ -2245,13 +2245,12 @@ mod daemon {
         // memory is the host's own, which the host compresses and pages out itself, so there is
         // nothing to page out to or write back.
         if !on_kernel_process() {
-            let router = Arc::clone(&router);
-            thread::spawn(move || reclaim_idle_memory(router));
-            let router = Arc::clone(&router);
-            thread::spawn(move || page_out_after_wakes(router));
-            let router = Arc::clone(&router);
-            let router = Arc::clone(&router);
-            thread::spawn(move || write_back_cold_zram(router));
+            let reclaim = Arc::clone(&router);
+            thread::spawn(move || reclaim_idle_memory(reclaim));
+            let pageout = Arc::clone(&router);
+            thread::spawn(move || page_out_after_wakes(pageout));
+            let writeback = Arc::clone(&router);
+            thread::spawn(move || write_back_cold_zram(writeback));
         }
         {
             let router = Arc::clone(&router);
