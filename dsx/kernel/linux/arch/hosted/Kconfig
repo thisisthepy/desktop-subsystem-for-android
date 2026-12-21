@@ -173,6 +173,17 @@ config HOSTED_TEST_MEMORY
 	  free blocks the host is being told of waits for them and gets them. For a kernel that is
 	  made to be tested.
 
+config HOSTED_TEST_MAPPED_APK
+	bool "Compare an APK of Android's permission APEX read and mapped"
+	depends on TRACEPOINTS
+	help
+	  Once Android's permission APEX is mounted, the next program that starts reads
+	  PermissionController.apk and then walks it mapped (MAP_SHARED, in order), and the
+	  program after that one walks it mapped only. Each page whose mapped bytes differ from
+	  what a read gives is said on the console. For a kernel that is made to be tested:
+	  system_server cannot load that APK's resources table on this kernel, and this says
+	  which bytes a program sees there.
+
 source "kernel/Kconfig.hz"
 
 # Where PM_SLEEP is, which HIBERNATE_CALLBACKS turns on.
