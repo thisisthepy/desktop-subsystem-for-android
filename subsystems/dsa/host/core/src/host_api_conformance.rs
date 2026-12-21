@@ -100,6 +100,9 @@ pub struct FakeGuest<P> {
     pub pointers: Mutex<Vec<PointerEvent>>,
     /// How many pointer events it refused because it was not running.
     pub pointers_refused: Mutex<usize>,
+    /// Whether a start leaves it `Stalled`, as an Android whose boot outlasts the host's limit
+    /// is, until the test makes it `Active`.
+    pub starts_stalled: Mutex<bool>,
     /// The key events it was given, in order.
     pub keys: Mutex<Vec<KeyEvent>>,
     /// The text input it was given, in order.
@@ -472,6 +475,7 @@ impl<P: Default> FakeGuest<P> {
             requests: Mutex::new(Vec::new()),
             pointers: Mutex::new(Vec::new()),
             pointers_refused: Mutex::new(0),
+            starts_stalled: Mutex::new(false),
             keys: Mutex::new(Vec::new()),
             text: Mutex::new(Vec::new()),
             captured: Mutex::new(Vec::new()),
@@ -622,7 +626,12 @@ impl<P: Send + Sync + 'static> UserGuest for FakeGuest<P> {
     }
 
     fn start(&self) {
-        self.set_state(SessionState::Active);
+        let stalls = *self.starts_stalled.lock().unwrap();
+        self.set_state(if stalls {
+            SessionState::Stalled
+        } else {
+            SessionState::Active
+        });
     }
 
     fn stop(&self) {
