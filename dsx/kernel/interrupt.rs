@@ -233,18 +233,30 @@ fn stack_end(sp: u64) -> Option<u64> {
 pub(crate) fn word(at: u64) -> Option<u64> {
     let base = MEMORY.load(Ordering::Acquire);
     let offset = at.checked_sub(base)?;
-    if offset.checked_add(8)? > MEMORY_SIZE.load(Ordering::Acquire) || at % 8 != 0 {
+    if offset.checked_add(8)? > MEMORY_SIZE.load(Ordering::Acquire) {
         return None;
     }
+    // A stack pointer need not be a whole word: a leaf function keeps its frame only as aligned
+    // as its locals (`sub rsp, 4`), and the words below it are then written there as they are.
     // SAFETY: the word is in the kernel's memory, which is this process's and committed where
     // the kernel's stacks are.
-    Some(unsafe { std::ptr::read_volatile(at as *const u64) })
+    Some(unsafe {
+        match at % 8 {
+            0 => std::ptr::read_volatile(at as *const u64),
+            _ => std::ptr::read_unaligned(at as *const u64),
+        }
+    })
 }
 
 fn set_word(at: u64, value: u64) {
     if word(at).is_some() {
         // SAFETY: as for `word`.
-        unsafe { std::ptr::write_volatile(at as *mut u64, value) };
+        unsafe {
+            match at % 8 {
+                0 => std::ptr::write_volatile(at as *mut u64, value),
+                _ => std::ptr::write_unaligned(at as *mut u64, value),
+            }
+        }
     }
 }
 
