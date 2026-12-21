@@ -28,6 +28,7 @@
 use super::{live, word_op, Failure, FAILED};
 use crate::layout::{self, Layout, HEAP, PAGE, STACK};
 use crate::Start;
+use dsx_kernel::spaces::WORD_LOAD;
 use dsx_memory::{AddressSpace, Changes, PoolFile, Room};
 use dsx_syscall::channel::Names;
 use dsx_syscall::pass::{List, DESCRIPTORS_LEN};
@@ -823,7 +824,7 @@ impl Memory for Process {
         if !self.apply_held(&mut held) {
             return None;
         }
-        let word = held.space.word(address)?;
+        let word = held.space.word(address, op != WORD_LOAD)?;
         // SAFETY: the word is aligned, in a page mapped for writing, which stays while the
         // address space is held; an atomic is valid for any bytes.
         let word = unsafe { &*word.cast::<AtomicU32>() };

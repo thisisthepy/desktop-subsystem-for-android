@@ -432,12 +432,12 @@ impl AddressSpace {
 
     /// Where in this process the 4 bytes at `guest` are, when a page the process may write is
     /// mapped there and they are aligned: at `guest` itself.
-    pub fn word(&self, guest: u64) -> Option<*mut u32> {
+    pub fn word(&self, guest: u64, write: bool) -> Option<*mut u32> {
         if guest % 4 != 0 {
             return None;
         }
         let (_, run) = self.runs.holding(guest)?;
-        run.access.write.then_some(guest as *mut u32)
+        (!write || run.access.write).then_some(guest as *mut u32)
     }
 
     /// Where the page at `guest` is in what it comes from (the pool, or a file), and the access,

@@ -193,12 +193,12 @@ impl AddressSpace {
     /// Where in this process the 4 bytes at `guest` are, when a page the process may write is
     /// attached there and they are aligned: in the pool, in its own memory, or in a view of a
     /// file.
-    pub fn word(&self, guest: u64) -> Option<*mut u32> {
+    pub fn word(&self, guest: u64, write: bool) -> Option<*mut u32> {
         if guest % 4 != 0 {
             return None;
         }
         let (start, run) = self.runs.holding(guest)?;
-        if !run.access.write {
+        if write && !run.access.write {
             return None;
         }
         let at = run.at + (guest - start);
@@ -210,7 +210,7 @@ impl AddressSpace {
             }
             Source::Own => self.own.as_ref()?.address(at),
             Source::File(file) => {
-                let (view, _) = self.views.get(&(file, at - at % VIEW, true))?;
+                let (view, _) = self.views.get(&(file, at - at % VIEW, run.access.write))?;
                 view.base().wrapping_add((at % VIEW) as usize)
             }
         };
