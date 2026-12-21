@@ -148,6 +148,23 @@ static void run_page(struct run *run, unsigned long address, pte_t pte)
 					   MAJOR(folio->mapping->host->i_sb->s_dev),
 					   MINOR(folio->mapping->host->i_sb->s_dev), address);
 	}
+	/*
+	 * A file's page is mapped only once it holds the file's bytes: one mapped before shows
+	 * the process other bytes (zeros) until it is filled.
+	 */
+	if (at < hosted_host->memory_size) {
+		struct folio *folio = page_folio(pfn_to_page(pte_pfn(pte)));
+
+		if (!folio_test_anon(folio) && folio->mapping && folio->mapping->host &&
+		    !folio_test_uptodate(folio))
+			pr_err_ratelimited("hosted: page %lu of file %lu of device %u:%u is mapped at %#lx for pid %d before it holds the file's bytes\n",
+					   folio->index +
+						   folio_page_idx(folio, pfn_to_page(pte_pfn(pte))),
+					   folio->mapping->host->i_ino,
+					   MAJOR(folio->mapping->host->i_sb->s_dev),
+					   MINOR(folio->mapping->host->i_sb->s_dev), address,
+					   task_tgid_nr(current));
+	}
 	if (run->pages && run->access == access &&
 	    run->guest + (run->pages << PAGE_SHIFT) == address &&
 	    run->at + (run->pages << PAGE_SHIFT) == at) {
