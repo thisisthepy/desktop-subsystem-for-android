@@ -928,6 +928,17 @@ static ssize_t data_write_iter(struct kiocb *iocb, struct iov_iter *from)
 			break;
 		}
 		err = data_write_range(inode, pages, pos, got, true);
+#ifdef CONFIG_HOSTED_TEST_MAPPED_APK
+		/* A test: how apexd writes the decompressed permission APEX. */
+		if (!strncmp(file->f_path.dentry->d_name.name, "com.android.permission@", 23)) {
+			static atomic_t said = ATOMIC_INIT(0);
+
+			if (atomic_inc_return(&said) <= 400)
+				pr_err("hosted data: %pD: write of %zu bytes at byte %lld (asked %zu, %zu left), size %lld, %d\n",
+				       file, got, pos, length, iov_iter_count(from),
+				       i_size_read(inode), (int)err);
+		}
+#endif
 		if (err)
 			break;
 		iocb->ki_pos = pos + got;
