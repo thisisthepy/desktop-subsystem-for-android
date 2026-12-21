@@ -77,6 +77,13 @@ on boot && property:ro.boot.fstab_suffix=dsa
 on boot && property:ro.boot.fstab_suffix=dsa_dax
     trigger dsa-zram
 
+# The base device's init.cutf_cvm.rc runs swapon_all on its own table once the boot completes,
+# when persist.sys.zram_enabled is 1 (its vendor default). On a guest whose kernel is a program of
+# the host that is off, set once the persistent properties are loaded and before the boot can
+# complete.
+on zygote-start && property:ro.boot.fstab_suffix=dsa_hosted
+    setprop persist.sys.zram_enabled 0
+
 on dsa-zram
     write /sys/devices/virtual/block/zram0/recomp_algorithm "algo=zstd priority=1"
     swapon_all /vendor/etc/fstab.dsa
