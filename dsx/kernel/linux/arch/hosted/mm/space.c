@@ -319,17 +319,59 @@ void hosted_space_around(struct vm_area_struct *vma, unsigned long address)
 	hosted_space_sync(mm, start, end);
 }
 
+static void check_file_pages(struct vm_area_struct *vma, unsigned long address, pte_t *ptep,
+			     unsigned int count);
+
 #ifdef CONFIG_TRANSPARENT_HUGEPAGE
 void update_mmu_cache_pmd(struct vm_area_struct *vma, unsigned long address, pmd_t *pmdp)
 {
+	pte_t first = hosted_huge_pte(pmdp_get(pmdp), address & PMD_MASK);
+
+	check_file_pages(vma, address & PMD_MASK, &first, 1);
 	hosted_code_mapped_pmd(vma, pmdp);
 	hosted_space_sync(vma->vm_mm, address & PMD_MASK, (address & PMD_MASK) + PMD_SIZE);
 }
 #endif
 
+/*
+ * A page of a file mapped at `address` is the page of the file the mapping names there: one
+ * that is not shows the process another part of the file. Said with both, where it happens.
+ */
+static void check_file_pages(struct vm_area_struct *vma, unsigned long address, pte_t *ptep,
+			     unsigned int count)
+{
+	unsigned int i;
+
+	if (!vma->vm_file)
+		return;
+	for (i = 0; i < count; i++, address += PAGE_SIZE) {
+		pte_t pte = ptep_get(ptep + i);
+		unsigned long wanted, holds;
+		struct folio *folio;
+		struct page *page;
+
+		if (!(pte_val(pte) & _PAGE_PRESENT) ||
+		    (pte_pfn(pte) << PAGE_SHIFT) >= hosted_host->memory_size)
+			continue;
+		page = pfn_to_page(pte_pfn(pte));
+		folio = page_folio(page);
+		if (folio_test_anon(folio) || folio->mapping != vma->vm_file->f_mapping)
+			continue;
+		wanted = vma->vm_pgoff + ((address - vma->vm_start) >> PAGE_SHIFT);
+		holds = folio->index + folio_page_idx(folio, page);
+		if (wanted != holds || !folio_test_uptodate(folio))
+			pr_err_ratelimited("hosted: pid %d (%s) maps page %lu of file %lu at %#lx where the mapping names page %lu (folio of %ld pages at %lu, %s)\n",
+					   task_tgid_nr(current), current->comm, holds,
+					   folio->mapping->host->i_ino, address, wanted,
+					   folio_nr_pages(folio), folio->index,
+					   folio_test_uptodate(folio) ? "filled" : "not filled");
+	}
+}
+
 void update_mmu_cache_range(struct vm_fault *fault, struct vm_area_struct *vma,
 			    unsigned long address, pte_t *ptep, unsigned int count)
 {
+	check_file_pages(vma, address, ptep, count);
 	hosted_code_mapped(vma, ptep, count);
 	hosted_space_sync(vma->vm_mm, address, address + ((unsigned long)count << PAGE_SHIFT));
 }
