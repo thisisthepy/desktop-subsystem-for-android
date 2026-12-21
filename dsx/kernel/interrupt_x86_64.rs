@@ -45,7 +45,6 @@ pub(crate) fn bring(frame: &Frame) -> Option<(u64, u64)> {
     }
     let ip = frame[IP];
     let sp = frame[SP];
-    super::sight(ip, sp, 1);
     let back = |label: unsafe extern "sysv64" fn()| label as *const () as u64;
     // On its way back from the host, after it counts as out of the host and before the
     // kernel's code: it looks at its word again from the start.
@@ -83,7 +82,6 @@ pub(crate) fn bring(frame: &Frame) -> Option<(u64, u64)> {
     } else if !kernel_code(ip) {
         return None;
     }
-    super::sight(state[IP], state[SP], 1);
     let record = record(&mut state)?;
     Some((entry, record))
 }
@@ -165,9 +163,6 @@ std::arch::global_asm!(
     ".globl {back}",
     "{back}:",
     "pushfq",
-    // A stack pointer off a word ends the kernel here, where it can be seen, and not later.
-    "test spl, 7",
-    "jnz 4f",
     "push rax",
     "push rcx",
     "push rdx",
@@ -251,8 +246,6 @@ std::arch::global_asm!(
     "mov qword ptr [rax + {ss}], 0",
     "mov rsp, rax",
     "jmp qword ptr [rip + {entry}]",
-    "4:",
-    "ud2",
     // A fault's handler left where the kernel goes on and its stack pointer at the stack
     // pointer, in a place of the host's own. It puts the first on top of the second and goes
     // back as a call does, with every register and the flags as they were.
