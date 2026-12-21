@@ -19,6 +19,8 @@
 #define pr_fmt(fmt) "hosted mapped apk: " fmt
 
 #include <linux/atomic.h>
+#include <linux/crc32.h>
+#include <linux/limits.h>
 #include <linux/binfmts.h>
 #include <linux/file.h>
 #include <linux/fs.h>
@@ -30,6 +32,8 @@
 #include <linux/string.h>
 #include <linux/task_work.h>
 #include <linux/uaccess.h>
+#include <linux/unaligned.h>
+#include <linux/vmalloc.h>
 #include <trace/events/sched.h>
 
 #define FOLDER		"/apex/com.android.permission/priv-app"
@@ -39,7 +43,7 @@
 /* Pages said one by one in each walk; the rest are only counted. */
 #define SAID_MOST	32
 
-enum stage { WAITING, FIRST, FIRST_DONE, SECOND, DONE };
+enum stage { WAITING, FIRST, FIRST_DONE, SECOND, DONE, CRC, CRC_DONE };
 
 static atomic_t stage = ATOMIC_INIT(WAITING);
 static pid_t first_tgid;
@@ -153,6 +157,268 @@ out:
 	kfree(seen);
 }
 
+/* -------- the bytes against the CRCs the archives keep for them -------- */
+
+#define CAPEX		"/system/apex/com.android.permission.capex"
+#define DECOMPRESSED	"/data/apex/decompressed"
+
+/* An entry of a zip archive, as its central directory names it. */
+struct entry {
+	u32 crc;
+	u32 size;
+	u32 stored_size;
+	u16 method;
+	loff_t data;
+};
+
+static int read_at(struct file *file, void *to, size_t length, loff_t at)
+{
+	ssize_t got = kernel_read(file, to, length, &at);
+
+	return got == length ? 0 : got < 0 ? got : -EIO;
+}
+
+/* Finds `name` in the zip archive `file`. */
+static int zip_find(struct file *file, const char *name, struct entry *entry)
+{
+	loff_t size = i_size_read(file_inode(file));
+	size_t tail = min_t(loff_t, size, 65536 + 22), name_length = strlen(name);
+	u8 *bytes = kvmalloc(tail, GFP_KERNEL);
+	u32 directory, entries, i;
+	loff_t at;
+	int err;
+	long end;
+
+	if (!bytes)
+		return -ENOMEM;
+	err = read_at(file, bytes, tail, size - tail);
+	if (err)
+		goto out;
+	for (end = tail - 22; end >= 0; end--)
+		if (get_unaligned_le32(bytes + end) == 0x06054b50)
+			break;
+	err = -ENOENT;
+	if (end < 0)
+		goto out;
+	entries = get_unaligned_le16(bytes + end + 10);
+	directory = get_unaligned_le32(bytes + end + 16);
+	for (i = 0, at = directory; i < entries; i++) {
+		u8 head[46], found[64];
+		u16 length, extra, comment;
+
+		err = read_at(file, head, sizeof(head), at);
+		if (err || get_unaligned_le32(head) != 0x02014b50)
+			goto out;
+		length = get_unaligned_le16(head + 28);
+		extra = get_unaligned_le16(head + 30);
+		comment = get_unaligned_le16(head + 32);
+		if (length == name_length && length <= sizeof(found) &&
+		    !read_at(file, found, length, at + 46) && !memcmp(found, name, length)) {
+			u8 local[30];
+
+			entry->method = get_unaligned_le16(head + 10);
+			entry->crc = get_unaligned_le32(head + 16);
+			entry->stored_size = get_unaligned_le32(head + 20);
+			entry->size = get_unaligned_le32(head + 24);
+			entry->data = get_unaligned_le32(head + 42);
+			err = read_at(file, local, sizeof(local), entry->data);
+			if (err)
+				goto out;
+			entry->data += 30 + get_unaligned_le16(local + 26) +
+				       get_unaligned_le16(local + 28);
+			err = 0;
+			goto out;
+		}
+		at += 46 + length + extra + comment;
+	}
+	err = -ENOENT;
+out:
+	kvfree(bytes);
+	return err;
+}
+
+/*
+ * The CRC of `length` bytes of `file` from `at`, read 4 KiB at a time, with each page's own CRC
+ * kept in `pages` (NULL for none) so two reads can be told apart page by page.
+ */
+static int crc_of(struct file *file, loff_t at, u64 length, u32 *crc, u32 *pages)
+{
+	u8 *page = kmalloc(PAGE_SIZE, GFP_KERNEL);
+	u64 done;
+	int err = 0;
+
+	if (!page)
+		return -ENOMEM;
+	*crc = 0;
+	for (done = 0; done < length; done += PAGE_SIZE) {
+		size_t some = min_t(u64, PAGE_SIZE, length - done);
+
+		err = read_at(file, page, some, at + done);
+		if (err)
+			break;
+		*crc = crc32_le(*crc ^ ~0U, page, some) ^ ~0U;
+		if (pages)
+			pages[done >> PAGE_SHIFT] = crc32_le(0, page, some);
+	}
+	kfree(page);
+	return err;
+}
+
+static bool decompressed_one(struct dir_context *ctx, const char *name, int length, loff_t at,
+			     u64 ino, unsigned int type)
+{
+	struct found *found = container_of(ctx, struct found, ctx);
+
+	if (length > NAME_MAX || strncmp(name, "com.android.permission@", 23))
+		return true;
+	memcpy(found->name, name, length);
+	found->name[length] = 0;
+	return false;
+}
+
+static struct file *decompressed_open(void)
+{
+	struct found found = { .ctx.actor = decompressed_one };
+	struct file *folder, *file;
+	char *path;
+
+	folder = filp_open(DECOMPRESSED, O_RDONLY | O_DIRECTORY, 0);
+	if (IS_ERR(folder))
+		return folder;
+	iterate_dir(folder, &found.ctx);
+	fput(folder);
+	if (!found.name[0])
+		return ERR_PTR(-ENOENT);
+	path = kasprintf(GFP_KERNEL, DECOMPRESSED "/%s", found.name);
+	if (!path)
+		return ERR_PTR(-ENOMEM);
+	file = filp_open(path, O_RDONLY, 0);
+	kfree(path);
+	return file;
+}
+
+/* The loop device whose backing file is the decompressed APEX, or an error. */
+static struct file *loop_open(void)
+{
+	char *path = kmalloc(PATH_MAX, GFP_KERNEL);
+	struct file *found = ERR_PTR(-ENOENT);
+	int number;
+
+	if (!path)
+		return ERR_PTR(-ENOMEM);
+	for (number = 0; number < 128 && IS_ERR(found); number++) {
+		struct file *backing;
+		ssize_t got;
+		loff_t at = 0;
+
+		snprintf(path, PATH_MAX, "/sys/block/loop%d/loop/backing_file", number);
+		backing = filp_open(path, O_RDONLY, 0);
+		if (IS_ERR(backing))
+			continue;
+		got = kernel_read(backing, path, PATH_MAX - 1, &at);
+		fput(backing);
+		if (got <= 0)
+			continue;
+		path[got] = 0;
+		if (!strstr(path, DECOMPRESSED "/com.android.permission@"))
+			continue;
+		snprintf(path, PATH_MAX, "/dev/block/loop%d", number);
+		found = filp_open(path, O_RDONLY, 0);
+		if (IS_ERR(found))
+			pr_err("crc: %s cannot be opened: %ld\n", path, PTR_ERR(found));
+	}
+	kfree(path);
+	return found;
+}
+
+static void say_crc(const char *what, int err, u32 got, u32 want, u64 size)
+{
+	if (err)
+		pr_err("crc: %s cannot be read: %d\n", what, err);
+	else
+		pr_err("crc: %s (%llu bytes) %s: %08x, the archive says %08x\n", what, size,
+		       got == want ? "matches" : "DIFFERS", got, want);
+}
+
+/*
+ * Settles where the APK's bytes go wrong, by the CRCs the archives keep: the decompressed APEX
+ * against the capex's original_apex (what apexd wrote), its payload image read from the file
+ * and from the loop device apexd made over it (the loop's reads), and the APK's resources table
+ * read through /apex (all of it, through ext4 on that loop). The first page that differs
+ * between the file and the loop device is said too.
+ */
+static void check_crcs(struct file *apk)
+{
+	struct file *capex = filp_open(CAPEX, O_RDONLY, 0);
+	struct file *apex = decompressed_open(), *loop = loop_open();
+	struct entry original, payload, table;
+	u32 crc, *file_pages = NULL, *loop_pages = NULL;
+	int err;
+
+	if (IS_ERR(capex) || IS_ERR(apex)) {
+		pr_err("crc: %s: %ld, the decompressed APEX: %ld\n", CAPEX,
+		       IS_ERR(capex) ? PTR_ERR(capex) : 0L, IS_ERR(apex) ? PTR_ERR(apex) : 0L);
+		goto table;
+	}
+	err = zip_find(capex, "original_apex", &original);
+	if (err) {
+		pr_err("crc: no original_apex in the capex: %d\n", err);
+	} else {
+		pr_err("crc: original_apex is %u bytes (method %u), the decompressed file %lld\n",
+		       original.size, original.method, i_size_read(file_inode(apex)));
+		err = crc_of(apex, 0, original.size, &crc, NULL);
+		say_crc("the decompressed APEX as read()", err, crc, original.crc, original.size);
+	}
+	err = zip_find(apex, "apex_payload.img", &payload);
+	if (err || payload.method) {
+		pr_err("crc: apex_payload.img of the decompressed APEX: %d, method %u\n", err,
+		       err ? 0 : payload.method);
+		goto table;
+	}
+	file_pages = kvcalloc(DIV_ROUND_UP(payload.size, PAGE_SIZE), sizeof(u32), GFP_KERNEL);
+	loop_pages = kvcalloc(DIV_ROUND_UP(payload.size, PAGE_SIZE), sizeof(u32), GFP_KERNEL);
+	if (!file_pages || !loop_pages)
+		goto table;
+	err = crc_of(apex, payload.data, payload.size, &crc, file_pages);
+	say_crc("apex_payload.img read from the file", err, crc, payload.crc, payload.size);
+	if (IS_ERR(loop)) {
+		pr_err("crc: no loop device over the decompressed APEX: %ld\n", PTR_ERR(loop));
+		goto table;
+	}
+	{
+		loff_t loop_size = i_size_read(loop->f_mapping->host);
+		u64 pages = DIV_ROUND_UP(payload.size, PAGE_SIZE), page;
+
+		pr_err("crc: the loop device holds %lld bytes, the payload %u\n", loop_size,
+		       payload.size);
+		err = crc_of(loop, 0, min_t(u64, loop_size, payload.size), &crc, loop_pages);
+		say_crc("apex_payload.img read from the loop device", err, crc, payload.crc,
+			payload.size);
+		for (page = 0; !err && page < pages; page++)
+			if (file_pages[page] != loop_pages[page]) {
+				pr_err("crc: the loop device's page at byte %llu of the payload differs from the file's\n",
+				       page << PAGE_SHIFT);
+				break;
+			}
+	}
+table:
+	if (apk && !zip_find(apk, "resources.arsc", &table)) {
+		if (table.method)
+			pr_err("crc: resources.arsc is compressed (method %u)\n", table.method);
+		err = crc_of(apk, table.data, table.size, &crc, NULL);
+		pr_err("crc: resources.arsc at byte %lld of the APK\n", table.data);
+		say_crc("resources.arsc read through /apex", err, crc, table.crc, table.size);
+	}
+	kvfree(file_pages);
+	kvfree(loop_pages);
+	if (!IS_ERR(loop))
+		fput(loop);
+	if (!IS_ERR(apex))
+		fput(apex);
+	if (!IS_ERR(capex))
+		fput(capex);
+}
+
 static void first_walk(struct callback_head *work)
 {
 	struct file *apk = apk_open();
@@ -185,6 +451,34 @@ static void second_walk(struct callback_head *work)
 	atomic_set(&stage, DONE);
 }
 
+static void crc_check(struct callback_head *work)
+{
+	struct file *loop = loop_open(), *apk;
+
+	kfree(work);
+	if (IS_ERR(loop)) {
+		static unsigned int looked;
+
+		/*
+		 * No loop over the decompressed APEX yet: the next program that starts looks, up
+		 * to a limit, since an image whose permission APEX is not compressed has none.
+		 */
+		if (++looked < 400) {
+			atomic_set(&stage, DONE);
+		} else {
+			pr_err("crc: no loop device over a decompressed permission APEX\n");
+			atomic_set(&stage, CRC_DONE);
+		}
+		return;
+	}
+	fput(loop);
+	apk = apk_open();
+	check_crcs(IS_ERR(apk) ? NULL : apk);
+	if (!IS_ERR(apk))
+		fput(apk);
+	atomic_set(&stage, CRC_DONE);
+}
+
 static void queue(task_work_func_t func, int from, int to)
 {
 	struct callback_head *work;
@@ -213,6 +507,10 @@ static void started(void *data, struct task_struct *task, pid_t old, struct linu
 	case FIRST_DONE:
 		if (task_tgid_nr(current) != first_tgid)
 			queue(second_walk, FIRST_DONE, SECOND);
+		break;
+	case DONE:
+		/* The CRCs, once apexd has made the loop over the decompressed APEX. */
+		queue(crc_check, DONE, CRC);
 		break;
 	}
 }
