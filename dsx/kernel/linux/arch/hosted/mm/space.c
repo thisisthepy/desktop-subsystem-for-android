@@ -5,6 +5,7 @@
  */
 
 #include <linux/mm.h>
+#include <linux/atomic.h>
 #include <linux/errno.h>
 #include <linux/fs.h>
 #include <linux/kdev_t.h>
@@ -14,6 +15,7 @@
 #include <linux/pgtable.h>
 #include <linux/sched.h>
 #include <linux/spinlock.h>
+#include <linux/string.h>
 
 #include <asm/host.h>
 #include <asm/mmu_context.h>
@@ -406,3 +408,57 @@ void flush_tlb_range(struct vm_area_struct *vma, unsigned long start, unsigned l
 {
 	take_away(vma->vm_mm, start, end);
 }
+
+#ifdef CONFIG_HOSTED_TEST_MAPPED_APK
+/*
+ * A test: does the process read the bytes of the kernel's page at a page of
+ * PermissionController.apk it just faulted on? The faulting thread reads four words of it back
+ * through its own memory, as the program's code would, and each is compared with the kernel's
+ * page that the tables name. A word that differs is said with both values.
+ */
+void hosted_space_check_back(struct vm_area_struct *vma, unsigned long address)
+{
+	static const unsigned int offsets[] = { 0, 1024, 2048, PAGE_SIZE - 4 };
+	static atomic_t checked = ATOMIC_INIT(0);
+	unsigned long thread = current->thread.guest;
+	unsigned long page_at = address & PAGE_MASK;
+	pmd_t *pmd;
+	pte_t pte;
+	unsigned int i;
+	u32 *kernel;
+
+	if (!thread || !vma->vm_file ||
+	    strncmp(vma->vm_file->f_path.dentry->d_name.name, "PermissionController", 20))
+		return;
+	pmd = table_of(vma->vm_mm, page_at);
+	if (!pmd)
+		return;
+	pte = entry_of(pmd, page_at);
+	if (!(pte_val(pte) & _PAGE_PRESENT) ||
+	    (pte_pfn(pte) << PAGE_SHIFT) >= hosted_host->memory_size)
+		return;
+	kernel = __va(pte_pfn(pte) << PAGE_SHIFT);
+	if (atomic_inc_return(&checked) == 1)
+		pr_err("hosted mapped apk: pid %d (%s) reads back the APK's pages through its own memory\n",
+		       task_tgid_nr(current), current->comm);
+	for (i = 0; i < ARRAY_SIZE(offsets); i++) {
+		unsigned long done = hosted_host->user_word(thread, page_at + offsets[i],
+							    HOSTED_WORD_LOAD, 0, 0);
+		u32 want = READ_ONCE(kernel[offsets[i] / 4]);
+
+		if (!(done >> 32)) {
+			pr_err_ratelimited("hosted mapped apk: pid %d (%s) could not read back %#lx of file %lu (page %lu)\n",
+					   task_tgid_nr(current), current->comm,
+					   page_at + offsets[i], file_inode(vma->vm_file)->i_ino,
+					   vma->vm_pgoff + ((page_at - vma->vm_start) >> PAGE_SHIFT));
+			return;
+		}
+		if ((u32)done != want)
+			pr_err_ratelimited("hosted mapped apk: pid %d (%s) reads %#x at %#lx of file %lu (page %lu, byte %u), the kernel's page holds %#x\n",
+					   task_tgid_nr(current), current->comm, (u32)done,
+					   page_at + offsets[i], file_inode(vma->vm_file)->i_ino,
+					   vma->vm_pgoff + ((page_at - vma->vm_start) >> PAGE_SHIFT),
+					   offsets[i], want);
+	}
+}
+#endif
