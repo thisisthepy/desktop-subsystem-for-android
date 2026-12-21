@@ -67,6 +67,10 @@ static void guest_syscall(struct pt_regs *regs)
 	unsigned long arguments[6];
 	long number;
 
+#ifdef __x86_64__
+	/* A stack pointer off a word ends the kernel where it first shows, not later. */
+	asm volatile("testb $7, %%spl\n\tjz 1f\n\tud2\n1:" ::: "cc");
+#endif
 	current->thread.in_syscall = true;
 	hosted_syscall_enter(regs);
 	if (traced || step || hosted_syscall_needs_registers(syscall_get_nr(current, regs)))
