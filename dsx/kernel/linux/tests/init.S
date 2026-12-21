@@ -3210,6 +3210,7 @@ probed_fault_after:
 	DATA_STEP
 	call	free_memory
 	movq	%rax, %r14
+	movq	%rax, data_free_before(%rip)
 	xorl	%r13d, %r13d
 5:	movl	$17, %eax		/* pread64 */
 	movq	%r12, %rdi
@@ -3227,6 +3228,9 @@ probed_fault_after:
 	jb	5b
 	DATA_STEP
 	call	free_memory
+	movq	%rax, data_free_after(%rip)
+	call	say_data_free
+	movq	data_free_after(%rip), %rax
 	subq	%rax, %r14
 	cmpq	$(2 << 20), %r14
 	jg	data_failed
@@ -8333,6 +8337,31 @@ hex:
 	jb	2b
 	ret
 
+
+/* Says the free memory before and after /data read 8 MiB, and how much less it may be after. */
+say_data_free:
+	leaq	failure_room(%rip), %rdi
+	leaq	data_free_text(%rip), %rsi
+	movl	$(data_free_text_end - data_free_text), %ecx
+	rep movsb
+	movq	data_free_before(%rip), %rax
+	call	hex
+	leaq	data_free_then(%rip), %rsi
+	movl	$(data_free_then_end - data_free_then), %ecx
+	rep movsb
+	movq	data_free_after(%rip), %rax
+	call	hex
+	leaq	data_free_limit(%rip), %rsi
+	movl	$(data_free_limit_end - data_free_limit), %ecx
+	rep movsb
+	leaq	failure_room(%rip), %rsi
+	movq	%rdi, %rdx
+	subq	%rsi, %rdx
+	movl	$1, %eax		/* write */
+	movl	$1, %edi
+	syscall
+	ret
+
 /* How many times the rdx bytes at rsi are in the r15 bytes read into text. */
 count:
 	xorl	%eax, %eax
@@ -8704,6 +8733,15 @@ survived_line_end:
 kept_none_line:
 	.ascii	"init: /data read 8 MiB and the kernel kept none of it\n"
 kept_none_line_end:
+data_free_text:
+	.ascii	"init: /data free memory before the read 0x"
+data_free_text_end:
+data_free_then:
+	.ascii	", after 0x"
+data_free_then_end:
+data_free_limit:
+	.ascii	" bytes; it may be 0x200000 less\n"
+data_free_limit_end:
 cipher_line:
 	.ascii	"init: /data's host files hold only cipher text\n"
 cipher_line_end:
@@ -9376,6 +9414,10 @@ host_path:
 hex_room:
 	.skip	16
 data_step:
+	.skip	8
+data_free_before:
+	.skip	8
+data_free_after:
 	.skip	8
 failure_room:
 	.skip	128
