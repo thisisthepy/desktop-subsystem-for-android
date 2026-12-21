@@ -84,7 +84,9 @@ pub fn end_with(ended: Result<Option<i32>, Failure>) {
 /// A futex's operation on `word`, or a compare and exchange, and what the word held before.
 /// `None` for an operation there is none of.
 pub fn word_op(word: &AtomicU32, op: u32, operand: u32, expected: u32) -> Option<u32> {
-    use dsx_kernel::spaces::{WORD_ADD, WORD_ANDN, WORD_CMPXCHG, WORD_OR, WORD_SET, WORD_XOR};
+    use dsx_kernel::spaces::{
+        WORD_ADD, WORD_ANDN, WORD_CMPXCHG, WORD_LOAD, WORD_OR, WORD_SET, WORD_XOR,
+    };
     let order = Ordering::SeqCst;
     Some(match op {
         WORD_SET => word.swap(operand, order),
@@ -92,6 +94,7 @@ pub fn word_op(word: &AtomicU32, op: u32, operand: u32, expected: u32) -> Option
         WORD_OR => word.fetch_or(operand, order),
         WORD_ANDN => word.fetch_and(!operand, order),
         WORD_XOR => word.fetch_xor(operand, order),
+        WORD_LOAD => word.load(order),
         WORD_CMPXCHG => match word.compare_exchange(expected, operand, order, order) {
             Ok(held) | Err(held) => held,
         },
@@ -102,7 +105,9 @@ pub fn word_op(word: &AtomicU32, op: u32, operand: u32, expected: u32) -> Option
 #[cfg(test)]
 mod tests {
     use super::*;
-    use dsx_kernel::spaces::{WORD_ADD, WORD_ANDN, WORD_CMPXCHG, WORD_OR, WORD_SET, WORD_XOR};
+    use dsx_kernel::spaces::{
+        WORD_ADD, WORD_ANDN, WORD_CMPXCHG, WORD_LOAD, WORD_OR, WORD_SET, WORD_XOR,
+    };
 
     #[test]
     fn fr48_a_word_of_the_guest_changes_as_the_futex_operation_says() {
@@ -116,6 +121,7 @@ mod tests {
         // The exchange writes only where the word holds what was expected.
         assert_eq!(done(WORD_CMPXCHG, 7, 0), Some(0b1001));
         assert_eq!(done(WORD_CMPXCHG, 7, 0b1001), Some(0b1001));
+        assert_eq!(done(WORD_LOAD, 1, 0), Some(7));
         assert_eq!(done(99, 1, 0), None);
         assert_eq!(word.into_inner(), 7);
     }
