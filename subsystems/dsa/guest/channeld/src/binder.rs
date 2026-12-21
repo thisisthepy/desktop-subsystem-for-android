@@ -14,8 +14,9 @@
 //! if so watches for its death ([`Router::bluetooth_hal_running`]): a daemon that has just
 //! started again does not know what Android's stack holds through that HAL until it says.
 
+use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
-use std::sync::{Arc, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::aidl;
 use crate::router::{
@@ -252,6 +253,9 @@ struct Service {
     death: *mut AIBinderDeathRecipient,
     /// Hears the death of the Bluetooth HAL that ran when the daemon started.
     bluetooth_hal_death: *mut AIBinderDeathRecipient,
+    /// Every client's listener with the process that subscribed it, so a call from that
+    /// process can hand the listener what it could not take before.
+    listeners: Mutex<Vec<(Peer, Weak<BinderListener>)>>,
 }
 
 // SAFETY: the class and the death recipients are created once and never freed; libbinder_ndk
@@ -312,6 +316,7 @@ pub fn serve(router: Arc<Router>) -> Result<(), String> {
         listener_class,
         death,
         bluetooth_hal_death,
+        listeners: Mutex::new(Vec::new()),
     };
     if SERVICE.set(service).is_err() {
         return Err("the binder service is already running".to_string());
@@ -529,6 +534,7 @@ unsafe fn transact(
     output: *mut AParcel,
 ) -> binder_status_t {
     let ndk = &service.ndk;
+    take_held(service, Peer((ndk.AIBinder_getCallingPid)()));
     match code {
         aidl::SEND => {
             let mut frame: Option<Vec<u8>> = None;
@@ -566,7 +572,15 @@ unsafe fn transact(
                 return write_status(ndk, output, Some((EX_ILLEGAL_ARGUMENT, &message)));
             }
             let peer = Peer((ndk.AIBinder_getCallingPid)());
-            let listener = Arc::new(BinderListener { binder });
+            let listener = Arc::new(BinderListener {
+                binder,
+                held: Mutex::new(VecDeque::new()),
+            });
+            {
+                let mut listeners = service.listeners.lock().unwrap();
+                listeners.retain(|(_, weak)| weak.strong_count() > 0);
+                listeners.push((peer, Arc::downgrade(&listener)));
+            }
             let id = service.router.subscribe(peer, listener);
             let linked = (ndk.AIBinder_linkToDeath)(binder, service.death, id.0 as *mut c_void);
             if linked != STATUS_OK {
@@ -645,9 +659,76 @@ unsafe fn transact(
     }
 }
 
+/// Hands a client's listener what it could not take before: called for every call the
+/// client's process makes, which shows it is taking calls again.
+fn take_held(service: &Service, peer: Peer) {
+    let listeners: Vec<Arc<BinderListener>> = service
+        .listeners
+        .lock()
+        .unwrap()
+        .iter()
+        .filter(|(owner, _)| *owner == peer)
+        .filter_map(|(_, weak)| weak.upgrade())
+        .collect();
+    for listener in listeners {
+        listener.take_held();
+    }
+}
+
+/// One call to a listener.
+#[derive(Clone, Copy)]
+enum Call<'a> {
+    Frame(&'a [u8]),
+    Property(&'a str, &'a str),
+}
+
+/// The most a one-way call can carry: half of a process's binder buffer (1 MiB less two
+/// pages), which one-way calls to it share. A larger call never goes through, however long
+/// it waits, so it is not held.
+const LARGEST_ONE_WAY: usize = (1024 * 1024 - 2 * 4096) / 2;
+
+/// A call a listener has not taken yet.
+enum Held {
+    Frame(Vec<u8>),
+    Property(String, String),
+}
+
+impl Held {
+    fn call(&self) -> Call<'_> {
+        match self {
+            Held::Frame(frame) => Call::Frame(frame),
+            Held::Property(name, value) => Call::Property(name, value),
+        }
+    }
+}
+
+impl Call<'_> {
+    /// The bytes the call carries.
+    fn len(self) -> usize {
+        match self {
+            Call::Frame(frame) => frame.len(),
+            Call::Property(name, value) => name.len() + value.len(),
+        }
+    }
+
+    fn hold(self) -> Held {
+        match self {
+            Call::Frame(frame) => Held::Frame(frame.to_vec()),
+            Call::Property(name, value) => Held::Property(name.to_string(), value.to_string()),
+        }
+    }
+}
+
 /// A client's `IChannelListener`, called one way.
+///
+/// A one-way call fails when the client's binder buffer for one-way calls is full, as it is
+/// while the client is slow to take them (a long garbage collection, say). The call is then
+/// kept, with every later one, in their order, and handed over when the client next calls
+/// the daemon or the next call to it goes through. Dropping it instead lost a piece of an
+/// APK in the middle of an install.
 struct BinderListener {
     binder: *mut AIBinder,
+    held: Mutex<VecDeque<Held>>,
 }
 
 // SAFETY: an AIBinder may be used and released from any thread.
@@ -655,6 +736,79 @@ unsafe impl Send for BinderListener {}
 unsafe impl Sync for BinderListener {}
 
 impl BinderListener {
+    /// Makes `call`, after every call held before it; holds it if it does not go through.
+    fn hand(&self, call: Call<'_>) -> Delivery {
+        if call.len() >= LARGEST_ONE_WAY {
+            eprintln!(
+                "a call of {} bytes is larger than a client's binder buffer takes one way",
+                call.len()
+            );
+            return Delivery::Failed;
+        }
+        let mut held = self.held.lock().unwrap();
+        if let Some(delivery) = self.send_held(&mut held) {
+            return delivery;
+        }
+        if !held.is_empty() {
+            held.push_back(call.hold());
+            return Delivery::Delivered;
+        }
+        match self.send(call) {
+            Delivery::Failed => {
+                eprintln!("a client is not taking calls now; keeping them until it does");
+                held.push_back(call.hold());
+                Delivery::Delivered
+            }
+            delivery => delivery,
+        }
+    }
+
+    /// Hands over the calls held, in order, up to the first that does not go through.
+    fn take_held(&self) {
+        let mut held = self.held.lock().unwrap();
+        if let Some(Delivery::Gone) = self.send_held(&mut held) {
+            held.clear();
+        }
+    }
+
+    /// Sends `held` from its front; `None` once it is empty or a call fails, or what became
+    /// of a client that is gone.
+    fn send_held(&self, held: &mut VecDeque<Held>) -> Option<Delivery> {
+        while let Some(call) = held.front() {
+            match self.send(call.call()) {
+                Delivery::Delivered => {
+                    held.pop_front();
+                }
+                Delivery::Gone => return Some(Delivery::Gone),
+                Delivery::Failed => return None,
+            }
+        }
+        None
+    }
+
+    fn send(&self, call: Call<'_>) -> Delivery {
+        match call {
+            Call::Frame(frame) => self.call(aidl::ON_FRAME, |ndk, input| {
+                // SAFETY: a parcel prepareTransaction made, and a slice that outlives the call.
+                unsafe {
+                    (ndk.AParcel_writeByteArray)(input, frame.as_ptr().cast(), frame.len() as i32)
+                }
+            }),
+            Call::Property(name, value) => self.call(aidl::ON_PROPERTY, |ndk, input| {
+                // SAFETY: a parcel prepareTransaction made; each string is UTF-8 of the length
+                // given, which libbinder_ndk writes as the String the Java client reads.
+                unsafe {
+                    let status =
+                        (ndk.AParcel_writeString)(input, name.as_ptr().cast(), name.len() as i32);
+                    if status != STATUS_OK {
+                        return status;
+                    }
+                    (ndk.AParcel_writeString)(input, value.as_ptr().cast(), value.len() as i32)
+                }
+            }),
+        }
+    }
+
     /// Makes the one-way call `code`, whose arguments `write` puts in the parcel.
     fn call(
         &self,
@@ -701,27 +855,11 @@ impl BinderListener {
 
 impl Listener for BinderListener {
     fn deliver(&self, frame: &[u8]) -> Delivery {
-        self.call(aidl::ON_FRAME, |ndk, input| {
-            // SAFETY: a parcel prepareTransaction made, and a slice that outlives the call.
-            unsafe {
-                (ndk.AParcel_writeByteArray)(input, frame.as_ptr().cast(), frame.len() as i32)
-            }
-        })
+        self.hand(Call::Frame(frame))
     }
 
     fn property(&self, name: &str, value: &str) -> Delivery {
-        self.call(aidl::ON_PROPERTY, |ndk, input| {
-            // SAFETY: a parcel prepareTransaction made; each string is UTF-8 of the length
-            // given, which libbinder_ndk writes as the String the Java client reads.
-            unsafe {
-                let status =
-                    (ndk.AParcel_writeString)(input, name.as_ptr().cast(), name.len() as i32);
-                if status != STATUS_OK {
-                    return status;
-                }
-                (ndk.AParcel_writeString)(input, value.as_ptr().cast(), value.len() as i32)
-            }
-        })
+        self.hand(Call::Property(name, value))
     }
 }
 
