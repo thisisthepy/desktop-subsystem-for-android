@@ -32,7 +32,7 @@ use std::time::{Duration, Instant};
 
 use crate::compositor::caption::CaptionBand;
 use crate::compositor::early_frames::EarlyFrames;
-use crate::compositor::frame_buffers::texture_fits;
+use crate::compositor::frame_buffers::{pixel_texture_fits, texture_fits};
 use crate::compositor::frame_stall::Stall;
 use crate::compositor::idle_device::IdleDevice;
 use crate::compositor::program_exit::{describe_exit, ended_by_crash, EXIT_WAIT};
@@ -641,10 +641,15 @@ fn frame_size(texture: &HostTexture, (width, height): (u32, u32)) -> (u32, u32) 
 /// here, apart from those a connected window host numbers from 1.
 static EARLY_TEXTURE: AtomicU64 = AtomicU64::new(1 << 48);
 
-impl FrameTarget for RemoteWindow {
-    type Texture = HostTexture;
-
-    fn texture(&self, width: u32, height: u32) -> Option<Arc<HostTexture>> {
+impl RemoteWindow {
+    /// The window's texture for a frame of `width` x `height` pixels: the one it has while
+    /// `fits` says the frame fits it, otherwise a new one of that size.
+    fn texture_where(
+        &self,
+        width: u32,
+        height: u32,
+        fits: fn((u32, u32), (u32, u32)) -> bool,
+    ) -> Option<Arc<HostTexture>> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         if state.closed || state.link.as_ref().is_some_and(|link| link.is_closed()) {
             return None;
@@ -659,7 +664,7 @@ impl FrameTarget for RemoteWindow {
         let generation = self.gpu.generation();
         if let Some(texture) = &state.texture {
             if texture.shared.generation() == generation
-                && texture_fits(texture.shared.size(), (width, height))
+                && fits(texture.shared.size(), (width, height))
             {
                 return Some(Arc::clone(texture));
             }
@@ -733,6 +738,34 @@ impl FrameTarget for RemoteWindow {
         }
         state.texture = Some(Arc::clone(&texture));
         Some(texture)
+    }
+}
+
+impl FrameTarget for RemoteWindow {
+    type Texture = HostTexture;
+
+    fn texture(&self, width: u32, height: u32) -> Option<Arc<HostTexture>> {
+        self.texture_where(width, height, texture_fits)
+    }
+
+    fn pixel_texture(&self, width: u32, height: u32) -> Option<Arc<HostTexture>> {
+        self.texture_where(width, height, pixel_texture_fits)
+    }
+
+    fn upload(&self, texture: &HostTexture, rgba: &[u8], size: (u32, u32)) -> bool {
+        match texture.shared.upload(rgba, size) {
+            Ok(()) => true,
+            Err(why) => {
+                note(
+                    self.logger.as_deref(),
+                    &format!(
+                        "task {}'s read-back frame was not shown: {why}",
+                        self.task_id
+                    ),
+                );
+                false
+            }
+        }
     }
 
     fn handle(texture: &HostTexture) -> isize {
