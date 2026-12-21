@@ -343,10 +343,15 @@ fn thread(
     let mut steps = steps;
     let mut running = None;
     // The socket the kernel takes a handle of before it answers.
+    let mut spent = Spent::new();
     let mut _made = None;
     loop {
         // The kernel's process is gone: there is nothing this process can do alone.
-        let Some(reply) = channel.request_or_after(request, LONG, &rest) else {
+        let kind = Spent::kind(&request);
+        let asked = Instant::now();
+        let reply = channel.request_or_after(request, LONG, &rest);
+        spent.waited(kind, asked.elapsed());
+        let Some(reply) = reply else {
             return Ok(Some(FAILED));
         };
         _made = None;
@@ -362,7 +367,9 @@ fn thread(
         };
         // Whatever comes next, the code must not run on an address space the kernel has
         // already changed.
+        let applying = Instant::now();
         process.apply()?;
+        spent.applied += applying.elapsed();
         match reply {
             Reply::Return(result) => registers::set_result(thread, result)?,
             Reply::Resume => {}
@@ -478,10 +485,87 @@ fn thread(
             | Reply::Narrow { .. } => {
                 return Err("the kernel asked a compartment's thread to pass a call".into())
             }
-            Reply::End => return Ok(None),
-            Reply::Exit(status) => return Ok(Some(status)),
+            Reply::End => {
+                spent.say();
+                return Ok(None);
+            }
+            Reply::Exit(status) => {
+                spent.say();
+                return Ok(Some(status));
+            }
         }
+        let running = Instant::now();
         let exit = thread.run()?;
+        spent.code += running.elapsed();
         request = registers::request(thread, exit)?;
+    }
+}
+
+/// Where one guest thread's time went, said when it ends, so that a boot's log shows what a
+/// short program (a shell's `cp` or `mv`) spends its life on: its own code, waiting for the
+/// kernel's answer to a system call, to a touch of memory it had no page for, or to anything
+/// else, and applying the kernel's changes to its address space.
+struct Spent {
+    started: Instant,
+    calls: (u64, Duration),
+    touches: (u64, Duration),
+    other: (u64, Duration),
+    applied: Duration,
+    code: Duration,
+}
+
+#[derive(Clone, Copy)]
+enum Asked {
+    Call,
+    Touch,
+    Other,
+}
+
+impl Spent {
+    fn new() -> Self {
+        Spent {
+            started: Instant::now(),
+            calls: (0, Duration::ZERO),
+            touches: (0, Duration::ZERO),
+            other: (0, Duration::ZERO),
+            applied: Duration::ZERO,
+            code: Duration::ZERO,
+        }
+    }
+
+    fn kind(request: &Request) -> Asked {
+        match request {
+            Request::Syscall(_) | Request::Broke { .. } => Asked::Call,
+            Request::Memory { .. } => Asked::Touch,
+            _ => Asked::Other,
+        }
+    }
+
+    fn waited(&mut self, kind: Asked, took: Duration) {
+        let count = match kind {
+            Asked::Call => &mut self.calls,
+            Asked::Touch => &mut self.touches,
+            Asked::Other => &mut self.other,
+        };
+        count.0 += 1;
+        count.1 += took;
+    }
+
+    fn say(&self) {
+        eprintln!(
+            "guest thread of process {}: ended {} us after its start: {} calls ({} us waiting \
+             for the kernel), {} touches ({} us), {} other ({} us), {} us applying changes, {} us \
+             in its own code",
+            std::process::id(),
+            self.started.elapsed().as_micros(),
+            self.calls.0,
+            self.calls.1.as_micros(),
+            self.touches.0,
+            self.touches.1.as_micros(),
+            self.other.0,
+            self.other.1.as_micros(),
+            self.applied.as_micros(),
+            self.code.as_micros(),
+        );
     }
 }
