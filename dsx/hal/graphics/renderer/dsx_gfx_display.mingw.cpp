@@ -194,6 +194,7 @@ int hooked_set_display_color_buffer(uint32_t display_id, uint32_t color_buffer) 
     if (color_buffer == 0) {
         return result;
     }
+    log_once("a guest display's first frame reached the renderer");
     /* Read here, on the thread that decodes the guest's commands, so the size is the one the
      * guest set just before this frame. */
     PendingFrame frame;
@@ -209,6 +210,9 @@ int hooked_set_display_color_buffer(uint32_t display_id, uint32_t color_buffer) 
         }
     }
     std::lock_guard<std::mutex> lock(s_presenter_mutex);
+    if (!s_presenter) {
+        log_once("a task window's frame was dropped: nothing copies frames into windows yet");
+    }
     if (s_presenter) {
         std::lock_guard<std::mutex> pending_lock(s_presenter->mutex);
         auto replaced = s_presenter->pending.find(display_id);
@@ -476,6 +480,8 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     VkEmulation* emu = emulation();
     FrameBuffer* fb = FrameBuffer::getFB();
     if (!emu || !fb) {
+        log_once("a task window's frame was dropped: the renderer has no Vulkan emulation or "
+                 "frame buffer");
         return;
     }
     /* A lost device is made again on a thread of the renderer's own, which logs how long it
@@ -489,11 +495,13 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     /* Held for the copy, so the guest destroying the buffer meanwhile cannot free its image. */
     auto keep_alive = fb->findColorBuffer(color_buffer);
     if (!keep_alive) {
+        log_once("a task window's frame was dropped: its ColorBuffer is gone");
         return;
     }
     const uint32_t width = keep_alive->getWidth();
     const uint32_t height = keep_alive->getHeight();
     if (width == 0 || height == 0) {
+        log_once("a task window's frame was dropped: its ColorBuffer has no size");
         return;
     }
 
@@ -503,11 +511,13 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
         destroy_target(*emu, target);
     }
     if (!handle) {
+        log_once("a task window's frame was dropped: no window gave a texture for its display");
         presenter.targets.erase(display_id);
         return;
     }
     if (target.image == VK_NULL_HANDLE) {
         if (!import_target(*emu, handle, width, height, &target)) {
+            log_once("a task window's frame was dropped: its window's texture was not imported");
             presenter.targets.erase(display_id);
             return;
         }
