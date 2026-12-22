@@ -204,3 +204,64 @@ fn fr29_androids_storage_is_served_without_looking_above_it() {
     assert!(read.contains("\r\n\r\nmeow"), "{read}");
     let _ = std::fs::remove_dir_all(&dir);
 }
+
+#[test]
+fn fr29_copy_and_move_between_ancestor_and_descendant_are_refused() {
+    let dir = storage("nested");
+    let sub = dir.join("Storage").join("Pictures").join("sub");
+    std::fs::create_dir_all(&sub).unwrap();
+    std::fs::write(sub.join("keep.txt"), b"keep").unwrap();
+    let config = config(&dir);
+
+    // Copying a folder into itself must be refused instead of recursing forever.
+    let copy_into_self = exchange(
+        &config,
+        b"COPY /tok/Pictures HTTP/1.1\r\nDestination: http://127.0.0.1:1/tok/Pictures/nested\r\n\r\n",
+    );
+    assert!(
+        copy_into_self.starts_with("HTTP/1.1 403"),
+        "{copy_into_self}"
+    );
+    assert!(!dir.join("Storage").join("Pictures").join("nested").exists());
+
+    // Moving a folder into an existing child must not delete the child first.
+    let move_into_child = exchange(
+        &config,
+        b"MOVE /tok/Pictures HTTP/1.1\r\nDestination: http://127.0.0.1:1/tok/Pictures/sub\r\nOverwrite: T\r\n\r\n",
+    );
+    assert!(
+        move_into_child.starts_with("HTTP/1.1 403"),
+        "{move_into_child}"
+    );
+    assert_eq!(std::fs::read(sub.join("keep.txt")).unwrap(), b"keep");
+
+    // Moving a child onto its own ancestor must not delete the ancestor (and itself).
+    let move_onto_parent = exchange(
+        &config,
+        b"MOVE /tok/Pictures/sub HTTP/1.1\r\nDestination: http://127.0.0.1:1/tok/Pictures\r\nOverwrite: T\r\n\r\n",
+    );
+    assert!(
+        move_onto_parent.starts_with("HTTP/1.1 403"),
+        "{move_onto_parent}"
+    );
+    assert_eq!(std::fs::read(sub.join("keep.txt")).unwrap(), b"keep");
+
+    // A sibling whose name shares a prefix is not a descendant and still copies cleanly.
+    let copy_sibling = exchange(
+        &config,
+        b"COPY /tok/Pictures HTTP/1.1\r\nDestination: http://127.0.0.1:1/tok/Pictures2\r\n\r\n",
+    );
+    assert!(copy_sibling.starts_with("HTTP/1.1 201"), "{copy_sibling}");
+    assert_eq!(
+        std::fs::read(
+            dir.join("Storage")
+                .join("Pictures2")
+                .join("sub")
+                .join("keep.txt")
+        )
+        .unwrap(),
+        b"keep"
+    );
+
+    let _ = std::fs::remove_dir_all(&dir);
+}

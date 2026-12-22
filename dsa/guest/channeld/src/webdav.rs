@@ -769,7 +769,7 @@ fn copy_or_move(
         Ok(target) => target,
         Err(status) => return Ok(Response::new(status)),
     };
-    if target == path {
+    if target == path || target.starts_with(path) || path.starts_with(&target) {
         return Ok(Response::new(403));
     }
     let overwrite = !request
