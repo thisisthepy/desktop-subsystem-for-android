@@ -949,3 +949,140 @@ fn nfr5_the_window_manager_says_it_took_over_a_renderer_that_kept_running() {
         .stopped_by_window_manager
         .load(Ordering::SeqCst));
 }
+
+#[test]
+fn nfr5_startup_crashes_notify_handler_and_next_start_uses_fallback_request() {
+    struct FallbackLauncher {
+        seen_gpu_names: Arc<Mutex<Vec<String>>>,
+        next_pid: Arc<AtomicU32>,
+    }
+
+    impl RendererLauncher for FallbackLauncher {
+        fn launch(&mut self) -> Result<Launched, String> {
+            let (mut listener, mut connector) = memory::pair();
+            let life = Arc::new(Life::default());
+            let pid = 200 + self.next_pid.fetch_add(1, Ordering::SeqCst);
+            let running = Arc::clone(&life);
+            let seen = Arc::clone(&self.seen_gpu_names);
+            thread::spawn(move || {
+                let Ok(mut connection) = connector.connect(WAIT) else {
+                    running.exit();
+                    return;
+                };
+                *running.connection.lock().unwrap() = connection.closer().ok();
+                let start = open_renderer(&mut *connection, "fake dsa-gfx").expect("the start");
+                seen.lock().unwrap().push(start.gpu_name.clone());
+                changed().ring();
+                // Crash before `Started` unless the handler switched to the fallback GPU.
+                if start.gpu_name != "Microsoft Basic Render Driver" {
+                    connection.close();
+                    running.exit();
+                    return;
+                }
+                let link = WindowManagerLink::new(connection.try_clone_sender().expect("a sender"));
+                send(
+                    &mut *connection,
+                    Body::Started(Started {
+                        process_id: pid,
+                        ..Started::default()
+                    }),
+                )
+                .unwrap();
+                while !running.killed.load(Ordering::SeqCst) {
+                    match connection.recv(None) {
+                        Ok(frame) => {
+                            if let Some(Body::Stop(_)) = link.take(decode_body(&frame).unwrap()) {
+                                running
+                                    .stopped_by_window_manager
+                                    .store(true, Ordering::SeqCst);
+                                break;
+                            }
+                        }
+                        Err(TransportError::Timeout) => {}
+                        Err(_) => break,
+                    }
+                }
+                link.close();
+                connection.close();
+                running.exit();
+            });
+            let connection = listener.accept(Some(WAIT)).map_err(|e| e.to_string())?;
+            Ok(Launched {
+                process: Box::new(FakeChild {
+                    pid,
+                    life,
+                    adopted: false,
+                }),
+                connection,
+            })
+        }
+    }
+
+    #[derive(Default)]
+    struct FallbackWindow {
+        start_failures: AtomicUsize,
+        connected: AtomicUsize,
+        log: Mutex<Vec<String>>,
+    }
+
+    impl RendererHandler for FallbackWindow {
+        fn start(&self) -> Start {
+            let gpu_name = if self.start_failures.load(Ordering::SeqCst) >= 2 {
+                "Microsoft Basic Render Driver".into()
+            } else {
+                String::new()
+            };
+            Start {
+                gpu_name,
+                display_width: 1280,
+                display_height: 720,
+                ..Start::default()
+            }
+        }
+        fn connected(&self, _: &Started, _: &RendererLink) {
+            self.connected.fetch_add(1, Ordering::SeqCst);
+            changed().ring();
+        }
+        fn message(&self, _: Body, _: &RendererLink) {}
+        fn disconnected(&self) {}
+        fn log(&self, line: &str) {
+            self.log.lock().unwrap().push(line.to_string());
+            changed().ring();
+        }
+        fn start_failed(&self) {
+            self.start_failures.fetch_add(1, Ordering::SeqCst);
+            changed().ring();
+        }
+    }
+
+    let seen_gpu_names = Arc::new(Mutex::new(Vec::new()));
+    let launcher = FallbackLauncher {
+        seen_gpu_names: Arc::clone(&seen_gpu_names),
+        next_pid: Arc::new(AtomicU32::new(0)),
+    };
+    let window = Arc::new(FallbackWindow::default());
+    let stop = Stop::new();
+    let supervisor = spawn_supervisor(
+        Box::new(launcher),
+        Arc::clone(&window) as Arc<dyn RendererHandler>,
+        "dsa-wm test".into(),
+        stop.clone(),
+    )
+    .unwrap();
+
+    wait_until("the fallback renderer to connect", || {
+        window.connected.load(Ordering::SeqCst) == 1
+    });
+    stop.stop();
+    supervisor.join().unwrap();
+
+    assert_eq!(window.start_failures.load(Ordering::SeqCst), 2);
+    assert_eq!(
+        *seen_gpu_names.lock().unwrap(),
+        vec![
+            String::new(),
+            String::new(),
+            "Microsoft Basic Render Driver".to_string(),
+        ]
+    );
+}

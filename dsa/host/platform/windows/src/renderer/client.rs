@@ -46,7 +46,7 @@ use crate::compositor::adapter::{DisplayPresenter, DisplaySink};
 use crate::compositor::log::{note, renderer_line, CompositorLogger};
 use crate::guid::Guid;
 use crate::pipe::{current_user_only_sddl, NamedPipeListener, SameUserPipeConnector};
-use crate::render_gpu::{describe_outcome, GpuRequest};
+use crate::render_gpu::{describe_outcome, GpuRequest, StartupGpuFallback};
 use crate::stop_event::CloseOnSignal;
 use crate::vm_listener::VmIdSlot;
 use crate::vulkan_driver::VulkanDriverSetting;
@@ -396,12 +396,14 @@ impl RendererLauncher for ProgramLauncher {
     }
 }
 
-#[derive(Default)]
 struct State {
     sink: Option<Arc<dyn DisplaySink>>,
     link: Option<RendererLink>,
     started: Option<Started>,
     book: TextureBook<isize>,
+    /// Active render GPU request for this session, falling back to WARP after repeated
+    /// pre-`Started` crashes without changing saved settings.
+    gpu: StartupGpuFallback,
     /// How many renderers have started, and how many tries failed before one did.
     starts: u64,
     failures: u64,
@@ -413,13 +415,29 @@ struct State {
     refused: HashSet<u32>,
 }
 
+impl State {
+    fn new(request: GpuRequest) -> State {
+        State {
+            sink: None,
+            link: None,
+            started: None,
+            book: TextureBook::new(),
+            gpu: StartupGpuFallback::new(request),
+            starts: 0,
+            failures: 0,
+            told_vm: None,
+            vm: None,
+            refused: HashSet::new(),
+        }
+    }
+}
+
 /// Told what each renderer that starts runs on: the window manager passes it to the service
 /// and tells the user where they must act.
 pub type GraphicsListener = Box<dyn Fn(&GraphicsState) + Send + Sync>;
 
 /// The renderer process, as the compositor presents through it.
 pub struct RendererClient {
-    request: GpuRequest,
     vulkan: VulkanDriverSetting,
     on_graphics: Option<GraphicsListener>,
     ports: (u32, u32),
@@ -465,11 +483,10 @@ impl RendererClient {
         logger: Option<Arc<CompositorLogger>>,
     ) -> Arc<RendererClient> {
         Arc::new(RendererClient {
-            request,
             vulkan,
             on_graphics,
             ports,
-            state: Mutex::new(State::default()),
+            state: Mutex::new(State::new(request)),
             changed: Condvar::new(),
             memory: Pending::new(),
             process,
@@ -481,6 +498,18 @@ impl RendererClient {
 
     fn lock(&self) -> std::sync::MutexGuard<'_, State> {
         self.state.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    fn active_start_config(&self) -> (GpuRequest, VulkanDriverSetting) {
+        let state = self.lock();
+        let request = state.gpu.active();
+        // WARP is exposed through Dozen; when the session fallback activates under `auto`, ask
+        // for Dozen so a broken native Vulkan ICD does not hide WARP.
+        let vulkan = match (state.gpu.is_fallback_active(), self.vulkan) {
+            (true, VulkanDriverSetting::Auto) => VulkanDriverSetting::Dozen,
+            _ => self.vulkan,
+        };
+        (request, vulkan)
     }
 
     fn log_line(&self, line: &str) {
@@ -661,7 +690,8 @@ impl RendererClient {
 
 impl RendererHandler for RendererClient {
     fn start(&self) -> Start {
-        start_with(&self.request, self.vulkan, self.ports)
+        let (request, vulkan) = self.active_start_config();
+        start_with(&request, vulkan, self.ports)
     }
 
     fn connected(&self, started: &Started, link: &RendererLink) {
@@ -678,12 +708,14 @@ impl RendererHandler for RendererClient {
         if let Some(listener) = &self.on_graphics {
             listener(&graphics);
         }
+        let active_request = self.lock().gpu.active();
         match started_gpu(started) {
-            Some(gpu) => self.log_line(&describe_outcome(&self.request, &gpu)),
+            Some(gpu) => self.log_line(&describe_outcome(&active_request, &gpu)),
             None => self.log_line("the graphics renderer does not say which GPU it renders on"),
         }
         let restarted = {
             let mut state = self.lock();
+            state.gpu.on_started();
             let restarted = state.starts > 0;
             if restarted {
                 let before = state.started.as_ref().and_then(started_adapter);
@@ -770,7 +802,14 @@ impl RendererHandler for RendererClient {
     }
 
     fn start_failed(&self) {
-        self.lock().failures += 1;
+        let fallback_note = {
+            let mut state = self.lock();
+            state.failures += 1;
+            state.gpu.on_start_failed()
+        };
+        if let Some(note) = fallback_note {
+            self.log_line(&note);
+        }
         self.changed.notify_all();
     }
 }
@@ -908,6 +947,64 @@ mod tests {
         assert!(
             made.contains("made its GPU device again (number 2"),
             "{made}"
+        );
+    }
+
+    #[test]
+    fn nfr5_renderer_client_falls_back_to_warp_after_repeated_start_failures() {
+        let client = RendererClient::with_vulkan(
+            GpuRequest::Discrete,
+            VulkanDriverSetting::Auto,
+            None,
+            (0, 0),
+            Arc::default(),
+            None,
+        );
+        let initial = RendererHandler::start(&*client);
+        assert_eq!(super::super::request_of(&initial), GpuRequest::Discrete);
+        assert_eq!(
+            super::super::vulkan_driver_of(&initial),
+            VulkanDriverSetting::Auto
+        );
+
+        RendererHandler::start_failed(&*client);
+        let after_one = RendererHandler::start(&*client);
+        assert_eq!(super::super::request_of(&after_one), GpuRequest::Discrete);
+        assert_eq!(
+            super::super::vulkan_driver_of(&after_one),
+            VulkanDriverSetting::Auto
+        );
+
+        RendererHandler::start_failed(&*client);
+        let after_two = RendererHandler::start(&*client);
+        assert_eq!(
+            super::super::request_of(&after_two),
+            GpuRequest::Named(crate::render_gpu::SOFTWARE_FALLBACK_GPU.into())
+        );
+        assert_eq!(
+            super::super::vulkan_driver_of(&after_two),
+            VulkanDriverSetting::Dozen
+        );
+
+        // An explicit `native` Vulkan driver setting is kept even when the GPU request falls back.
+        let native_client = RendererClient::with_vulkan(
+            GpuRequest::Discrete,
+            VulkanDriverSetting::Native,
+            None,
+            (0, 0),
+            Arc::default(),
+            None,
+        );
+        RendererHandler::start_failed(&*native_client);
+        RendererHandler::start_failed(&*native_client);
+        let native_after_two = RendererHandler::start(&*native_client);
+        assert_eq!(
+            super::super::request_of(&native_after_two),
+            GpuRequest::Named(crate::render_gpu::SOFTWARE_FALLBACK_GPU.into())
+        );
+        assert_eq!(
+            super::super::vulkan_driver_of(&native_after_two),
+            VulkanDriverSetting::Native
         );
     }
 }

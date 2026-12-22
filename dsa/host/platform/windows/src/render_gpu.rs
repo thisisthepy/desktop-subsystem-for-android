@@ -271,6 +271,83 @@ pub fn describe_outcome(request: &GpuRequest, gpu: &RendererGpu) -> String {
     }
 }
 
+/// Windows' software Direct3D 12 adapter (WARP), matched case-insensitively against Vulkan
+/// device names (for example `Microsoft Direct3D12 (Microsoft Basic Render Driver)` under Dozen).
+pub const SOFTWARE_FALLBACK_GPU: &str = "Microsoft Basic Render Driver";
+
+/// How many consecutive renderer startup failures (before `Started`) trigger the session-only
+/// software fallback. Two avoids switching on a single transient failure while recovering before
+/// the restart backoff grows long.
+pub const STARTUP_FALLBACK_THRESHOLD: u32 = 2;
+
+/// Whether `request` already asks for Windows' software adapter (WARP).
+pub fn is_software_fallback(request: &GpuRequest) -> bool {
+    match request {
+        GpuRequest::Named(name) => {
+            let lower = name.to_ascii_lowercase();
+            lower.contains("basic render") || lower == "warp"
+        }
+        _ => false,
+    }
+}
+
+/// Tracks consecutive pre-`Started` renderer startup failures for a window manager session and
+/// falls back in memory to [`SOFTWARE_FALLBACK_GPU`] without modifying saved settings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartupGpuFallback {
+    configured: GpuRequest,
+    consecutive_failures: u32,
+    fallback_active: bool,
+}
+
+impl StartupGpuFallback {
+    pub fn new(configured: GpuRequest) -> StartupGpuFallback {
+        StartupGpuFallback {
+            configured,
+            consecutive_failures: 0,
+            fallback_active: false,
+        }
+    }
+
+    /// The GPU request to send in `Start` for the next renderer launch.
+    pub fn active(&self) -> GpuRequest {
+        if self.fallback_active {
+            GpuRequest::Named(SOFTWARE_FALLBACK_GPU.to_string())
+        } else {
+            self.configured.clone()
+        }
+    }
+
+    /// Whether the session-only software fallback has been activated.
+    pub fn is_fallback_active(&self) -> bool {
+        self.fallback_active
+    }
+
+    /// The renderer completed startup: reset the consecutive startup failure count while keeping
+    /// any active session fallback until the window manager restarts.
+    pub fn on_started(&mut self) {
+        self.consecutive_failures = 0;
+    }
+
+    /// The renderer failed to start before answering `Started`. Returns a log line once when the
+    /// session fallback activates.
+    pub fn on_start_failed(&mut self) -> Option<String> {
+        self.consecutive_failures = self.consecutive_failures.saturating_add(1);
+        if self.fallback_active || is_software_fallback(&self.configured) {
+            return None;
+        }
+        if self.consecutive_failures >= STARTUP_FALLBACK_THRESHOLD {
+            self.fallback_active = true;
+            return Some(format!(
+                "the graphics renderer failed to start {} times in a row; falling back to \
+                 {SOFTWARE_FALLBACK_GPU} for this session without changing saved settings",
+                self.consecutive_failures
+            ));
+        }
+        None
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -491,5 +568,71 @@ mod tests {
         assert!(describe_outcome(&GpuRequest::Ranking, &on(None)).contains("ranked first"));
         assert!(describe_outcome(&GpuRequest::Discrete, &on(Some(false)))
             .contains("no Vulkan GPU matches the render GPU setting"));
+    }
+
+    #[test]
+    fn nfr5_repeated_startup_failures_fall_back_to_warp_for_the_session() {
+        for configured in [
+            GpuRequest::Luid(INTEL),
+            GpuRequest::Ranking,
+            GpuRequest::Discrete,
+            GpuRequest::Named("Adreno 685".into()),
+        ] {
+            let mut fallback = StartupGpuFallback::new(configured.clone());
+            assert_eq!(fallback.active(), configured);
+            assert!(!fallback.is_fallback_active());
+
+            assert_eq!(fallback.on_start_failed(), None);
+            assert_eq!(fallback.active(), configured);
+            assert!(!fallback.is_fallback_active());
+
+            let note = fallback
+                .on_start_failed()
+                .expect("second consecutive startup failure triggers fallback");
+            assert!(note.contains(SOFTWARE_FALLBACK_GPU), "{note}");
+            assert!(note.contains("this session"), "{note}");
+            assert!(!note.contains("  "), "{note}");
+            assert!(fallback.is_fallback_active());
+            assert_eq!(
+                fallback.active(),
+                GpuRequest::Named(SOFTWARE_FALLBACK_GPU.into())
+            );
+
+            // Further failures or a successful start do not repeat the log or revert the session.
+            assert_eq!(fallback.on_start_failed(), None);
+            fallback.on_started();
+            assert!(fallback.is_fallback_active());
+            assert_eq!(
+                fallback.active(),
+                GpuRequest::Named(SOFTWARE_FALLBACK_GPU.into())
+            );
+        }
+    }
+
+    #[test]
+    fn nfr5_a_successful_start_resets_the_startup_failure_count() {
+        let mut fallback = StartupGpuFallback::new(GpuRequest::Luid(INTEL));
+        assert_eq!(fallback.on_start_failed(), None);
+        fallback.on_started();
+        assert_eq!(fallback.on_start_failed(), None);
+        assert!(!fallback.is_fallback_active());
+        assert_eq!(fallback.active(), GpuRequest::Luid(INTEL));
+
+        assert!(fallback.on_start_failed().is_some());
+        assert!(fallback.is_fallback_active());
+    }
+
+    #[test]
+    fn nfr5_software_gpu_request_does_not_trigger_redundant_fallback() {
+        for name in ["Microsoft Basic Render Driver", "Basic Render", "warp"] {
+            let configured = GpuRequest::Named(name.into());
+            assert!(is_software_fallback(&configured));
+            let mut fallback = StartupGpuFallback::new(configured.clone());
+            assert_eq!(fallback.on_start_failed(), None);
+            assert_eq!(fallback.on_start_failed(), None);
+            assert_eq!(fallback.on_start_failed(), None);
+            assert!(!fallback.is_fallback_active());
+            assert_eq!(fallback.active(), configured);
+        }
     }
 }
