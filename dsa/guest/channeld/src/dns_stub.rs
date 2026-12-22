@@ -344,7 +344,41 @@ impl Stub {
     }
 }
 
-/// Answers every datagram on `socket`, each on a thread of its own.
+/// Bounds the number of concurrent DNS worker threads.
+struct WorkerPermit {
+    active: Arc<AtomicUsize>,
+}
+
+impl WorkerPermit {
+    fn try_acquire(active: &Arc<AtomicUsize>, limit: usize) -> Option<Self> {
+        let mut count = active.load(Ordering::Acquire);
+        loop {
+            if count >= limit {
+                return None;
+            }
+            match active.compare_exchange_weak(
+                count,
+                count + 1,
+                Ordering::AcqRel,
+                Ordering::Acquire,
+            ) {
+                Ok(_) => break,
+                Err(actual) => count = actual,
+            }
+        }
+        Some(Self {
+            active: Arc::clone(active),
+        })
+    }
+}
+
+impl Drop for WorkerPermit {
+    fn drop(&mut self) {
+        self.active.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+/// Answers every datagram on `socket`, up to [`MAX_WAITING`] concurrent worker threads.
 pub fn serve_udp(socket: UdpSocket, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str) + Send + Sync)) {
     let reply = match socket.try_clone() {
         Ok(reply) => Arc::new(reply),
@@ -353,6 +387,7 @@ pub fn serve_udp(socket: UdpSocket, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str) + S
             return;
         }
     };
+    let active = Arc::new(AtomicUsize::new(0));
     let mut buffer = vec![0u8; MAX_MESSAGE_LEN];
     loop {
         let (len, from) = match socket.recv_from(&mut buffer) {
@@ -365,11 +400,18 @@ pub fn serve_udp(socket: UdpSocket, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str) + S
                 return;
             }
         };
+        let Some(permit) = WorkerPermit::try_acquire(&active, MAX_WAITING) else {
+            if let Some(answer) = servfail(&buffer[..len]) {
+                let _ = reply.send_to(&answer, from);
+            }
+            continue;
+        };
         let query = buffer[..len].to_vec();
         let (tunnel, to) = (Arc::clone(&tunnel), Arc::clone(&reply));
         let spawned = thread::Builder::new()
             .name("dsa-dns-query".into())
             .spawn(move || {
+                let _permit = permit;
                 if let Some(answer) = answer(&tunnel, &query, false) {
                     let _ = to.send_to(&answer, from);
                 }
@@ -382,9 +424,10 @@ pub fn serve_udp(socket: UdpSocket, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str) + S
     }
 }
 
-/// Answers every connection on `listener`, each on a thread of its own: two length bytes and a
-/// message, any number of times (RFC 7766).
+/// Answers every connection on `listener`, up to [`MAX_WAITING`] concurrent worker threads: two
+/// length bytes and a message, any number of times (RFC 7766).
 pub fn serve_tcp(listener: TcpListener, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str) + Send + Sync)) {
+    let active = Arc::new(AtomicUsize::new(0));
     for stream in listener.incoming() {
         let stream = match stream {
             Ok(stream) => stream,
@@ -396,10 +439,16 @@ pub fn serve_tcp(listener: TcpListener, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str)
                 return;
             }
         };
+        let Some(permit) = WorkerPermit::try_acquire(&active, MAX_WAITING) else {
+            continue;
+        };
         let tunnel = Arc::clone(&tunnel);
         let _ = thread::Builder::new()
             .name("dsa-dns-tcp-query".into())
-            .spawn(move || serve_stream(stream, &tunnel));
+            .spawn(move || {
+                let _permit = permit;
+                serve_stream(stream, &tunnel);
+            });
     }
 }
 
@@ -426,5 +475,41 @@ fn serve_stream(mut stream: TcpStream, tunnel: &Tunnel) {
         if stream.write_all(&out).is_err() {
             return;
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn worker_permit_enforces_limit_and_releases_on_drop() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let first = WorkerPermit::try_acquire(&active, 2).expect("first permit");
+        let second = WorkerPermit::try_acquire(&active, 2).expect("second permit");
+        assert!(WorkerPermit::try_acquire(&active, 2).is_none());
+        assert_eq!(active.load(Ordering::Acquire), 2);
+
+        drop(first);
+        assert_eq!(active.load(Ordering::Acquire), 1);
+        let third = WorkerPermit::try_acquire(&active, 2).expect("third permit after release");
+        assert!(WorkerPermit::try_acquire(&active, 2).is_none());
+
+        drop(second);
+        drop(third);
+        assert_eq!(active.load(Ordering::Acquire), 0);
+    }
+
+    #[test]
+    fn worker_permit_releases_on_panic() {
+        let active = Arc::new(AtomicUsize::new(0));
+        let permit = WorkerPermit::try_acquire(&active, 1).expect("permit");
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(move || {
+            let _permit = permit;
+            panic!("simulated worker panic");
+        }));
+        assert!(result.is_err());
+        assert_eq!(active.load(Ordering::Acquire), 0);
+        assert!(WorkerPermit::try_acquire(&active, 1).is_some());
     }
 }
