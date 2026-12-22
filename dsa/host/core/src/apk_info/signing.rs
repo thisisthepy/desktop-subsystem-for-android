@@ -67,8 +67,9 @@ impl<'a> Seq<'a> {
             return None;
         }
         let length = u32::from_le_bytes(self.0[..4].try_into().unwrap()) as usize;
-        let item = self.0.get(4..4 + length)?;
-        self.0 = &self.0[4 + length..];
+        let end = 4usize.checked_add(length)?;
+        let item = self.0.get(4..end)?;
+        self.0 = &self.0[end..];
         Some(item)
     }
 
@@ -87,13 +88,15 @@ pub fn signing_block_pairs(block: &[u8]) -> Option<Vec<(u32, &[u8])>> {
     let mut out = Vec::new();
     let mut at = 0;
     while at + 12 <= pairs.len() {
-        let length = u64::from_le_bytes(pairs[at..at + 8].try_into().unwrap()) as usize;
-        if length < 4 || at + 8 + length > pairs.len() {
+        let raw_length = u64::from_le_bytes(pairs[at..at + 8].try_into().unwrap());
+        let length = usize::try_from(raw_length).ok()?;
+        let end = at.checked_add(8)?.checked_add(length)?;
+        if length < 4 || end > pairs.len() {
             return None;
         }
         let id = u32::from_le_bytes(pairs[at + 8..at + 12].try_into().unwrap());
-        out.push((id, &pairs[at + 12..at + 8 + length]));
-        at += 8 + length;
+        out.push((id, &pairs[at + 12..end]));
+        at = end;
     }
     Some(out)
 }
@@ -159,7 +162,7 @@ fn block_signer<R: std::io::Read + std::io::Seek>(archive: &mut Archive<R>) -> O
         return None;
     }
     let size = u64::from_le_bytes(footer[..8].try_into().unwrap());
-    if size > MAX_BLOCK || size + 8 > end {
+    if size > MAX_BLOCK || size.checked_add(8).is_none_or(|total| total > end) {
         return None;
     }
     let block = archive.read_raw(end - size - 8, (size + 8) as usize).ok()?;
@@ -385,5 +388,16 @@ mod tests {
     #[test]
     fn fr11_a_fingerprint_reads_as_apksigner_prints_it() {
         assert_eq!(fingerprint(&[0x0a, 0xff, 0x10]), "0A:FF:10");
+    }
+
+    #[test]
+    fn fr11_a_signing_block_with_overflowing_pair_length_is_refused() {
+        let mut block = Vec::new();
+        block.extend_from_slice(&36u64.to_le_bytes()); // size prefix
+        block.extend_from_slice(&(u64::MAX - 7).to_le_bytes()); // overflowing pair length
+        block.extend_from_slice(&V2.to_le_bytes()); // pair id
+        block.extend_from_slice(&36u64.to_le_bytes()); // size suffix
+        block.extend_from_slice(BLOCK_MAGIC);
+        assert_eq!(signing_block_pairs(&block), None);
     }
 }

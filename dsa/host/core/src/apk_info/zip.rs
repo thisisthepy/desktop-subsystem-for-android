@@ -43,6 +43,9 @@ pub struct Archive<R> {
 /// The most entries an archive may have; real APKs have a few thousand.
 const MAX_ENTRIES: usize = 200_000;
 
+/// The largest central directory read into memory.
+const MAX_DIRECTORY_SIZE: u64 = 64 * 1024 * 1024;
+
 fn u16_at(data: &[u8], at: usize) -> Result<u16, String> {
     data.get(at..at + 2)
         .map(|b| u16::from_le_bytes([b[0], b[1]]))
@@ -97,7 +100,12 @@ impl<R: Read + Seek> Archive<R> {
                 }
             }
         }
-        if count as usize > MAX_ENTRIES || directory_offset + directory_size > length {
+        if count > MAX_ENTRIES as u64
+            || directory_size > MAX_DIRECTORY_SIZE
+            || directory_offset
+                .checked_add(directory_size)
+                .is_none_or(|end| end > length)
+        {
             return Err("the archive's directory is damaged".into());
         }
         let directory = read_at(&mut reader, directory_offset, directory_size as usize)?;
@@ -126,20 +134,28 @@ impl<R: Read + Seek> Archive<R> {
                 .get(at + 46 + name_length..at + 46 + name_length + extra_length)
                 .ok_or("the archive's directory is damaged")?;
             // The ZIP64 extra field holds, in this order, whichever sizes were too large.
-            let mut field = 0;
-            while field + 4 <= extra.len() {
+            let mut field = 0usize;
+            while field.checked_add(4).is_some_and(|head| head <= extra.len()) {
                 let id = u16_at(extra, field)?;
                 let field_length = usize::from(u16_at(extra, field + 2)?);
+                let Some(field_end) = field
+                    .checked_add(4)
+                    .and_then(|s| s.checked_add(field_length))
+                else {
+                    break;
+                };
                 if id == 1 {
                     let mut value = field + 4;
                     for slot in [&mut size, &mut compressed_size, &mut header_offset] {
-                        if *slot == 0xFFFF_FFFF && value + 8 <= field + 4 + field_length {
+                        if *slot == 0xFFFF_FFFF
+                            && value.checked_add(8).is_some_and(|end| end <= field_end)
+                        {
                             *slot = u64_at(extra, value)?;
                             value += 8;
                         }
                     }
                 }
-                field += 4 + field_length;
+                field = field_end;
             }
             entries.push(Entry {
                 name,
@@ -176,13 +192,21 @@ impl<R: Read + Seek> Archive<R> {
             return Err(format!("the archive's entry {} is damaged", entry.name));
         }
         let skip = 30 + u64::from(u16_at(&header, 26)?) + u64::from(u16_at(&header, 28)?);
-        let compressed_limit = (limit as u64).saturating_mul(2).max(1024);
+        let data_offset = entry
+            .header_offset
+            .checked_add(skip)
+            .ok_or_else(|| format!("the archive's entry {} is damaged", entry.name))?;
+        let compressed_limit = if entry.method == 0 {
+            limit as u64
+        } else {
+            (limit as u64).saturating_mul(2).max(1024)
+        };
         if entry.compressed_size > compressed_limit {
             return Err(format!("the archive's entry {} is damaged", entry.name));
         }
         let data = read_at(
             &mut self.reader,
-            entry.header_offset + skip,
+            data_offset,
             entry.compressed_size as usize,
         )?;
         match entry.method {
@@ -203,7 +227,10 @@ impl<R: Read + Seek> Archive<R> {
             return Err(format!("the archive's entry {} is damaged", entry.name));
         }
         let skip = 30 + u64::from(u16_at(&header, 26)?) + u64::from(u16_at(&header, 28)?);
-        let offset = entry.header_offset + skip;
+        let offset = entry
+            .header_offset
+            .checked_add(skip)
+            .ok_or_else(|| format!("the archive's entry {} is damaged", entry.name))?;
         Ok((entry.method, offset, entry.compressed_size))
     }
 
@@ -257,5 +284,35 @@ mod tests {
     fn fr11_a_file_that_is_not_a_zip_archive_is_refused() {
         assert!(Archive::open(Cursor::new(b"not an archive at all, really".to_vec())).is_err());
         assert!(Archive::open(Cursor::new(Vec::new())).is_err());
+    }
+
+    #[test]
+    fn fr11_a_zip64_directory_with_overflowing_bounds_is_refused() {
+        let mut data = Vec::new();
+        // ZIP64 end of central directory record (56 bytes) at offset 0.
+        data.extend_from_slice(b"PK\x06\x06");
+        data.extend_from_slice(&44u64.to_le_bytes()); // remaining size
+        data.extend_from_slice(&0u16.to_le_bytes()); // version made by
+        data.extend_from_slice(&0u16.to_le_bytes()); // version needed
+        data.extend_from_slice(&0u32.to_le_bytes()); // disk number
+        data.extend_from_slice(&0u32.to_le_bytes()); // start disk
+        data.extend_from_slice(&1u64.to_le_bytes()); // entries on disk
+        data.extend_from_slice(&1u64.to_le_bytes()); // total entries
+        data.extend_from_slice(&20u64.to_le_bytes()); // directory_size
+        data.extend_from_slice(&(u64::MAX - 10).to_le_bytes()); // overflowing directory_offset
+                                                                // ZIP64 locator (20 bytes).
+        data.extend_from_slice(b"PK\x06\x07");
+        data.extend_from_slice(&0u32.to_le_bytes());
+        data.extend_from_slice(&0u64.to_le_bytes()); // record offset = 0
+        data.extend_from_slice(&1u32.to_le_bytes());
+        // EOCD (22 bytes) pointing to ZIP64.
+        data.extend_from_slice(b"PK\x05\x06");
+        data.extend_from_slice(&[0u8; 6]);
+        data.extend_from_slice(&0xFFFFu16.to_le_bytes());
+        data.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        data.extend_from_slice(&0xFFFF_FFFFu32.to_le_bytes());
+        data.extend_from_slice(&0u16.to_le_bytes());
+
+        assert!(Archive::open(Cursor::new(data)).is_err());
     }
 }

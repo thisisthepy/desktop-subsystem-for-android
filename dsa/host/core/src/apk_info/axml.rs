@@ -99,9 +99,8 @@ fn utf8_string(pool: &[u8], start: usize) -> Result<String, String> {
     let mut at = start;
     let _characters = utf8_length(pool, &mut at)?;
     let bytes = utf8_length(pool, &mut at)?;
-    let data = pool
-        .get(at..at + bytes)
-        .ok_or("a string pool is cut short")?;
+    let end = at.checked_add(bytes).ok_or("a string pool is cut short")?;
+    let data = pool.get(at..end).ok_or("a string pool is cut short")?;
     Ok(String::from_utf8_lossy(data).into_owned())
 }
 
@@ -116,6 +115,13 @@ fn utf16_string(pool: &[u8], start: usize) -> Result<String, String> {
     } else {
         usize::from(first)
     };
+    let byte_len = length.checked_mul(2).ok_or("a string pool is cut short")?;
+    let end = at
+        .checked_add(byte_len)
+        .ok_or("a string pool is cut short")?;
+    if end > pool.len() {
+        return Err("a string pool is cut short".into());
+    }
     let units = (0..length)
         .map(|i| u16_at(pool, at + i * 2))
         .collect::<Result<Vec<u16>, String>>()?;
@@ -228,8 +234,11 @@ pub fn parse(data: &[u8]) -> Result<Document, String> {
                 }
                 let mut attributes = Vec::with_capacity(attribute_count);
                 for i in 0..attribute_count {
-                    let a = ext + attribute_start + i * attribute_size;
-                    if a + 20 > at + chunk_size {
+                    let a = ext
+                        .checked_add(attribute_start)
+                        .and_then(|s| s.checked_add(i.checked_mul(attribute_size)?))
+                        .ok_or("an element of the binary XML is damaged")?;
+                    if a.checked_add(20).is_none_or(|end| end > at + chunk_size) {
                         return Err("an element of the binary XML is damaged".into());
                     }
                     let name_index = u32_at(data, a + 4)?;
