@@ -29,7 +29,7 @@ use std::time::Duration;
 use dsa_host_core::app_audio::{AppStream, AppVolumes};
 use dsa_host_core::audio::{Playback, Renderer, SpeakerLayout};
 
-use super::audio::{BufferAttr, SampleSpec, CHUNK_FRAMES, RATE};
+use super::audio::{latency_frames_from_micros, BufferAttr, SampleSpec, CHUNK_FRAMES, RATE};
 
 /// `PA_VOLUME_NORM`: a stream's full volume, 100% in the mixer.
 const VOLUME_NORM: u32 = 0x10000;
@@ -843,7 +843,7 @@ impl Connection {
         {
             return 0;
         }
-        u32::try_from(micros * u64::from(RATE) / 1_000_000).unwrap_or(u32::MAX)
+        latency_frames_from_micros(micros)
     }
 }
 
