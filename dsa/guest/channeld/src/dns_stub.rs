@@ -454,6 +454,7 @@ pub fn serve_tcp(listener: TcpListener, tunnel: Arc<Tunnel>, say: &(dyn Fn(&str)
 
 fn serve_stream(mut stream: TcpStream, tunnel: &Tunnel) {
     let _ = stream.set_read_timeout(Some(TCP_IDLE));
+    let _ = stream.set_write_timeout(Some(TCP_IDLE));
     loop {
         let mut len = [0u8; 2];
         if stream.read_exact(&mut len).is_err() {
