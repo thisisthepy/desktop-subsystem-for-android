@@ -208,9 +208,12 @@ impl Reports {
                     return Err(MouseError::Unplaced);
                 };
                 let to = (pixel(x), pixel(y));
-                dx = delta(to.0 - from_x);
-                dy = delta(to.1 - from_y);
-                self.place = Some((from_x + dx as i64, from_y + dy as i64));
+                dx = delta(to.0.saturating_sub(from_x));
+                dy = delta(to.1.saturating_sub(from_y));
+                self.place = Some((
+                    from_x.saturating_add(dx as i64),
+                    from_y.saturating_add(dy as i64),
+                ));
             }
             MouseCall::Captured { dx: x, dy: y } => {
                 // Android does not move its pointer under capture, and its place when the
@@ -652,5 +655,17 @@ mod tests {
         );
         assert_eq!(MouseCall::from_call(3, 1.0, 2.0), None);
         assert_eq!(MouseCall::from_call(0, f32::NAN, 2.0), None);
+    }
+
+    #[test]
+    fn fr5_extreme_finite_coordinates_do_not_overflow() {
+        let mut reports = Reports::default();
+        let place = MouseCall::from_call(1, -1e20, 1e20).expect("finite place");
+        let move_to = MouseCall::from_call(0, 1e20, -1e20).expect("finite move");
+        assert!(reports.events(place, 0, 0, 0).unwrap().is_empty());
+        assert_eq!(
+            reports.events(move_to, 0, 0, 0).unwrap(),
+            vec![rel(REL_X, i32::MAX), rel(REL_Y, i32::MIN), SYN]
+        );
     }
 }
