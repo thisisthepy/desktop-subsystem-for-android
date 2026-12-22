@@ -179,6 +179,7 @@ impl Layout {
             || inodes_per_group == 0
             || inode_bytes == 0
             || !(32..=1024).contains(&desc_bytes)
+            || !desc_bytes.is_power_of_two()
             || blocks_count <= first_data_block
         {
             return Err("the superblock's group geometry is not valid".into());
@@ -522,4 +523,28 @@ pub fn crc16(mut crc: u16, data: &[u8]) -> u16 {
         }
     }
     crc
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_rejects_non_power_of_two_desc_size() {
+        let mut sb = [0u8; SUPERBLOCK_BYTES];
+        sb[0x38..0x3A].copy_from_slice(&MAGIC.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&2u32.to_le_bytes()); // 4096-byte blocks
+        sb[0x04..0x08].copy_from_slice(&4096u32.to_le_bytes()); // blocks_count
+        sb[0x20..0x24].copy_from_slice(&1024u32.to_le_bytes()); // blocks_per_group
+        sb[0x28..0x2C].copy_from_slice(&256u32.to_le_bytes()); // inodes_per_group
+        sb[0x4C..0x50].copy_from_slice(&1u32.to_le_bytes()); // rev 1
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes()); // inode_bytes
+        sb[0x60..0x64].copy_from_slice(&INCOMPAT_64BIT.to_le_bytes());
+        sb[0xFE..0x100].copy_from_slice(&48u16.to_le_bytes()); // invalid non-power-of-two
+
+        assert!(Layout::parse(&sb).is_err());
+
+        sb[0xFE..0x100].copy_from_slice(&64u16.to_le_bytes());
+        assert!(Layout::parse(&sb).is_ok());
+    }
 }

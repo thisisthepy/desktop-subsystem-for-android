@@ -69,8 +69,16 @@ pub fn inode_offset(layout: &Layout, groups: &[Group], number: u64) -> Result<u6
     let group = groups
         .get((index / layout.inodes_per_group) as usize)
         .ok_or_else(|| format!("inode {number} is past the last group"))?;
-    Ok(group.inode_table * layout.block_bytes
-        + (index % layout.inodes_per_group) * layout.inode_bytes)
+    let table_offset = group
+        .inode_table
+        .checked_mul(layout.block_bytes)
+        .ok_or_else(|| "inode table offset overflows u64".to_string())?;
+    let entry_offset = (index % layout.inodes_per_group)
+        .checked_mul(layout.inode_bytes)
+        .ok_or_else(|| "inode offset overflows u64".to_string())?;
+    table_offset
+        .checked_add(entry_offset)
+        .ok_or_else(|| "inode offset overflows u64".to_string())
 }
 
 /// The extents of the file whose inode is `inode`, in the order of the file, read with `read`
@@ -173,4 +181,35 @@ fn tree(
         tree(layout, &below, Some(is - 1), read, found, nodes)?;
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Group, Layout, SUPERBLOCK_BYTES};
+
+    #[test]
+    fn inode_offset_rejects_overflowing_inode_table() {
+        let mut sb = [0u8; SUPERBLOCK_BYTES];
+        sb[0x38..0x3A].copy_from_slice(&0xEF53u16.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&2u32.to_le_bytes());
+        sb[0x04..0x08].copy_from_slice(&1024u32.to_le_bytes());
+        sb[0x20..0x24].copy_from_slice(&1024u32.to_le_bytes());
+        sb[0x28..0x2C].copy_from_slice(&256u32.to_le_bytes());
+        sb[0x4C..0x50].copy_from_slice(&1u32.to_le_bytes());
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes());
+        let layout = Layout::parse(&sb).expect("valid superblock");
+        let groups = [Group {
+            flags: 0,
+            itable_unused: 0,
+            inode_table: u64::MAX,
+            block_bitmap: 1,
+            inode_bitmap: 2,
+            free_blocks: 0,
+            free_inodes: 0,
+            block_bitmap_checksum: 0,
+            inode_bitmap_checksum: 0,
+        }];
+        assert!(inode_offset(&layout, &groups, 1).is_err());
+    }
 }

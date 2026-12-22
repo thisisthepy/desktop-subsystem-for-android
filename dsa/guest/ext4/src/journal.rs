@@ -210,8 +210,10 @@ pub fn replay(
     let seed = crc32c(!0, &jsb[0x30..0x40]);
     let tag_bytes = if v3 {
         16
+    } else if wide {
+        12
     } else {
-        12 + if checked { 2 } else { 0 } - if wide { 0 } else { 4 }
+        8
     };
     let next = |b: u64| if b + 1 >= last { first } else { b + 1 };
     // The checksum of a block whose own checksum is the four bytes at `at`, taken as zeros.
@@ -548,7 +550,7 @@ pub fn shorten(
     }
     if let Some(seed) = inode_seed {
         let size = raw.len();
-        let high = size > OLD_INODE_BYTES
+        let high = size >= 0x84
             && OLD_INODE_BYTES + usize::from(u16::from_le_bytes([raw[0x80], raw[0x81]])) >= 0x84;
         raw[0x7C..0x7E].fill(0);
         if high {
@@ -600,7 +602,12 @@ pub fn shorten(
                 } else {
                     0
                 };
-            let free = free + 1;
+            if !wide && free >= u32::from(u16::MAX) {
+                return Err(format!("group {g}'s free block count overflows 16 bits"));
+            }
+            let free = free
+                .checked_add(1)
+                .ok_or_else(|| format!("group {g}'s free block count overflows"))?;
             d[0x0C..0x0E].copy_from_slice(&(free as u16).to_le_bytes());
             if wide {
                 d[0x2C..0x2E].copy_from_slice(&((free >> 16) as u16).to_le_bytes());
@@ -678,4 +685,117 @@ pub fn shorten(
         blocks,
         freed: joined,
     }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{Group, Layout, SUPERBLOCK_BYTES};
+
+    #[test]
+    fn replay_csum_v2_parses_multiple_8_byte_tags_without_drift() {
+        let bs = 4096usize;
+        let mut sb = [0u8; SUPERBLOCK_BYTES];
+        sb[0x38..0x3A].copy_from_slice(&0xEF53u16.to_le_bytes());
+        sb[0x18..0x1C].copy_from_slice(&2u32.to_le_bytes()); // 4096-byte blocks
+        sb[0x04..0x08].copy_from_slice(&16u32.to_le_bytes()); // blocks_count
+        sb[0x20..0x24].copy_from_slice(&16u32.to_le_bytes()); // blocks_per_group
+        sb[0x28..0x2C].copy_from_slice(&16u32.to_le_bytes()); // inodes_per_group
+        sb[0x4C..0x50].copy_from_slice(&1u32.to_le_bytes()); // rev 1
+        sb[0x58..0x5A].copy_from_slice(&256u16.to_le_bytes()); // inode_bytes
+        sb[0xE0..0xE4].copy_from_slice(&8u32.to_le_bytes()); // journal inode 8
+        let layout = Layout::parse(&sb).expect("valid superblock");
+        let groups = [Group {
+            flags: 0,
+            itable_unused: 0,
+            inode_table: 1,
+            block_bitmap: 0,
+            inode_bitmap: 0,
+            free_blocks: 0,
+            free_inodes: 0,
+            block_bitmap_checksum: 0,
+            inode_bitmap_checksum: 0,
+        }];
+
+        // Blocks: 0=unused, 1=inode table, 2=journal sb, 3=descriptor, 4=data0, 5=data1, 6=commit
+        let mut disk = vec![0u8; bs * 16];
+
+        // Journal inode (inode 8) at block 1, offset 7 * 256, extent covering blocks 2..7 (5 blocks).
+        let inode_off = bs + 7 * 256;
+        disk[inode_off + 0x04..inode_off + 0x08].copy_from_slice(&((5 * bs) as u32).to_le_bytes());
+        disk[inode_off + 0x20..inode_off + 0x24].copy_from_slice(&0x0008_0000u32.to_le_bytes());
+        let eh = inode_off + 0x28;
+        disk[eh..eh + 2].copy_from_slice(&0xF30Au16.to_le_bytes());
+        disk[eh + 2..eh + 4].copy_from_slice(&1u16.to_le_bytes());
+        disk[eh + 4..eh + 6].copy_from_slice(&4u16.to_le_bytes());
+        disk[eh + 6..eh + 8].copy_from_slice(&0u16.to_le_bytes());
+        let ee = eh + 12;
+        disk[ee..ee + 4].copy_from_slice(&0u32.to_le_bytes());
+        disk[ee + 4..ee + 6].copy_from_slice(&5u16.to_le_bytes());
+        disk[ee + 8..ee + 12].copy_from_slice(&2u32.to_le_bytes());
+
+        // Journal superblock at block 2 with SUPERBLOCK_V2 + FEATURE_CSUM_V2 (32-bit tags = 8 bytes).
+        let uuid = [0x42u8; 16];
+        let seed = crc32c(!0, &uuid);
+        let jsb_off = 2 * bs;
+        let jsb = &mut disk[jsb_off..jsb_off + bs];
+        jsb[0..4].copy_from_slice(&JOURNAL_MAGIC.to_be_bytes());
+        jsb[4..8].copy_from_slice(&SUPERBLOCK_V2.to_be_bytes());
+        jsb[0x0C..0x10].copy_from_slice(&(bs as u32).to_be_bytes());
+        jsb[0x10..0x14].copy_from_slice(&5u32.to_be_bytes());
+        jsb[0x14..0x18].copy_from_slice(&1u32.to_be_bytes());
+        jsb[0x18..0x1C].copy_from_slice(&1u32.to_be_bytes());
+        jsb[0x1C..0x20].copy_from_slice(&1u32.to_be_bytes());
+        jsb[0x28..0x2C].copy_from_slice(&FEATURE_CSUM_V2.to_be_bytes());
+        jsb[0x30..0x40].copy_from_slice(&uuid);
+
+        // Data blocks 4 and 5 (journal logical blocks 2 and 3) targeting fs blocks 10 and 11.
+        let mut data0 = vec![0xAAu8; bs];
+        data0[0] = 0x11;
+        let mut data1 = vec![0xBBu8; bs];
+        data1[0] = 0x22;
+        disk[4 * bs..5 * bs].copy_from_slice(&data0);
+        disk[5 * bs..6 * bs].copy_from_slice(&data1);
+
+        let seq: u32 = 1;
+        let sum0 = (crc32c(crc32c(seed, &seq.to_be_bytes()), &data0) & 0xFFFF) as u16;
+        let sum1 = (crc32c(crc32c(seed, &seq.to_be_bytes()), &data1) & 0xFFFF) as u16;
+
+        // Descriptor block at block 3 (journal logical block 1) with two 8-byte tags.
+        let desc_off = 3 * bs;
+        let desc = &mut disk[desc_off..desc_off + bs];
+        desc[0..4].copy_from_slice(&JOURNAL_MAGIC.to_be_bytes());
+        desc[4..8].copy_from_slice(&DESCRIPTOR.to_be_bytes());
+        desc[8..12].copy_from_slice(&seq.to_be_bytes());
+        // Tag 0 at offset 12: target block 10, SAME_UUID
+        desc[12..16].copy_from_slice(&10u32.to_be_bytes());
+        desc[16..18].copy_from_slice(&sum0.to_be_bytes());
+        desc[18..20].copy_from_slice(&(TAG_SAME_UUID as u16).to_be_bytes());
+        // Tag 1 at offset 20 (12 + 8): target block 11, SAME_UUID | LAST
+        desc[20..24].copy_from_slice(&11u32.to_be_bytes());
+        desc[24..26].copy_from_slice(&sum1.to_be_bytes());
+        desc[26..28].copy_from_slice(&((TAG_SAME_UUID | TAG_LAST) as u16).to_be_bytes());
+        let tail = bs - 4;
+        let desc_sum = crc32c(crc32c(crc32c(seed, &desc[..tail]), &[0; 4]), &[]);
+        desc[tail..bs].copy_from_slice(&desc_sum.to_be_bytes());
+
+        // Commit block at block 6 (journal logical block 4).
+        let commit_off = 6 * bs;
+        let commit = &mut disk[commit_off..commit_off + bs];
+        commit[0..4].copy_from_slice(&JOURNAL_MAGIC.to_be_bytes());
+        commit[4..8].copy_from_slice(&COMMIT.to_be_bytes());
+        commit[8..12].copy_from_slice(&seq.to_be_bytes());
+        let commit_sum = crc32c(crc32c(crc32c(seed, &commit[..16]), &[0; 4]), &commit[20..]);
+        commit[16..20].copy_from_slice(&commit_sum.to_be_bytes());
+
+        let mut reader = |offset: u64, buf: &mut [u8]| -> std::io::Result<()> {
+            let at = offset as usize;
+            buf.copy_from_slice(&disk[at..at + buf.len()]);
+            Ok(())
+        };
+        let replayed = replay(&layout, &sb, &groups, &mut reader).expect("replay csum_v2");
+        assert_eq!(replayed.transactions, 1);
+        assert_eq!(replayed.blocks.get(&10), Some(&(4 * bs as u64, false)));
+        assert_eq!(replayed.blocks.get(&11), Some(&(5 * bs as u64, false)));
+    }
 }
