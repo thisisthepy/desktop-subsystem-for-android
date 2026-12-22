@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace dsa::camera {
 
@@ -21,11 +22,15 @@ bool isWhole(const Nv12& picture) {
     if (picture.data == nullptr || picture.width == 0 || picture.height == 0) {
         return false;
     }
-    if (picture.stride < picture.width + (picture.width & 1)) {
+    const uint64_t minStride = uint64_t{picture.width} + (picture.width & 1u);
+    if (picture.stride < minStride) {
         return false;
     }
-    const size_t rows = picture.height + (picture.height + 1) / 2;
-    return picture.size >= static_cast<size_t>(picture.stride) * rows;
+    const uint64_t rows = uint64_t{picture.height} + (uint64_t{picture.height} + 1) / 2;
+    if (rows > std::numeric_limits<size_t>::max() / picture.stride) {
+        return false;
+    }
+    return picture.size >= static_cast<size_t>(picture.stride) * static_cast<size_t>(rows);
 }
 
 Crop centerCrop(uint32_t pictureWidth, uint32_t pictureHeight, uint32_t width, uint32_t height) {
@@ -47,7 +52,8 @@ Crop centerCrop(uint32_t pictureWidth, uint32_t pictureHeight, uint32_t width, u
 }
 
 bool scaleToYuv(const Nv12& picture, uint32_t width, uint32_t height, const YuvPlanes& planes) {
-    if (!isWhole(picture) || width == 0 || height == 0) {
+    if (!isWhole(picture) || width == 0 || height == 0 || planes.y.data == nullptr || planes.u.data == nullptr ||
+        planes.v.data == nullptr) {
         return false;
     }
     const Crop crop = centerCrop(picture.width, picture.height, width, height);
@@ -65,14 +71,14 @@ bool scaleToYuv(const Nv12& picture, uint32_t width, uint32_t height, const YuvP
         }
     }
     const uint8_t* chroma = picture.data + ss * picture.height;
-    const uint32_t scw = (picture.width + 1) / 2;
-    const uint32_t sch = (picture.height + 1) / 2;
+    const uint32_t scw = static_cast<uint32_t>((uint64_t{picture.width} + 1) / 2);
+    const uint32_t sch = static_cast<uint32_t>((uint64_t{picture.height} + 1) / 2);
     const uint32_t cx = crop.x / 2;
     const uint32_t cy = crop.y / 2;
-    const uint32_t ccw = (crop.width + 1) / 2;
-    const uint32_t cch = (crop.height + 1) / 2;
-    const uint32_t dcw = (width + 1) / 2;
-    const uint32_t dch = (height + 1) / 2;
+    const uint32_t ccw = static_cast<uint32_t>((uint64_t{crop.width} + 1) / 2);
+    const uint32_t cch = static_cast<uint32_t>((uint64_t{crop.height} + 1) / 2);
+    const uint32_t dcw = static_cast<uint32_t>((uint64_t{width} + 1) / 2);
+    const uint32_t dch = static_cast<uint32_t>((uint64_t{height} + 1) / 2);
     for (uint32_t y = 0; y < dch; ++y) {
         const uint32_t sy =
             std::min(sch - 1, cy + static_cast<uint32_t>(static_cast<uint64_t>(y) * cch / dch));
@@ -90,7 +96,7 @@ bool scaleToYuv(const Nv12& picture, uint32_t width, uint32_t height, const YuvP
 }
 
 bool scaleToRgba(const Nv12& picture, uint32_t width, uint32_t height, uint8_t* rgba, uint32_t rowBytes) {
-    if (!isWhole(picture) || width == 0 || height == 0 || rowBytes < width * 4) {
+    if (!isWhole(picture) || rgba == nullptr || width == 0 || height == 0 || rowBytes < uint64_t{width} * 4) {
         return false;
     }
     const Crop crop = centerCrop(picture.width, picture.height, width, height);
@@ -106,10 +112,11 @@ bool scaleToRgba(const Nv12& picture, uint32_t width, uint32_t height, uint8_t* 
             const int u = chroma[at] - 128;
             const int v = chroma[at + 1] - 128;
             const int c = 298 * (luma - 16);
-            out[4 * x] = clamp(c + 409 * v);
-            out[4 * x + 1] = clamp(c - 100 * u - 208 * v);
-            out[4 * x + 2] = clamp(c + 516 * u);
-            out[4 * x + 3] = 255;
+            const size_t dst = static_cast<size_t>(x) * 4;
+            out[dst] = clamp(c + 409 * v);
+            out[dst + 1] = clamp(c - 100 * u - 208 * v);
+            out[dst + 2] = clamp(c + 516 * u);
+            out[dst + 3] = 255;
         }
     }
     return true;
@@ -117,10 +124,13 @@ bool scaleToRgba(const Nv12& picture, uint32_t width, uint32_t height, uint8_t* 
 
 bool writeJpegBlob(uint8_t* buffer, size_t bufferSize, const uint8_t* jpeg, size_t jpegSize) {
     constexpr size_t kTrailer = 2 * sizeof(int32_t);
-    if (buffer == nullptr || bufferSize < kTrailer || jpegSize > bufferSize - kTrailer) {
+    if (buffer == nullptr || bufferSize < kTrailer || jpegSize > bufferSize - kTrailer ||
+        (jpeg == nullptr && jpegSize > 0) || jpegSize > static_cast<size_t>(std::numeric_limits<int32_t>::max())) {
         return false;
     }
-    std::memcpy(buffer, jpeg, jpegSize);
+    if (jpegSize > 0) {
+        std::memcpy(buffer, jpeg, jpegSize);
+    }
     const int32_t trailer[2] = {kJpegBlobId, static_cast<int32_t>(jpegSize)};
     std::memcpy(buffer + bufferSize - kTrailer, trailer, kTrailer);
     return true;

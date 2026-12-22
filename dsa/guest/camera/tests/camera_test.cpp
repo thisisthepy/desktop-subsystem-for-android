@@ -546,6 +546,24 @@ TEST(fr26_a_short_picture_is_not_copied) {
     EXPECT_EQ(y, std::vector<uint8_t>(8, 0));
 }
 
+TEST(fr26_overflowing_frame_dimensions_and_row_bytes_are_rejected) {
+    std::vector<uint8_t> data(16, 128);
+    std::vector<uint8_t> rgba(16, 0xaa);
+    // width + (width & 1) wrapping UINT32_MAX to 0 must be rejected.
+    EXPECT_TRUE(!isWhole(Nv12{data.data(), data.size(), 0xffffffffu, 2, 4}));
+    // height + (height + 1) / 2 wrapping 32-bit unsigned arithmetic must be rejected.
+    const Nv12 wrappedRows{data.data(), data.size(), 4, 0xaaaaaaacu, 4};
+    EXPECT_TRUE(!isWhole(wrappedRows));
+    EXPECT_TRUE(!scaleToRgba(wrappedRows, 2, 2, rgba.data(), 8));
+    // stride * rows overflowing 64-bit size_t must be rejected.
+    EXPECT_TRUE(!isWhole(Nv12{data.data(), data.size(), 4, 0xaaac0001u, 0xfffe0002u}));
+    // width * 4 wrapping 32-bit rowBytes check in scaleToRgba must be rejected.
+    const Nv12 valid{data.data(), 12, 4, 2, 4};
+    EXPECT_TRUE(!scaleToRgba(valid, 0x40000001u, 1, rgba.data(), 16));
+    EXPECT_TRUE(!scaleToRgba(valid, 2, 2, nullptr, 8));
+    EXPECT_EQ(rgba, std::vector<uint8_t>(16, 0xaa));
+}
+
 TEST(fr26_a_grey_picture_stays_grey_in_rgba) {
     const uint8_t data[] = {126, 126, 126, 126, 128, 128};
     const Nv12 picture{data, sizeof(data), 2, 2, 2};
