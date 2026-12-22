@@ -265,6 +265,18 @@ impl Keyboard {
         self.active(c"Mod4")
     }
 
+    /// Whether a dead key or compose sequence is currently in progress.
+    pub fn is_composing(&self) -> bool {
+        if self.compose.is_null() {
+            return false;
+        }
+        let Some(status) = self.api.compose_state_get_status else {
+            return false;
+        };
+        // SAFETY: `self.compose` is a valid `xkb_compose_state` when non-null.
+        unsafe { status(self.compose) == XKB_COMPOSE_COMPOSING }
+    }
+
     /// What pressing the key with evdev code `code` types.
     pub fn press(&mut self, code: u32) -> Typed {
         if self.state.is_null() {
