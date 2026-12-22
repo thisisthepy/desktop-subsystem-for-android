@@ -21,11 +21,15 @@ WakeLockQueue::WakeLockQueue(std::atomic<uint64_t>* readCounter, std::atomic<uin
 
 uint64_t WakeLockQueue::take() {
     constexpr size_t kItem = sizeof(int32_t);
-    if (mCapacity < kItem) {
+    if (mCapacity < kItem || mCapacity % kItem != 0) {
         return 0;
     }
     uint64_t at = mRead->load(std::memory_order_relaxed);
     const uint64_t written = mWrite->load(std::memory_order_acquire);
+    const uint64_t queued = written - at;
+    if (at % kItem != 0 || queued < kItem || queued > mCapacity) {
+        return 0;
+    }
     uint64_t sum = 0;
     while (written - at >= kItem) {
         // The ring holds whole items, so none straddles its end.
