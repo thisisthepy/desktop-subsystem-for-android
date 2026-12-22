@@ -568,3 +568,11 @@ fn fr5_a_framed_sender_refuses_a_frame_over_the_limit() {
         Err(TransportError::FrameTooLarge { .. })
     ));
 }
+
+#[test]
+fn fr5_recv_with_duration_max_timeout_does_not_panic() {
+    let (mut host, raw) = framed_and_raw();
+    let mut guest: Box<dyn Connection> = Box::new(FramedConnection::new(Tcp(raw)));
+    guest.send(b"hello").expect("guest writes");
+    assert_eq!(host.recv(Some(Duration::MAX)).unwrap(), b"hello");
+}
