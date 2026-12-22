@@ -77,8 +77,8 @@ fn u64_at(b: &[u8], at: usize) -> u64 {
     u64::from_le_bytes(b[at..at + 8].try_into().expect("eight bytes"))
 }
 
-fn align(value: u64, to: u64) -> u64 {
-    value.div_ceil(to) * to
+fn align(value: u64, to: u64) -> Option<u64> {
+    value.div_ceil(to).checked_mul(to)
 }
 
 /// The superblock's fields that matter to a copy of the file system.
@@ -276,13 +276,15 @@ impl<'a> Reader<'a> {
         Ok(buf)
     }
 
-    fn iloc(&self, nid: u64) -> u64 {
-        u64::from(self.sb.meta_blkaddr) * BLOCK + nid * 32
+    fn iloc(&self, nid: u64) -> Result<u64, String> {
+        nid.checked_mul(32)
+            .and_then(|offset| (u64::from(self.sb.meta_blkaddr) * BLOCK).checked_add(offset))
+            .ok_or_else(|| format!("inode {nid}'s offset overflows"))
     }
 
     /// The inode `nid`, with its extended attributes.
     pub fn inode(&mut self, nid: u64) -> Result<Inode, String> {
-        let iloc = self.iloc(nid);
+        let iloc = self.iloc(nid)?;
         let mut head = self.bytes(iloc, 32)?;
         let format = u16_at(&head, 0);
         let extended = format & 1 == 1;
@@ -302,6 +304,10 @@ impl<'a> Reader<'a> {
         } else {
             12 + 4 * (icount - 1)
         };
+        let ibody_end = iloc
+            .checked_add(inode_size)
+            .and_then(|v| v.checked_add(xattr_size))
+            .ok_or_else(|| format!("inode {nid}'s body overflows"))?;
         let mut inode = if extended {
             Inode {
                 nid,
@@ -316,7 +322,7 @@ impl<'a> Reader<'a> {
                 layout,
                 xattrs: Vec::new(),
                 iloc,
-                ibody_end: iloc + inode_size + xattr_size,
+                ibody_end,
             }
         } else {
             Inode {
@@ -327,13 +333,16 @@ impl<'a> Reader<'a> {
                 uid: u32::from(u16_at(&head, 24)),
                 gid: u32::from(u16_at(&head, 26)),
                 // A compact inode keeps its time as an offset from the build time.
-                mtime: self.sb.build_time + u64::from(u32_at(&head, 12)),
+                mtime: self
+                    .sb
+                    .build_time
+                    .saturating_add(u64::from(u32_at(&head, 12))),
                 mtime_nsec: self.sb.build_time_nsec,
                 raw: u32_at(&head, 16),
                 layout,
                 xattrs: Vec::new(),
                 iloc,
-                ibody_end: iloc + inode_size + xattr_size,
+                ibody_end,
             }
         };
         if layout > LAYOUT_CHUNK_BASED {
@@ -353,17 +362,28 @@ impl<'a> Reader<'a> {
         if index & 0x80 != 0 {
             return Err("an extended attribute uses a long name prefix".into());
         }
-        let name = self.bytes(at + 4, name_len as usize)?;
-        let value = self.bytes(at + 4 + name_len, value_len as usize)?;
-        Ok((
-            Xattr { index, name, value },
-            align(at + 4 + name_len + value_len, 4),
-        ))
+        let name_at = at
+            .checked_add(4)
+            .ok_or("an extended attribute offset overflows")?;
+        let value_at = name_at
+            .checked_add(name_len)
+            .ok_or("an extended attribute offset overflows")?;
+        let end = value_at
+            .checked_add(value_len)
+            .and_then(|v| align(v, 4))
+            .ok_or("an extended attribute offset overflows")?;
+        let name = self.bytes(name_at, name_len as usize)?;
+        let value = self.bytes(value_at, value_len as usize)?;
+        Ok((Xattr { index, name, value }, end))
     }
 
     fn xattrs(&mut self, start: u64, size: u64) -> Result<Vec<Xattr>, String> {
         let header = self.bytes(start, 12)?;
         let shared = u64::from(header[4]);
+        let shared_end = 12 + 4 * shared;
+        if shared_end > size {
+            return Err("an extended attribute runs past its inode".into());
+        }
         let mut out = Vec::new();
         for i in 0..shared {
             let id = u64::from(u32_at(&self.bytes(start + 12 + 4 * i, 4)?, 0));
@@ -371,7 +391,7 @@ impl<'a> Reader<'a> {
             out.push(self.xattr_entry(at)?.0);
         }
         let end = start + size;
-        let mut at = start + 12 + 4 * shared;
+        let mut at = start + shared_end;
         while at + 4 <= end {
             let (entry, next) = self.xattr_entry(at)?;
             if next > end {
@@ -464,7 +484,11 @@ impl<'a> Reader<'a> {
                         return Err(format!("inode {}'s inline data crosses a block", inode.nid));
                     }
                     let skip = from.max(full) - full;
-                    let data = self.bytes(inode.ibody_end + skip, (to - full - skip) as usize)?;
+                    let at = inode
+                        .ibody_end
+                        .checked_add(skip)
+                        .ok_or_else(|| format!("inode {}'s inline offset overflows", inode.nid))?;
+                    let data = self.bytes(at, (to - full - skip) as usize)?;
                     sink(&data)?;
                 }
                 Ok(())
@@ -493,7 +517,10 @@ impl<'a> Reader<'a> {
             if blkaddr == NULL_ADDR {
                 buf[..take].fill(0);
             } else {
-                let at = u64::from(blkaddr) * BLOCK + skip + done;
+                let at = (u64::from(blkaddr) * BLOCK)
+                    .checked_add(skip)
+                    .and_then(|v| v.checked_add(done))
+                    .ok_or_else(|| "a block offset overflows".to_string())?;
                 self.read(at, &mut buf[..take])?;
             }
             sink(&buf[..take])?;
@@ -525,9 +552,14 @@ impl<'a> Reader<'a> {
         let chunk = 1u64 << chunk_bits;
         let indexes = format & 0x20 != 0;
         let unit = if indexes { 8 } else { 4 };
-        let table = align(inode.ibody_end, unit);
+        let table = align(inode.ibody_end, unit)
+            .ok_or_else(|| format!("inode {}'s chunk table overflows", inode.nid))?;
         for i in from / chunk..to.div_ceil(chunk) {
-            let entry = self.bytes(table + i * unit, unit as usize)?;
+            let entry_at = i
+                .checked_mul(unit)
+                .and_then(|offset| table.checked_add(offset))
+                .ok_or_else(|| format!("inode {}'s chunk table overflows", inode.nid))?;
+            let entry = self.bytes(entry_at, unit as usize)?;
             let blkaddr = if indexes {
                 if u16_at(&entry, 0) != 0 || u16_at(&entry, 2) != 0 {
                     return Err(format!(
@@ -541,17 +573,20 @@ impl<'a> Reader<'a> {
             };
             let chunk_start = i * chunk;
             let start = from.max(chunk_start);
-            let end = to.min(chunk_start + chunk);
+            let end = to.min(chunk_start.saturating_add(chunk));
             self.blocks_from(blkaddr, start - chunk_start, end - start, sink)?;
         }
         Ok(())
     }
 
     fn zmap(&mut self, inode: &Inode) -> Result<Zmap, String> {
-        let at = align(inode.ibody_end, 8);
+        let at = align(inode.ibody_end, 8)
+            .ok_or_else(|| format!("inode {}'s compression map overflows", inode.nid))?;
         let header = self.bytes(at, 8)?;
         let clusterbits = header[7];
-        let ebase = at + 8;
+        let ebase = at
+            .checked_add(8)
+            .ok_or_else(|| format!("inode {}'s compression map overflows", inode.nid))?;
         let total = inode.size.div_ceil(BLOCK);
         let mut z = Zmap {
             advise: 0,
@@ -803,11 +838,15 @@ impl<'a> Reader<'a> {
                 .ok_or("a fragment offset overflows")?;
             return self.fragment(inode, at, to - from, packed, sink);
         }
-        let start_of = |lcn: u64, c: &Lcluster| lcn * BLOCK + u64::from(c.clusterofs);
+        let start_of = |lcn: u64, c: &Lcluster| {
+            lcn.checked_mul(BLOCK)
+                .and_then(|base| base.checked_add(u64::from(c.clusterofs)))
+                .ok_or_else(|| format!("inode {nid}'s cluster offset overflows"))
+        };
         // The extent holding `from` starts at the last head at or before it.
         let mut lcn = from / BLOCK;
         let mut head = self.lcluster(&z, lcn)?;
-        while head.kind == LCLUSTER_NONHEAD || start_of(lcn, &head) > from {
+        while head.kind == LCLUSTER_NONHEAD || start_of(lcn, &head)? > from {
             if lcn == 0 {
                 return Err(format!(
                     "inode {nid}'s first cluster does not start its data"
@@ -818,7 +857,7 @@ impl<'a> Reader<'a> {
         }
         // The tail's inline cluster follows the indexes up to the last cluster's.
         let tail_data = self.lcluster(&z, z.total - 1)?.next;
-        let mut start = start_of(lcn, &head);
+        let mut start = start_of(lcn, &head)?;
         loop {
             let mut next = lcn + 1;
             let mut next_head = None;
@@ -830,9 +869,10 @@ impl<'a> Reader<'a> {
                 }
                 next += 1;
             }
-            let end = next_head
-                .as_ref()
-                .map_or(inode.size, |c| start_of(next, c).min(inode.size));
+            let end = match next_head.as_ref() {
+                Some(c) => start_of(next, c)?.min(inode.size),
+                None => inode.size,
+            };
             if end <= start {
                 return Err(format!("inode {nid}'s extents do not follow each other"));
             }
@@ -869,7 +909,7 @@ impl<'a> Reader<'a> {
         let tail = end == inode.size;
         if let (true, Some(low)) = (tail, z.fragment) {
             let high = if z.compact { 0 } else { head.pblk << 32 };
-            let mut out = Vec::with_capacity(want as usize);
+            let mut out = Vec::new();
             self.fragment(inode, low | high, want, packed, &mut |piece| {
                 out.extend_from_slice(piece);
                 Ok(())
@@ -888,7 +928,7 @@ impl<'a> Reader<'a> {
             } else {
                 z.advise & ADVISE_BIG_PCLUSTER_2 != 0
             };
-            let blocks = if !big || (lcn + 1) * BLOCK >= inode.size {
+            let blocks = if !big || lcn + 1 >= z.total {
                 1
             } else {
                 let next = self.lcluster(z, lcn + 1)?;
@@ -906,12 +946,12 @@ impl<'a> Reader<'a> {
         };
         match head.kind {
             LCLUSTER_PLAIN => {
-                let len = (end - start) as usize;
-                if len > input.len() {
+                if end - start > input.len() as u64 {
                     return Err(format!(
                         "inode {nid}'s stored cluster is shorter than its extent"
                     ));
                 }
+                let len = (end - start) as usize;
                 let mut out = vec![0u8; len];
                 if z.advise & ADVISE_INTERLACED_PCLUSTER != 0 {
                     // The first part, to the end of its block, is at the input's end.
@@ -941,14 +981,89 @@ impl<'a> Reader<'a> {
                         .position(|&b| b != 0)
                         .ok_or_else(|| format!("inode {nid} has an empty cluster"))?;
                 }
+                // An LZ4 block cannot expand past 255x its input length, so a file size
+                // claiming more than that would only fail after an unbounded allocation.
+                let compressed = &input[from..];
+                if want > (compressed.len() as u64).saturating_mul(255) {
+                    return Err(format!(
+                        "inode {nid}: the LZ4 block ends before the data it should hold"
+                    ));
+                }
                 // Decoding stops once the bytes wanted are out: a deduplicated extent uses
                 // only the start of its cluster.
                 let mut out = vec![0u8; want as usize];
-                super::lz4::decode_into(&input[from..], &mut out)
+                super::lz4::decode_into(compressed, &mut out)
                     .map_err(|e| format!("inode {nid}: {e}"))?;
                 Ok(out)
             }
             other => Err(format!("inode {nid} has the cluster type {other}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::vhdx::RawDisk;
+    use std::io::Cursor;
+
+    fn minimal_image() -> Vec<u8> {
+        let mut image = vec![0u8; 4 * BLOCK as usize];
+        let sb = SUPERBLOCK_OFFSET as usize;
+        image[sb..sb + 4].copy_from_slice(&MAGIC.to_le_bytes());
+        image[sb + 12] = BLOCK_BITS;
+        image[sb + 14..sb + 16].copy_from_slice(&1u16.to_le_bytes());
+        image[sb + 40..sb + 44].copy_from_slice(&1u32.to_le_bytes());
+        image[sb + 44..sb + 48].copy_from_slice(&2u32.to_le_bytes());
+        image
+    }
+
+    #[test]
+    fn nfr9_malformed_inode_offsets_and_shared_xattrs_are_refused() {
+        let mut image = minimal_image();
+        // Compact inode 1 with icount = 1 (xattr_size = 12) whose header claims 4 shared xattrs
+        // (needs 12 + 16 = 28 bytes, running past xattr_size).
+        let at = BLOCK as usize + 32;
+        image[at..at + 2].copy_from_slice(&0u16.to_le_bytes());
+        image[at + 2..at + 4].copy_from_slice(&1u16.to_le_bytes());
+        image[at + 4..at + 6].copy_from_slice(&S_IFREG.to_le_bytes());
+        image[at + 32 + 4] = 4;
+
+        let mut dev = RawDisk::new(Cursor::new(image)).unwrap();
+        let mut reader = Reader::new(&mut dev).unwrap();
+        // Huge nid must error cleanly instead of overflowing nid * 32.
+        assert!(reader.inode(u64::MAX / 32 + 1).is_err());
+        let why = reader.inode(1).unwrap_err();
+        assert!(why.contains("runs past its inode"), "{why}");
+    }
+
+    #[test]
+    fn nfr9_compressed_extent_with_huge_file_size_is_refused_before_allocating() {
+        // 5 blocks: superblock, inode + 512 full lcluster entries (spanning blocks 1..3),
+        // and one 4 KiB physical cluster at block 4.
+        let mut image = minimal_image();
+        image.resize(5 * BLOCK as usize, 0);
+        // Extended inode 1 with LAYOUT_COMPRESSED_FULL and a 2 MiB claimed size (512 blocks),
+        // backed by one 4 KiB physical cluster (max possible LZ4 output is < 255 * 4 KiB).
+        let at = BLOCK as usize + 32;
+        let format = 1u16 | (u16::from(LAYOUT_COMPRESSED_FULL) << 1);
+        image[at..at + 2].copy_from_slice(&format.to_le_bytes());
+        image[at + 4..at + 6].copy_from_slice(&S_IFREG.to_le_bytes());
+        image[at + 8..at + 16].copy_from_slice(&(512 * BLOCK).to_le_bytes());
+        // Zmap header at at + 64 (already 8-byte aligned): advise = 0, algorithms = LZ4.
+        // Entry 0 is LCLUSTER_HEAD1 at pblk = 4; entries 1..512 are LCLUSTER_NONHEAD.
+        let base = at + 72;
+        image[base..base + 2].copy_from_slice(&u16::from(LCLUSTER_HEAD1).to_le_bytes());
+        image[base + 4..base + 8].copy_from_slice(&4u32.to_le_bytes());
+        for i in 1..512 {
+            let entry = base + i * 8;
+            image[entry..entry + 2].copy_from_slice(&u16::from(LCLUSTER_NONHEAD).to_le_bytes());
+        }
+
+        let mut dev = RawDisk::new(Cursor::new(image)).unwrap();
+        let mut reader = Reader::new(&mut dev).unwrap();
+        let inode = reader.inode(1).unwrap();
+        let why = reader.data(&inode, &mut |_| Ok(())).unwrap_err();
+        assert!(why.contains("ends before"), "{why}");
     }
 }
