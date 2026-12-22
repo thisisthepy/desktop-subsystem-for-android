@@ -146,6 +146,24 @@ TEST(pr4_a_picture_too_short_for_its_size_is_not_copied) {
     EXPECT_EQ(y, std::vector<uint8_t>(8, 0));
 }
 
+TEST(pr4_overflowing_nv12_dimensions_are_rejected_without_reading_past_buffer) {
+    std::vector<uint8_t> nv12(16, 0);
+    std::vector<uint8_t> y(16, 0xee), u(8, 0xee), v(8, 0xee);
+    YuvPlanes planes{{y.data(), 1, 4}, {u.data(), 1, 2}, {v.data(), 1, 2}};
+    // width = UINT32_MAX must not wrap (width + 1) / 2 to 0.
+    constexpr uint32_t kMaxU32 = 0xffffffffu;
+    EXPECT_EQ(nv12ByteSize(kMaxU32, 2, 4), 0u);
+    EXPECT_TRUE(!holdsNoPicture(nv12.data(), nv12.size(), kMaxU32, 2, 4));
+    EXPECT_TRUE(!copyNv12(nv12.data(), nv12.size(), kMaxU32, 2, 4, planes));
+    // stride * (height + chromaRows) overflowing 64-bit size_t must be rejected.
+    EXPECT_EQ(nv12ByteSize(4, 0xaaac0001u, 0xfffe0002u), 0u);
+    EXPECT_TRUE(!holdsNoPicture(nv12.data(), nv12.size(), 4, 0xaaac0001u, 0xfffe0002u));
+    EXPECT_TRUE(!copyNv12(nv12.data(), nv12.size(), 4, 0xaaac0001u, 0xfffe0002u, planes));
+    // Null source buffer must be rejected.
+    EXPECT_TRUE(!copyNv12(nullptr, 16, 4, 2, 4, planes));
+    EXPECT_EQ(y, std::vector<uint8_t>(16, 0xee));
+}
+
 // A YV12 buffer as the gralloc lays one out: the Cr plane, then the Cb plane, each row of
 // `chromaStride` bytes.
 struct Yv12 {

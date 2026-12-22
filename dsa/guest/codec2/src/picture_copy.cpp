@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <cstring>
+#include <limits>
 
 namespace dsa::codec2 {
 
@@ -31,6 +32,22 @@ void extendPlane(const Plane& plane, uint32_t width, uint32_t height, uint32_t t
 
 }  // namespace
 
+size_t nv12ByteSize(uint32_t width, uint32_t height, uint32_t stride) {
+    if (width == 0 || height == 0) {
+        return 0;
+    }
+    const uint64_t chromaBytes = ((uint64_t{width} + 1) / 2) * 2;
+    // Each chroma row holds whole Cb, Cr pairs.
+    if (stride < chromaBytes) {
+        return 0;
+    }
+    const uint64_t rows = uint64_t{height} + (uint64_t{height} + 1) / 2;
+    if (rows > std::numeric_limits<size_t>::max() / stride) {
+        return 0;
+    }
+    return static_cast<size_t>(stride) * static_cast<size_t>(rows);
+}
+
 bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height, uint32_t stride,
               const YuvPlanes& planes) {
     return copyNv12(nv12, size, width, height, stride, planes, width, height);
@@ -38,15 +55,12 @@ bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height,
 
 bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height, uint32_t stride,
               const YuvPlanes& planes, uint32_t bufferWidth, uint32_t bufferHeight) {
-    const size_t chromaRows = (height + 1) / 2;
-    const size_t chromaWidth = (width + 1) / 2;
-    // Each chroma row holds whole Cb, Cr pairs.
-    if (width == 0 || height == 0 || stride < chromaWidth * 2 || bufferWidth < width || bufferHeight < height) {
+    const size_t needed = nv12ByteSize(width, height, stride);
+    if (nv12 == nullptr || needed == 0 || size < needed || bufferWidth < width || bufferHeight < height) {
         return false;
     }
-    if (size < static_cast<size_t>(stride) * (height + chromaRows)) {
-        return false;
-    }
+    const size_t chromaRows = static_cast<size_t>((uint64_t{height} + 1) / 2);
+    const size_t chromaWidth = static_cast<size_t>((uint64_t{width} + 1) / 2);
     for (uint32_t row = 0; row < height; ++row) {
         const uint8_t* src = nv12 + static_cast<size_t>(row) * stride;
         uint8_t* dst = planes.y.data + static_cast<size_t>(row) * planes.y.rowStride;
@@ -81,8 +95,8 @@ bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height,
         extendPlane(planes.y, width, height, bufferWidth, bufferHeight);
         const uint32_t cw = static_cast<uint32_t>(chromaWidth);
         const uint32_t ch = static_cast<uint32_t>(chromaRows);
-        const uint32_t toCw = (bufferWidth + 1) / 2;
-        const uint32_t toCh = (bufferHeight + 1) / 2;
+        const uint32_t toCw = static_cast<uint32_t>((uint64_t{bufferWidth} + 1) / 2);
+        const uint32_t toCh = static_cast<uint32_t>((uint64_t{bufferHeight} + 1) / 2);
         extendPlane(planes.u, cw, ch, toCw, toCh);
         extendPlane(planes.v, cw, ch, toCw, toCh);
     }
@@ -93,7 +107,7 @@ namespace {
 
 // Whether `plane` has rows of `samples` samples at least, as the lock describes it.
 bool rowsFit(const Plane& plane, uint32_t samples) {
-    if (plane.data == nullptr || plane.pixelStride == 0) {
+    if (plane.data == nullptr || plane.pixelStride == 0 || samples == 0) {
         return false;
     }
     return static_cast<uint64_t>(plane.rowStride) >=
@@ -103,14 +117,11 @@ bool rowsFit(const Plane& plane, uint32_t samples) {
 }  // namespace
 
 bool holdsNoPicture(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height, uint32_t stride) {
-    const size_t chromaBytes = static_cast<size_t>((width + 1) / 2) * 2;
-    const size_t chromaRows = (static_cast<size_t>(height) + 1) / 2;
-    if (nv12 == nullptr || width == 0 || height == 0 || stride < chromaBytes) {
+    const size_t needed = nv12ByteSize(width, height, stride);
+    if (nv12 == nullptr || needed == 0 || size < needed) {
         return false;
     }
-    if (size < static_cast<size_t>(stride) * (height + chromaRows)) {
-        return false;
-    }
+    const size_t chromaBytes = static_cast<size_t>((uint64_t{width} + 1) / 2) * 2;
     const auto zero = [nv12](size_t start, size_t bytes) {
         const uint8_t* at = nv12 + start;
         return std::all_of(at, at + bytes, [](uint8_t b) { return b == 0; });
@@ -141,7 +152,7 @@ WriteResult writePicture(const uint8_t* nv12, size_t size, uint32_t width, uint3
     if (!lock(&planes, &planeCount)) {
         return WriteResult::NotLocked;
     }
-    const uint32_t chromaWidth = (buffer.width + 1) / 2;
+    const uint32_t chromaWidth = static_cast<uint32_t>((uint64_t{buffer.width} + 1) / 2);
     WriteResult result = WriteResult::Written;
     if (planeCount < 3 || !rowsFit(planes.y, buffer.width) || !rowsFit(planes.u, chromaWidth) ||
         !rowsFit(planes.v, chromaWidth)) {
