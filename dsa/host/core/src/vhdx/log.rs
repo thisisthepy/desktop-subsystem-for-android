@@ -237,7 +237,7 @@ impl Log<'_> {
             return Ok(None);
         }
         Ok(Some(Entry {
-            start,
+            start: start % self.len,
             len,
             sequence,
             tail,
@@ -261,15 +261,18 @@ impl Log<'_> {
             while covered < self.len {
                 let last = sequence.last().expect("a sequence has an entry");
                 match self.entry(file, start + covered, Some(last.sequence))? {
-                    Some(next) => {
+                    Some(next) if covered + next.len <= self.len => {
                         covered += next.len;
                         sequence.push(next);
                     }
-                    None => break,
+                    _ => break,
                 }
             }
             let head = sequence.last().map(|e| e.sequence);
-            if best.last().is_none_or(|e| head > Some(e.sequence)) {
+            let better = best.last().is_none_or(|e| {
+                head > Some(e.sequence) || (head == Some(e.sequence) && sequence.len() > best.len())
+            });
+            if better {
                 best = sequence;
             }
             // The scan goes on after the sequence, once around the log.
@@ -823,5 +826,51 @@ mod tests {
         let mut file = vhdx_like_qemu_img(&disk(), MIB as usize);
         name_log(&mut file);
         assert_eq!(read_disk(file), disk());
+    }
+
+    #[test]
+    fn fr51_a_sequence_that_wraps_around_the_logs_end_is_replayed() {
+        let block = 4 * MIB;
+        let one = |at: u64, fill: u8| [Change::Data(at, sector(fill))];
+
+        // Tail before the wrap, head at byte 0 of the log.
+        let mut file = vhdx_like_qemu_img(&disk(), MIB as usize);
+        let len = file.len() as u64;
+        let tail = LOG_LEN - 2 * SECTOR;
+        write_entry(&mut file, tail, 10, tail, len, len, &one(block, 0x10));
+        write_entry(&mut file, 0, 11, tail, len, len, &one(block + SECTOR, 0x11));
+        name_log(&mut file);
+        let read = read_disk(file);
+        let mut expected = disk();
+        expected[..SECTOR as usize].copy_from_slice(&sector(0x10));
+        expected[SECTOR as usize..2 * SECTOR as usize].copy_from_slice(&sector(0x11));
+        assert!(
+            read == expected,
+            "wrapped sequence with pre-wrap tail differs"
+        );
+
+        // Sequence wraps past the end, and its tail has already advanced to byte 0.
+        let mut file = vhdx_like_qemu_img(&disk(), MIB as usize);
+        let len = file.len() as u64;
+        write_entry(&mut file, tail, 10, tail, len, len, &one(block, 0x10));
+        write_entry(&mut file, 0, 11, 0, len, len, &one(block + SECTOR, 0x11));
+        write_entry(
+            &mut file,
+            2 * SECTOR,
+            12,
+            0,
+            len,
+            len,
+            &one(block + 2 * SECTOR, 0x12),
+        );
+        name_log(&mut file);
+        let read = read_disk(file);
+        let mut expected = disk();
+        expected[SECTOR as usize..2 * SECTOR as usize].copy_from_slice(&sector(0x11));
+        expected[2 * SECTOR as usize..3 * SECTOR as usize].copy_from_slice(&sector(0x12));
+        assert!(
+            read == expected,
+            "wrapped sequence with post-wrap tail differs"
+        );
     }
 }
