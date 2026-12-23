@@ -94,9 +94,13 @@ ar = '$llvm_bin/llvm-ar$exe'
 nm = '$llvm_bin/llvm-nm$exe'
 strip = '$llvm_bin/llvm-strip$exe'
 c = [${wrap}'$llvm_bin/clang$exe', '--target=${android_triple}34']
-cpp = [${wrap}'$llvm_bin/clang++$exe', '--target=${android_triple}34', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-static-libstdc++']
+cpp = [${wrap}'$llvm_bin/clang++$exe', '--target=${android_triple}34', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
 c_ld = 'lld'
 cpp_ld = 'lld'
+# The C++ runtime goes into each library. It is a link argument only: Meson 1.13 checks the
+# compilers with -Werror=unused-command-line-argument, and a compile given it fails there.
+[built-in options]
+cpp_link_args = ['-static-libstdc++']
 [host_machine]
 system = 'android'
 cpu_family = '$mesa_cpu'
