@@ -5,6 +5,7 @@
  * It ends with status 7, which the kernel reports as the end of its first program, when all of
  * it is as it should be, and says what is not otherwise.
  */
+#define _GNU_SOURCE
 #include <errno.h>
 #include <fcntl.h>
 #include <stdio.h>
@@ -75,6 +76,8 @@ int main(void)
 	char number[32] = "", value[32];
 	unsigned int high, low;
 	struct statvfs about;
+	struct statx verified;
+	char label[64];
 	int fd;
 
 	setvbuf(stdout, NULL, _IONBF, 0);
@@ -97,14 +100,31 @@ int main(void)
 
 	check_stat("/data", S_IFDIR | 0755, 1000, 3, BLOCK);
 	check_stat("/data/app", S_IFDIR | 0700, 10123, 2, BLOCK);
-	check_stat("/data/base.apk", S_IFREG | 0644, 1000, 1, 100);
+	check_stat("/data/base.apk", S_IFREG | 0644, 1000, 1, 5000);
+	check_stat("/data/signed.apk", S_IFREG | 0644, 1000, 1, 100);
 	check_stat("/data/app/notes.txt", S_IFREG | 0600, 10123, 1, 10000);
 	check_stat("/data/app/gaps", S_IFREG | 0664, 10123, 1, 6 * BLOCK);
 	check_stat("/data/app/kept", S_IFREG | 0600, 10123, 1, 2 * BLOCK);
 	CHECK(getxattr("/data/app/notes.txt", "user.from", value, sizeof(value)) == 12 &&
 	      !memcmp(value, "a VM's disk.", 12), "notes.txt lost its attribute");
 
-	check_bytes("/data/base.apk", (int[]){ 45 }, 100);
+	/*
+	 * Both APKs have fs-verity: the kernel finds the descriptor as it opens one and checks
+	 * every byte it reads against it. base.apk has a tree, signed.apk only a descriptor.
+	 */
+	for (int i = 0; i < 2; i++) {
+		const char *path = i ? "/data/signed.apk" : "/data/base.apk";
+
+		CHECK(!statx(AT_FDCWD, path, 0, STATX_BASIC_STATS, &verified) &&
+		      verified.stx_attributes & STATX_ATTR_VERITY, "%s lost its fs-verity", path);
+		CHECK(open(path, O_WRONLY | O_CLOEXEC) < 0 && errno == EPERM,
+		      "%s opens to be written", path);
+	}
+	check_bytes("/data/base.apk", (int[]){ 45, 46 }, 5000);
+	check_bytes("/data/signed.apk", (int[]){ 50 }, 100);
+	CHECK(getxattr("/data/signed.apk", "user.from", label, sizeof(label)) == 48 &&
+	      !memcmp(label, "this leaves an inode's attributes no more room..", 48),
+	      "signed.apk lost its attribute");
 	check_bytes("/data/app/notes.txt", (int[]){ 20, 21, 22 }, 10000);
 	check_bytes("/data/app/gaps", (int[]){ 30, 0, 0, 0, 0, 700 }, 6 * BLOCK);
 	/* It has room that was never written, and so no file of the host. */
