@@ -21,7 +21,7 @@ WakeLockQueue::WakeLockQueue(std::atomic<uint64_t>* readCounter, std::atomic<uin
 
 uint64_t WakeLockQueue::take() {
     constexpr size_t kItem = sizeof(int32_t);
-    if (mCapacity < kItem || mCapacity % kItem != 0) {
+    if (mRead == nullptr || mWrite == nullptr || mRing == nullptr || mCapacity < kItem || mCapacity % kItem != 0) {
         return 0;
     }
     uint64_t at = mRead->load(std::memory_order_relaxed);
