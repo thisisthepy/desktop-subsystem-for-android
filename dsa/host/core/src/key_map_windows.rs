@@ -3554,6 +3554,39 @@ mod tests {
     }
 
     #[test]
+    fn fr44_a_key_bound_to_a_joystick_sends_no_key_and_no_escape_to_the_app() {
+        let mut windows = host();
+        windows.window_opened(1, GAME, 7);
+        windows.set_maps(&[joystick_map(true)], &frame);
+        let now = Instant::now();
+        let mut touches = Vec::new();
+        // W pressed with the editor closed, auto-repeated twice by the keyboard, released.
+        for (down, after) in [(true, 0), (true, 30), (true, 60), (false, 120)] {
+            let (taken, out) = windows.key(
+                1,
+                w(),
+                down,
+                Modifiers::default(),
+                &frame,
+                now + Duration::from_millis(after),
+            );
+            assert!(taken, "the map keeps W from the window's own key path");
+            assert!(
+                out.keys.is_empty(),
+                "no key event, Escape or other, reaches the app"
+            );
+            assert_eq!(out.capture, None);
+            assert!(out.view_lock.is_empty());
+            touches.extend(out.input.iter().map(|event| event.action));
+        }
+        // Only the joystick's finger: down and its move, nothing on the repeats, then up.
+        assert_eq!(
+            touches,
+            vec![PointerAction::Down, PointerAction::Move, PointerAction::Up]
+        );
+    }
+
+    #[test]
     fn fr44_dsa_key_without_a_map_is_a_key_event() {
         use crate::keys::KeyAction;
         let mut windows = host();
