@@ -145,8 +145,9 @@ impl RendererLauncher for UnixLauncher {
             .spawn()
             .map_err(|e| format!("{} did not start: {e}", self.program.display()))?;
         drop(theirs);
+        // An image's dmabuf, or the memory a frame was read back into.
         let connection =
-            FdConnection::new(ours).map_err(|e| format!("the renderer's connection: {e}"))?;
+            FdConnection::taking(ours, 1).map_err(|e| format!("the renderer's connection: {e}"))?;
         *self.fds.lock().unwrap_or_else(|e| e.into_inner()) = Some(connection.fds());
         Ok(Launched {
             process: Box::new(UnixChild(child)),

@@ -5,7 +5,10 @@
 //! frame is a 4-byte little-endian length and the bytes; a frame sent with descriptors carries
 //! them on its first byte, so they arrive with it. The receiving side keeps every descriptor
 //! that arrives, in order, in its [`FdQueue`], and the code that reads a message that says it
-//! carries one takes it from there. The renderer on Linux sends each GPU image's dmabuf, and
+//! carries one takes it from there before it receives the next. Who receives says how many
+//! descriptors a frame may bring, which is none unless said ([`FdConnection::taking`]): one
+//! that brings more, or a descriptor nobody took, ends the connection and closes them all, so
+//! the peer never fills this process's descriptors. The renderer on Linux sends each GPU image's dmabuf, and
 //! each frame read back in a memfd, this way.
 //!
 //! Both ends implement the transport's [`Connection`], so the handshake and the messages are
@@ -40,6 +43,13 @@ pub struct FdConnection {
     stream: UnixStream,
     sender: FdSender,
     pending: Vec<u8>,
+    /// Where in `pending` the frame after the last one that began there begins, which may be
+    /// past its end.
+    next_start: usize,
+    /// How many frames began in `pending`, whole or not.
+    begun: usize,
+    /// How many descriptors a frame may bring.
+    per_frame: usize,
     fds: FdQueue,
 }
 
@@ -147,8 +157,14 @@ impl FrameSender for FdSender {
 }
 
 impl FdConnection {
-    /// The connection on `stream`, one end of a socket pair.
+    /// The connection on `stream`, whose peer sends no descriptors. This side may send them.
     pub fn new(stream: UnixStream) -> io::Result<FdConnection> {
+        FdConnection::taking(stream, 0)
+    }
+
+    /// The connection on `stream`, whose peer sends at most `per_frame` descriptors with a
+    /// frame.
+    pub fn taking(stream: UnixStream, per_frame: usize) -> io::Result<FdConnection> {
         let sender = FdSender {
             stream: Arc::new(Mutex::new(stream.try_clone()?)),
         };
@@ -156,6 +172,9 @@ impl FdConnection {
             stream,
             sender,
             pending: Vec::new(),
+            next_start: 0,
+            begun: 0,
+            per_frame,
             fds: Arc::default(),
         })
     }
@@ -187,7 +206,47 @@ impl FdConnection {
         }
         let frame = self.pending[4..4 + len].to_vec();
         self.pending.drain(..4 + len);
+        self.next_start -= 4 + len;
+        self.begun -= 1;
         Ok(Some(frame))
+    }
+
+    /// Adds `data` to what has arrived, and says how many frames began in it.
+    fn arrived(&mut self, data: &[u8]) -> Result<usize, TransportError> {
+        let before = self.pending.len();
+        self.pending.extend_from_slice(data);
+        let mut begun = 0;
+        while self.next_start < self.pending.len() {
+            if self.next_start >= before {
+                begun += 1;
+            }
+            let Some(head) = self.pending[self.next_start..].first_chunk::<4>() else {
+                break;
+            };
+            let len = u32::from_le_bytes(*head) as usize;
+            check_frame_len(len)?;
+            self.next_start += 4 + len;
+        }
+        self.begun += begun;
+        Ok(begun)
+    }
+
+    /// Ends the connection and closes every descriptor that arrived, as the peer sent one that
+    /// no frame may bring.
+    fn refuse_fds(&mut self) -> TransportError {
+        self.fds.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        self.close();
+        io::Error::new(
+            io::ErrorKind::InvalidData,
+            "the other end sent a descriptor that no message says it carries",
+        )
+        .into()
+    }
+
+    /// Whether the descriptors that wait may all be of the frames that wait.
+    fn fds_have_frames(&self) -> bool {
+        let waiting = self.fds.lock().unwrap_or_else(|e| e.into_inner()).len();
+        waiting <= self.per_frame * self.begun
     }
 
     /// Reads what has arrived, waiting at most `wait` (`None`: as long as it takes). False
@@ -233,7 +292,9 @@ impl FdConnection {
             }
             return Err(error.into());
         }
-        // The descriptors first: they belong to the bytes that came with them.
+        // The descriptors first: they belong to the bytes that came with them. All are taken in
+        // before any is refused, so each has an owner that closes it.
+        let mut came = Vec::new();
         // SAFETY: walks the control messages the kernel wrote into `control`.
         unsafe {
             let mut header = libc::CMSG_FIRSTHDR(&message);
@@ -244,11 +305,10 @@ impl FdConnection {
                     let data = libc::CMSG_DATA(header).cast::<RawFd>();
                     let bytes = (*header).cmsg_len as usize - (data as usize - header as usize);
                     let count = bytes / std::mem::size_of::<RawFd>();
-                    let mut fds = self.fds.lock().unwrap_or_else(|e| e.into_inner());
                     for index in 0..count {
                         let raw = std::ptr::read_unaligned(data.add(index));
                         close_on_exec(raw);
-                        fds.push_back(OwnedFd::from_raw_fd(raw));
+                        came.push(OwnedFd::from_raw_fd(raw));
                     }
                 }
                 header = libc::CMSG_NXTHDR(&message, header);
@@ -257,7 +317,17 @@ impl FdConnection {
         if read == 0 {
             return Err(TransportError::Closed);
         }
-        self.pending.extend_from_slice(&buffer[..read as usize]);
+        let begun = self.arrived(&buffer[..read as usize])?;
+        // A frame's descriptors come with its first bytes. The kernel says when there were more
+        // than it had room to give.
+        if came.len() > self.per_frame * begun || message.msg_flags & libc::MSG_CTRUNC != 0 {
+            drop(came);
+            return Err(self.refuse_fds());
+        }
+        self.fds
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .extend(came);
         Ok(true)
     }
 }
@@ -269,6 +339,10 @@ impl Connection for FdConnection {
 
     fn recv(&mut self, timeout: Option<Duration>) -> Result<Vec<u8>, TransportError> {
         let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        // The caller is done with the frame before, and took what came with it.
+        if !self.fds_have_frames() {
+            return Err(self.refuse_fds());
+        }
         loop {
             if let Some(frame) = self.take_frame()? {
                 return Ok(frame);

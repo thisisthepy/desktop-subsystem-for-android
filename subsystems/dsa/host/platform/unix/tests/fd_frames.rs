@@ -8,7 +8,7 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use dsa_host_unix::fd_frames::FdConnection;
+use dsa_host_unix::fd_frames::{FdConnection, MAX_FDS};
 use dsa_transport::{Connection, TransportError};
 
 const WAIT: Duration = Duration::from_secs(5);
@@ -16,7 +16,7 @@ const WAIT: Duration = Duration::from_secs(5);
 #[test]
 fn nfr5_a_frame_and_its_descriptor_arrive_together_and_in_order() {
     let (a, b) = UnixStream::pair().unwrap();
-    let mut window_manager = FdConnection::new(a).unwrap();
+    let mut window_manager = FdConnection::taking(a, 1).unwrap();
     let renderer = FdConnection::new(b).unwrap();
     let sender = renderer.sender();
 
@@ -89,4 +89,76 @@ fn fr3_a_connection_closed_after_its_end_was_read_ends_it_for_the_peer() {
         "the closed connection still held its socket"
     );
     drop(window_manager);
+}
+
+/// `count` sockets to send, and the ends that say whether the sent ones are still open anywhere.
+fn sockets(count: usize) -> (Vec<UnixStream>, Vec<UnixStream>) {
+    (0..count).map(|_| UnixStream::pair().unwrap()).unzip()
+}
+
+/// How many of the sockets whose other ends are `ends` some descriptor still holds open.
+fn open(ends: &[UnixStream]) -> usize {
+    ends.iter()
+        .filter(|end| {
+            end.set_nonblocking(true).unwrap();
+            let mut end: &UnixStream = end;
+            !matches!(end.read(&mut [0]), Ok(0))
+        })
+        .count()
+}
+
+fn refused(result: Result<Vec<u8>, TransportError>) -> bool {
+    matches!(
+        result,
+        Err(TransportError::Io {
+            kind: std::io::ErrorKind::InvalidData,
+            ..
+        })
+    )
+}
+
+#[test]
+fn nfr5_descriptors_nobody_expects_are_closed_and_end_the_connection() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let mut service = FdConnection::new(a).unwrap();
+    let mut client = FdConnection::new(b).unwrap();
+    let (sent, ends) = sockets(3 * MAX_FDS);
+    client.send(b"request").unwrap();
+    for frame in sent.chunks(MAX_FDS) {
+        let fds: Vec<_> = frame.iter().map(|it| it.as_fd()).collect();
+        client.sender().send_with_fds(b"request", &fds).unwrap();
+    }
+    drop(sent);
+    assert_eq!(open(&ends), ends.len(), "on their way");
+    // The first may have come alone or with the next, which brings what it may not.
+    let first = service.recv(Some(WAIT));
+    if first.is_ok() {
+        assert!(refused(service.recv(Some(WAIT))));
+    } else {
+        assert!(refused(first));
+    }
+    assert!(service.fds().lock().unwrap().is_empty());
+    assert_eq!(client.recv(Some(WAIT)), Err(TransportError::Closed));
+    drop(service);
+    assert_eq!(open(&ends), 0, "the receiver kept descriptors");
+}
+
+#[test]
+fn nfr5_a_descriptor_no_message_took_ends_the_connection() {
+    let (a, b) = UnixStream::pair().unwrap();
+    let mut window_manager = FdConnection::taking(a, 1).unwrap();
+    let renderer = FdConnection::new(b).unwrap();
+    let (sent, ends) = sockets(2);
+    for (frame, fd) in [b"first", b"again"].into_iter().zip(&sent) {
+        renderer
+            .sender()
+            .send_with_fds(frame, &[fd.as_fd()])
+            .unwrap();
+    }
+    drop(sent);
+    assert_eq!(window_manager.recv(Some(WAIT)).unwrap(), b"first");
+    // The message was read and its descriptor left: the next one is not received over it.
+    assert!(refused(window_manager.recv(Some(WAIT))));
+    drop(window_manager);
+    assert_eq!(open(&ends), 0, "the receiver kept descriptors");
 }
