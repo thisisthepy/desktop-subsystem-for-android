@@ -1575,6 +1575,13 @@ impl Router {
                     }
                 }
             }
+            Some(Body::DataChecked(_)) => {
+                (self.agent_check)(sender).map_err(|why| {
+                    SendError::NotAllowed(format!(
+                        "only the agent says whether Android can use its data: {why}"
+                    ))
+                })?;
+            }
             // The host stores what the backup transport sends as the user's app data, and
             // trusts a passkey request to name the app Android's credential manager says
             // called; both are the agent's alone.

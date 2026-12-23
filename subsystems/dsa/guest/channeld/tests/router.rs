@@ -10,8 +10,8 @@ use dsa_guest_channeld::router::{
 use dsa_protocol::control::envelope::Body;
 use dsa_protocol::control::{
     AgentConnected, ApkChunk, AppInfo, AuthProof, BluetoothGattValue, BluetoothUse, CaptionCompat,
-    CloseTask, DisplaySize, Envelope, GuestBoot, Hello, LaunchApp, LocationRequest, PowerHint,
-    PowerHintKind, PowerState, Rect, TaskFrames, TaskRemoved, TaskUpdated, TasksShown,
+    CloseTask, DataChecked, DisplaySize, Envelope, GuestBoot, Hello, LaunchApp, LocationRequest,
+    PowerHint, PowerHintKind, PowerState, Rect, TaskFrames, TaskRemoved, TaskUpdated, TasksShown,
 };
 
 /// A client's callback that keeps what it is given, and can be made to die.
@@ -626,6 +626,33 @@ fn fr2_only_the_agent_may_say_it_is_connected() {
 
     router.host_connected();
     assert_eq!(reports(&host), vec![(false, false)]);
+}
+
+#[test]
+fn fr56_only_the_agent_says_whether_android_can_use_its_data() {
+    let (router, host) = router();
+    router.host_connected();
+    let checked = || {
+        frame(Body::DataChecked(DataChecked {
+            file_system: 7,
+            apps: 1,
+            problem: String::new(),
+        }))
+    };
+    let said = || {
+        host.try_iter()
+            .filter(|frame| frame[..] == checked()[..])
+            .count()
+    };
+    router.subscribe(COMPOSER, Arc::new(Recorder::default()));
+    assert!(matches!(
+        router.from_guest(COMPOSER, checked()),
+        Err(SendError::NotAllowed(_))
+    ));
+    assert_eq!(said(), 0);
+    router.subscribe(AGENT, Arc::new(Recorder::default()));
+    router.from_guest(AGENT, checked()).unwrap();
+    assert_eq!(said(), 1);
 }
 
 #[test]

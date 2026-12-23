@@ -85,6 +85,8 @@ import io.github.thisisthepy.dsa.agent.settings.DeviceNamePort
 import io.github.thisisthepy.dsa.agent.settings.DeviceNameSync
 import io.github.thisisthepy.dsa.agent.settings.SystemSettingsPort
 import io.github.thisisthepy.dsa.agent.settings.SystemSettingsSync
+import io.github.thisisthepy.dsa.agent.storage.AppData
+import io.github.thisisthepy.dsa.agent.storage.DataCheck
 import io.github.thisisthepy.dsa.agent.tasks.AppInfoSource
 import io.github.thisisthepy.dsa.agent.tasks.BackStacks
 import io.github.thisisthepy.dsa.agent.tasks.FullScreenHolds
@@ -228,6 +230,7 @@ class Agent(
         io.github.thisisthepy.dsa.agent.install.ExpansionFiles.NONE,
     packages: PackageInfoPort = PackageInfoPort.NONE,
     googleDeviceId: GoogleDeviceIdPort = GoogleDeviceIdPort.NONE,
+    appData: AppData = AppData.NONE,
     packageUninstaller: PackageUninstallerPort = PackageUninstallerPort.NONE,
     packageReinstaller: PackageReinstallerPort = PackageReinstallerPort.NONE,
     private val crashRecords: CrashRecordSource = CrashRecordSource.NONE,
@@ -601,6 +604,7 @@ class Agent(
     )
     private val packageQueries = PackageQueries(packages, { frame -> channel.send(frame) }, log)
     private val googleDeviceIds = GoogleDeviceIds(googleDeviceId, { frame -> channel.send(frame) }, log)
+    private val dataCheck = DataCheck(appData, { frame -> channel.send(frame) }, log)
     private val appUninstaller = AppUninstaller(
         ownPackage,
         packageUninstaller,
@@ -1469,6 +1473,7 @@ class Agent(
         if (apkInstaller.handle(envelope)) return true
         if (packageQueries.handle(envelope)) return true
         if (googleDeviceIds.handle(envelope)) return true
+        if (dataCheck.handle(envelope)) return true
         if (dragOut.handle(envelope)) return true
         if (printer.handle(envelope)) return true
         if (language.handle(envelope)) return true

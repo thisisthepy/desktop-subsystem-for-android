@@ -1701,6 +1701,22 @@ message GoogleDeviceId {
   string id = 1;
 }
 
+// Host to guest, to the agent: asks for DataChecked. The host asks once Android has booted, and
+// only until Android has opened its data once.
+message CheckData {}
+
+// Guest to host, from the agent: whether Android can use the data it runs on. It answers
+// CheckData once the user's storage is unlocked and the agent has read the start of each
+// installed app's APK from /data.
+message DataChecked {
+  // The ID of the file system /data is on (f_fsid of statvfs).
+  fixed64 file_system = 1;
+  // How many installed apps' files were read.
+  uint32 apps = 2;
+  // Empty when all of them were read; otherwise what could not be, in words.
+  string problem = 3;
+}
+
 // How far an app may elevate to root, as the user set it on the host.
 enum RootLevel {
   // The app cannot ask: su does not exist for it.
@@ -4864,5 +4880,7 @@ message Envelope {
     UserAuthRequest user_auth_request = 902;
     UserAuthResult user_auth_result = 903;
     FingerprintTouch fingerprint_touch = 904;
+    CheckData check_data = 905;
+    DataChecked data_checked = 906;
   }
 }
