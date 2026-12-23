@@ -10,9 +10,10 @@
 // zeros. On a virtio-gpu device the kernel does this move when the buffer is mapped.
 //
 // The guest Vulkan driver now does it, at the point the drawing is finished for the CPU: when
-// it hands out a fence or semaphore for the work (SurfaceFlinger's capture, which screencap
-// waits on), when it waits for that work itself, and when it releases a window image to its
-// consumer (an ImageReader). It reads the ColorBuffer back from the host and writes it over
+// it hands out a fence or semaphore for the work, when it waits for that work itself, when it
+// answers that the work is done to a thread that only asks (SurfaceFlinger's capture, which
+// screencap waits on: ANGLE asks for a fence's status first, and does not wait for one that is
+// signalled already), and when it releases a window image to its consumer (an ImageReader). It reads the ColorBuffer back from the host and writes it over
 // the buffer's memory, row by row at the buffer's stride.
 //
 // Only buffers a CPU reads and the GPU draws into, and the CPU does not write, are read back.
@@ -146,29 +147,55 @@ inline bool copyReadbackRows(const uint8_t* host, size_t hostSize, const Readbac
 class CpuReadbackSet {
    public:
     void add(uint64_t memory, uint64_t device, void* buffer) {
-        mEntries[memory] = Entry{device, buffer, false};
+        mEntries[memory] = Entry{device, buffer, {}};
     }
     void remove(uint64_t memory) { mEntries.erase(memory); }
     bool empty() const { return mEntries.empty(); }
 
-    // A submit on `device`: the GPU may draw into any of its buffers. With no buffer to read
-    // back, which is every process but the few that read the GPU's drawing, this does nothing.
-    void submitted(uint64_t device) {
+    // A submit to `queue` of `device`: the GPU may draw into any of the device's buffers. With no
+    // buffer to read back, which is every process but the few that read the GPU's drawing, this
+    // does nothing. Returns the submit's number, never 0, for takeFinished().
+    uint64_t submitted(uint64_t device, uint64_t queue) {
+        const uint64_t submit = ++mSubmits;
         for (auto& item : mEntries) {
-            if (item.second.device == device) item.second.pending = true;
+            if (item.second.device == device) item.second.drawn[queue] = submit;
         }
+        return submit;
     }
 
     // The buffers of `device` a submit may have drawn into since they were last read back.
-    // They are no longer pending: the caller reads them back now.
+    // They are no longer pending: the caller waits for the device and reads them back now.
     std::vector<void*> takePending(uint64_t device) {
+        std::vector<void*> buffers = pending(device);
+        for (auto& item : mEntries) {
+            if (item.second.device == device) item.second.drawn.clear();
+        }
+        return buffers;
+    }
+
+    // The buffers submit number `submit` to `queue`, which has finished with all before it on
+    // that queue, may have drawn into and nobody has read back since. One that a later submit or
+    // another queue may still draw into stays pending for that work.
+    std::vector<void*> takeFinished(uint64_t device, uint64_t queue, uint64_t submit) {
         std::vector<void*> buffers;
         for (auto& item : mEntries) {
             Entry& entry = item.second;
-            if (entry.device == device && entry.pending) {
-                entry.pending = false;
-                buffers.push_back(entry.buffer);
-            }
+            if (entry.device != device) continue;
+            auto drawn = entry.drawn.find(queue);
+            if (drawn == entry.drawn.end()) continue;
+            buffers.push_back(entry.buffer);
+            if (drawn->second <= submit) entry.drawn.erase(drawn);
+        }
+        return buffers;
+    }
+
+    // The buffers of `device` that takePending() gives, which stay pending: some of the work that
+    // may have drawn into them has finished, and which is not known.
+    std::vector<void*> pending(uint64_t device) const {
+        std::vector<void*> buffers;
+        for (const auto& item : mEntries) {
+            const Entry& entry = item.second;
+            if (entry.device == device && !entry.drawn.empty()) buffers.push_back(entry.buffer);
         }
         return buffers;
     }
@@ -177,9 +204,12 @@ class CpuReadbackSet {
     struct Entry {
         uint64_t device;
         void* buffer;
-        bool pending;
+        // The last submit to each queue that may have drawn into the buffer since it was read
+        // back.
+        std::unordered_map<uint64_t, uint64_t> drawn;
     };
     std::unordered_map<uint64_t, Entry> mEntries;
+    uint64_t mSubmits = 0;
 };
 
 }  // namespace dsx

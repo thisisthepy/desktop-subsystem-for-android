@@ -1,0 +1,293 @@
+Subject: Read the drawing back for a thread that finds the work done already
+
+`screencap` still gave a picture of zeros now and then: one of the five pictures of the image test's
+system screens, in runs 50899357077 and 50914905224, with no line that says a buffer was read back.
+
+SurfaceFlinger's RenderEngine has no native fence here, so it finishes its drawing with glFinish.
+ANGLE then asks for the fence's status first (vkGetFenceStatus) and waits for it (vkWaitForFences)
+only when it is not signalled yet. The drawing was copied back in the wait alone. When the host was
+done by the time of the first question, there was no wait and nothing was copied: the capture was
+handed out as it was allocated. The same held for vkDeviceWaitIdle, vkWaitSemaphores and
+vkGetSemaphoreCounterValue.
+
+Every one of them now copies the drawing back before it says the work is done. A fence knows the
+submit it was given to, so its status copies back what that submit may have drawn and waits
+for nothing: work that is still on its way may itself wait for the thread that asks. A buffer
+that later work or another queue may still draw into stays to be read back for that work.
+
+Applies after 0028 in patches/mesa/guest, on Mesa 224e91e39836d3ca31f80df2e0379e55c70574f8.
+---
+diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
+--- a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
++++ b/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp
+@@ -1849,6 +1849,8 @@ void ResourceTracker::readBackAfterWait(VkEncoder* enc, VkDevice device) {
+ }
+ 
+ void ResourceTracker::readBackAfterFence(VkEncoder* enc, VkDevice device, VkFence fence) {
++    // A thread that finds the fence signalled at its first look never waits for it.
++    readBackForCpuAfterFence(enc, device, fence);
+     if (usingDirectMapping()) return;
+     // Only the first success after a submit reads back: an app that polls a signalled fence
+     // would otherwise copy every coherent allocation back at each poll.
+@@ -1873,13 +1875,13 @@ void ResourceTracker::readBackAfterFence(VkEncoder* enc, VkDevice device, VkFenc
+ 
+ void ResourceTracker::readBackAfterSemaphoreValue(VkEncoder* enc, VkDevice device,
+                                                   VkSemaphore semaphore, uint64_t value) {
+-    if (usingDirectMapping()) return;
+     {
+         std::lock_guard<std::recursive_mutex> lock(mLock);
+         auto it = info_VkSemaphore.find(semaphore);
+         if (it != info_VkSemaphore.end() && it->second.readBackValue >= value) return;
+     }
+-    invalidateShadowedMemory(enc, device);
++    if (!usingDirectMapping()) invalidateShadowedMemory(enc, device);
++    readBackForCpuSoFar(enc, device);
+     std::lock_guard<std::recursive_mutex> lock(mLock);
+     auto it = info_VkSemaphore.find(semaphore);
+     if (it != info_VkSemaphore.end() && it->second.readBackValue < value) {
+@@ -1887,6 +1889,60 @@ void ResourceTracker::readBackAfterSemaphoreValue(VkEncoder* enc, VkDevice devic
+     }
+ }
+ 
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++std::vector<AHardwareBuffer*> ResourceTracker::holdForReadBackLocked(
++    const std::vector<void*>& buffers) {
++    std::vector<AHardwareBuffer*> held;
++    for (void* buffer : buffers) {
++        AHardwareBuffer* ahb = static_cast<AHardwareBuffer*>(buffer);
++        AHardwareBuffer_acquire(ahb);
++        held.push_back(ahb);
++    }
++    return held;
++}
++
++void ResourceTracker::readBackHeldBuffers(VkEncoder* enc, VkDevice device,
++                                          const std::vector<AHardwareBuffer*>& buffers) {
++    if (buffers.empty()) return;
++    uint64_t largest = 0;
++    AHardwareBuffer* largestBuffer = nullptr;
++    for (AHardwareBuffer* ahb : buffers) {
++        const uint64_t bytes = mGralloc->cpuReadbackBytes(mGralloc->getNativeHandle(ahb));
++        if (bytes > largest) {
++            largest = bytes;
++            largestBuffer = ahb;
++        }
++    }
++    char purpose[96] = "a CPU read back of a gralloc buffer (staging)";
++    if (largestBuffer) {
++        std::snprintf(purpose, sizeof(purpose),
++                      "a CPU read back of a %ux%u gralloc buffer (staging)",
++                      mGralloc->getWidth(largestBuffer), mGralloc->getHeight(largestBuffer));
++    }
++    // Into the process's staging grant of the graphics memory the host shares, where it
++    // has one, rather than through the stream.
++    std::unique_lock<std::mutex> stagingLock(mSharedStagingMutex);
++    const dsx::SharedStaging* staging = sharedStagingLocked(enc, device, largest, purpose);
++    for (AHardwareBuffer* ahb : buffers) {
++        const native_handle_t* handle = mGralloc->getNativeHandle(ahb);
++        const int read = mGralloc->readBackForCpu(handle, staging);
++        // One line for a picture the size of a display, which only a capture reads back:
++        // it says that the capture's buffer was read and how.
++        if (mGralloc->cpuReadbackBytes(handle) >= (4u << 20)) {
++            mesa_logi("readBackForCpu: read back a %ux%u buffer for a CPU (%d, %s)",
++                      mGralloc->getWidth(ahb), mGralloc->getHeight(ahb), read,
++                      staging ? "through shared staging" : "through the stream");
++        }
++    }
++    // A capture of a whole display needs a grant few copies need again.
++    releaseLargeStagingLocked(enc, device);
++    stagingLock.unlock();
++    for (AHardwareBuffer* ahb : buffers) {
++        AHardwareBuffer_release(ahb);
++    }
++}
++#endif
++
+ void ResourceTracker::readBackForCpu(VkEncoder* enc, VkDevice device) {
+ #ifdef VK_USE_PLATFORM_ANDROID_KHR
+     std::vector<AHardwareBuffer*> buffers;
+@@ -1899,12 +1955,7 @@ void ResourceTracker::readBackForCpu(VkEncoder* enc, VkDevice device) {
+     std::lock_guard<std::mutex> turn(mCpuReadbackTurn);
+     {
+         std::lock_guard<std::recursive_mutex> lock(mLock);
+-        // Each buffer stays alive while it is read, even if another thread frees its memory.
+-        for (void* buffer : mCpuReadback.takePending((uint64_t)device)) {
+-            AHardwareBuffer* ahb = static_cast<AHardwareBuffer*>(buffer);
+-            AHardwareBuffer_acquire(ahb);
+-            buffers.push_back(ahb);
+-        }
++        buffers = holdForReadBackLocked(mCpuReadback.takePending((uint64_t)device));
+     }
+     if (buffers.empty()) return;
+     // The host answers once the device's work is done, so the ColorBuffers hold the drawing.
+@@ -1913,44 +1964,56 @@ void ResourceTracker::readBackForCpu(VkEncoder* enc, VkDevice device) {
+         mesa_loge("readBackForCpu: the device's work did not finish (%d); %zu buffers a CPU reads "
+                   "are not read back",
+                   idle, buffers.size());
+-    }
+-    if (idle == VK_SUCCESS) {
+-        uint64_t largest = 0;
+-        AHardwareBuffer* largestBuffer = nullptr;
+         for (AHardwareBuffer* ahb : buffers) {
+-            const uint64_t bytes = mGralloc->cpuReadbackBytes(mGralloc->getNativeHandle(ahb));
+-            if (bytes > largest) {
+-                largest = bytes;
+-                largestBuffer = ahb;
+-            }
+-        }
+-        char purpose[96] = "a CPU read back of a gralloc buffer (staging)";
+-        if (largestBuffer) {
+-            std::snprintf(purpose, sizeof(purpose),
+-                          "a CPU read back of a %ux%u gralloc buffer (staging)",
+-                          mGralloc->getWidth(largestBuffer), mGralloc->getHeight(largestBuffer));
++            AHardwareBuffer_release(ahb);
+         }
+-        // Into the process's staging grant of the graphics memory the host shares, where it
+-        // has one, rather than through the stream.
+-        std::lock_guard<std::mutex> stagingLock(mSharedStagingMutex);
+-        const dsx::SharedStaging* staging = sharedStagingLocked(enc, device, largest, purpose);
+-        for (AHardwareBuffer* ahb : buffers) {
+-            const native_handle_t* handle = mGralloc->getNativeHandle(ahb);
+-            const int read = mGralloc->readBackForCpu(handle, staging);
+-            // One line for a picture the size of a display, which only a capture reads back:
+-            // it says that the capture's buffer was read and how.
+-            if (mGralloc->cpuReadbackBytes(handle) >= (4u << 20)) {
+-                mesa_logi("readBackForCpu: read back a %ux%u buffer for a CPU (%d, %s)",
+-                          mGralloc->getWidth(ahb), mGralloc->getHeight(ahb), read,
+-                          staging ? "through shared staging" : "through the stream");
+-            }
+-        }
+-        // A capture of a whole display needs a grant few copies need again.
+-        releaseLargeStagingLocked(enc, device);
++        return;
+     }
+-    for (AHardwareBuffer* ahb : buffers) {
+-        AHardwareBuffer_release(ahb);
++    readBackHeldBuffers(enc, device, buffers);
++#else
++    (void)enc;
++    (void)device;
++#endif
++}
++
++void ResourceTracker::readBackForCpuAfterFence(VkEncoder* enc, VkDevice device, VkFence fence) {
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++    {
++        std::lock_guard<std::recursive_mutex> lock(mLock);
++        if (mCpuReadback.empty()) return;
++    }
++    // Before looking at the fence: another thread that saw it signalled may be reading now.
++    std::lock_guard<std::mutex> turn(mCpuReadbackTurn);
++    std::vector<AHardwareBuffer*> buffers;
++    {
++        std::lock_guard<std::recursive_mutex> lock(mLock);
++        auto it = info_VkFence.find(fence);
++        if (it == info_VkFence.end() || it->second.drawSubmit == 0) return;
++        buffers = holdForReadBackLocked(mCpuReadback.takeFinished(
++            (uint64_t)device, (uint64_t)it->second.drawQueue, it->second.drawSubmit));
++        it->second.drawSubmit = 0;
++    }
++    readBackHeldBuffers(enc, device, buffers);
++#else
++    (void)enc;
++    (void)device;
++    (void)fence;
++#endif
++}
++
++void ResourceTracker::readBackForCpuSoFar(VkEncoder* enc, VkDevice device) {
++#ifdef VK_USE_PLATFORM_ANDROID_KHR
++    {
++        std::lock_guard<std::recursive_mutex> lock(mLock);
++        if (mCpuReadback.empty()) return;
+     }
++    std::lock_guard<std::mutex> turn(mCpuReadbackTurn);
++    std::vector<AHardwareBuffer*> buffers;
++    {
++        std::lock_guard<std::recursive_mutex> lock(mLock);
++        buffers = holdForReadBackLocked(mCpuReadback.pending((uint64_t)device));
++    }
++    readBackHeldBuffers(enc, device, buffers);
+ #else
+     (void)enc;
+     (void)device;
+@@ -7348,7 +7411,14 @@ VkResult ResourceTracker::on_vkQueueSubmitTemplate(void* context, VkResult input
+     if (!mCpuReadback.empty()) {
+         auto queueIt = info_VkQueue.find(queue);
+         if (queueIt != info_VkQueue.end()) {
+-            mCpuReadback.submitted((uint64_t)queueIt->second.device);
++            const uint64_t submit =
++                mCpuReadback.submitted((uint64_t)queueIt->second.device, (uint64_t)queue);
++            // Whoever finds the fence signalled reads back what this submit may have drawn.
++            auto fenceIt = info_VkFence.find(fence);
++            if (fence != VK_NULL_HANDLE && fenceIt != info_VkFence.end()) {
++                fenceIt->second.drawSubmit = submit;
++                fenceIt->second.drawQueue = queue;
++            }
+         }
+     }
+ #endif
+diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.h b/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
+--- a/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
++++ b/src/gfxstream/guest/vulkan_enc/ResourceTracker.h
+@@ -582,6 +582,11 @@ class ResourceTracker {
+     // Copies what the GPU drew into the device's buffers a CPU reads back to their memory
+     // (dsx_cpu_readback.h), once the device's work is done.
+     void readBackForCpu(VkEncoder* enc, VkDevice device);
++    // The same for a thread that learns the drawing is done without waiting for the device: from
++    // a fence that is signalled, or from a semaphore's value. These never wait for work that
++    // is still on its way, which may itself wait for the thread that asks.
++    void readBackForCpuAfterFence(VkEncoder* enc, VkDevice device, VkFence fence);
++    void readBackForCpuSoFar(VkEncoder* enc, VkDevice device);
+     // The same for one window image, whose drawing the host has finished.
+     void readBackImageForCpu(VkImage image);
+     // Copies up what a CPU wrote into the imported buffers a CPU writes, where it changed.
+@@ -945,6 +950,11 @@ class ResourceTracker {
+         // back the device's writes after the fence said it was signalled.
+         uint64_t submits = 0;
+         uint64_t readBackSubmits = 0;
++        // The last submit that signals the fence and may have drawn into buffers a CPU reads:
++        // its number (dsx_cpu_readback.h) and its queue. 0 once they are read back, or when
++        // there was no such buffer.
++        uint64_t drawSubmit = 0;
++        VkQueue drawQueue = VK_NULL_HANDLE;
+         VkExportFenceCreateInfo exportFenceCreateInfo;
+ #if defined(VK_USE_PLATFORM_ANDROID_KHR) || DETECT_OS_LINUX
+         // Note: -1 means already signaled.
+@@ -1036,6 +1046,15 @@ class ResourceTracker {
+     // Unmaps `staging`'s grant and counts it gone, before its memory is freed or its device
+     // destroyed. The caller holds mSharedStagingMutex.
+     void forgetStagingLocked(const DeviceStaging& staging);
++#if defined(VK_USE_PLATFORM_ANDROID_KHR)
++    // Holds each of `buffers` while it is read, even if another thread frees its memory. Under
++    // mLock.
++    std::vector<AHardwareBuffer*> holdForReadBackLocked(const std::vector<void*>& buffers);
++    // Copies the finished drawing of `buffers` back and lets go of them. The caller holds
++    // mCpuReadbackTurn and not mLock.
++    void readBackHeldBuffers(VkEncoder* enc, VkDevice device,
++                             const std::vector<AHardwareBuffer*>& buffers);
++#endif
+ 
+     std::unique_ptr<gfxstream::SyncHelper> mSyncHelper = nullptr;
+ 
+diff --git a/src/gfxstream/guest/vulkan_enc/func_table.cpp b/src/gfxstream/guest/vulkan_enc/func_table.cpp
+--- a/src/gfxstream/guest/vulkan_enc/func_table.cpp
++++ b/src/gfxstream/guest/vulkan_enc/func_table.cpp
+@@ -203,6 +203,8 @@ VkResult gfxstream_vk_DeviceWaitIdle(VkDevice device) {
+         if (vkDeviceWaitIdle_VkResult_return == VK_SUCCESS) {
+             gfxstream::vk::ResourceTracker::get()->readBackAfterWait(
+                 vkEnc, gfxstream_device->internal_object);
++            gfxstream::vk::ResourceTracker::get()->readBackForCpu(
++                vkEnc, gfxstream_device->internal_object);
+         }
+     }
+     return vkDeviceWaitIdle_VkResult_return;
+@@ -2344,6 +2346,8 @@ VkResult gfxstream_vk_WaitSemaphores(VkDevice device, const VkSemaphoreWaitInfo*
+         if (vkWaitSemaphores_VkResult_return == VK_SUCCESS) {
+             gfxstream::vk::ResourceTracker::get()->readBackAfterWait(
+                 vkEnc, gfxstream_device->internal_object);
++            gfxstream::vk::ResourceTracker::get()->readBackForCpuSoFar(
++                vkEnc, gfxstream_device->internal_object);
+         }
+     }
+     return vkWaitSemaphores_VkResult_return;

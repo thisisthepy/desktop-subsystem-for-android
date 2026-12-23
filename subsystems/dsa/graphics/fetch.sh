@@ -94,9 +94,9 @@ fi
 # a fence exported as a sync file comes from DSA's sync device (/dev/dsa_sync) at once, and one
 # thread per process signals it when the host has finished the fence, rather than -1, which
 # ANGLE takes as a failed export. One thread at a time copies a drawing back, so none says it is
-# there while another is still writing it. A buffer that finds no host because the renderer
-# ended says the device is lost, and a renderer that started again is asked to open every
-# buffer again.
+# there while another is still writing it, and a thread that finds a fence signalled without
+# waiting for it gets the drawing too. A buffer that finds no host because the renderer ended says
+# the device is lost, and a renderer that started again is asked to open every buffer again.
 for patch in "$mesa_patch_dir"/guest/*.patch; do
     git -C "$mesa_dir" apply --recount --check "$patch"
     git -C "$mesa_dir" apply --recount "$patch"

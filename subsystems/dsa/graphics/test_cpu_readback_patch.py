@@ -130,6 +130,37 @@ class CpuReadbackPatchTests(unittest.TestCase):
         names = sorted(p.name for p in patch.parent.glob("*.patch"))
         self.assertGreater(names.index(patch.name), names.index(PATCH.name))
 
+    def test_pr3_a_thread_that_finds_the_work_done_gets_the_drawing(self):
+        # ANGLE asks for a fence's status before it waits, and waits for none that is signalled:
+        # a capture the host had drawn by then was handed out as zeros.
+        folder = HERE.parents[2] / "patches/mesa/guest"
+        patch = next(folder.glob("0029-*.patch"))
+        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+        text = patch.read_text(encoding="utf-8")
+        # At a fence's status, before the return for a host that shares its memory.
+        status = text.index("+    readBackForCpuAfterFence(enc, device, fence);")
+        self.assertLess(status, text.index("     if (usingDirectMapping()) return;", status))
+        self.assertIn("    readBackForCpuSoFar(enc, device);", added)
+        self.assertIn("                fenceIt->second.drawSubmit = submit;", added)
+        # A look at a fence or a semaphore waits for no other work, which may wait for the
+        # thread that looks.
+        for name in ("readBackForCpuAfterFence", "readBackForCpuSoFar"):
+            start = text.index(f"+void ResourceTracker::{name}(")
+            body = text[start:text.index("(void)enc;", start)]
+            self.assertNotIn("WaitIdle", body)
+            # Another thread that is reading the drawing back finishes first.
+            self.assertLess(body.index("turn(mCpuReadbackTurn);"),
+                            body.index("holdForReadBackLocked("))
+        # The waits that only read back mapped memory.
+        waits, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/func_table.cpp")
+        self.assertEqual(
+            [line.strip() for line in waits if "ResourceTracker" in line],
+            ["gfxstream::vk::ResourceTracker::get()->readBackForCpu(",
+             "gfxstream::vk::ResourceTracker::get()->readBackForCpuSoFar("])
+        names = sorted(p.name for p in folder.glob("*.patch"))
+        self.assertGreater(names.index(patch.name),
+                           names.index(next(folder.glob("0028-*.patch")).name))
+
     def test_pr3_submits_stay_asynchronous_while_a_cpu_reads_buffers(self):
         # The host decodes every stream of a process in the order of the sequence number each
         # packet carries (queue submit with commands), so a reading thread's vkDeviceWaitIdle,

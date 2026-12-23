@@ -127,7 +127,7 @@ static void pr3_only_buffers_a_submit_may_have_drawn_are_read_back_once() {
     dsx::CpuReadbackSet set;
     EXPECT(set.empty());
     // A process with nothing to read back: a submit marks nothing, a wait reads nothing.
-    set.submitted(1);
+    set.submitted(1, 10);
     EXPECT(set.takePending(1).empty());
 
     int capture = 0;
@@ -140,7 +140,7 @@ static void pr3_only_buffers_a_submit_may_have_drawn_are_read_back_once() {
     // Imported, but nothing drew into it yet.
     EXPECT(set.takePending(1).empty());
 
-    set.submitted(1);
+    set.submitted(1, 10);
     auto pending = set.takePending(1);
     EXPECT(pending.size() == 2);
     // Another device's buffer waits for a submit on its own device.
@@ -149,13 +149,54 @@ static void pr3_only_buffers_a_submit_may_have_drawn_are_read_back_once() {
     EXPECT(set.takePending(1).empty());
 
     set.remove(100);
-    set.submitted(1);
+    set.submitted(1, 10);
     pending = set.takePending(1);
     EXPECT(pending.size() == 1 && pending[0] == &reader);
 
     set.remove(101);
     set.remove(200);
     EXPECT(set.empty());
+}
+
+// A thread that finds a fence signalled never waits for it, so it reads back there and then.
+static void pr3_a_fence_found_signalled_reads_back_what_its_submit_drew() {
+    dsx::CpuReadbackSet set;
+    int capture = 0;
+    set.add(100, 1, &capture);
+    const uint64_t first = set.submitted(1, 10);
+    EXPECT(first != 0);
+    auto drawn = set.takeFinished(1, 10, first);
+    EXPECT(drawn.size() == 1 && drawn[0] == &capture);
+    // Read back once: a wait after it, or the next look at the fence, has nothing left.
+    EXPECT(set.takeFinished(1, 10, first).empty());
+    EXPECT(set.takePending(1).empty());
+
+    // Work after the fence's submit may draw into it again, and is not finished: the buffer is
+    // read back for both.
+    const uint64_t second = set.submitted(1, 10);
+    const uint64_t third = set.submitted(1, 10);
+    EXPECT(set.takeFinished(1, 10, second).size() == 1);
+    EXPECT(set.takeFinished(1, 10, third).size() == 1);
+    EXPECT(set.takeFinished(1, 10, third).empty());
+
+    // A submit to one queue says nothing of the work of another, however late its number.
+    const uint64_t slow = set.submitted(1, 11);
+    const uint64_t quick = set.submitted(1, 10);
+    EXPECT(set.takeFinished(1, 10, quick).size() == 1);
+    EXPECT(set.takeFinished(1, 11, slow).size() == 1);
+    EXPECT(set.pending(1).empty());
+
+    // Another device's fence, and a buffer made after the submit.
+    set.submitted(1, 10);
+    EXPECT(set.takeFinished(2, 10, quick + 1).empty());
+    int late = 0;
+    set.add(101, 1, &late);
+    EXPECT(set.takeFinished(1, 10, quick + 1).size() == 1);
+
+    // What is finished is not known (a semaphore's value): read now, and again when it is.
+    set.submitted(1, 10);
+    EXPECT(set.pending(1).size() == 2);
+    EXPECT(set.takePending(1).size() == 2);
 }
 
 int main() {
@@ -165,6 +206,7 @@ int main() {
     pr3_rgb_888_keeps_each_pixels_first_three_bytes();
     nfr5_a_buffer_too_small_for_its_drawing_is_left_alone();
     pr3_only_buffers_a_submit_may_have_drawn_are_read_back_once();
+    pr3_a_fence_found_signalled_reads_back_what_its_submit_drew();
     if (failures) {
         std::fprintf(stderr, "%d expectation(s) failed\n", failures);
         return 1;
