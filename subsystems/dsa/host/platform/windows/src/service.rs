@@ -560,6 +560,7 @@ pub fn create_user_android(
             updates,
             power,
             guest_files: None,
+            user_disks: None,
         },
         launcher,
         guest,
@@ -577,6 +578,8 @@ struct Host<'a> {
     updates: Option<&'a Updates>,
     power: Option<&'a PowerHub>,
     guest_files: Option<&'a Arc<GuestFiles>>,
+    /// The folder of the user's disk that a kernel of this host reads.
+    user_disks: Option<PathBuf>,
 }
 
 /// One user's Android whose kernel is a program of this host ([`HostConfig::kernel_process`]).
@@ -588,6 +591,7 @@ fn create_kernel_android(
     let (config, sid) = (host.config, host.sid);
     let user = config.user_vm(sid).map_err(|e| e.to_string())?;
     let (base, owner) = (user.config, sid.to_string());
+    let user_disks = crate::hosted_disks::user_disk_folder(&base.data_disk);
     let next_boot = HostedBoot(dsa_host_vm::kernel_boot::HostedBoot {
         id: user.vm_name.clone(),
         store: host.updates.map(|updates| Arc::clone(&updates.store)),
@@ -611,7 +615,7 @@ fn create_kernel_android(
                 .user_dir(sid)
                 .join("verified-boot.json"),
         )),
-        user_disks: crate::hosted_disks::user_disk_folder(&base.data_disk),
+        user_disks: user_disks.clone(),
         data_disk_size_gb: user.data_disk_size_gb,
         make_sparse: crate::disk_return::make_sparse,
     });
@@ -671,7 +675,10 @@ fn create_kernel_android(
     };
     let guest = launcher.vm_id_slot();
     serve_android(
-        host,
+        Host {
+            user_disks: Some(user_disks),
+            ..host
+        },
         launcher,
         guest,
         Arc::default(),
@@ -762,6 +769,7 @@ fn serve_android(
         updates,
         power,
         guest_files,
+        user_disks,
     } = host;
     // What the guest asks the service itself for, in the protocol's messages.
     let served_as = |port: u32, device: &'static str, form: guest_address::Form| {
@@ -783,6 +791,9 @@ fn serve_android(
     let session = Session::new(launcher, Box::new(listener), handshake, session_config);
     // The PC's name becomes the guest's device name.
     session.set_device_name_source(Arc::new(move || boot_identity.device_name()));
+    if let Some(folder) = user_disks {
+        session.follow_first_boot(dsa_host_core::first_boot::FirstBoot::new(&folder));
+    }
     match config.kernel_process {
         // The host cannot open a socket of such a guest, and its kernel mounts the shared
         // folders itself.

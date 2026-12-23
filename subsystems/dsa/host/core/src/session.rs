@@ -1222,6 +1222,8 @@ struct Shared {
     /// serves it.
     /// Says the device name the guest's agent is given each time it connects.
     device_name: Mutex<Option<DeviceNameSource>>,
+    /// Follows the starts until Android has opened the user's data ([`crate::first_boot`]).
+    first_boot: Mutex<Option<Arc<crate::first_boot::FirstBoot>>>,
     /// Reads the monitors connected now, each time a task's window opens, so the guest's
     /// display grows when they need more of it.
     display_monitors: Mutex<Option<crate::guest_display::MonitorSource>>,
@@ -1465,6 +1467,11 @@ impl Shared {
     }
 
     fn set(&self, state: SessionState, reason: Option<StopReason>) {
+        if state == SessionState::Stopped {
+            if let Some(first) = self.first_boot() {
+                first.stopped(reason.as_ref());
+            }
+        }
         // Holding the subscriber list across the update means a subscriber sees exactly the
         // changes made after it subscribed, never one from just before.
         let mut subscribers = self.subscribers.lock().unwrap_or_else(|e| e.into_inner());
@@ -1800,6 +1807,13 @@ impl Shared {
             }
             None => eprintln!("add-ons: dropped a part of an image, which nobody reads"),
         }
+    }
+
+    fn first_boot(&self) -> Option<Arc<crate::first_boot::FirstBoot>> {
+        self.first_boot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
     }
 
     /// Hands the agent's Google Services Framework Android ID to whoever asked for it.
@@ -2191,6 +2205,7 @@ impl Session {
             file_sharing: Arc::new(Mutex::new(Sharing::default())),
             share_server: Mutex::new(None),
             device_name: Mutex::new(None),
+            first_boot: Mutex::new(None),
             display_monitors: Mutex::new(None),
             root_config: Mutex::new(RootElevationNow::default()),
             install_policy: Mutex::new(Default::default()),
@@ -3555,6 +3570,17 @@ impl Session {
         approval.approve_owner_mode(crate::root_approval::ApprovalRequest::owner_mode(
             &self.shared.prompt_language(),
         ))
+    }
+
+    /// Keeps, in `first_boot`, how the starts go until Android has opened the user's data: each
+    /// start is counted before it is made, and once Android has booted its agent is asked to
+    /// read its apps' files. Set before the first start.
+    pub fn follow_first_boot(&self, first_boot: crate::first_boot::FirstBoot) {
+        *self
+            .shared
+            .first_boot
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::new(first_boot));
     }
 
     /// Gives the guest's agent the device name `source` says each time it connects, which the
@@ -8029,6 +8055,12 @@ impl Worker {
             );
             self.start_following_disk_space();
         }
+        if boot.boot_completed
+            && boot.agent_connected
+            && self.shared.first_boot().is_some_and(|first| first.asks())
+        {
+            self.send_body(Body::CheckData(control::CheckData {}));
+        }
         // A new agent takes the screen to be on, so what the last one said of Doze is over.
         if !self.lifecycle.agent(boot.agent_connected, now) {
             return;
@@ -8331,6 +8363,10 @@ impl Worker {
         };
         // The boot takes the root elevation switch as it stands now.
         self.shared.root_elevation_boot(true);
+        let first_boot = self.shared.first_boot();
+        if let Some(first) = &first_boot {
+            first.begin();
+        }
         let started = self.launcher.start(&secret);
         // What the launcher left out of this start shows in the status until the next one.
         self.shared.set_left_out(self.launcher.left_out());
@@ -9263,6 +9299,11 @@ impl Worker {
             Some(Body::GappsState(state)) => self.shared.gapps_event(state),
             Some(Body::AddonImagePart(part)) => self.shared.addon_image_event(part),
             Some(Body::GoogleDeviceId(id)) => self.shared.device_id_event(id.id),
+            Some(Body::DataChecked(data)) => {
+                if let Some(first) = self.shared.first_boot() {
+                    first.checked(data.file_system, data.apps, &data.problem);
+                }
+            }
             Some(Body::InstallResult(result)) => self.shared.install_event(
                 result.transfer_id,
                 InstallEvent::Done(InstallOutcome::from_control(&result)),
