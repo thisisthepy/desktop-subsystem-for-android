@@ -78,3 +78,9 @@ pub const PAGE: u64 = 4096;
 /// How much of a file one view shows, and one piece of a pool's room for files. The host places
 /// a view only at a multiple of it.
 pub const VIEW: u64 = 64 << 10;
+
+/// The largest block of memory a guest's kernel hands out as one. A pool begins at a multiple of
+/// it in the process that made it. A kernel lines a block up by its place in the memory, and
+/// takes the offset of a page in its block from the page's address: both are the same only where
+/// the memory's own addresses are lined up as far as the largest block.
+pub const BLOCK: u64 = 32 << 20;
