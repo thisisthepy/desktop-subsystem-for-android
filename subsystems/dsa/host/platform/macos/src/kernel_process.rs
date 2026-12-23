@@ -35,6 +35,7 @@ use dsa_host_core::session::{GuestExit, GuestLauncher};
 use dsa_host_core::start_failure::FailureSide;
 use dsa_host_core::vsock_ports::device;
 use dsa_host_unix::kernel_link::{place, KernelProcess};
+use dsa_host_unix::log_reader::{kernel_guest, LOG_READER, LOG_READER_PATH};
 use dsa_protocol::auth::BootSecret;
 use dsx_process::contain::{Contained, Container};
 
@@ -127,6 +128,8 @@ pub struct KernelLauncher {
 }
 
 struct Running {
+    /// The address of this start's Android.
+    address: String,
     /// What the kernel reads: its end is the machine's power button.
     power_button: Option<File>,
     kernel: Arc<Contained>,
@@ -199,6 +202,20 @@ pub fn links(places: &KernelPlaces) -> Vec<KernelLink> {
         .collect()
 }
 
+/// The guest's socket that the host's log readers reach through the kernel's process: logd's
+/// reader socket, as `--reach` gives it. A reader that falls behind loses the oldest records and
+/// is told how many, rather than hold logd back. Only the agent, which starts the kernel,
+/// connects, and passes the connection to the user's own `dsa logcat`.
+fn log_reader(places: &KernelPlaces) -> String {
+    dsx_kernel::links::Reach {
+        place: places.agent.join(LOG_READER).display().to_string(),
+        path: LOG_READER_PATH.to_owned(),
+        drops: true,
+        keeper: dsx_kernel::links::Keeper::Service,
+    }
+    .argument()
+}
+
 impl KernelLauncher {
     /// Starts the user's Android with `program`, reading the rest from `boot` at each start.
     pub fn new(
@@ -259,9 +276,10 @@ impl KernelLauncher {
             ),
             false => None,
         };
+        let start = new_id()?;
         let mut first = BootFolder {
             files: None,
-            folder: self.boot_dir.join(new_id()?),
+            folder: self.boot_dir.join(&start),
         };
         let first_files = first.folder.join("first-files");
         first.files = Some(write_boot_initrd(
@@ -292,7 +310,8 @@ impl KernelLauncher {
             // Android shows none of the user's folders on this kernel yet.
             shared: &[],
             links: &links,
-            reaches: &[],
+            // Who reads Android's log reads it from logd through the kernel, with nothing between.
+            reaches: &[log_reader(&self.places)],
             names: &names,
             data_disk: data_disk_key.is_some(),
         });
@@ -392,6 +411,7 @@ impl KernelLauncher {
             .spawn(reader)
             .map_err(|why| format!("nothing could read the kernel's console: {why}"))?;
         Ok(Running {
+            address: kernel_guest(&start, &self.places.agent),
             power_button: Some(power_button),
             kernel,
             watch,
@@ -483,6 +503,10 @@ impl GuestLauncher for KernelLauncher {
             false => FailureSide::Host,
         }
     }
+
+    fn vm_id(&self) -> Option<String> {
+        Some(self.running.as_ref()?.address.clone())
+    }
 }
 
 #[cfg(test)]
@@ -512,5 +536,17 @@ mod tests {
         // The sound of each app is a name the kernel is given, not a device of the guest.
         assert!(links.iter().all(|link| link.device != APP_AUDIO));
         assert!(links.iter().all(|link| !link.by_service));
+    }
+
+    #[test]
+    fn fr21_log_readers_reach_logd_through_the_kernel() {
+        let places = KernelPlaces {
+            agent: PathBuf::from("/u/kernel"),
+            window_manager,
+        };
+        assert_eq!(
+            log_reader(&places),
+            "/u/kernel/logdr=/dev/socket/logdr,drops,service"
+        );
     }
 }
