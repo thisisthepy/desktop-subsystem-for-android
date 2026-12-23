@@ -115,6 +115,16 @@ void __init setup_arch(char **command_line)
 	/* The kernel only halts for a program that asks for power off where nothing says it can. */
 	pm_power_off = machine_power_off;
 
+	/*
+	 * The page allocator lines a block up by its page numbers, and code all over the kernel takes
+	 * the place of a page in its block from the page's address (bh_offset() does, for where a
+	 * disk's block goes in a folio). The two agree only where the memory begins at a multiple
+	 * of the largest block. Anywhere else, what is read goes into the wrong pages.
+	 */
+	if (!IS_ALIGNED(hosted_memory_base, PAGE_SIZE << MAX_PAGE_ORDER))
+		panic("hosted: the memory begins at %lx, which is no multiple of its largest block (%lx)",
+		      hosted_memory_base, PAGE_SIZE << MAX_PAGE_ORDER);
+
 	/* A process is given no address below the first one its compartment has. */
 	if (dac_mmap_min_addr < hosted_user_start)
 		dac_mmap_min_addr = hosted_user_start;

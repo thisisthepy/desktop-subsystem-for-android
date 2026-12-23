@@ -8,7 +8,7 @@
 //! itself, so its pages are the host's page cache of the file and nothing else; a guest process
 //! that has such a page maps it from the same file.
 
-use crate::{PAGE, VIEW};
+use crate::{BLOCK, PAGE, VIEW};
 use std::io::{Error, ErrorKind, Result};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -79,6 +79,28 @@ unsafe fn nothing_at(at: *mut u8, len: usize) -> Result<*mut u8> {
     Ok(view.cast())
 }
 
+/// Takes `len` bytes, whole pages, that reach nothing, at a multiple of [`BLOCK`] the host
+/// chooses. The host lines up a range only to a page, so a longer one is taken and what is
+/// before and after the lined up part goes back.
+fn nothing_lined_up(len: usize) -> Result<*mut u8> {
+    let more = BLOCK as usize - PAGE as usize;
+    // SAFETY: a new range anywhere the host chooses.
+    let taken = unsafe { nothing_at(std::ptr::null_mut(), len + more)? };
+    let before = taken.addr().next_multiple_of(BLOCK as usize) - taken.addr();
+    // SAFETY: at most `more` bytes into the range, which has `len` bytes more than that.
+    let at = unsafe { taken.add(before) };
+    for (from, len) in [(taken, before), (at.wrapping_add(len), more - before)] {
+        // SAFETY: a part of the range taken above that is not in the result.
+        if len != 0 && unsafe { libc::munmap(from.cast(), len) } != 0 {
+            let error = Error::last_os_error();
+            // SAFETY: the whole range is this function's; a part that is gone already is skipped.
+            unsafe { libc::munmap(taken.cast(), len + more) };
+            return Err(error);
+        }
+    }
+    Ok(at)
+}
+
 // SAFETY: the view is raw memory reached through pointers the callers answer for, and the
 // descriptor is of a file any thread may use.
 unsafe impl Send for Section {}
@@ -126,12 +148,12 @@ impl Section {
     /// As [`Section::open`].
     unsafe fn map(file: libc::c_int, len: u64, room: u64, code: bool) -> Result<Self> {
         let (len, room) = (len as usize, room as usize);
-        // With room for files, the view and the room are taken as one range first, so the room
-        // follows the view; the view then takes the range's first bytes.
-        let (at, fixed) = match room {
-            0 => (std::ptr::null_mut(), 0),
-            // SAFETY: a new range anywhere the host chooses.
-            _ => match unsafe { nothing_at(std::ptr::null_mut(), len + room) } {
+        // For the pool's maker, the view and the room for files are taken as one range first, so
+        // the range is lined up and the room follows the view; the view then takes the range's
+        // first bytes.
+        let (at, fixed) = match code {
+            false => (std::ptr::null_mut(), 0),
+            true => match nothing_lined_up(len + room) {
                 Ok(at) => (at, libc::MAP_FIXED),
                 Err(error) => {
                     // SAFETY: the descriptor is this function's to close on failure.
@@ -155,7 +177,7 @@ impl Section {
             let error = Error::last_os_error();
             // SAFETY: the range and the descriptor are this function's to let go of on failure.
             unsafe {
-                if room != 0 {
+                if code {
                     libc::munmap(at.cast(), len + room);
                 }
                 libc::close(file);

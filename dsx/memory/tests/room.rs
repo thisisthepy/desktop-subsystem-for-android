@@ -1,7 +1,7 @@
 //! A pool's room for files: the host's own pages of a file at addresses that follow the pool's.
 #![cfg(any(windows, target_os = "linux"))]
 
-use dsx_memory::{FileMemory, Pool, PAGE, VIEW};
+use dsx_memory::{FileMemory, Pool, BLOCK, PAGE, VIEW};
 use std::fs::{File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 
@@ -50,6 +50,23 @@ impl Drop for Temporary {
 fn peek(pool: &Pool, at: u64) -> u8 {
     // SAFETY: the tests read only committed pages and what they have shown.
     unsafe { pool.address(at).read_volatile() }
+}
+
+#[test]
+fn fr48_a_pool_begins_where_the_largest_block_of_a_kernel_may() {
+    // Several at once: left to itself, the host puts one next to the other.
+    let pools: Vec<Pool> = (0..8)
+        .map(|index| match index % 2 {
+            0 => Pool::create(LEN).unwrap(),
+            _ => Pool::with_room(LEN, ROOM).unwrap(),
+        })
+        .collect();
+    for pool in &pools {
+        assert_eq!(pool.address(0) as u64 % BLOCK, 0);
+        pool.commit(LEN - PAGE, PAGE).unwrap();
+        pool.write(LEN - 1, &[7]).unwrap();
+        assert_eq!(peek(pool, LEN - 1), 7);
+    }
 }
 
 #[test]

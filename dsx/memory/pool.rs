@@ -43,7 +43,8 @@ pub struct Pool {
 }
 
 impl Pool {
-    /// A pool of up to `len` bytes, a whole number of pages. No page of it is committed yet.
+    /// A pool of up to `len` bytes, a whole number of pages, whose addresses here begin at a
+    /// multiple of [`crate::BLOCK`]. No page of it is committed yet.
     pub fn create(len: u64) -> Result<Self> {
         Self::make(len, 0)
     }

@@ -17,7 +17,7 @@
 //! Only the maker's views allow code: a process that opens the pool maps its pieces for
 //! reading and writing alone.
 
-use crate::{PAGE, VIEW};
+use crate::{BLOCK, PAGE, VIEW};
 use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -26,12 +26,13 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_ADDRESS, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, DiscardVirtualMemory, MapViewOfFile3, UnmapViewOfFile2, VirtualAlloc,
-    VirtualAlloc2, VirtualFree, VirtualProtect, VirtualQuery, VirtualUnlock,
-    MEMORY_BASIC_INFORMATION, MEMORY_MAPPED_VIEW_ADDRESS, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER,
-    MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER,
-    PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE,
-    SEC_RESERVE,
+    CreateFileMappingW, DiscardVirtualMemory, MapViewOfFile3,
+    MemExtendedParameterAddressRequirements, UnmapViewOfFile2, VirtualAlloc, VirtualAlloc2,
+    VirtualFree, VirtualProtect, VirtualQuery, VirtualUnlock, MEMORY_BASIC_INFORMATION,
+    MEMORY_MAPPED_VIEW_ADDRESS, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_EXTENDED_PARAMETER,
+    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
+    MEM_RESERVE_PLACEHOLDER, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
+    PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     QueryWorkingSetEx, PSAPI_WORKING_SET_EX_INFORMATION,
@@ -90,9 +91,18 @@ unsafe impl Send for Section {}
 // SAFETY: as above.
 unsafe impl Sync for Section {}
 
-/// A placeholder of `len` bytes anywhere the system chooses.
-fn reserve(len: usize) -> Result<*mut u8> {
-    // SAFETY: a new range anywhere the system chooses; nothing of this process is touched.
+/// A placeholder of `len` bytes anywhere the system chooses that is a multiple of `align`, which
+/// is a power of two and at least [`VIEW`].
+fn reserve(len: usize, align: usize) -> Result<*mut u8> {
+    let mut wanted = MEM_ADDRESS_REQUIREMENTS {
+        Alignment: align,
+        ..Default::default()
+    };
+    let mut parameter = MEM_EXTENDED_PARAMETER::default();
+    parameter.Anonymous1._bitfield = MemExtendedParameterAddressRequirements as u64;
+    parameter.Anonymous2.Pointer = (&raw mut wanted).cast();
+    // SAFETY: a new range anywhere the system chooses; nothing of this process is touched. The
+    // parameter and what it points to live until the call returns.
     let base: *mut u8 = unsafe {
         VirtualAlloc2(
             GetCurrentProcess(),
@@ -100,8 +110,8 @@ fn reserve(len: usize) -> Result<*mut u8> {
             len,
             MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
             PAGE_NOACCESS,
-            std::ptr::null_mut(),
-            0,
+            &mut parameter,
+            1,
         )
     }
     .cast();
@@ -113,7 +123,7 @@ fn reserve(len: usize) -> Result<*mut u8> {
 
 impl Section {
     pub(crate) fn create(len: u64, room: u64) -> Result<Self> {
-        let base = reserve((len + room) as usize)?;
+        let base = reserve((len + room) as usize, BLOCK as usize)?;
         let room = match room {
             0 => None,
             room => {
@@ -144,7 +154,7 @@ impl Section {
     /// Addresses for a pool of `len` bytes that another process made, with no piece yet.
     pub(crate) fn open(len: u64) -> Result<Self> {
         Ok(Self {
-            base: reserve(len as usize)?,
+            base: reserve(len as usize, VIEW as usize)?,
             code: false,
             len,
             ready: None,
