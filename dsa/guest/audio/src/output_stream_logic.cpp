@@ -89,10 +89,13 @@ bool OutputStreamLogic::burst(int32_t bytes, PcmSource& source, Reply* out) {
     }
     // Whole frames only, bounded by the stream's data queue capacity; a stray byte at the end
     // stays for the next burst.
-    const size_t maxBytes =
-            static_cast<size_t>(mFormat.bufferFrames) * static_cast<size_t>(mFormat.frameBytes);
-    const size_t wanted =
-            std::min(static_cast<size_t>(bytes), maxBytes) / mFormat.frameBytes * mFormat.frameBytes;
+    const size_t frameBytes = static_cast<size_t>(mFormat.frameBytes);
+    const size_t bufferFrames = static_cast<size_t>(mFormat.bufferFrames);
+    const size_t requested = bytes > 0 ? static_cast<size_t>(bytes) : 0;
+    const size_t maxBytes = (frameBytes == 0 || bufferFrames > std::numeric_limits<size_t>::max() / frameBytes)
+                                    ? std::numeric_limits<size_t>::max()
+                                    : bufferFrames * frameBytes;
+    const size_t wanted = frameBytes == 0 ? 0 : std::min(requested, maxBytes) / frameBytes * frameBytes;
     std::vector<uint8_t> data(wanted);
     size_t got = 0;
     while (got < wanted) {
