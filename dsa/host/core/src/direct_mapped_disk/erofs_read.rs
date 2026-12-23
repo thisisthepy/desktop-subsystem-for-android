@@ -392,7 +392,7 @@ impl<'a> Reader<'a> {
         }
         let end = start + size;
         let mut at = start + shared_end;
-        while at + 4 <= end {
+        while at.checked_add(4).is_some_and(|head| head <= end) {
             let (entry, next) = self.xattr_entry(at)?;
             if next > end {
                 return Err("an extended attribute runs past its inode".into());
