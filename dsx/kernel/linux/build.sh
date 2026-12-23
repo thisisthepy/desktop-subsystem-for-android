@@ -12,7 +12,9 @@
 # out for x86_64 and out-arm64 for arm64. DSX_KERNEL_TEST_INIT=1 puts the test program of that
 # processor (tests/init.S, tests/init_arm64.S) into the kernel as its first program, /init, and
 # the name of another such file puts that one in. DSX_KERNEL_CONFIG names a file of options
-# that one guest needs on top of the ones every guest has.
+# that one guest needs on top of the ones every guest has. DSX_KERNEL_HOST=macos builds the kernel
+# for macOS on Apple silicon (arm64 only): the patches in macos/ are applied to a checkout of its
+# own (src-macos), and macos/macos.config is added, so the other hosts' kernels stay as they are.
 set -euo pipefail
 
 stage="${1:-vmlinux}"
@@ -28,12 +30,26 @@ here="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 repo="$(cd "$here/../../.." && pwd)"
 revision="$(grep -v '^#' "$here/revision" | tr -d '[:space:]')"
 work="$repo/.scratch/kernel-core/$revision"
-src="${DSX_KERNEL_SRC:-$work/src}"
+case "${DSX_KERNEL_HOST:-}" in
+    '') host_src=src host_out= ;;
+    macos)
+        if [[ "${DSX_KERNEL_ARCH:-}" != arm64 ]]; then
+            echo "a kernel for macOS is built for arm64 (DSX_KERNEL_ARCH=arm64)" >&2
+            exit 2
+        fi
+        host_src=src-macos host_out=-macos
+        ;;
+    *)
+        echo "DSX_KERNEL_HOST is macos or empty, not $DSX_KERNEL_HOST" >&2
+        exit 2
+        ;;
+esac
+src="${DSX_KERNEL_SRC:-$work/$host_src}"
 # The processor decides the compiler's target. Which code of arch/hosted is built follows from
 # that target (HOSTED_ARM64 in its Kconfig), so the two never disagree.
 case "${DSX_KERNEL_ARCH:-x86_64}" in
     x86_64) target=x86_64-linux-gnu test_init=init.S out="${DSX_KERNEL_OUT:-$work/out}" ;;
-    arm64) target=aarch64-linux-gnu test_init=init_arm64.S out="${DSX_KERNEL_OUT:-$work/out-arm64}" ;;
+    arm64) target=aarch64-linux-gnu test_init=init_arm64.S out="${DSX_KERNEL_OUT:-$work/out-arm64$host_out}" ;;
     *)
         echo "DSX_KERNEL_ARCH is x86_64 or arm64, not $DSX_KERNEL_ARCH" >&2
         exit 2
@@ -46,6 +62,15 @@ if [[ -z "${DSX_KERNEL_SRC:-}" && ! -e "$src/Makefile" ]]; then
     git -C "$src" init -q
     git -C "$src" fetch -q --depth 1 https://android.googlesource.com/kernel/common "$revision"
     git -C "$src" checkout -q FETCH_HEAD
+fi
+
+if [[ -n "${DSX_KERNEL_HOST:-}" ]]; then
+    # Each patch once: one the checkout already has is left as it is.
+    for patch in "$here/$DSX_KERNEL_HOST"/*.patch; do
+        if ! git -C "$src" apply --reverse --check "$patch" 2>/dev/null; then
+            git -C "$src" apply "$patch"
+        fi
+    done
 fi
 
 rm -rf "$src/arch/hosted"
@@ -75,6 +100,11 @@ check_kept() {
     [[ "$missed" == 0 ]] || exit 1
 }
 check_kept "$here/arch/hosted/configs/hosted.config"
+if [[ -n "${DSX_KERNEL_HOST:-}" ]]; then
+    cat "$here/$DSX_KERNEL_HOST/$DSX_KERNEL_HOST.config" >> "$out/.config"
+    make -s "${flags[@]}" olddefconfig
+    check_kept "$here/$DSX_KERNEL_HOST/$DSX_KERNEL_HOST.config"
+fi
 if [[ -n "${DSX_KERNEL_CONFIG:-}" ]]; then
     # An option given twice takes its last value.
     cat "$DSX_KERNEL_CONFIG" >> "$out/.config"

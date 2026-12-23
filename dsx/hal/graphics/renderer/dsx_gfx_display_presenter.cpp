@@ -41,7 +41,9 @@ void log_once(const char* what) {
         }
     }
     said.emplace_back(what);
-    std::fprintf(stderr, "%s: %s\n", dsx_gfx_program_name(), what);
+    /* Through the renderer's log, which reaches the window manager's: the renderer's own
+     * stderr goes nowhere. */
+    WARN("%s", what);
 }
 
 VkEmulation* emulation() {
@@ -73,9 +75,16 @@ int hooked_set_display_color_buffer(uint32_t display_id, uint32_t color_buffer) 
             frame.height = h;
         }
     }
+    if (FrameBuffer* fb = FrameBuffer::getFB()) {
+        frame.damage.known = fb->dsaTakeComposeDamage(color_buffer, frame.damage.rect);
+    }
     std::lock_guard<std::mutex> lock(s_presenter_mutex);
     if (s_presenter) {
         std::lock_guard<std::mutex> pending_lock(s_presenter->mutex);
+        auto replaced = s_presenter->pending.find(display_id);
+        if (replaced != s_presenter->pending.end()) {
+            frame.damage.unite(replaced->second.damage);
+        }
         s_presenter->pending[display_id] = frame;
         s_presenter->wake.notify_one();
     }
@@ -459,6 +468,7 @@ bool present_dmabuf(PixelPresenter& presenter, uint32_t display_id, const Pendin
         return true;
     }
     display.next = (index + 1) % kSlots;
+    presenter.delivered++;
     presenter.dmabuf_frame_cb(presenter.context, display_id, index, content_width,
                               content_height);
     return true;
@@ -473,6 +483,7 @@ void present_pixels(PixelPresenter& presenter, uint32_t display_id, const Pendin
     if (!read_frame(frame.color_buffer, frame.width, frame.height, presenter.buffer, &shown)) {
         return;
     }
+    presenter.delivered++;
     presenter.pixels_cb(presenter.context, display_id, shown.width, shown.height,
                         presenter.buffer.data());
 }
@@ -539,8 +550,24 @@ void run(PixelPresenter* presenter) {
             forget.swap(presenter->forget);
         }
         forget_on_host(*presenter, forget);
+        for (uint32_t display_id : forget) {
+            presenter->undelivered.erase(display_id);
+        }
         for (const auto& [display_id, frame] : frames) {
-            present(*presenter, display_id, frame);
+            dsx::FrameDamage damage = frame.damage;
+            auto missed = presenter->undelivered.find(display_id);
+            if (missed != presenter->undelivered.end()) {
+                damage.unite(missed->second);
+                presenter->undelivered.erase(missed);
+            }
+            const uint64_t before = presenter->delivered;
+            {
+                dsx::FrameDamageScope scope(damage);
+                present(*presenter, display_id, frame);
+            }
+            if (presenter->delivered == before) {
+                presenter->undelivered[display_id] = damage;
+            }
         }
     }
     VkEmulation* emu = emulation();

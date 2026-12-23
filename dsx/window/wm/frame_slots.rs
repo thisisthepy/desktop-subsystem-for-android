@@ -1,7 +1,9 @@
 //! The pacing of one task's frames between the renderer and the app's window host.
 //!
-//! Each task has two shared frame surfaces. The window host reads the one it was last told
-//! of until it answers that the frame is on screen; the renderer meanwhile writes the other.
+//! Each task has three shared frame surfaces. The window host shows a surface as it is (its
+//! layer's contents are the surface itself), so the surface it showed last stays on the screen
+//! until a later frame replaces it, and the one it was last told of is read until it answers
+//! that the frame is on screen. The renderer writes neither: it writes the third.
 //! A frame that is ready while the window host still reads waits, and a newer frame written
 //! over it replaces it, so the window always catches up to the newest frame and the guest
 //! never waits for a window. A window host that does not answer in time is not waited for any
@@ -9,8 +11,9 @@
 
 use std::time::Instant;
 
-/// How many surfaces each task has.
-pub const SLOTS: usize = 2;
+/// How many surfaces each task has: the one on the screen, the one the window host was last
+/// told of, and the one the renderer writes.
+pub const SLOTS: usize = 3;
 
 /// How long a window host may take to show a frame before the next one goes without its
 /// answer: the same on every host.
@@ -31,6 +34,9 @@ pub struct Announce {
 pub struct FrameSlots {
     /// The surface the window host reads, the frame's sequence, and since when.
     in_flight: Option<(usize, u64, Instant)>,
+    /// The surface the window host showed last, which stays on the screen until another
+    /// replaces it.
+    on_screen: Option<usize>,
     /// The surface the renderer writes now.
     writing: Option<usize>,
     /// A frame that is written and waits for the window host.
@@ -48,6 +54,7 @@ impl FrameSlots {
     pub fn new() -> FrameSlots {
         FrameSlots {
             in_flight: None,
+            on_screen: None,
             writing: None,
             ready: None,
             next_sequence: 1,
@@ -55,12 +62,20 @@ impl FrameSlots {
     }
 
     /// The renderer has a new frame: the surface to write it into, never the one the window
-    /// host reads. A frame that waited in it is replaced by this one.
+    /// host reads nor the one on the screen. A frame that waits is replaced by this one, in
+    /// its own surface.
     pub fn begin(&mut self) -> usize {
-        let slot = match self.in_flight {
-            Some((0, _, _)) => 1,
-            _ => 0,
+        let busy = |slot: usize| {
+            self.in_flight
+                .is_some_and(|(reading, _, _)| reading == slot)
+                || self.on_screen == Some(slot)
         };
+        let slot = self
+            .ready
+            .map(|(ready, _)| ready)
+            .filter(|ready| !busy(*ready))
+            .or_else(|| (0..SLOTS).find(|slot| !busy(*slot)))
+            .unwrap_or(0);
         if self.ready.is_some_and(|(ready, _)| ready == slot) {
             self.ready = None;
         }
@@ -90,6 +105,8 @@ impl FrameSlots {
             Some((_, in_flight, _)) if in_flight == sequence => {}
             _ => return None,
         }
+        // It stays on the screen until a later frame replaces it.
+        self.on_screen = self.in_flight.map(|(slot, _, _)| slot);
         self.in_flight = None;
         self.send_ready(now)
     }
@@ -102,6 +119,8 @@ impl FrameSlots {
             _ => return None,
         }
         self.ready?;
+        // The window host may still show it: it counts as on the screen.
+        self.on_screen = self.in_flight.map(|(slot, _, _)| slot);
         self.in_flight = None;
         self.send_ready(now)
     }
@@ -122,6 +141,7 @@ impl FrameSlots {
     /// nothing waits.
     pub fn reset(&mut self) {
         self.in_flight = None;
+        self.on_screen = None;
         self.ready = None;
         self.writing = None;
     }
@@ -287,6 +307,24 @@ mod tests {
         assert!(slots.due().is_some());
         slots.presented(1, now);
         assert_eq!(slots.due(), None);
+    }
+
+    #[test]
+    fn fr58_the_surface_on_the_screen_is_never_written() {
+        let now = Instant::now();
+        let mut slots = FrameSlots::new();
+        let first = slots.begin();
+        slots.written(first, (10, 10), now);
+        slots.presented(1, now);
+        // The first frame's surface stays on the screen; the next frame goes elsewhere.
+        let second = slots.begin();
+        assert_ne!(second, first);
+        assert_eq!(slots.written(second, (10, 10), now), announce(second, 2));
+        // One surface on the screen, one the window host reads: the renderer takes the third.
+        let third = slots.begin();
+        assert_ne!(third, first);
+        assert_ne!(third, second);
+        assert!(third < SLOTS);
     }
 
     #[test]

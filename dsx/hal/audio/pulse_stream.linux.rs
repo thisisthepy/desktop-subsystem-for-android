@@ -27,21 +27,18 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 use crate::app_audio::{AppStream, AppVolumes};
-use crate::audio::{Playback, Renderer};
+use crate::audio::{Playback, Renderer, SpeakerLayout};
 
-use super::{
-    BufferAttr, MixerNames, SampleSpec, CHANNELS, CHUNK_FRAMES, FRAME_BYTES, PA_SAMPLE_S16LE, RATE,
-    TARGET_BYTES,
-};
+use super::{BufferAttr, MixerNames, SampleSpec, CHUNK_FRAMES, PA_SAMPLE_S16LE, RATE};
 
 /// `PA_VOLUME_NORM`: a stream's full volume, 100% in the mixer.
 const VOLUME_NORM: u32 = 0x10000;
 /// `PA_CHANNELS_MAX`.
-const CHANNELS_MAX: usize = 32;
+pub(super) const CHANNELS_MAX: usize = 32;
 /// `PA_CONTEXT_READY`, `PA_CONTEXT_FAILED`, `PA_CONTEXT_TERMINATED`.
-const CONTEXT_READY: c_int = 4;
-const CONTEXT_FAILED: c_int = 5;
-const CONTEXT_TERMINATED: c_int = 6;
+pub(super) const CONTEXT_READY: c_int = 4;
+pub(super) const CONTEXT_FAILED: c_int = 5;
+pub(super) const CONTEXT_TERMINATED: c_int = 6;
 /// `PA_STREAM_READY`, `PA_STREAM_FAILED`, `PA_STREAM_TERMINATED`.
 const STREAM_READY: c_int = 2;
 const STREAM_FAILED: c_int = 3;
@@ -51,13 +48,13 @@ const STREAM_FLAGS: c_int = 0x0002 | 0x0008 | 0x2000;
 /// `PA_SUBSCRIPTION_MASK_SINK_INPUT`.
 const MASK_SINK_INPUT: c_int = 0x0004;
 /// `PA_SUBSCRIPTION_EVENT_FACILITY_MASK`, `PA_SUBSCRIPTION_EVENT_SINK_INPUT`.
-const FACILITY_MASK: u32 = 0x000f;
+pub(super) const FACILITY_MASK: u32 = 0x000f;
 const FACILITY_SINK_INPUT: u32 = 0x0002;
 /// `PA_SUBSCRIPTION_EVENT_TYPE_MASK`, `PA_SUBSCRIPTION_EVENT_CHANGE`.
 const TYPE_MASK: u32 = 0x0030;
 const TYPE_CHANGE: u32 = 0x0010;
 /// `PA_CONTEXT_NOFAIL`: a server that is not there is waited for, not failed.
-const CONTEXT_NOFAIL: c_int = 0x0002;
+pub(super) const CONTEXT_NOFAIL: c_int = 0x0002;
 /// `PA_SEEK_RELATIVE`.
 const SEEK_RELATIVE: c_int = 0;
 /// `PA_INVALID_INDEX`.
@@ -74,19 +71,19 @@ pub(super) struct CVolume {
     values: [u32; CHANNELS_MAX],
 }
 
-/// `pa_channel_map`. Only its size matters here: it places the fields after it.
+/// `pa_channel_map`: the position of each channel.
 #[repr(C)]
-#[allow(dead_code)]
-struct ChannelMap {
-    channels: u8,
-    map: [c_int; CHANNELS_MAX],
+#[derive(Clone, Copy)]
+pub(super) struct ChannelMap {
+    pub(super) channels: u8,
+    pub(super) map: [c_int; CHANNELS_MAX],
 }
 
 /// `pa_sink_input_info`, up to the fields read here and those that place them. The server
 /// fills it; only the volume and the mute are read.
 #[repr(C)]
 #[allow(dead_code)]
-struct SinkInputInfo {
+pub(super) struct SinkInputInfo {
     index: u32,
     name: *const c_char,
     owner_module: u32,
@@ -102,62 +99,72 @@ struct SinkInputInfo {
     mute: c_int,
 }
 
-type SuccessFn = extern "C" fn(*mut c_void, c_int, *mut c_void);
-type SubscribeFn = extern "C" fn(*mut c_void, u32, u32, *mut c_void);
+pub(super) type SuccessFn = extern "C" fn(*mut c_void, c_int, *mut c_void);
+pub(super) type SubscribeFn = extern "C" fn(*mut c_void, u32, u32, *mut c_void);
 type SinkInputInfoFn = extern "C" fn(*mut c_void, *const SinkInputInfo, c_int, *mut c_void);
-type StateFn = extern "C" fn(*mut c_void, *mut c_void);
+pub(super) type StateFn = extern "C" fn(*mut c_void, *mut c_void);
 type WriteFn = extern "C" fn(*mut c_void, usize, *mut c_void);
 
 /// The functions of the asynchronous API this uses.
-struct Async {
-    mainloop_new: unsafe extern "C" fn() -> *mut c_void,
-    mainloop_start: unsafe extern "C" fn(*mut c_void) -> c_int,
-    mainloop_stop: unsafe extern "C" fn(*mut c_void),
-    mainloop_free: unsafe extern "C" fn(*mut c_void),
-    mainloop_lock: unsafe extern "C" fn(*mut c_void),
-    mainloop_unlock: unsafe extern "C" fn(*mut c_void),
-    mainloop_wait: unsafe extern "C" fn(*mut c_void),
-    mainloop_signal: unsafe extern "C" fn(*mut c_void, c_int),
-    mainloop_api: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
-    proplist_new: unsafe extern "C" fn() -> *mut c_void,
-    proplist_sets: unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int,
-    proplist_free: unsafe extern "C" fn(*mut c_void),
-    context_new: unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void) -> *mut c_void,
-    context_connect:
+pub(super) struct Async {
+    pub(super) mainloop_new: unsafe extern "C" fn() -> *mut c_void,
+    pub(super) mainloop_start: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pub(super) mainloop_stop: unsafe extern "C" fn(*mut c_void),
+    pub(super) mainloop_free: unsafe extern "C" fn(*mut c_void),
+    pub(super) mainloop_lock: unsafe extern "C" fn(*mut c_void),
+    pub(super) mainloop_unlock: unsafe extern "C" fn(*mut c_void),
+    pub(super) mainloop_wait: unsafe extern "C" fn(*mut c_void),
+    pub(super) mainloop_signal: unsafe extern "C" fn(*mut c_void, c_int),
+    pub(super) mainloop_api: unsafe extern "C" fn(*mut c_void) -> *mut c_void,
+    pub(super) proplist_new: unsafe extern "C" fn() -> *mut c_void,
+    pub(super) proplist_sets:
+        unsafe extern "C" fn(*mut c_void, *const c_char, *const c_char) -> c_int,
+    pub(super) proplist_free: unsafe extern "C" fn(*mut c_void),
+    pub(super) context_new:
+        unsafe extern "C" fn(*mut c_void, *const c_char, *mut c_void) -> *mut c_void,
+    pub(super) context_connect:
         unsafe extern "C" fn(*mut c_void, *const c_char, c_int, *const c_void) -> c_int,
-    context_state: unsafe extern "C" fn(*mut c_void) -> c_int,
-    context_set_state_callback: unsafe extern "C" fn(*mut c_void, Option<StateFn>, *mut c_void),
-    context_errno: unsafe extern "C" fn(*mut c_void) -> c_int,
-    context_disconnect: unsafe extern "C" fn(*mut c_void),
-    context_unref: unsafe extern "C" fn(*mut c_void),
-    set_subscribe_callback: unsafe extern "C" fn(*mut c_void, Option<SubscribeFn>, *mut c_void),
-    subscribe:
+    pub(super) context_state: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pub(super) context_set_state_callback:
+        unsafe extern "C" fn(*mut c_void, Option<StateFn>, *mut c_void),
+    pub(super) context_errno: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pub(super) context_disconnect: unsafe extern "C" fn(*mut c_void),
+    pub(super) context_unref: unsafe extern "C" fn(*mut c_void),
+    pub(super) set_subscribe_callback:
+        unsafe extern "C" fn(*mut c_void, Option<SubscribeFn>, *mut c_void),
+    pub(super) subscribe:
         unsafe extern "C" fn(*mut c_void, c_int, Option<SuccessFn>, *mut c_void) -> *mut c_void,
-    sink_input_info:
+    pub(super) sink_input_info:
         unsafe extern "C" fn(*mut c_void, u32, Option<SinkInputInfoFn>, *mut c_void) -> *mut c_void,
-    set_sink_input_volume: unsafe extern "C" fn(
+    pub(super) sink_info_by_name: unsafe extern "C" fn(
+        *mut c_void,
+        *const c_char,
+        Option<super::pulse_layout::SinkInfoFn>,
+        *mut c_void,
+    ) -> *mut c_void,
+    pub(super) set_sink_input_volume: unsafe extern "C" fn(
         *mut c_void,
         u32,
         *const CVolume,
         Option<SuccessFn>,
         *mut c_void,
     ) -> *mut c_void,
-    set_sink_input_mute: unsafe extern "C" fn(
+    pub(super) set_sink_input_mute: unsafe extern "C" fn(
         *mut c_void,
         u32,
         c_int,
         Option<SuccessFn>,
         *mut c_void,
     ) -> *mut c_void,
-    operation_unref: unsafe extern "C" fn(*mut c_void),
-    stream_new: unsafe extern "C" fn(
+    pub(super) operation_unref: unsafe extern "C" fn(*mut c_void),
+    pub(super) stream_new: unsafe extern "C" fn(
         *mut c_void,
         *const c_char,
         *const SampleSpec,
         *const c_void,
         *mut c_void,
     ) -> *mut c_void,
-    stream_connect_playback: unsafe extern "C" fn(
+    pub(super) stream_connect_playback: unsafe extern "C" fn(
         *mut c_void,
         *const c_char,
         *const BufferAttr,
@@ -165,11 +172,13 @@ struct Async {
         *const CVolume,
         *mut c_void,
     ) -> c_int,
-    stream_state: unsafe extern "C" fn(*mut c_void) -> c_int,
-    stream_set_state_callback: unsafe extern "C" fn(*mut c_void, Option<StateFn>, *mut c_void),
-    stream_set_write_callback: unsafe extern "C" fn(*mut c_void, Option<WriteFn>, *mut c_void),
-    stream_writable_size: unsafe extern "C" fn(*mut c_void) -> usize,
-    stream_write: unsafe extern "C" fn(
+    pub(super) stream_state: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pub(super) stream_set_state_callback:
+        unsafe extern "C" fn(*mut c_void, Option<StateFn>, *mut c_void),
+    pub(super) stream_set_write_callback:
+        unsafe extern "C" fn(*mut c_void, Option<WriteFn>, *mut c_void),
+    pub(super) stream_writable_size: unsafe extern "C" fn(*mut c_void) -> usize,
+    pub(super) stream_write: unsafe extern "C" fn(
         *mut c_void,
         *const c_void,
         usize,
@@ -177,11 +186,11 @@ struct Async {
         i64,
         c_int,
     ) -> c_int,
-    stream_index: unsafe extern "C" fn(*mut c_void) -> u32,
-    stream_latency: unsafe extern "C" fn(*mut c_void, *mut u64, *mut c_int) -> c_int,
-    stream_disconnect: unsafe extern "C" fn(*mut c_void) -> c_int,
-    stream_unref: unsafe extern "C" fn(*mut c_void),
-    strerror: unsafe extern "C" fn(c_int) -> *const c_char,
+    pub(super) stream_index: unsafe extern "C" fn(*mut c_void) -> u32,
+    pub(super) stream_latency: unsafe extern "C" fn(*mut c_void, *mut u64, *mut c_int) -> c_int,
+    pub(super) stream_disconnect: unsafe extern "C" fn(*mut c_void) -> c_int,
+    pub(super) stream_unref: unsafe extern "C" fn(*mut c_void),
+    pub(super) strerror: unsafe extern "C" fn(c_int) -> *const c_char,
 }
 
 /// Looks up `name` in the library `handle`.
@@ -207,7 +216,7 @@ static API: OnceLock<Result<Async, String>> = OnceLock::new();
 
 /// The asynchronous API, loaded once; `subsystem` is the name an error gives when the library
 /// lacks a function.
-fn api(subsystem: &str) -> Result<&'static Async, String> {
+pub(super) fn api(subsystem: &str) -> Result<&'static Async, String> {
     API.get_or_init(|| {
         // SAFETY: a NUL-terminated library name. The library stays loaded for the process.
         let lib =
@@ -252,6 +261,7 @@ fn api(subsystem: &str) -> Result<&'static Async, String> {
                 )?,
                 subscribe: symbol(lib, c"pa_context_subscribe", subsystem)?,
                 sink_input_info: symbol(lib, c"pa_context_get_sink_input_info", subsystem)?,
+                sink_info_by_name: symbol(lib, c"pa_context_get_sink_info_by_name", subsystem)?,
                 set_sink_input_volume: symbol(lib, c"pa_context_set_sink_input_volume", subsystem)?,
                 set_sink_input_mute: symbol(lib, c"pa_context_set_sink_input_mute", subsystem)?,
                 operation_unref: symbol(lib, c"pa_operation_unref", subsystem)?,
@@ -280,7 +290,7 @@ fn loaded() -> Option<&'static Async> {
 }
 
 impl Async {
-    fn describe(&self, error: c_int) -> String {
+    pub(super) fn describe(&self, error: c_int) -> String {
         // SAFETY: pa_strerror returns a static string or null.
         let text = unsafe { (self.strerror)(error) };
         if text.is_null() {
@@ -293,7 +303,7 @@ impl Async {
     }
 
     /// Drops an operation the caller does not wait for.
-    fn forget(&self, operation: *mut c_void) {
+    pub(super) fn forget(&self, operation: *mut c_void) {
         if !operation.is_null() {
             // SAFETY: an operation the API returned, released once.
             unsafe { (self.operation_unref)(operation) };
@@ -301,16 +311,13 @@ impl Async {
     }
 }
 
-/// `volume` (0 to 1) on both channels, as the mixer's 0% to 100%.
-pub(super) fn cvolume(volume: f32) -> CVolume {
+/// `volume` (0 to 1) on each of `channels`, as the mixer's 0% to 100%.
+pub(super) fn cvolume(volume: f32, channels: u8) -> CVolume {
     let level = (volume.clamp(0.0, 1.0) * VOLUME_NORM as f32).round() as u32;
+    let channels = channels.min(CHANNELS_MAX as u8);
     let mut values = [0u32; CHANNELS_MAX];
-    values[0] = level;
-    values[1] = level;
-    CVolume {
-        channels: CHANNELS,
-        values,
-    }
+    values[..usize::from(channels)].fill(level);
+    CVolume { channels, values }
 }
 
 /// The mean of the channels' volumes, where the mixer's 100% is 1.
@@ -349,6 +356,53 @@ pub(super) fn properties(
         ("application.icon_name", icon),
         ("media.name", app.name_shown(names.shared_label).to_string()),
     ]
+}
+
+/// PulseAudio's channel position for each speaker, in the order of the speakers' bits.
+const POSITIONS: [(u32, c_int); 11] = [
+    (SpeakerLayout::FRONT_LEFT, 1),
+    (SpeakerLayout::FRONT_RIGHT, 2),
+    (SpeakerLayout::FRONT_CENTER, 3),
+    (SpeakerLayout::LOW_FREQUENCY, 7),
+    (SpeakerLayout::BACK_LEFT, 5),
+    (SpeakerLayout::BACK_RIGHT, 6),
+    (SpeakerLayout::FRONT_LEFT_OF_CENTER, 8),
+    (SpeakerLayout::FRONT_RIGHT_OF_CENTER, 9),
+    (SpeakerLayout::BACK_CENTER, 4),
+    (SpeakerLayout::SIDE_LEFT, 10),
+    (SpeakerLayout::SIDE_RIGHT, 11),
+];
+
+/// `PA_CHANNEL_POSITION_MONO`.
+const POSITION_MONO: c_int = 0;
+
+/// The channel map of a stream whose channels are `layout`'s speakers, lowest bit first.
+pub(super) fn channel_map(layout: SpeakerLayout) -> ChannelMap {
+    let mut map = [0; CHANNELS_MAX];
+    let mut channels = 0u8;
+    for speaker in layout.speakers() {
+        if let Some(&(_, position)) = POSITIONS.iter().find(|(bit, _)| *bit == speaker) {
+            map[usize::from(channels)] = position;
+            channels += 1;
+        }
+    }
+    ChannelMap { channels, map }
+}
+
+/// The speakers a device's channel map places, as the guest names them. A position with no
+/// such speaker (the auxiliary and top channels) is left out; a mono device is its centre.
+pub(super) fn speakers_of(map: &ChannelMap) -> SpeakerLayout {
+    let channels = usize::from(map.channels).min(CHANNELS_MAX);
+    let mask = map.map[..channels].iter().fold(0, |mask, &position| {
+        if position == POSITION_MONO {
+            return mask | SpeakerLayout::FRONT_CENTER;
+        }
+        POSITIONS
+            .iter()
+            .find(|(_, at)| *at == position)
+            .map_or(mask, |(bit, _)| mask | bit)
+    });
+    SpeakerLayout::from_mask(mask)
 }
 
 fn c_string(text: &str) -> CString {
@@ -416,6 +470,8 @@ extern "C" fn changed(_: *mut c_void, info: *const SinkInputInfo, eol: c_int, us
 /// One stream on the server, as one app.
 struct Connection {
     api: &'static Async,
+    /// The speakers the stream plays, its channels in their order.
+    layout: SpeakerLayout,
     mainloop: *mut c_void,
     context: *mut c_void,
     stream: *mut c_void,
@@ -500,12 +556,14 @@ impl Connection {
         Locked(self)
     }
 
-    /// Opens a stream of `app` on the user's default device at the app's volume. With
+    /// Opens a stream of `app` on the user's default device at the app's volume. Its channels
+    /// are the speakers of `layout`, which the server places on the device's. With
     /// `wait_for_server`, a server that is not there is waited for until it comes or `stop`.
     #[allow(clippy::too_many_arguments)]
     fn open(
         name: &str,
         app: &AppStream,
+        layout: SpeakerLayout,
         volumes: &Arc<AppVolumes>,
         icon_theme: Option<&std::path::Path>,
         names: &MixerNames,
@@ -521,6 +579,7 @@ impl Connection {
         }
         let mut connection = Connection {
             api,
+            layout,
             mainloop,
             context: std::ptr::null_mut(),
             stream: std::ptr::null_mut(),
@@ -605,26 +664,27 @@ impl Connection {
         let spec = SampleSpec {
             format: PA_SAMPLE_S16LE,
             rate: RATE,
-            channels: CHANNELS,
+            channels: self.channels(),
         };
+        let map = channel_map(self.layout);
         let attr = BufferAttr {
             maxlength: u32::MAX,
-            tlength: TARGET_BYTES,
+            tlength: super::TARGET_FRAMES * self.frame_bytes() as u32,
             prebuf: u32::MAX,
             minreq: u32::MAX,
             fragsize: u32::MAX,
         };
-        let volume = cvolume(app.volume);
+        let volume = cvolume(app.volume, self.channels());
         // SAFETY: the main loop's lock, given back below on every path.
         unsafe { (api.mainloop_lock)(self.mainloop) };
-        // SAFETY: the ready context, the guest's format, the default channel map and the
+        // SAFETY: the ready context, the guest's format, the stream's channel map and the
         // property list, under the lock.
         self.stream = unsafe {
             (api.stream_new)(
                 self.context,
                 display.as_ptr(),
                 &spec,
-                std::ptr::null(),
+                (&map as *const ChannelMap).cast(),
                 proplist,
             )
         };
@@ -686,6 +746,16 @@ impl Connection {
         Ok(())
     }
 
+    /// The stream's channels.
+    fn channels(&self) -> u8 {
+        self.layout.channels() as u8
+    }
+
+    /// Bytes in one of the stream's frames.
+    fn frame_bytes(&self) -> usize {
+        self.layout.channels() * 2
+    }
+
     /// Waits for `state` under the lock to say how it went, or the stop. The state callbacks
     /// signal the main loop at each change.
     fn wait_for(
@@ -712,7 +782,7 @@ impl Connection {
         if index == NO_INDEX {
             return;
         }
-        let volume = cvolume(app.volume);
+        let volume = cvolume(app.volume, self.channels());
         let _locked = self.lock();
         // SAFETY: the stream's sink input, with no callbacks.
         unsafe {
@@ -822,10 +892,11 @@ impl Drop for PulsePlayback {
     }
 }
 
-/// Plays `renderer`'s sound as the app the output `name` plays, from `volumes`, listed in the
-/// mixer as `names` says.
+/// Plays `renderer`'s sound, whose channels are `layout`'s speakers, as the app the output
+/// `name` plays, from `volumes`, listed in the mixer as `names` says.
 pub(super) fn play(
     name: &str,
+    layout: SpeakerLayout,
     mut renderer: Renderer,
     volumes: Arc<AppVolumes>,
     icon_theme: Option<PathBuf>,
@@ -857,7 +928,8 @@ pub(super) fn play(
                     })
                 };
                 let mut opened = Some(opened_tx);
-                let mut chunk = vec![0u8; CHUNK_FRAMES * FRAME_BYTES * 4];
+                let frame_bytes = layout.channels() * 2;
+                let mut chunk = vec![0u8; CHUNK_FRAMES * frame_bytes * 4];
                 while !stop.load(Ordering::Relaxed) {
                     let (app, mut revision) = volumes.app_of(&name);
                     // After the first, an open waits for a server that went away to come back.
@@ -865,6 +937,7 @@ pub(super) fn play(
                     let connection = match Connection::open(
                         &name,
                         &app,
+                        layout,
                         &volumes,
                         icon_theme.as_deref(),
                         &names,
@@ -893,7 +966,7 @@ pub(super) fn play(
                         "sound: stream {name} plays as {}",
                         app.name_shown(names.shared_label)
                     );
-                    let least = CHUNK_FRAMES * FRAME_BYTES;
+                    let least = CHUNK_FRAMES * frame_bytes;
                     while !stop.load(Ordering::Relaxed) {
                         let room = match connection.wait_room(least, &replayed) {
                             Ok(room) => room,
@@ -916,7 +989,7 @@ pub(super) fn play(
                                 revision = now_revision;
                             }
                         }
-                        let bytes = room.min(chunk.len()) / FRAME_BYTES * FRAME_BYTES;
+                        let bytes = room.min(chunk.len()) / frame_bytes * frame_bytes;
                         if bytes < least {
                             continue;
                         }
@@ -963,12 +1036,12 @@ mod tests {
 
     #[test]
     fn fr26_the_apps_volume_is_the_mixers_percentage_and_back() {
-        let volume = cvolume(0.5);
+        let volume = cvolume(0.5, 2);
         assert_eq!(volume.channels, 2);
         assert_eq!(volume.values[0], VOLUME_NORM / 2);
         assert!((fraction(&volume) - 0.5).abs() < 1e-4);
-        assert_eq!(cvolume(3.0).values[1], VOLUME_NORM);
-        let mut uneven = cvolume(1.0);
+        assert_eq!(cvolume(3.0, 2).values[1], VOLUME_NORM);
+        let mut uneven = cvolume(1.0, 2);
         uneven.values[1] = 0;
         assert!((fraction(&uneven) - 0.5).abs() < 1e-4);
     }

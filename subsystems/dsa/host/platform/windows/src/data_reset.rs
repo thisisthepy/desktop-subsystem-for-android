@@ -4,16 +4,14 @@
 //! The disk is `data.img` in the user's disk folder, beside their old disk of a VM (their
 //! profile's `DSA` folder, or the configuration's `data_dir`), as [`HostConfig::user_guest`]
 //! finds it through the paths module. The empty disk is made the way a new user's is, and
-//! Android makes its file system at the next start. With a disk there, the data of an old VM
-//! disk is never carried in again. The image store, the system disks and the settings folder are
+//! Android makes its file system at the next start. The image store, the system disks and the settings folder are
 //! not touched. The disk and the folder beside it that holds what `/data`'s files hold are erased
 //! first; the next start makes them anew.
 
 use std::path::{Path, PathBuf};
 
-use dsa_host_core::data_migration::VERSION_EXTENSION;
 use dsa_host_core::data_reset::{TemplateDataDisk, UserDataReset};
-use dsa_host_core::hosted_boot::DATA_FILE;
+use dsa_host_core::hosted_boot::{DATA_FILE, VERSION_EXTENSION};
 
 use crate::host_config::HostConfig;
 use crate::hosted_disks::{prepare_data_disk, user_disk_folder};
@@ -130,7 +128,7 @@ mod tests {
     }
 
     #[test]
-    fn fr31_a_reset_empties_the_kernels_disk_and_keeps_the_vms_disk_out() {
+    fn fr31_a_reset_empties_the_kernels_disk_and_leaves_the_vms_disk() {
         let dir = scratch("kernel");
         let config = config(&dir);
         let guest = config.user_guest(SID).unwrap();
@@ -139,7 +137,7 @@ mod tests {
         let disk = folder.join(DATA_FILE);
         fs::write(&disk, b"the user's apps and data").unwrap();
         fs::write(disk.with_extension(VERSION_EXTENSION), "16.0.2").unwrap();
-        // The VM's disk, whose data a start would carry to a kernel that has no disk.
+        // The VM's disk, which the kernel's Android has nothing to do with.
         fs::write(&guest.android_disk, b"a VM's disk").unwrap();
 
         windows_data_reset(config.clone())
@@ -161,8 +159,7 @@ mod tests {
         assert!(start.iter().all(|byte| *byte == 0));
         assert!(!disk.with_extension(VERSION_EXTENSION).exists());
         assert!(!folder.join(format!("{DATA_FILE}.before-reset")).exists());
-        // The VM's disk is left as it is, and the next start finds the kernel's disk there, so
-        // nothing of it is carried again.
+        // The VM's disk is left as it is.
         assert_eq!(fs::read(&guest.android_disk).unwrap(), b"a VM's disk");
         fs::remove_dir_all(&dir).unwrap();
     }

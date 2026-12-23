@@ -470,6 +470,17 @@ public interface EnvelopeOrBuilder extends
   io.github.thisisthepy.dsa.control.v1.DisplaySize getDisplaySize();
 
   /**
+   * <code>.dsa.control.v1.DisplayVsync display_vsync = 419;</code>
+   * @return Whether the displayVsync field is set.
+   */
+  boolean hasDisplayVsync();
+  /**
+   * <code>.dsa.control.v1.DisplayVsync display_vsync = 419;</code>
+   * @return The displayVsync.
+   */
+  io.github.thisisthepy.dsa.control.v1.DisplayVsync getDisplayVsync();
+
+  /**
    * <code>.dsa.control.v1.PowerHint power_hint = 110;</code>
    * @return Whether the powerHint field is set.
    */
@@ -1293,6 +1304,28 @@ public interface EnvelopeOrBuilder extends
    * @return The setAppVolume.
    */
   io.github.thisisthepy.dsa.control.v1.SetAppVolume getSetAppVolume();
+
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   * @return Whether the audioLayoutWatch field is set.
+   */
+  boolean hasAudioLayoutWatch();
+  /**
+   * <code>.dsa.control.v1.AudioLayoutWatch audio_layout_watch = 108;</code>
+   * @return The audioLayoutWatch.
+   */
+  io.github.thisisthepy.dsa.control.v1.AudioLayoutWatch getAudioLayoutWatch();
+
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   * @return Whether the audioOutputLayout field is set.
+   */
+  boolean hasAudioOutputLayout();
+  /**
+   * <code>.dsa.control.v1.AudioOutputLayout audio_output_layout = 109;</code>
+   * @return The audioOutputLayout.
+   */
+  io.github.thisisthepy.dsa.control.v1.AudioOutputLayout getAudioOutputLayout();
 
   /**
    * <code>.dsa.control.v1.VideoCapabilities video_capabilities = 120;</code>

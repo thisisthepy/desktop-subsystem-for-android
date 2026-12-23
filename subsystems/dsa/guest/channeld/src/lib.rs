@@ -10,7 +10,8 @@
 //! The connection half and the routing ([`router`]) are independent of how the guest's
 //! users reach the daemon, so they run and are tested on any Linux, over the in-memory
 //! transport and over vsock. The binder service (`binder`, Android only) is the thin layer
-//! that lets those users in; [`aidl`] holds the values it shares with their generated code.
+//! that lets those users in, [`held_calls`] keeps the order of what they cannot take yet, and
+//! [`aidl`] holds the values it shares with their generated code.
 //! [`arm_translation`] says where the ARM translation package stands, and [`gapps`]
 //! the Google apps; [`image_store`] reads and removes the image of either that an older host
 //! left on the user's disk, which the host moves onto its add-on disk.
@@ -37,7 +38,6 @@
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod adb_link;
-pub mod agent_properties;
 pub mod aidl;
 pub mod app_cgroups;
 pub mod arm_translation;
@@ -58,6 +58,7 @@ pub mod google_id_reader;
 pub mod guest_files;
 pub mod guest_keyboard;
 pub mod guest_mouse;
+pub mod held_calls;
 pub mod host_memory;
 pub mod image_store;
 pub mod key_map_touch;

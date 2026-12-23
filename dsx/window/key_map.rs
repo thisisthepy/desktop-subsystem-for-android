@@ -161,10 +161,44 @@ pub enum ControlKind {
     /// key to the app, a touch step taps its point. Pressed again while it plays, it starts
     /// over.
     Macro,
+    /// A mouse view that fires too: while the view is on, the mouse's motion drags its area as a
+    /// mouse view does, and its keys or mouse button tap the fire button at its point moved by
+    /// (`dx`, `dy`). A map holds one mouse view or aim and fire at most.
+    Fire,
+    /// The key puts a touch on the skill button; while it is down the touch moves from the
+    /// button toward the pointer, as far as the radius, and the release lifts it there.
+    Skill,
+    /// The wheel turned up, or the first key, pinches out at the point with two touches; the
+    /// wheel turned down, or the second key, pinches in. In [`SCROLL_DRAG`] mode one touch drags
+    /// down or up instead.
+    Scroll,
+    /// The first key tilts the device to the left, the second to the right: the
+    /// accelerometer's reading turns while the key is down when the app reads the
+    /// accelerometer ([`dsx_hal::sensors::tilt`]), and otherwise a touch at the point drags that
+    /// way as far as the radius.
+    Tilt,
+    /// Holding the key opens a wheel of four options around the point, the radius away (up,
+    /// left, down, right); the pointer's direction from the point picks one, and the release
+    /// taps it.
+    Wheel,
 }
 
+/// How a joystick works ([`KeyControl::mode`]): its touch starts at its point.
+pub const JOYSTICK_FIXED: u32 = 0;
+/// A joystick that starts where the pointer is, when that is inside its circle.
+pub const JOYSTICK_FLOATING: u32 = 1;
+/// A joystick that moves in eight directions only.
+pub const JOYSTICK_EIGHT_WAY: u32 = 2;
+/// How a scroll control works ([`KeyControl::mode`]): two touches pinch.
+pub const SCROLL_PINCH: u32 = 0;
+/// One touch drags.
+pub const SCROLL_DRAG: u32 = 1;
+
+/// How far a tilt turns the accelerometer's reading, in radians (about 30 degrees).
+pub const TILT_ANGLE: f32 = 0.52;
+
 impl ControlKind {
-    pub const ALL: [ControlKind; 7] = [
+    pub const ALL: [ControlKind; 12] = [
         ControlKind::Tap,
         ControlKind::Hold,
         ControlKind::Joystick,
@@ -172,7 +206,32 @@ impl ControlKind {
         ControlKind::Repeat,
         ControlKind::MouseView,
         ControlKind::Macro,
+        ControlKind::Fire,
+        ControlKind::Skill,
+        ControlKind::Scroll,
+        ControlKind::Tilt,
+        ControlKind::Wheel,
     ];
+
+    /// Whether a control of this kind takes one key each way (a scroll, a tilt).
+    pub fn is_two_keyed(self) -> bool {
+        matches!(self, ControlKind::Scroll | ControlKind::Tilt)
+    }
+
+    /// Whether the mouse's motion drags this control's area while the view is on: a mouse
+    /// view, or an aim and fire.
+    pub fn is_view(self) -> bool {
+        matches!(self, ControlKind::MouseView | ControlKind::Fire)
+    }
+
+    /// The modes a control of this kind works in ([`KeyControl::mode`]): one for most.
+    pub fn modes(self) -> u32 {
+        match self {
+            ControlKind::Joystick => 3,
+            ControlKind::Scroll => 2,
+            _ => 1,
+        }
+    }
 
     pub fn name(self) -> &'static str {
         match self {
@@ -183,6 +242,11 @@ impl ControlKind {
             ControlKind::Repeat => "repeat",
             ControlKind::MouseView => "mouse-view",
             ControlKind::Macro => "macro",
+            ControlKind::Fire => "fire",
+            ControlKind::Skill => "skill",
+            ControlKind::Scroll => "scroll",
+            ControlKind::Tilt => "tilt",
+            ControlKind::Wheel => "wheel",
         }
     }
 
@@ -196,6 +260,11 @@ impl ControlKind {
             types::KeyControlKind::Repeat => Some(ControlKind::Repeat),
             types::KeyControlKind::MouseView => Some(ControlKind::MouseView),
             types::KeyControlKind::Macro => Some(ControlKind::Macro),
+            types::KeyControlKind::Fire => Some(ControlKind::Fire),
+            types::KeyControlKind::Skill => Some(ControlKind::Skill),
+            types::KeyControlKind::Scroll => Some(ControlKind::Scroll),
+            types::KeyControlKind::Tilt => Some(ControlKind::Tilt),
+            types::KeyControlKind::Wheel => Some(ControlKind::Wheel),
         }
     }
 
@@ -208,6 +277,11 @@ impl ControlKind {
             ControlKind::Repeat => types::KeyControlKind::Repeat,
             ControlKind::MouseView => types::KeyControlKind::MouseView,
             ControlKind::Macro => types::KeyControlKind::Macro,
+            ControlKind::Fire => types::KeyControlKind::Fire,
+            ControlKind::Skill => types::KeyControlKind::Skill,
+            ControlKind::Scroll => types::KeyControlKind::Scroll,
+            ControlKind::Tilt => types::KeyControlKind::Tilt,
+            ControlKind::Wheel => types::KeyControlKind::Wheel,
         }) as i32
     }
 }
@@ -336,6 +410,34 @@ pub struct KeyControl {
     /// A macro's steps; empty for the other kinds.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub steps: Vec<MacroStep>,
+    /// Whether the user placed the control themselves: moved or sized it, or added it where
+    /// it is. A design that arranges controls its own way leaves such a control where it is.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub placed: bool,
+    /// How a joystick works ([`JOYSTICK_FIXED`], [`JOYSTICK_FLOATING`],
+    /// [`JOYSTICK_EIGHT_WAY`]) or a scroll ([`SCROLL_PINCH`], [`SCROLL_DRAG`]); 0 for the other
+    /// kinds.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub mode: u32,
+    /// The name the user gave it, shown in its caption and the editor; empty for none.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    /// How opaque it is drawn while playing, in percent ([`MIN_OPACITY`] to 100); 0 for fully.
+    #[serde(default, skip_serializing_if = "is_zero")]
+    pub opacity: u32,
+    /// Its hint is not drawn while playing; it still works.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub hint_hidden: bool,
+}
+
+/// The faintest a control may be drawn while playing, in percent.
+pub const MIN_OPACITY: u32 = 20;
+
+/// The longest name a control may have, in characters.
+pub const MAX_NAME: usize = 32;
+
+fn is_false(value: &bool) -> bool {
+    !*value
 }
 
 fn is_zero(value: &u32) -> bool {
@@ -365,22 +467,25 @@ impl KeyControl {
             x: x.clamp(0.0, 1.0),
             y: y.clamp(0.0, 1.0),
             radius: match kind {
-                ControlKind::Joystick => DEFAULT_JOYSTICK_RADIUS,
-                ControlKind::MouseView => DEFAULT_VIEW_RADIUS,
+                ControlKind::Joystick | ControlKind::Skill | ControlKind::Wheel => {
+                    DEFAULT_JOYSTICK_RADIUS
+                }
+                ControlKind::MouseView | ControlKind::Fire => DEFAULT_VIEW_RADIUS,
                 _ => DEFAULT_RADIUS,
             },
-            dx: 0.0,
-            dy: if kind == ControlKind::Swipe {
-                -0.2
-            } else {
-                0.0
+            // An aim and fire's fire button sits right of and below the middle of its area.
+            dx: if kind == ControlKind::Fire { 0.15 } else { 0.0 },
+            dy: match kind {
+                ControlKind::Swipe => -0.2,
+                ControlKind::Fire => 0.15,
+                _ => 0.0,
             },
             interval_ms: if kind == ControlKind::Repeat {
                 DEFAULT_INTERVAL_MS
             } else {
                 0
             },
-            sensitivity: if kind == ControlKind::MouseView {
+            sensitivity: if kind.is_view() {
                 DEFAULT_SENSITIVITY
             } else {
                 0.0
@@ -394,6 +499,11 @@ impl KeyControl {
             } else {
                 Vec::new()
             },
+            placed: false,
+            mode: 0,
+            name: String::new(),
+            opacity: 0,
+            hint_hidden: false,
         }
     }
 
@@ -410,7 +520,7 @@ impl KeyControl {
     /// Whether the control does anything: it has a key, a mouse button or a controller button
     /// or stick, or it is a mouse view, which its shortcut works and which takes none.
     pub fn is_assigned(&self) -> bool {
-        self.kind == ControlKind::MouseView
+        self.kind.is_view()
             || !self.triggers().is_empty()
             || (self.kind == ControlKind::Joystick && self.pad_stick != PAD_STICK_NONE)
     }
@@ -419,12 +529,30 @@ impl KeyControl {
     pub fn takes(&self, trigger: Trigger) -> bool {
         match trigger {
             Trigger::Key(key) => self.keys.contains(&key),
+            // A scroll that takes the wheel takes it both ways.
+            Trigger::Mouse(button)
+                if self.kind == ControlKind::Scroll
+                    && [WHEEL_UP, WHEEL_DOWN].contains(&self.mouse_button) =>
+            {
+                [WHEEL_UP, WHEEL_DOWN].contains(&button)
+            }
             Trigger::Mouse(button) => self.mouse_button == button,
             Trigger::Pad(bit) => self.pad_buttons.contains(&bit),
         }
     }
 
     fn checked(&self) -> Result<(), String> {
+        if self.name.chars().count() > MAX_NAME {
+            return Err(format!(
+                "a control's name is longer than {MAX_NAME} characters"
+            ));
+        }
+        if self.opacity != 0 && !(MIN_OPACITY..=100).contains(&self.opacity) {
+            return Err(format!(
+                "a control's opacity of {}% is not between {MIN_OPACITY}% and 100%",
+                self.opacity
+            ));
+        }
         if self.kind == ControlKind::MouseView {
             if !self.keys.is_empty() || self.mouse_button != 0 || !self.pad_buttons.is_empty() {
                 return Err(
@@ -440,6 +568,29 @@ impl KeyControl {
                     self.sensitivity
                 ));
             }
+        }
+        if self.kind == ControlKind::Fire
+            && (!self.sensitivity.is_finite()
+                || !(MIN_SENSITIVITY..=MAX_SENSITIVITY).contains(&self.sensitivity))
+        {
+            return Err(format!(
+                "an aim and fire's sensitivity of {} is not between {MIN_SENSITIVITY} and \
+                 {MAX_SENSITIVITY}",
+                self.sensitivity
+            ));
+        }
+        if self.mode >= self.kind.modes() {
+            return Err(format!(
+                "a {} control has no mode {}",
+                self.kind.name(),
+                self.mode
+            ));
+        }
+        if self.kind.is_two_keyed() && self.keys.len() > 2 {
+            return Err(format!(
+                "a {} control takes two keys at most, one each way",
+                self.kind.name()
+            ));
         }
         if !self.is_assigned() {
             return Err(format!(
@@ -579,6 +730,11 @@ impl KeyControl {
             pad_buttons: control.pad_buttons.clone(),
             pad_stick: control.pad_stick,
             steps: control.steps.iter().map(MacroStep::from_wire).collect(),
+            placed: control.placed,
+            mode: control.mode,
+            name: control.name.clone(),
+            opacity: control.opacity,
+            hint_hidden: control.hint_hidden,
         })
     }
 
@@ -597,6 +753,11 @@ impl KeyControl {
             pad_buttons: self.pad_buttons.clone(),
             pad_stick: self.pad_stick,
             steps: self.steps.iter().map(|step| step.to_wire()).collect(),
+            placed: self.placed,
+            mode: self.mode,
+            name: self.name.clone(),
+            opacity: self.opacity,
+            hint_hidden: self.hint_hidden,
         }
     }
 }
@@ -642,6 +803,10 @@ pub struct KeyMap {
     /// The app's other profiles, in the order the user made them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub profiles: Vec<KeyProfile>,
+    /// The design the app's key map is drawn in (a [`crate::key_map_theme::ThemeId`]'s stored
+    /// name); empty while the app follows the default design.
+    #[serde(default, skip_serializing_if = "String::is_empty")]
+    pub theme: String,
 }
 
 impl Default for KeyMap {
@@ -659,13 +824,14 @@ impl KeyMap {
             controls: Vec::new(),
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
         }
     }
 
     /// Whether the map says nothing: off, without controls and without other profiles. Such a
     /// map is not kept.
     pub fn is_empty(&self) -> bool {
-        !self.on && self.controls.is_empty() && self.profiles.is_empty()
+        !self.on && self.controls.is_empty() && self.profiles.is_empty() && self.theme.is_empty()
     }
 
     /// The current profile's name as the user sees it.
@@ -883,6 +1049,7 @@ impl KeyMap {
                 controls: profile.controls.clone(),
                 profile: profile.name.clone(),
                 profiles: Vec::new(),
+                theme: String::new(),
             }
             .checked_controls()?;
         }
@@ -899,7 +1066,7 @@ impl KeyMap {
         if self
             .controls
             .iter()
-            .filter(|control| control.kind == ControlKind::MouseView)
+            .filter(|control| control.kind.is_view())
             .count()
             > 1
         {
@@ -935,6 +1102,7 @@ impl KeyMap {
                     controls: controls(&profile.controls),
                 })
                 .collect(),
+            theme: map.theme.clone(),
         }
     }
 
@@ -952,6 +1120,7 @@ impl KeyMap {
                     controls: profile.controls.iter().map(KeyControl::to_wire).collect(),
                 })
                 .collect(),
+            theme: self.theme.clone(),
         }
     }
 
@@ -959,7 +1128,7 @@ impl KeyMap {
     pub fn view_control(&self) -> Option<usize> {
         self.controls
             .iter()
-            .position(|control| control.kind == ControlKind::MouseView)
+            .position(|control| control.kind.is_view())
     }
 
     /// The control `trigger` works, if any: the first that names it.
@@ -1083,7 +1252,7 @@ impl KeyMap {
         let mut map = self.clone();
         let mut view_seen = false;
         map.controls.retain(|control| {
-            if control.kind == ControlKind::MouseView {
+            if control.kind.is_view() {
                 let first = !view_seen;
                 view_seen = true;
                 return first;
@@ -1169,6 +1338,8 @@ pub fn export(model: &KeyMapModel, map: &KeyMap) -> String {
         version: EXPORT_VERSION,
         map: KeyMap {
             profiles: Vec::new(),
+            // A profile file carries keys, not the look the user chose for the app here.
+            theme: String::new(),
             ..map.clone()
         },
     };
@@ -1729,6 +1900,11 @@ pub struct TouchMapper {
     pads: Vec<PadInput>,
     /// When a leaning stick next moves the mouse view's touch, while one leans.
     view_stick_next: Option<Instant>,
+    /// Where the window's pointer is, in the window's pixels, as it last said; `None` while
+    /// it is outside the window.
+    pointer: Option<(f32, f32)>,
+    /// A floating joystick's centre while its touch is down, by index.
+    origin: Vec<Option<(f32, f32)>>,
 }
 
 /// A controller's state as the window hears it: its buttons, one bit each of
@@ -1778,12 +1954,14 @@ impl TouchMapper {
             down: Vec::new(),
             released_unseen: Vec::new(),
             held: vec![None; count],
-            touching: vec![None; count],
+            touching: vec![None; 2 * MAX_CONTROLS],
             pending: Vec::new(),
             pending_keys: Vec::new(),
             keys_out: Vec::new(),
             pads: Vec::new(),
             view_stick_next: None,
+            pointer: None,
+            origin: vec![None; count],
         }
     }
 
@@ -1803,7 +1981,8 @@ impl TouchMapper {
         let count = map.controls.len();
         self.map = map;
         self.held = vec![None; count];
-        self.touching = vec![None; count];
+        self.touching = vec![None; 2 * MAX_CONTROLS];
+        self.origin = vec![None; count];
         lifted
     }
 
@@ -1858,13 +2037,221 @@ impl TouchMapper {
 
     /// Lifts control `index`'s touch now if it is down, dropping what was still to come of it.
     fn lift_now(&mut self, index: usize, out: &mut Vec<Touch>) {
-        let pointer = Self::pointer(index);
-        self.pending
-            .retain(|pending| pending.touch.pointer_id != pointer);
+        let second = MAX_CONTROLS + index;
+        let (pointer, other) = (Self::pointer(index), Self::pointer(second));
+        self.pending.retain(|pending| {
+            pending.touch.pointer_id != pointer && pending.touch.pointer_id != other
+        });
         self.pending_keys.retain(|(_, of, _)| *of != index);
-        if let Some(at) = self.touching[index] {
-            out.push(self.touch(index, TouchPhase::Up, at));
+        for finger in [index, second] {
+            if let Some(at) = self.touching[finger] {
+                out.push(self.touch(finger, TouchPhase::Up, at));
+            }
         }
+        if let Some(origin) = self.origin.get_mut(index) {
+            *origin = None;
+        }
+    }
+
+    /// A tap of control `index`'s touch at `point`.
+    fn tap_at(&mut self, index: usize, point: (f32, f32), out: &mut Vec<Touch>) {
+        self.lift_now(index, out);
+        out.push(self.touch(index, TouchPhase::Down, point));
+        out.push(self.touch(index, TouchPhase::Up, point));
+    }
+
+    /// Control `index`'s reach, in pixels: its radius of the window's smaller side.
+    fn reach(&self, index: usize) -> f32 {
+        self.map.controls[index]
+            .radius
+            .clamp(MIN_RADIUS, MAX_RADIUS)
+            * self.size.0.min(self.size.1)
+    }
+
+    /// Schedules `finger`'s touch to move from `from` to `to` over a swipe's time, and lift.
+    fn glide(
+        &mut self,
+        finger: usize,
+        from: (f32, f32),
+        to: (f32, f32),
+        now: Instant,
+        out: &mut Vec<Touch>,
+    ) {
+        out.push(self.touch(finger, TouchPhase::Down, from));
+        let pointer_id = Self::pointer(finger);
+        for step in 1..=SWIPE_STEPS {
+            let part = step as f32 / SWIPE_STEPS as f32;
+            self.pending.push(Pending {
+                at: now + SWIPE_TIME * step / SWIPE_STEPS,
+                touch: Touch {
+                    pointer_id,
+                    phase: TouchPhase::Move,
+                    x: from.0 + (to.0 - from.0) * part,
+                    y: from.1 + (to.1 - from.1) * part,
+                },
+            });
+        }
+        self.pending.push(Pending {
+            at: now + SWIPE_TIME + Duration::from_millis(1),
+            touch: Touch {
+                pointer_id,
+                phase: TouchPhase::Up,
+                x: to.0,
+                y: to.1,
+            },
+        });
+    }
+
+    /// A scroll's gesture one way: out (the wheel up, or its first key) or in.
+    fn scroll(&mut self, index: usize, out_way: bool, now: Instant, out: &mut Vec<Touch>) {
+        self.lift_now(index, out);
+        let (x, y) = self.point(index);
+        let reach = self.reach(index);
+        let clamp =
+            |p: (f32, f32), size: (f32, f32)| (p.0.clamp(0.0, size.0), p.1.clamp(0.0, size.1));
+        let size = self.size;
+        if self.map.controls[index].mode == SCROLL_DRAG {
+            // The wheel up shows what is above: the finger drags down.
+            let way = if out_way { 1.0 } else { -1.0 };
+            let to = clamp((x, y + way * reach), size);
+            self.glide(index, (x, y), to, now, out);
+            return;
+        }
+        // Two fingers on a line through the point move apart (out) or together (in).
+        let (near, far) = (reach * 0.25, reach);
+        let (from, to) = if out_way { (near, far) } else { (far, near) };
+        let second = MAX_CONTROLS + index;
+        self.glide(
+            index,
+            clamp((x - from, y), size),
+            clamp((x - to, y), size),
+            now,
+            out,
+        );
+        self.glide(
+            second,
+            clamp((x + from, y), size),
+            clamp((x + to, y), size),
+            now,
+            out,
+        );
+    }
+
+    /// Which way the tilt keys of control `index` that are down tilt it: -1 left, 1 right, 0.
+    fn tilt_way(&self, index: usize) -> f32 {
+        let keys = &self.map.controls[index].keys;
+        let down = |slot: usize| {
+            keys.get(slot)
+                .is_some_and(|key| self.down.contains(&Trigger::Key(*key)))
+        };
+        f32::from(u8::from(down(1))) - f32::from(u8::from(down(0)))
+    }
+
+    /// Tilts by the tilt keys down now: the accelerometer's reading when an app reads it, and
+    /// otherwise a drag from the control's point that way.
+    fn tilt(&mut self, index: usize, out: &mut Vec<Touch>) {
+        let way = self.tilt_way(index);
+        let cell = dsx_hal::sensors::tilt();
+        if cell.read() {
+            cell.set(way * TILT_ANGLE);
+            return;
+        }
+        cell.set(0.0);
+        if way == 0.0 {
+            self.held[index] = None;
+            self.lift_now(index, out);
+            return;
+        }
+        let (x, y) = self.point(index);
+        if self.touching[index].is_none() {
+            out.push(self.touch(index, TouchPhase::Down, (x, y)));
+        }
+        let to = ((x + way * self.reach(index)).clamp(0.0, self.size.0), y);
+        out.push(self.touch(index, TouchPhase::Move, to));
+        self.held[index] = Some(Held::Down { x: to.0, y: to.1 });
+    }
+
+    /// Where a skill's touch belongs: from its button toward the pointer, as far as its reach.
+    fn skill_point(&self, index: usize) -> (f32, f32) {
+        let centre = self.point(index);
+        let Some(at) = self.pointer else {
+            return centre;
+        };
+        let (dx, dy) = (at.0 - centre.0, at.1 - centre.1);
+        let length = (dx * dx + dy * dy).sqrt();
+        let reach = self.reach(index);
+        if length <= reach || length == 0.0 {
+            return at;
+        }
+        (
+            centre.0 + dx / length * reach,
+            centre.1 + dy / length * reach,
+        )
+    }
+
+    /// The option of a skill wheel the pointer picks now (0 up, 1 left, 2 down, 3 right), if
+    /// it is far enough from the wheel's middle to pick one.
+    pub fn wheel_pick(&self, index: usize) -> Option<usize> {
+        let control = self.map.controls.get(index)?;
+        if control.kind != ControlKind::Wheel {
+            return None;
+        }
+        let centre = self.point(index);
+        let at = self.pointer?;
+        let (dx, dy) = (at.0 - centre.0, at.1 - centre.1);
+        if (dx * dx + dy * dy).sqrt() < self.reach(index) * 0.3 {
+            return None;
+        }
+        Some(if dx.abs() > dy.abs() {
+            if dx < 0.0 {
+                1
+            } else {
+                3
+            }
+        } else if dy < 0.0 {
+            0
+        } else {
+            2
+        })
+    }
+
+    /// Whether skill wheel `index` is open: its key is down.
+    pub fn wheel_open(&self, index: usize) -> bool {
+        self.map.controls.get(index).is_some_and(|control| {
+            control.kind == ControlKind::Wheel
+                && control
+                    .triggers()
+                    .iter()
+                    .any(|trigger| self.down.contains(trigger))
+        })
+    }
+
+    /// The window's pointer moved to `point` (the window's pixels), or left it (`None`): a
+    /// held skill follows it. The touches to send now.
+    pub fn pointer_at(&mut self, point: Option<(f32, f32)>) -> Vec<Touch> {
+        self.pointer = point;
+        let mut out = Vec::new();
+        for index in 0..self.held.len() {
+            if self.map.controls[index].kind == ControlKind::Skill && self.touching[index].is_some()
+            {
+                let to = self.skill_point(index);
+                if self.touching[index] != Some(to) {
+                    out.push(self.touch(index, TouchPhase::Move, to));
+                }
+            }
+        }
+        out
+    }
+
+    /// Whether a held control follows the pointer now (a skill or a skill wheel), so the
+    /// window passes its moves on.
+    pub fn follows_pointer(&self) -> bool {
+        (0..self.held.len()).any(|index| {
+            matches!(
+                self.map.controls[index].kind,
+                ControlKind::Skill | ControlKind::Wheel
+            ) && self.lit(index)
+        })
     }
 
     /// A tap at control `index`'s point: down and up together. The guest puts the lift in a
@@ -1924,7 +2311,7 @@ impl TouchMapper {
         let x = f32::from(u8::from(held(3))) - f32::from(u8::from(held(1)));
         let y = f32::from(u8::from(held(2))) - f32::from(u8::from(held(0)));
         let length = (x * x + y * y).sqrt();
-        let (centre_x, centre_y) = self.point(index);
+        let (centre_x, centre_y) = self.origin[index].unwrap_or_else(|| self.point(index));
         let reach = control.radius * self.size.0.min(self.size.1);
         let (x, y) = if length > 0.0 {
             (x / length, y / length)
@@ -1941,10 +2328,27 @@ impl TouchMapper {
         if x == 0.0 && y == 0.0 {
             return (centre_x, centre_y);
         }
+        let (x, y) = if control.mode == JOYSTICK_EIGHT_WAY {
+            eight_way(x, y)
+        } else {
+            (x, y)
+        };
         (
             (centre_x + x * reach).clamp(0.0, self.size.0),
             (centre_y + y * reach).clamp(0.0, self.size.1),
         )
+    }
+
+    /// Where a floating joystick starts: the pointer, when it is inside the joystick's circle;
+    /// `None` for a fixed one, or with the pointer outside.
+    fn floating_origin(&self, index: usize) -> Option<(f32, f32)> {
+        if self.map.controls[index].mode != JOYSTICK_FLOATING {
+            return None;
+        }
+        let at = self.pointer?;
+        let centre = self.point(index);
+        let (dx, dy) = (at.0 - centre.0, at.1 - centre.1);
+        ((dx * dx + dy * dy).sqrt() <= self.reach(index)).then_some(at)
     }
 
     /// Where the controllers lean `stick`, past the dead zone: the one that leans it most.
@@ -2222,11 +2626,14 @@ impl TouchMapper {
                 });
             }
             ControlKind::Joystick => {
+                if self.touching[index].is_none() {
+                    self.origin[index] = self.floating_origin(index);
+                }
                 let point = self.joystick_point(index);
                 if self.touching[index].is_none() {
                     // The finger lands on the centre and then moves, as a player's would, so
                     // the game sees a drag.
-                    let centre = self.point(index);
+                    let centre = self.origin[index].unwrap_or_else(|| self.point(index));
                     out.push(self.touch(index, TouchPhase::Down, centre));
                 }
                 out.push(self.touch(index, TouchPhase::Move, point));
@@ -2238,6 +2645,39 @@ impl TouchMapper {
             // No key works a mouse view; its shortcut and the mouse's motion do.
             ControlKind::MouseView => {}
             ControlKind::Macro => self.play_macro(index, now, &mut out),
+            ControlKind::Fire => {
+                let control = &self.map.controls[index];
+                let fire = (
+                    (control.x + control.dx).clamp(0.0, 1.0) * self.size.0,
+                    (control.y + control.dy).clamp(0.0, 1.0) * self.size.1,
+                );
+                // The fire button has a pointer of its own: the view's touch stays down.
+                let second = MAX_CONTROLS + index;
+                if let Some(at) = self.touching[second] {
+                    out.push(self.touch(second, TouchPhase::Up, at));
+                }
+                out.push(self.touch(second, TouchPhase::Down, fire));
+                out.push(self.touch(second, TouchPhase::Up, fire));
+            }
+            ControlKind::Skill => {
+                self.lift_now(index, &mut out);
+                let button = self.point(index);
+                out.push(self.touch(index, TouchPhase::Down, button));
+                let to = self.skill_point(index);
+                if to != button {
+                    out.push(self.touch(index, TouchPhase::Move, to));
+                }
+                self.held[index] = Some(Held::Down { x: to.0, y: to.1 });
+            }
+            ControlKind::Scroll => {
+                let control = &self.map.controls[index];
+                let in_way = trigger == Trigger::Mouse(WHEEL_DOWN)
+                    || (control.keys.len() > 1 && trigger == Trigger::Key(control.keys[1]));
+                self.scroll(index, !in_way, now, &mut out);
+            }
+            ControlKind::Tilt => self.tilt(index, &mut out),
+            // The wheel opens; its release taps what the pointer picks.
+            ControlKind::Wheel => {}
         }
         Some(out)
     }
@@ -2404,7 +2844,30 @@ impl TouchMapper {
             .any(|trigger| self.down.contains(trigger));
         match self.map.controls[index].kind {
             // A tap, a swipe and a macro finish on their own; no key works a mouse view.
-            ControlKind::Tap | ControlKind::Swipe | ControlKind::MouseView | ControlKind::Macro => {
+            ControlKind::Tap
+            | ControlKind::Swipe
+            | ControlKind::MouseView
+            | ControlKind::Macro
+            | ControlKind::Fire
+            | ControlKind::Scroll => {}
+            ControlKind::Skill if still_down => {}
+            ControlKind::Skill => {
+                self.held[index] = None;
+                self.lift_now(index, out);
+            }
+            ControlKind::Tilt => self.tilt(index, out),
+            ControlKind::Wheel if still_down => {}
+            ControlKind::Wheel => {
+                if let Some(pick) = self.wheel_pick(index) {
+                    let (x, y) = self.point(index);
+                    let reach = self.reach(index);
+                    let (ux, uy) = [(0.0, -1.0), (-1.0, 0.0), (0.0, 1.0), (1.0, 0.0)][pick];
+                    let at = (
+                        (x + ux * reach).clamp(0.0, self.size.0),
+                        (y + uy * reach).clamp(0.0, self.size.1),
+                    );
+                    self.tap_at(index, at, out);
+                }
             }
             // Another key of the control is still down and keeps it held.
             ControlKind::Hold | ControlKind::Repeat if still_down => {}
@@ -2549,8 +3012,10 @@ impl TouchMapper {
                 ..PadInput::default()
             };
         }
+        self.held.fill(None);
+        self.origin.fill(None);
+        dsx_hal::sensors::tilt().set(0.0);
         for index in 0..self.touching.len() {
-            self.held[index] = None;
             if let Some(at) = self.touching[index] {
                 out.push(self.touch(index, TouchPhase::Up, at));
             }
@@ -2643,25 +3108,50 @@ pub fn editor_hit(
     map: &KeyMap,
     size: (f32, f32),
     point: (f32, f32),
+    scale: f32,
 ) -> Option<(usize, EditorPart)> {
     let smaller = size.0.min(size.1);
-    let edge_width = (smaller * 0.012).max(6.0);
+    let scale = if scale.is_finite() && scale > 0.0 {
+        scale
+    } else {
+        1.0
+    };
+    // The band that resizes straddles the drawn outline, as far out as in.
+    let edge_width = (smaller * 0.012).max(EDGE_BAND * scale);
     let distance = |x: f32, y: f32| ((point.0 - x).powi(2) + (point.1 - y).powi(2)).sqrt();
     for (index, control) in map.controls.iter().enumerate().rev() {
-        if control.kind == ControlKind::Swipe {
+        if matches!(control.kind, ControlKind::Swipe | ControlKind::Fire) {
             let end = (
                 (control.x + control.dx) * size.0,
                 (control.y + control.dy) * size.1,
             );
-            if distance(end.0, end.1) <= edge_width * 1.5 {
+            // An aim and fire's button is drawn larger than a swipe's arrow head.
+            let reach = if control.kind == ControlKind::Fire {
+                18.0 * scale
+            } else {
+                edge_width * 1.5
+            };
+            if distance(end.0, end.1) <= reach {
                 return Some((index, EditorPart::SwipeEnd));
             }
         }
     }
+    // How far the point is from the centre, and the outline's reach, in the shape the mark is
+    // drawn in: a ring for a joystick and a mouse view, a square for the others, no smaller
+    // than the smallest mark.
+    let reach = |control: &KeyControl| -> (f32, f32) {
+        let (cx, cy) = (control.x * size.0, control.y * size.1);
+        let radius = (control.radius * smaller).max(MARK_RADIUS_MIN);
+        if drawn_round(control.kind) {
+            (distance(cx, cy), radius)
+        } else {
+            let from = (point.0 - cx).abs().max((point.1 - cy).abs());
+            (from, radius.max(MARK_HALF_MIN * scale))
+        }
+    };
     for (index, control) in map.controls.iter().enumerate().rev() {
-        let radius = control.radius * smaller;
-        let from_centre = distance(control.x * size.0, control.y * size.1);
-        if (from_centre - radius).abs() <= edge_width {
+        let (from_centre, outline) = reach(control);
+        if (from_centre - outline).abs() <= edge_width {
             return Some((index, EditorPart::Edge));
         }
     }
@@ -2669,16 +3159,38 @@ pub fn editor_hit(
     // first.
     for views in [false, true] {
         for (index, control) in map.controls.iter().enumerate().rev() {
-            if (control.kind == ControlKind::MouseView) != views {
+            if control.kind.is_view() != views {
                 continue;
             }
-            let radius = control.radius * smaller;
-            if distance(control.x * size.0, control.y * size.1) < radius {
+            let (from_centre, outline) = reach(control);
+            if from_centre < outline {
                 return Some((index, EditorPart::Body));
             }
         }
     }
     None
+}
+
+/// Half the width of the band at a mark's outline that resizes it, in pixels at 96 dpi.
+pub const EDGE_BAND: f32 = 6.0;
+
+/// The smallest radius a mark is drawn with, in pixels.
+pub const MARK_RADIUS_MIN: f32 = 4.0;
+
+/// The smallest half side a square mark is drawn with, in pixels at 96 dpi.
+pub const MARK_HALF_MIN: f32 = 14.0;
+
+/// Whether a control's mark is drawn as a ring (a joystick, a mouse view); the others are
+/// squares.
+pub fn drawn_round(kind: ControlKind) -> bool {
+    matches!(
+        kind,
+        ControlKind::Joystick
+            | ControlKind::MouseView
+            | ControlKind::Fire
+            | ControlKind::Skill
+            | ControlKind::Wheel
+    )
 }
 
 /// `control` as `part` of it is dragged to `point` (client pixels) of a window of `size`,
@@ -2705,7 +3217,12 @@ pub fn editor_drag(
         }
         EditorPart::Edge => {
             let centre = (start.x * size.0, start.y * size.1);
-            let reach = ((point.0 - centre.0).powi(2) + (point.1 - centre.1).powi(2)).sqrt();
+            let reach = if drawn_round(start.kind) {
+                ((point.0 - centre.0).powi(2) + (point.1 - centre.1).powi(2)).sqrt()
+            } else {
+                // A square grows from the side or the corner that is dragged.
+                (point.0 - centre.0).abs().max((point.1 - centre.1).abs())
+            };
             control.radius = (reach / smaller).clamp(MIN_RADIUS, MAX_RADIUS);
         }
         EditorPart::SwipeEnd => {
@@ -2782,6 +3299,19 @@ pub struct Mark {
     /// What the mark says below its key: the controller's buttons or stick, a repeat's
     /// interval, a macro's step count.
     pub detail: String,
+    /// How a joystick works, as its caption names it after its kind ("Fixed"); empty for
+    /// the other kinds and until the window names it.
+    pub mode: String,
+    /// The control's own mode ([`KeyControl::mode`]).
+    pub control_mode: u32,
+    /// Whether a skill wheel is open (its key is down), and the option the pointer picks.
+    pub wheel_open: bool,
+    pub wheel_pick: Option<usize>,
+    /// The name the user gave the control, its opacity ([`KeyControl::opacity`]), and whether
+    /// its hint is hidden while playing.
+    pub name: String,
+    pub opacity: u32,
+    pub hint_hidden: bool,
 }
 
 /// What a mark says below its key ([`Mark::detail`]).
@@ -2803,7 +3333,9 @@ fn mark_detail(control: &KeyControl) -> String {
     match control.kind {
         ControlKind::Repeat => parts.push(format!("{} ms", control.interval_ms)),
         ControlKind::Macro => parts.push(format!("{} \u{25b8}", control.steps.len())),
-        ControlKind::MouseView => parts.push(sensitivity_label(control.sensitivity)),
+        ControlKind::MouseView | ControlKind::Fire => {
+            parts.push(sensitivity_label(control.sensitivity))
+        }
         _ => {}
     }
     parts.join(" ")
@@ -2830,7 +3362,8 @@ pub fn marks(
             radius: (control.radius * smaller).max(4.0),
             label: control_label(control),
             selected: selected == Some(index),
-            swipe_end: (control.kind == ControlKind::Swipe).then_some((
+            // A swipe's end, and an aim and fire's fire button.
+            swipe_end: matches!(control.kind, ControlKind::Swipe | ControlKind::Fire).then_some((
                 origin.0 + (control.x + control.dx) * size.0,
                 origin.1 + (control.y + control.dy) * size.1,
             )),
@@ -2845,15 +3378,47 @@ pub fn marks(
             pressed_sides: [false; 4],
             knob: (0.0, 0.0),
             detail: mark_detail(control),
+            mode: String::new(),
+            control_mode: control.mode,
+            wheel_open: false,
+            wheel_pick: None,
+            name: control.name.clone(),
+            opacity: control.opacity,
+            hint_hidden: control.hint_hidden,
         })
         .collect()
+}
+
+/// The direction (`x`, `y`) turned to the nearest of eight (every 45 degrees), as long as it
+/// was.
+pub fn eight_way(x: f32, y: f32) -> (f32, f32) {
+    let length = (x * x + y * y).sqrt();
+    if length == 0.0 {
+        return (0.0, 0.0);
+    }
+    let step = std::f32::consts::FRAC_PI_4;
+    let angle = (y.atan2(x) / step).round() * step;
+    (angle.cos() * length, angle.sin() * length)
+}
+
+/// How many key cells a control of `kind` has: a joystick's four sides, a scroll's and a
+/// tilt's two ways, none for a mouse view, and one for the others.
+pub fn key_slots(kind: ControlKind) -> usize {
+    match kind {
+        ControlKind::Joystick => 4,
+        ControlKind::Scroll | ControlKind::Tilt => 2,
+        ControlKind::MouseView => 0,
+        _ => 1,
+    }
 }
 
 /// What a key does in the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EditorKey {
-    /// Esc: the editor closes and keeps what it made.
-    Close,
+    /// Esc: the edits since the editor opened are dropped and the editor closes.
+    Cancel,
+    /// Ctrl+S (Command+S): the editor saves what it made and closes.
+    Save,
     /// The key changed the map (deleted or assigned a control, undid or redid a change).
     Changed,
     /// Nothing to do (no control selected).
@@ -2890,6 +3455,14 @@ pub struct KeyMapEditor {
     /// Whether the next key the user presses becomes a key step of the selected macro, rather
     /// than a key that works it.
     pub recording_step: bool,
+    /// The key cell that waits for a key: the control's index and the cell's slot (a
+    /// joystick's up, left, down or right; a scroll's or tilt's first or second way; 0 for the
+    /// others). Keys go to a control only through a cell the user clicked.
+    capturing: Option<(usize, usize)>,
+    /// The control whose name is being typed.
+    naming: Option<usize>,
+    /// What the input method is composing into that name, not yet committed.
+    composing: String,
     drag: Option<(usize, EditorPart, KeyControl, (f32, f32))>,
     /// The map as it was before each change, the latest last.
     undo: Vec<(KeyMap, Option<usize>)>,
@@ -2908,12 +3481,119 @@ impl KeyMapEditor {
             selected: None,
             tab: EditorTab::Keyboard,
             recording_step: false,
+            capturing: None,
+            naming: None,
+            composing: String::new(),
             drag: None,
             undo: Vec::new(),
             redo: Vec::new(),
             drag_start: None,
             warned: None,
         }
+    }
+
+    /// The selected control's key cell that waits for a key, if one does.
+    pub fn capturing(&self) -> Option<usize> {
+        match (self.capturing, self.selected) {
+            (Some((index, slot)), Some(selected)) if index == selected => Some(slot),
+            _ => None,
+        }
+    }
+
+    /// The selected control's key cell `slot` waits for a key, or stops waiting when it was
+    /// waiting already. False when nothing is selected or the control has no such cell.
+    pub fn capture(&mut self, slot: usize) -> bool {
+        let Some(index) = self.selected else {
+            return false;
+        };
+        let Some(control) = self.map.controls.get(index) else {
+            return false;
+        };
+        if slot >= key_slots(control.kind) {
+            return false;
+        }
+        self.recording_step = false;
+        self.capturing = if self.capturing() == Some(slot) {
+            None
+        } else {
+            Some((index, slot))
+        };
+        true
+    }
+
+    /// Gives the waiting key cell `trigger` and stops waiting; false when no cell waits.
+    pub fn captured(&mut self, trigger: Trigger) -> bool {
+        let (Some(slot), Some(index)) = (self.capturing(), self.selected) else {
+            return false;
+        };
+        self.capturing = None;
+        let Some(control) = self.map.controls.get(index).cloned() else {
+            return false;
+        };
+        let next = match (control.kind, trigger) {
+            (ControlKind::Joystick, Trigger::Key(key)) => {
+                let mut keys = if control.keys.len() == 4 {
+                    control.keys.clone()
+                } else {
+                    WASD.to_vec()
+                };
+                // A key the joystick has on another side changes places with this one.
+                if let Some(other) = keys.iter().position(|known| *known == key) {
+                    keys.swap(other, slot);
+                } else {
+                    keys[slot] = key;
+                }
+                Some(keys)
+            }
+            (kind, Trigger::Key(key)) if kind.is_two_keyed() => {
+                let mut keys = control.keys.clone();
+                keys.resize(2, 0);
+                keys.retain(|known| *known != key);
+                keys.resize(2, 0);
+                keys[slot] = key;
+                if keys[1 - slot] == 0 {
+                    keys.retain(|known| *known != 0);
+                }
+                // The first way stays first: a lone second key keeps its place with no first.
+                Some(if slot == 1 && control.keys.is_empty() {
+                    vec![key]
+                } else {
+                    keys
+                })
+            }
+            _ => None,
+        };
+        match next {
+            Some(keys) if keys != control.keys => {
+                self.change(index, |control| control.keys = keys);
+                true
+            }
+            Some(_) => true,
+            None => self.assign(trigger),
+        }
+    }
+
+    /// Takes the waiting key cell's key away and stops waiting: Backspace in the cell.
+    fn cleared_cell(&mut self) -> bool {
+        let (Some(slot), Some(index)) = (self.capturing(), self.selected) else {
+            return false;
+        };
+        self.capturing = None;
+        let kind = self.map.controls[index].kind;
+        if kind == ControlKind::Joystick {
+            // Half a joystick does nothing: its keys stay.
+            return false;
+        }
+        self.change(index, |control| {
+            if kind.is_two_keyed() {
+                if slot < control.keys.len() {
+                    control.keys.remove(slot);
+                }
+            } else {
+                control.keys.clear();
+                control.mouse_button = 0;
+            }
+        })
     }
 
     /// Keeps the map as it is now for undo, before a change.
@@ -2959,9 +3639,9 @@ impl KeyMapEditor {
 
     /// The left button went down at `point`: the control there is selected and its drag
     /// begins, or nothing is selected.
-    pub fn press(&mut self, point: (f32, f32), size: (f32, f32)) {
+    pub fn press(&mut self, point: (f32, f32), size: (f32, f32), scale: f32) {
         self.recording_step = false;
-        match editor_hit(&self.map, size, point) {
+        match editor_hit(&self.map, size, point, scale) {
             Some((index, part)) => {
                 self.selected = Some(index);
                 self.drag = Some((index, part, self.map.controls[index].clone(), point));
@@ -3009,7 +3689,7 @@ impl KeyMapEditor {
         if self.map.controls.len() >= MAX_CONTROLS || size.0 <= 0.0 || size.1 <= 0.0 {
             return false;
         }
-        if kind == ControlKind::MouseView {
+        if kind.is_view() {
             if let Some(index) = self.map.view_control() {
                 self.selected = Some(index);
                 self.drag = None;
@@ -3033,6 +3713,69 @@ impl KeyMapEditor {
         self.drag = None;
         self.recording_step = false;
         true
+    }
+
+    /// Adds a copy of the selected control beside it, with no keys, and selects the copy;
+    /// false when nothing is selected or the map is full. A mouse view has no copy: a map
+    /// holds one.
+    pub fn duplicate(&mut self) -> bool {
+        let Some(index) = self.selected else {
+            return false;
+        };
+        let Some(control) = self.map.controls.get(index).cloned() else {
+            return false;
+        };
+        if control.kind.is_view() || self.map.controls.len() >= MAX_CONTROLS {
+            return false;
+        }
+        self.changing();
+        let mut copy = control;
+        copy.x = (copy.x + 0.04).min(1.0);
+        copy.y = (copy.y + 0.04).min(1.0);
+        if copy.kind != ControlKind::Joystick {
+            copy.keys.clear();
+        }
+        copy.mouse_button = 0;
+        copy.pad_buttons.clear();
+        self.map.controls.push(copy);
+        self.selected = Some(self.map.controls.len() - 1);
+        self.drag = None;
+        self.recording_step = false;
+        true
+    }
+
+    /// Takes every control off the profile being edited, as one change to undo; false when it
+    /// has none.
+    pub fn reset(&mut self) -> bool {
+        if self.map.controls.is_empty() {
+            return false;
+        }
+        self.changing();
+        self.map.controls.clear();
+        self.selected = None;
+        self.drag = None;
+        self.recording_step = false;
+        true
+    }
+
+    /// Puts `imported`'s profile into the map being edited and makes it current, as one change
+    /// to undo ([`KeyMap::with_imported`]).
+    pub fn import(&mut self, imported: &KeyMap) -> Result<(), String> {
+        let map = self.map.with_imported(imported)?;
+        self.changing();
+        self.map = map;
+        self.selected = None;
+        self.drag = None;
+        self.recording_step = false;
+        Ok(())
+    }
+
+    /// Moves the control at `index` by `dx` and `dy` of the window, keeping it inside.
+    pub fn nudge(&mut self, index: usize, dx: f32, dy: f32) -> bool {
+        self.change(index, |control| {
+            control.x = (control.x + dx).clamp(0.0, 1.0);
+            control.y = (control.y + dy).clamp(0.0, 1.0);
+        })
     }
 
     /// Removes the control at `index`.
@@ -3069,10 +3812,190 @@ impl KeyMapEditor {
         });
     }
 
+    /// How control `index` works ([`KeyControl::mode`]), within the modes its kind has.
+    pub fn set_mode(&mut self, index: usize, mode: u32) -> bool {
+        self.change(index, |control| {
+            if mode < control.kind.modes() {
+                control.mode = mode;
+            }
+        })
+    }
+
+    /// Makes control `index` larger (`steps` above 0) or smaller by a tenth of its size for
+    /// each step, within the sizes a control may have.
+    pub fn resize_by(&mut self, index: usize, steps: i32) -> bool {
+        self.change(index, |control| {
+            let factor = 1.0 + 0.1 * steps as f32;
+            control.radius = (control.radius * factor).clamp(MIN_RADIUS, MAX_RADIUS);
+            control.placed = true;
+        })
+    }
+
+    /// Whether the selected control's name is being typed.
+    pub fn naming(&self) -> bool {
+        self.naming.is_some() && self.naming == self.selected
+    }
+
+    /// Starts typing the selected control's name, or stops when it was under way. The name's
+    /// change is one step to undo however many characters it took.
+    pub fn name(&mut self) -> bool {
+        if self.naming() {
+            self.end_naming();
+            return true;
+        }
+        let Some(index) = self.selected else {
+            return false;
+        };
+        if index >= self.map.controls.len() {
+            return false;
+        }
+        self.capturing = None;
+        self.recording_step = false;
+        self.changing();
+        self.naming = Some(index);
+        self.composing.clear();
+        true
+    }
+
+    /// Ends typing the name: what the input method was composing stays in it, as an input
+    /// method commits its composition when the field loses the focus.
+    fn end_naming(&mut self) {
+        let composing = std::mem::take(&mut self.composing);
+        self.typed(&composing);
+        self.naming = None;
+    }
+
+    /// What the input method is composing into the name, not yet committed.
+    pub fn composing(&self) -> &str {
+        if self.naming() {
+            &self.composing
+        } else {
+            ""
+        }
+    }
+
+    /// The input method's composition in the name is now `text`; empty removes it. False when
+    /// no name is being typed.
+    pub fn compose(&mut self, text: &str) -> bool {
+        if !self.naming() {
+            return false;
+        }
+        let text: String = text.chars().filter(|c| !c.is_control()).collect();
+        if text == self.composing {
+            return false;
+        }
+        self.composing = text;
+        true
+    }
+
+    /// The input method deletes `count` characters before the name's end (its cursor), as it
+    /// does when it corrects what it typed.
+    pub fn delete_before(&mut self, count: usize) -> bool {
+        let Some(control) = self
+            .naming
+            .filter(|_| self.naming())
+            .and_then(|at| self.map.controls.get_mut(at))
+        else {
+            return false;
+        };
+        let keep = control.name.chars().count().saturating_sub(count);
+        let before = control.name.len();
+        control.name = control.name.chars().take(keep).collect();
+        control.name.len() != before
+    }
+
+    /// `text` typed into the name being typed: control characters are left out, and the name
+    /// stops at [`MAX_NAME`] characters. False when no name is being typed.
+    pub fn typed(&mut self, text: &str) -> bool {
+        let Some(index) = self.naming.filter(|_| self.naming()) else {
+            return false;
+        };
+        let had_composition = !std::mem::take(&mut self.composing).is_empty();
+        let Some(control) = self.map.controls.get_mut(index) else {
+            return false;
+        };
+        let before = control.name.clone();
+        for c in text.chars().filter(|c| !c.is_control()) {
+            if control.name.chars().count() >= MAX_NAME {
+                break;
+            }
+            control.name.push(c);
+        }
+        control.name != before || had_composition
+    }
+
+    /// Control `index` turned into a control of `kind` where it is: it keeps its place, size,
+    /// name, opacity and hint, and the keys the new kind has cells for. False when `kind` is a
+    /// view and the map has a view already.
+    pub fn set_kind(&mut self, index: usize, kind: ControlKind) -> bool {
+        let Some(control) = self.map.controls.get(index) else {
+            return false;
+        };
+        if control.kind == kind {
+            return false;
+        }
+        if kind.is_view()
+            && self
+                .map
+                .controls
+                .iter()
+                .enumerate()
+                .any(|(at, other)| at != index && other.kind.is_view())
+        {
+            return false;
+        }
+        let mut next = KeyControl::new(kind, control.x, control.y);
+        next.name = control.name.clone();
+        next.opacity = control.opacity;
+        next.hint_hidden = control.hint_hidden;
+        next.placed = control.placed;
+        if !kind.is_view() && kind != ControlKind::Joystick {
+            next.keys = control.keys.iter().copied().take(key_slots(kind)).collect();
+            next.mouse_button = control.mouse_button;
+            next.pad_buttons = control.pad_buttons.clone();
+        }
+        self.capturing = None;
+        self.naming = None;
+        self.composing.clear();
+        self.change(index, |control| *control = next)
+    }
+
+    /// Makes control `index` more (`steps` above 0) or less opaque by a tenth for each step,
+    /// from [`MIN_OPACITY`] to fully.
+    pub fn opacity_by(&mut self, index: usize, steps: i32) -> bool {
+        self.change(index, |control| {
+            let now = if control.opacity == 0 {
+                100
+            } else {
+                control.opacity
+            } as i32;
+            let next = (now + 10 * steps).clamp(MIN_OPACITY as i32, 100) as u32;
+            control.opacity = if next == 100 { 0 } else { next };
+        })
+    }
+
+    /// Shows control `index`'s hint while playing, or hides it.
+    pub fn toggle_hint(&mut self, index: usize) -> bool {
+        self.change(index, |control| control.hint_hidden = !control.hint_hidden)
+    }
+
+    /// Stops editing the selected control: nothing is selected after.
+    pub fn deselect(&mut self) -> bool {
+        let was = self.selected.is_some();
+        if self.naming() {
+            self.end_naming();
+        }
+        self.selected = None;
+        self.naming = None;
+        self.capturing = None;
+        self.recording_step = false;
+        was
+    }
+
     /// A mouse view's sensitivity, in hundredths ([`SENSITIVITY_CHOICES`]).
     pub fn set_sensitivity(&mut self, index: usize, hundredths: u32) {
         self.change(index, |control| {
-            if control.kind == ControlKind::MouseView {
+            if control.kind.is_view() {
                 control.sensitivity = sensitivity_of(hundredths);
             }
         });
@@ -3217,6 +4140,24 @@ impl KeyMapEditor {
         true
     }
 
+    /// Makes the profile at `index` of [`KeyMap::profile_names`] current. False when it
+    /// already is, or there is none there.
+    pub fn pick_profile(&mut self, index: usize) -> bool {
+        let Some(name) = self.map.profile_names().get(index).cloned() else {
+            return false;
+        };
+        let Ok(next) = self.map.switched(&name) else {
+            return false;
+        };
+        if next == self.map {
+            return false;
+        }
+        self.changing();
+        self.map = next;
+        self.selected = None;
+        true
+    }
+
     /// Adds a profile made from `preset` and makes it current. Its name is the preset's word
     /// in the user's language (`label`), numbered when the app has one of that name already.
     pub fn new_profile(&mut self, preset: Preset, label: &str) -> bool {
@@ -3242,7 +4183,9 @@ impl KeyMapEditor {
         }
     }
 
-    /// A key pressed while the editor is open: Esc closes it, Ctrl+Z undoes and Ctrl+Y (or
+    /// A key pressed while the editor is open: Esc cancels the edits and closes it (or, while
+    /// a macro step waits for its key, cancels only that), Ctrl+S saves and closes it, Ctrl+Z
+    /// undoes and Ctrl+Y (or
     /// Ctrl+Shift+Z) redoes, Delete or Backspace removes the selected control, and any other
     /// key is given to the selected control, or taken from it when it has it. While a macro
     /// records a step, the key becomes its step.
@@ -3252,21 +4195,59 @@ impl KeyMapEditor {
 
     /// [`KeyMapEditor::key`] with the modifiers held, for undo and redo.
     pub fn key_held(&mut self, key: u32, held: Modifiers) -> EditorKey {
+        // While a name is typed, its text comes through `typed`; Esc and Enter end it and
+        // Backspace takes its last character.
+        if self.naming() {
+            if key == keycode::ESCAPE || key == keycode::ENTER {
+                self.end_naming();
+                return EditorKey::Changed;
+            }
+            if key == keycode::DEL {
+                if let Some(control) = self.selected.and_then(|at| self.map.controls.get_mut(at)) {
+                    control.name.pop();
+                }
+                return EditorKey::Changed;
+            }
+            if !held.ctrl && !held.meta {
+                return EditorKey::Nothing;
+            }
+        }
         if key == keycode::ESCAPE {
             if self.recording_step {
                 self.recording_step = false;
                 return EditorKey::Changed;
             }
-            return EditorKey::Close;
+            // A key cell waiting for a key stops waiting, and nothing else happens.
+            if self.capturing().is_some() {
+                self.capturing = None;
+                return EditorKey::Changed;
+            }
+            return EditorKey::Cancel;
+        }
+        if self.capturing().is_some() && !held.ctrl && !held.meta {
+            if key == keycode::DEL {
+                self.cleared_cell();
+                return EditorKey::Changed;
+            }
+            if self.tab == EditorTab::Keyboard {
+                self.captured(Trigger::Key(key));
+                return EditorKey::Changed;
+            }
         }
         let command = held.ctrl || held.meta;
         if command && !held.alt {
             let z = keycode::letter('z');
             let y = keycode::letter('y');
+            let d = keycode::letter('d');
+            if Some(key) == keycode::letter('s') && !held.shift {
+                return EditorKey::Save;
+            }
             let done = if Some(key) == z && !held.shift {
                 self.undo()
             } else if (Some(key) == z && held.shift) || Some(key) == y {
                 self.redo()
+            } else if Some(key) == d && !held.shift {
+                self.duplicate()
             } else {
                 return EditorKey::Nothing;
             };
@@ -3288,18 +4269,36 @@ impl KeyMapEditor {
             self.delete(index);
             return EditorKey::Changed;
         }
-        if self.tab == EditorTab::Gamepad {
-            // The gamepad tab takes the controller's buttons, not keys.
-            return EditorKey::Nothing;
+        if held.alt && !held.shift {
+            // Alt and an arrow move the selected control by a hundredth of the window; a bare
+            // arrow stays a key the control can take.
+            let step = match key {
+                keycode::DPAD_LEFT => Some((-0.01, 0.0)),
+                keycode::DPAD_RIGHT => Some((0.01, 0.0)),
+                keycode::DPAD_UP => Some((0.0, -0.01)),
+                keycode::DPAD_DOWN => Some((0.0, 0.01)),
+                _ => None,
+            };
+            if let Some((dx, dy)) = step {
+                return if self.nudge(index, dx, dy) {
+                    EditorKey::Changed
+                } else {
+                    EditorKey::Nothing
+                };
+            }
         }
-        self.assign(Trigger::Key(key));
-        EditorKey::Changed
+        // A key goes to a control only through the key cell the user clicked.
+        EditorKey::Nothing
     }
 
     /// Whether saving may go ahead: a map whose controls share keys is saved only once the
     /// user was told so ([`SaveCheck::Conflicts`]) and asked to save again with the same
     /// conflicts.
     pub fn save_check(&mut self) -> SaveCheck {
+        // A name still being typed ends here, with what the input method was composing in it.
+        if self.naming() {
+            self.end_naming();
+        }
         let conflicts = self.map.conflicts();
         if conflicts.is_empty() || self.warned.as_ref() == Some(&conflicts) {
             return SaveCheck::Ready;
@@ -3378,10 +4377,13 @@ mod tests {
         let mut editor = KeyMapEditor::new(KeyMap::empty("com.example.game"));
         assert!(editor.add(ControlKind::Tap, (500.0, 250.0), size));
         assert_eq!(editor.selected, Some(0));
+        // A key goes to the control only through its key cell, once clicked.
+        assert_eq!(editor.key(SPACE), EditorKey::Nothing);
+        assert!(editor.capture(0));
         assert_eq!(editor.key(SPACE), EditorKey::Changed);
         assert_eq!(editor.map.controls[0].keys, vec![SPACE]);
         // Dragged by its body to the right.
-        editor.press((500.0, 250.0), size);
+        editor.press((500.0, 250.0), size, 1.0);
         assert!(editor.dragging());
         assert!(editor.drag_to((600.0, 250.0), size));
         editor.release();
@@ -3389,17 +4391,17 @@ mod tests {
         // A joystick added takes WASD; a key with nothing selected does nothing.
         assert!(editor.add(ControlKind::Joystick, (200.0, 350.0), size));
         assert_eq!(editor.map.controls[1].keys, WASD.to_vec());
-        editor.press((900.0, 30.0), size);
+        editor.press((900.0, 30.0), size, 1.0);
         assert_eq!(editor.selected, None);
         assert_eq!(
             editor.key(keycode::letter('q').unwrap()),
             EditorKey::Nothing
         );
-        // Delete removes the selected control; Esc closes.
-        editor.press((600.0, 250.0), size);
+        // Delete removes the selected control; Esc cancels and closes.
+        editor.press((600.0, 250.0), size, 1.0);
         assert_eq!(editor.key(keycode::FORWARD_DEL), EditorKey::Changed);
         assert_eq!(editor.map.controls.len(), 1);
-        assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Close);
+        assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Cancel);
         let (kept, left_out) = editor.finished();
         assert_eq!(left_out, 0);
         assert!(kept.clone().checked(&TEST_GUEST).is_ok());
@@ -3428,6 +4430,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 tap_at(0.9, 0.8, SPACE),
                 KeyControl {
@@ -3993,19 +4996,55 @@ mod tests {
     }
 
     #[test]
+    fn fr44_the_editor_resizes_a_control_on_its_drawn_border() {
+        let mut map = game_map();
+        let size = (1000.0, 500.0);
+        // The tap is a square of half side 25 px at (900, 400): its corner is on its border.
+        assert_eq!(
+            editor_hit(&map, size, (925.0, 425.0), 1.0),
+            Some((0, EditorPart::Edge))
+        );
+        // A small tap is drawn no smaller than the smallest mark, 28 px at twice the scale:
+        // the border pixel resizes, a point well inside moves it.
+        map.controls[0].radius = 0.01;
+        assert_eq!(
+            editor_hit(&map, size, (928.0, 400.0), 2.0),
+            Some((0, EditorPart::Edge))
+        );
+        assert_eq!(
+            editor_hit(&map, size, (938.0, 400.0), 2.0),
+            Some((0, EditorPart::Edge))
+        );
+        assert_eq!(
+            editor_hit(&map, size, (910.0, 400.0), 2.0),
+            Some((0, EditorPart::Body))
+        );
+        // Dragging a square's corner out grows it to the corner's side.
+        map.controls[0].radius = 0.05;
+        let grown = editor_drag(
+            &map.controls[0],
+            EditorPart::Edge,
+            size,
+            (925.0, 425.0),
+            (950.0, 450.0),
+        );
+        assert!((grown.radius - 0.1).abs() < 1e-6);
+    }
+
+    #[test]
     fn fr44_the_editor_moves_resizes_and_points_a_swipe() {
         let map = game_map();
         let size = (1000.0, 500.0);
         // The tap's body at (900, 400), radius 25 px.
         assert_eq!(
-            editor_hit(&map, size, (900.0, 400.0)),
+            editor_hit(&map, size, (900.0, 400.0), 1.0),
             Some((0, EditorPart::Body))
         );
         assert_eq!(
-            editor_hit(&map, size, (925.0, 400.0)),
+            editor_hit(&map, size, (925.0, 400.0), 1.0),
             Some((0, EditorPart::Edge))
         );
-        assert_eq!(editor_hit(&map, size, (700.0, 50.0)), None);
+        assert_eq!(editor_hit(&map, size, (700.0, 50.0), 1.0), None);
         let moved = editor_drag(
             &map.controls[0],
             EditorPart::Body,
@@ -4024,7 +5063,7 @@ mod tests {
         assert!((grown.radius - 0.1).abs() < 1e-6);
         // The swipe's end, at (500, 150), dragged to the right.
         assert_eq!(
-            editor_hit(&map, size, (500.0, 150.0)),
+            editor_hit(&map, size, (500.0, 150.0), 1.0),
             Some((4, EditorPart::SwipeEnd))
         );
         let pointed = editor_drag(
@@ -4045,6 +5084,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 tap_at(0.9, 0.8, SPACE),
                 KeyControl {
@@ -4062,11 +5102,337 @@ mod tests {
         mapper
     }
 
+    /// The pointers of a map's only control: its own, and its second finger's, which comes
+    /// after every control's own.
+    const FIRST: u32 = FIRST_POINTER_ID;
+    const SECOND: u32 = FIRST_POINTER_ID + MAX_CONTROLS as u32;
+
+    /// `touch` is the mouse view's of [`view_map`], the map's second control, at (`x`, `y`).
     fn near(touch: &Touch, phase: TouchPhase, x: f32, y: f32) -> bool {
-        touch.pointer_id == FIRST_POINTER_ID + 1
+        near_by(FIRST_POINTER_ID + 1, touch, phase, x, y)
+    }
+
+    fn near_by(pointer_id: u32, touch: &Touch, phase: TouchPhase, x: f32, y: f32) -> bool {
+        touch.pointer_id == pointer_id
             && touch.phase == phase
             && (touch.x - x).abs() < 0.05
             && (touch.y - y).abs() < 0.05
+    }
+
+    /// A mapper of a window 1000 by 500 with `controls` alone, on.
+    fn only(controls: Vec<KeyControl>) -> TouchMapper {
+        let mut mapper = TouchMapper::new(KeyMap {
+            controls,
+            ..game_map()
+        });
+        mapper.set_size(1000.0, 500.0);
+        mapper
+    }
+
+    #[test]
+    fn fr44_aim_and_fire_turns_the_view_and_fires_with_the_left_button() {
+        let mut mapper = only(vec![KeyControl {
+            mouse_button: LEFT_BUTTON,
+            ..KeyControl::new(ControlKind::Fire, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        // Off, the left button is the app's click.
+        assert_eq!(mapper.mouse(LEFT_BUTTON, true, true, now), None);
+        assert!(mapper.set_view(true).is_empty());
+        // The mouse's motion drags the view's touch from the area's middle.
+        let moved = mapper.view_motion(10.0, 0.0);
+        assert!(near_by(FIRST, &moved[0], TouchPhase::Down, 500.0, 250.0));
+        // The left button taps the fire button with a pointer of its own, and the view's touch
+        // stays down.
+        let fired = mapper.mouse(LEFT_BUTTON, true, true, now).unwrap();
+        assert_eq!(fired.len(), 2);
+        assert!(near_by(SECOND, &fired[0], TouchPhase::Down, 650.0, 325.0));
+        assert!(near_by(SECOND, &fired[1], TouchPhase::Up, 650.0, 325.0));
+        assert_ne!(fired[0].pointer_id, moved[0].pointer_id);
+        assert!(mapper.touching());
+        // One view or aim and fire to a map.
+        let two = KeyMap {
+            controls: vec![
+                KeyControl::new(ControlKind::MouseView, 0.5, 0.5),
+                KeyControl {
+                    keys: vec![SPACE],
+                    ..KeyControl::new(ControlKind::Fire, 0.5, 0.5)
+                },
+            ],
+            ..game_map()
+        };
+        assert!(two.checked(&TEST_GUEST).is_err());
+    }
+
+    #[test]
+    fn fr44_a_skill_aims_toward_the_pointer_and_casts_on_release() {
+        let q = key('q');
+        let mut mapper = only(vec![KeyControl {
+            keys: vec![q],
+            ..KeyControl::new(ControlKind::Skill, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        // The pointer is far right of the button: the touch goes as far as the reach (0.12 of
+        // 500, 60 px) that way.
+        mapper.pointer_at(Some((900.0, 250.0)));
+        let pressed = mapper.press(Trigger::Key(q), true, now).unwrap();
+        assert!(near_by(FIRST, &pressed[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &pressed[1], TouchPhase::Move, 560.0, 250.0));
+        assert!(mapper.follows_pointer());
+        // Inside the reach it follows the pointer itself.
+        let followed = mapper.pointer_at(Some((500.0, 220.0)));
+        assert!(near_by(FIRST, &followed[0], TouchPhase::Move, 500.0, 220.0));
+        // The release casts: the touch lifts where it is.
+        let cast = mapper.press(Trigger::Key(q), false, now).unwrap();
+        assert!(near_by(FIRST, &cast[0], TouchPhase::Up, 500.0, 220.0));
+        assert!(!mapper.touching());
+        assert!(mapper.pointer_at(Some((0.0, 0.0))).is_empty());
+    }
+
+    #[test]
+    fn fr44_the_wheel_pinches_or_scrolls_at_the_control() {
+        let mut mapper = only(vec![KeyControl {
+            mouse_button: WHEEL_UP,
+            radius: 0.2,
+            ..KeyControl::new(ControlKind::Scroll, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        // The wheel up: two fingers on either side move apart.
+        let out = mapper.mouse(WHEEL_UP, true, false, now).unwrap();
+        let downs: Vec<&Touch> = out
+            .iter()
+            .filter(|touch| touch.phase == TouchPhase::Down)
+            .collect();
+        assert_eq!(downs.len(), 2);
+        assert_ne!(downs[0].pointer_id, downs[1].pointer_id);
+        assert!(near_by(FIRST, downs[0], TouchPhase::Down, 475.0, 250.0));
+        assert!(near_by(SECOND, downs[1], TouchPhase::Down, 525.0, 250.0));
+        let later = mapper.tick(now + SWIPE_TIME * 2);
+        let ups: Vec<&Touch> = later
+            .iter()
+            .filter(|touch| touch.phase == TouchPhase::Up)
+            .collect();
+        assert!(near_by(FIRST, ups[0], TouchPhase::Up, 400.0, 250.0));
+        assert!(near_by(SECOND, ups[1], TouchPhase::Up, 600.0, 250.0));
+        // The wheel down brings them together.
+        let out = mapper.mouse(WHEEL_DOWN, true, false, now).unwrap();
+        assert!(out
+            .iter()
+            .any(|touch| near_by(FIRST, touch, TouchPhase::Down, 400.0, 250.0)));
+        mapper.tick(now + SWIPE_TIME * 2);
+        // In the drag mode one finger drags down for the wheel up.
+        let mut drag = only(vec![KeyControl {
+            mouse_button: WHEEL_UP,
+            radius: 0.2,
+            mode: SCROLL_DRAG,
+            ..KeyControl::new(ControlKind::Scroll, 0.5, 0.5)
+        }]);
+        let out = drag.mouse(WHEEL_UP, true, false, now).unwrap();
+        assert_eq!(out.len(), 1);
+        let later = drag.tick(now + SWIPE_TIME * 2);
+        assert!(near_by(
+            FIRST,
+            later.last().unwrap(),
+            TouchPhase::Up,
+            500.0,
+            350.0
+        ));
+    }
+
+    #[test]
+    fn fr44_tilt_sends_a_tilted_reading_or_drags() {
+        // An app that reads the accelerometer: its reading turns.
+        let upright = dsx_hal::sensors::HostReading::Acceleration {
+            x: 0.0,
+            y: 0.0,
+            z: 9.8,
+        };
+        let dsx_hal::sensors::HostReading::Acceleration { x, z, .. } =
+            dsx_hal::sensors::tilted(upright, TILT_ANGLE)
+        else {
+            panic!("an acceleration stays one");
+        };
+        assert!(x > 4.0 && z < 9.8);
+        // No app reads it here: the keys drag from the point instead.
+        let (a, d) = (key('a'), key('d'));
+        let mut mapper = only(vec![KeyControl {
+            keys: vec![a, d],
+            ..KeyControl::new(ControlKind::Tilt, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        let left = mapper.press(Trigger::Key(a), true, now).unwrap();
+        assert!(near_by(FIRST, &left[0], TouchPhase::Down, 500.0, 250.0));
+        assert!(near_by(FIRST, &left[1], TouchPhase::Move, 475.0, 250.0));
+        let up = mapper.press(Trigger::Key(a), false, now).unwrap();
+        assert!(near_by(FIRST, &up[0], TouchPhase::Up, 475.0, 250.0));
+        let right = mapper.press(Trigger::Key(d), true, now).unwrap();
+        assert!(near_by(FIRST, &right[1], TouchPhase::Move, 525.0, 250.0));
+    }
+
+    #[test]
+    fn fr44_the_skill_wheel_taps_the_option_the_pointer_picks() {
+        let e = key('e');
+        let mut mapper = only(vec![KeyControl {
+            keys: vec![e],
+            ..KeyControl::new(ControlKind::Wheel, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        assert_eq!(mapper.press(Trigger::Key(e), true, now), Some(vec![]));
+        assert!(mapper.wheel_open(0));
+        // The pointer left of the middle picks the left option.
+        mapper.pointer_at(Some((400.0, 255.0)));
+        assert_eq!(mapper.wheel_pick(0), Some(1));
+        let tapped = mapper.press(Trigger::Key(e), false, now).unwrap();
+        assert!(near_by(FIRST, &tapped[0], TouchPhase::Down, 440.0, 250.0));
+        assert!(near_by(FIRST, &tapped[1], TouchPhase::Up, 440.0, 250.0));
+        assert!(!mapper.wheel_open(0));
+        // Near the middle nothing is picked, and the release taps nothing.
+        mapper.press(Trigger::Key(e), true, now);
+        mapper.pointer_at(Some((502.0, 250.0)));
+        assert_eq!(mapper.press(Trigger::Key(e), false, now), Some(vec![]));
+    }
+
+    #[test]
+    fn fr44_a_floating_joystick_starts_at_the_pointer() {
+        let w = WASD[0];
+        let mut mapper = only(vec![KeyControl {
+            mode: JOYSTICK_FLOATING,
+            ..KeyControl::new(ControlKind::Joystick, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        // Inside its circle (60 px): it starts at the pointer.
+        mapper.pointer_at(Some((520.0, 270.0)));
+        let out = mapper.press(Trigger::Key(w), true, now).unwrap();
+        assert!(near_by(FIRST, &out[0], TouchPhase::Down, 520.0, 270.0));
+        assert!(near_by(FIRST, &out[1], TouchPhase::Move, 520.0, 210.0));
+        mapper.press(Trigger::Key(w), false, now);
+        // Outside it: at its own point, as a fixed one.
+        mapper.pointer_at(Some((900.0, 50.0)));
+        let out = mapper.press(Trigger::Key(w), true, now).unwrap();
+        assert!(near_by(FIRST, &out[0], TouchPhase::Down, 500.0, 250.0));
+    }
+
+    #[test]
+    fn fr44_an_eight_way_joystick_snaps_its_direction() {
+        let (x, y) = eight_way(1.0, 0.3);
+        assert!((x - 1.044).abs() < 0.01 && y.abs() < 1e-5);
+        let (x, y) = eight_way(0.8, 0.6);
+        assert!((x - y).abs() < 1e-5);
+        let mut mapper = only(vec![KeyControl {
+            mode: JOYSTICK_EIGHT_WAY,
+            pad_stick: PAD_STICK_LEFT,
+            keys: Vec::new(),
+            ..KeyControl::new(ControlKind::Joystick, 0.5, 0.5)
+        }]);
+        let now = Instant::now();
+        let out = mapper.pad(
+            PadInput {
+                pad_id: 1,
+                left: (0.9, 0.3),
+                ..PadInput::default()
+            },
+            true,
+            now,
+        );
+        let last = out.last().unwrap();
+        assert!((last.y - 250.0).abs() < 1e-3, "{out:?}");
+    }
+
+    #[test]
+    fn fr44_a_control_is_named_turned_into_another_kind_faded_and_its_hint_hidden() {
+        let size = (1000.0, 500.0);
+        let mut editor = KeyMapEditor::new(KeyMap::empty("com.example.game"));
+        assert!(editor.add(ControlKind::Tap, (500.0, 250.0), size));
+        editor.capture(0);
+        editor.key(SPACE);
+        // The name is typed in place: Backspace takes a character and Enter ends it.
+        assert!(editor.name());
+        assert!(editor.naming());
+        assert!(editor.typed("Jumpx\u{7}"));
+        assert_eq!(editor.key(keycode::DEL), EditorKey::Changed);
+        assert_eq!(
+            editor.key(SPACE),
+            EditorKey::Nothing,
+            "a key types no key while naming"
+        );
+        assert_eq!(editor.key(keycode::ENTER), EditorKey::Changed);
+        assert!(!editor.naming());
+        assert_eq!(editor.map.controls[0].name, "Jump");
+        assert_eq!(editor.map.controls[0].keys, vec![SPACE]);
+        assert!(!editor.typed("more"));
+        // A name is one step to undo.
+        assert!(editor.undo());
+        assert_eq!(editor.map.controls[0].name, "");
+        assert!(editor.redo());
+        // Turned into a hold where it is, it keeps its name and its key.
+        let x = editor.map.controls[0].x;
+        assert!(editor.set_kind(0, ControlKind::Hold));
+        let control = &editor.map.controls[0];
+        assert_eq!(
+            (control.kind, control.x, control.name.as_str()),
+            (ControlKind::Hold, x, "Jump")
+        );
+        assert_eq!(control.keys, vec![SPACE]);
+        // A view only when the map has none.
+        assert!(editor.add(ControlKind::MouseView, (200.0, 200.0), size));
+        assert!(!editor.set_kind(0, ControlKind::Fire));
+        // Opacity in tenths, never under the floor, full kept as 0.
+        assert!(editor.opacity_by(0, -3));
+        assert_eq!(editor.map.controls[0].opacity, 70);
+        editor.opacity_by(0, -20);
+        assert_eq!(editor.map.controls[0].opacity, MIN_OPACITY);
+        editor.opacity_by(0, 20);
+        assert_eq!(editor.map.controls[0].opacity, 0);
+        editor.opacity_by(0, -5);
+        // The hint hidden, and all of it crosses the wire and is checked.
+        assert!(editor.toggle_hint(0));
+        let map = editor.map.clone();
+        assert!(map.clone().checked(&TEST_GUEST).is_ok());
+        assert_eq!(KeyMap::from_wire(&map.to_wire()), map);
+        let mark = &marks(&map, (0.0, 0.0), size, None)[0];
+        assert_eq!(
+            (mark.name.as_str(), mark.opacity, mark.hint_hidden),
+            ("Jump", 50, true)
+        );
+        let mut faint = map.clone();
+        faint.controls[0].opacity = 10;
+        assert!(faint.checked(&TEST_GUEST).is_err());
+        let mut long = map;
+        long.controls[0].name = "x".repeat(MAX_NAME + 1);
+        assert!(long.checked(&TEST_GUEST).is_err());
+    }
+
+    #[test]
+    fn fr44_a_key_cell_takes_keys_only_once_clicked() {
+        let mut editor = KeyMapEditor::new(KeyMap::empty("com.example.game"));
+        let size = (1000.0, 500.0);
+        assert!(editor.add(ControlKind::Joystick, (500.0, 250.0), size));
+        // Not clicked: a key does nothing.
+        assert_eq!(editor.key(key('i')), EditorKey::Nothing);
+        // The up cell clicked takes I in place of W.
+        assert!(editor.capture(0));
+        assert_eq!(editor.capturing(), Some(0));
+        assert_eq!(editor.key(key('i')), EditorKey::Changed);
+        assert_eq!(editor.map.controls[0].keys[0], key('i'));
+        assert_eq!(editor.capturing(), None);
+        // Esc in a waiting cell cancels only the wait.
+        assert!(editor.capture(1));
+        assert_eq!(editor.key(keycode::ESCAPE), EditorKey::Changed);
+        assert_eq!(editor.capturing(), None);
+        assert_eq!(editor.map.controls[0].keys[1], WASD[1]);
+        // A scroll's two ways; Backspace clears the waiting one.
+        assert!(editor.add(ControlKind::Scroll, (200.0, 200.0), size));
+        assert!(editor.capture(0));
+        editor.key(key('r'));
+        assert!(editor.capture(1));
+        editor.key(key('f'));
+        assert_eq!(editor.map.controls[1].keys, vec![key('r'), key('f')]);
+        assert!(editor.capture(1));
+        editor.key(keycode::DEL);
+        assert_eq!(editor.map.controls[1].keys, vec![key('r')]);
+        // A mouse view has no key cell.
+        assert!(editor.add(ControlKind::MouseView, (500.0, 250.0), size));
+        assert!(!editor.capture(0));
     }
 
     #[test]
@@ -4273,15 +5639,15 @@ mod tests {
         assert_eq!(editor.map.controls[1].sensitivity, MAX_SENSITIVITY);
         // The tap inside its area is still found by its body; the area's edge resizes it.
         assert_eq!(
-            editor_hit(&editor.map, size, (500.0, 250.0)),
+            editor_hit(&editor.map, size, (500.0, 250.0), 1.0),
             Some((0, EditorPart::Body))
         );
         assert_eq!(
-            editor_hit(&editor.map, size, (650.0, 250.0)),
+            editor_hit(&editor.map, size, (650.0, 250.0), 1.0),
             Some((1, EditorPart::Edge))
         );
         assert_eq!(
-            editor_hit(&editor.map, size, (600.0, 250.0)),
+            editor_hit(&editor.map, size, (600.0, 250.0), 1.0),
             Some((1, EditorPart::Body))
         );
         // It is kept with no key; its mark names its shortcut.
@@ -4317,6 +5683,7 @@ mod tests {
             on: true,
             profile: String::new(),
             profiles: Vec::new(),
+            theme: String::new(),
             controls: vec![
                 KeyControl {
                     mouse_button: LEFT_BUTTON,
@@ -4508,6 +5875,7 @@ mod tests {
         // The editor's key capture adds the key and leaves the other control's.
         let mut editor = KeyMapEditor::new(game_map());
         editor.selected = Some(2);
+        assert!(editor.capture(0));
         assert_eq!(editor.key(SPACE), EditorKey::Changed);
         assert_eq!(editor.map.conflicts(), vec![0, 2]);
         assert_eq!(editor.save_check(), SaveCheck::Conflicts(2));
@@ -4519,9 +5887,10 @@ mod tests {
         let mut editor = KeyMapEditor::new(KeyMap::empty("com.example.game"));
         assert!(!editor.can_undo());
         assert!(editor.add(ControlKind::Tap, (500.0, 250.0), size));
+        editor.capture(0);
         editor.key(SPACE);
         // A drag is one change, however far it went.
-        editor.press((500.0, 250.0), size);
+        editor.press((500.0, 250.0), size, 1.0);
         editor.drag_to((550.0, 250.0), size);
         editor.drag_to((600.0, 250.0), size);
         editor.release();
@@ -4776,5 +6145,43 @@ mod tests {
         assert!(map(&control).checked(&TEST_GUEST).is_err());
         control.steps.clear();
         assert!(map(&control).checked(&TEST_GUEST).is_err());
+    }
+
+    #[test]
+    fn fr44_ctrl_d_duplicates_the_selected_control_and_alt_arrows_move_it() {
+        let mut map = KeyMap::empty("com.example.game");
+        map.controls.push(KeyControl {
+            keys: vec![keycode::SPACE],
+            ..KeyControl::new(ControlKind::Tap, 0.5, 0.5)
+        });
+        let mut editor = KeyMapEditor::new(map);
+        editor.selected = Some(0);
+        let ctrl = Modifiers {
+            ctrl: true,
+            ..Modifiers::default()
+        };
+        let d = keycode::letter('d').unwrap();
+        assert_eq!(editor.key_held(d, ctrl), EditorKey::Changed);
+        assert_eq!(editor.map.controls.len(), 2);
+        assert_eq!(editor.selected, Some(1));
+        assert!(
+            editor.map.controls[1].keys.is_empty(),
+            "a copy takes no key"
+        );
+        let alt = Modifiers {
+            alt: true,
+            ..Modifiers::default()
+        };
+        let x = editor.map.controls[1].x;
+        assert_eq!(
+            editor.key_held(keycode::DPAD_RIGHT, alt),
+            EditorKey::Changed
+        );
+        assert!((editor.map.controls[1].x - x - 0.01).abs() < 1e-5);
+        // A bare arrow is still a key the control takes, through its key cell.
+        editor.capture(0);
+        editor.key_held(keycode::DPAD_LEFT, Modifiers::default());
+        assert_eq!(editor.map.controls[1].keys, vec![keycode::DPAD_LEFT]);
+        assert!(editor.undo());
     }
 }

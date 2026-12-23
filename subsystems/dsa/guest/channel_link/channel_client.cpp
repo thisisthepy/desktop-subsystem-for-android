@@ -37,12 +37,6 @@ class Listener : public channel::BnChannelListener {
         return ndk::ScopedAStatus::ok();
     }
 
-    // The daemon calls this on the agent's listener alone; a HAL is never told a property.
-    ndk::ScopedAStatus onProperty(const std::string& /*name*/,
-                                  const std::string& /*value*/) override {
-        return ndk::ScopedAStatus::ok();
-    }
-
    private:
     ChannelClient::FrameHandler mOnFrame;
 };

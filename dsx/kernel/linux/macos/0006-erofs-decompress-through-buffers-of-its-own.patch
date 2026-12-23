@@ -1,0 +1,167 @@
+diff --git a/fs/erofs/decompressor.c b/fs/erofs/decompressor.c
+index 1493f0f74..4046b8459 100644
+--- a/fs/erofs/decompressor.c
++++ b/fs/erofs/decompressor.c
+@@ -84,20 +84,14 @@ static void *z_erofs_lz4_handle_overlap(const struct z_erofs_decompress_req *rq,
+ 
+ 	/*
+ 	 * If in-place I/O isn't used, for example, the bounce compressed cache
+-	 * can hold data for incomplete read requests. Just map the compressed
+-	 * buffer as well and decompress directly.
++	 * can hold data for incomplete read requests. A single page is used
++	 * directly. Several are copied into the per-CPU buffer below: the
++	 * kernel maps pages only in whole blocks (VMAP_MIN_ORDER), which
++	 * these scattered pages are not.
+ 	 */
+-	if (!rq->inplace_io) {
+-		if (rq->inpages <= 1) {
+-			*maptype = 0;
+-			return inpage;
+-		}
+-		kunmap_local(inpage);
+-		src = erofs_vm_map_ram(rq->in, rq->inpages);
+-		if (!src)
+-			return ERR_PTR(-ENOMEM);
+-		*maptype = 1;
+-		return src;
++	if (!rq->inplace_io && rq->inpages <= 1) {
++		*maptype = 0;
++		return inpage;
+ 	}
+ 	/*
+ 	 * Then, deal with in-place I/Os. The reasons why in-place I/O is useful
+@@ -227,6 +221,38 @@ static int z_erofs_lz4_decompress_mem(struct z_erofs_decompress_req *rq, u8 *dst
+ 	return ret;
+ }
+ 
++/*
++ * The output pages in one buffer of their own, which the kernel maps only in whole blocks
++ * (VMAP_MIN_ORDER) and these pages are not. It starts with what the pages hold, as in-place
++ * decompression reads the compressed data from their end.
++ */
++static void *z_erofs_bounce_out(struct z_erofs_decompress_req *rq)
++{
++	u8 *dst = kvmalloc(array_size(rq->outpages, PAGE_SIZE), GFP_KERNEL);
++	unsigned int i;
++
++	if (!dst)
++		return NULL;
++	for (i = 0; i < rq->outpages; ++i)
++		memcpy_from_page(dst + i * PAGE_SIZE, rq->out[i], 0, PAGE_SIZE);
++	return dst;
++}
++
++/*
++ * Copies what was decompressed back into the output pages, and only that: the rest of the
++ * first and the last page may be another pcluster's.
++ */
++static void z_erofs_bounce_back(struct z_erofs_decompress_req *rq, u8 *dst)
++{
++	unsigned int at = rq->pageofs_out, end = at + rq->outputsize, part;
++
++	for (; at < end; at += part) {
++		part = min_t(unsigned int, end - at, PAGE_SIZE - offset_in_page(at));
++		memcpy_to_page(rq->out[at >> PAGE_SHIFT], offset_in_page(at), dst + at, part);
++	}
++	kvfree(dst);
++}
++
+ static int z_erofs_lz4_decompress(struct z_erofs_decompress_req *rq,
+ 				  struct page **pagepool)
+ {
+@@ -248,7 +274,7 @@ static int z_erofs_lz4_decompress(struct z_erofs_decompress_req *rq,
+ 			dst = page_address(*rq->out);
+ 			dst_maptype = 1;
+ 		} else {
+-			dst = erofs_vm_map_ram(rq->out, rq->outpages);
++			dst = z_erofs_bounce_out(rq);
+ 			if (!dst)
+ 				return -ENOMEM;
+ 			dst_maptype = 2;
+@@ -258,7 +284,7 @@ static int z_erofs_lz4_decompress(struct z_erofs_decompress_req *rq,
+ 	if (!dst_maptype)
+ 		kunmap_local(dst);
+ 	else if (dst_maptype == 2)
+-		vm_unmap_ram(dst, rq->outpages);
++		z_erofs_bounce_back(rq, dst);
+ 	return ret;
+ }
+ 
+diff --git a/fs/erofs/zutil.c b/fs/erofs/zutil.c
+index 55ff2ab51..7e611882d 100644
+--- a/fs/erofs/zutil.c
++++ b/fs/erofs/zutil.c
+@@ -62,13 +62,16 @@ void z_erofs_put_gbuf(void *ptr) __releases(gbuf->lock)
+ 	migrate_enable();
+ }
+ 
++/*
++ * Each global buffer is memory of its own (vmalloc), not a mapping of separately allocated
++ * pages: the kernel maps pages only in whole blocks (VMAP_MIN_ORDER).
++ */
+ int z_erofs_gbuf_growsize(unsigned int nrpages)
+ {
+ 	static DEFINE_MUTEX(gbuf_resize_mutex);
+-	struct page **tmp_pages = NULL;
+ 	struct z_erofs_gbuf *gbuf;
+ 	void *ptr, *old_ptr;
+-	int last, i, j;
++	int i;
+ 
+ 	mutex_lock(&gbuf_resize_mutex);
+ 	/* avoid shrinking gbufs, since no idea how many fses rely on */
+@@ -79,43 +82,19 @@ int z_erofs_gbuf_growsize(unsigned int nrpages)
+ 
+ 	for (i = 0; i < z_erofs_gbuf_count; ++i) {
+ 		gbuf = &z_erofs_gbufpool[i];
+-		tmp_pages = kcalloc(nrpages, sizeof(*tmp_pages), GFP_KERNEL);
+-		if (!tmp_pages)
+-			goto out;
+-
+-		for (j = 0; j < gbuf->nrpages; ++j)
+-			tmp_pages[j] = gbuf->pages[j];
+-		do {
+-			last = j;
+-			j = alloc_pages_bulk(GFP_KERNEL, nrpages,
+-					     tmp_pages);
+-			if (last == j)
+-				goto out;
+-		} while (j != nrpages);
+-
+-		ptr = vmap(tmp_pages, nrpages, VM_MAP, PAGE_KERNEL);
++		ptr = vmalloc(array_size(nrpages, PAGE_SIZE));
+ 		if (!ptr)
+ 			goto out;
+ 
+ 		spin_lock(&gbuf->lock);
+-		kfree(gbuf->pages);
+-		gbuf->pages = tmp_pages;
+ 		old_ptr = gbuf->ptr;
+ 		gbuf->ptr = ptr;
+ 		gbuf->nrpages = nrpages;
+ 		spin_unlock(&gbuf->lock);
+-		if (old_ptr)
+-			vunmap(old_ptr);
++		vfree(old_ptr);
+ 	}
+ 	z_erofs_gbuf_nrpages = nrpages;
+ out:
+-	if (i < z_erofs_gbuf_count && tmp_pages) {
+-		for (j = 0; j < nrpages; ++j)
+-			if (tmp_pages[j] && (j >= gbuf->nrpages ||
+-					     tmp_pages[j] != gbuf->pages[j]))
+-				__free_page(tmp_pages[j]);
+-		kfree(tmp_pages);
+-	}
+ 	mutex_unlock(&gbuf_resize_mutex);
+ 	return i < z_erofs_gbuf_count ? -ENOMEM : 0;
+ }
+@@ -158,7 +137,7 @@ void z_erofs_gbuf_exit(void)
+ 		struct z_erofs_gbuf *gbuf = &z_erofs_gbufpool[i];
+ 
+ 		if (gbuf->ptr) {
+-			vunmap(gbuf->ptr);
++			vfree(gbuf->ptr);
+ 			gbuf->ptr = NULL;
+ 		}
+ 

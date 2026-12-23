@@ -263,6 +263,20 @@ impl<S> Client<S> {
         }))
     }
 
+    /// Says where the host's screen is in its refresh under the window that leads: it last
+    /// refreshed `since_vblank` ago, every `period` (`None`: not known). The caller's guest
+    /// ticks its vsync with it.
+    pub fn set_display_vsync(
+        &mut self,
+        since_vblank: std::time::Duration,
+        period: Option<std::time::Duration>,
+    ) -> Result<(), ClientError<S>> {
+        self.done(request::Body::SetDisplayVsync(types::SetDisplayVsync {
+            since_vblank_ns: i64::try_from(since_vblank.as_nanos()).unwrap_or(i64::MAX),
+            period_ns: period.map_or(0, |p| i64::try_from(p.as_nanos()).unwrap_or(0)),
+        }))
+    }
+
     /// Tells the service that the caller has just started listening on its guest's device
     /// port `port`, so the guest's HAL for it, if it found no host there, connects now.
     pub fn report_device_port(&mut self, port: u32) -> Result<(), ClientError<S>> {

@@ -45,6 +45,17 @@ void Composer::growDisplay(int64_t width, int64_t height) {
     }
 }
 
+void Composer::alignVsync(int64_t sinceVblankNanos, int64_t periodNanos) {
+    std::shared_ptr<ComposerClient> client;
+    {
+        std::lock_guard<std::mutex> lock(mMutex);
+        client = mClient.lock();
+    }
+    if (client) {
+        client->alignVsync(sinceVblankNanos, periodNanos);
+    }
+}
+
 ndk::ScopedAStatus Composer::getCapabilities(std::vector<composer3::Capability>* caps) {
     // No present fences are handed back: frames are finished when presentDisplay returns.
     *caps = {composer3::Capability::PRESENT_FENCE_IS_NOT_RELIABLE};

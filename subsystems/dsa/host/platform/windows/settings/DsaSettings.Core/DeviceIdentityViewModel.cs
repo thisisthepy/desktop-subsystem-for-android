@@ -179,6 +179,9 @@ public sealed class DeviceIdentityViewModel : ObservableObject
     private bool _loaded;
     private bool _savedSinceStart;
     private SessionState _state = SessionState.Unknown;
+    private bool _pc = true;
+    private bool _pcReported = true;
+    private string _pcChosen = "";
 
     public DeviceIdentityViewModel(IDsaCli cli, DsaService service, ITextSource text)
     {
@@ -233,12 +236,37 @@ public sealed class DeviceIdentityViewModel : ObservableObject
 
     public IdentityField Field(string key) => _fields[key];
 
+    /// <summary>Whether Android declares the device a PC (android.hardware.type.pc), as the
+    /// switch shows it. Apps read it to offer mouse and keyboard layouts, hover and right-click
+    /// menus. Without a choice it follows this computer: a desktop is a PC.</summary>
+    public bool Pc
+    {
+        get => _pc;
+        set
+        {
+            if (_pc == value)
+            {
+                return;
+            }
+            _pc = value;
+            Changed();
+            OnEdited();
+        }
+    }
+
+    /// <summary>Whether the switch differs from what Android reports; saving makes it a
+    /// choice. Left alone, the value keeps following this computer.</summary>
+    public bool PcEdited => _pc != _pcReported;
+
+    /// <summary>Where the PC value comes from, under the switch.</summary>
+    public string PcSource => _text.Get(_pcChosen.Length > 0 ? "Identity_Changed" : "Identity_PcFollowsComputer");
+
     public string Error => _error ?? "";
     public bool HasError => _error is not null;
     public string Message => _message ?? "";
     public bool HasMessage => _message is not null;
     public bool IsBusy => _busy;
-    public bool HasEdits => _fields.Values.Any(f => f.IsEdited);
+    public bool HasEdits => PcEdited || _fields.Values.Any(f => f.IsEdited);
     public bool HasProblems => _fields.Values.Any(f => f.HasProblem);
     public bool CanSave => _loaded && !_busy && HasEdits && !HasProblems;
     public bool CanReset => _loaded && !_busy;
@@ -331,6 +359,11 @@ public sealed class DeviceIdentityViewModel : ObservableObject
                 value.Length > 0 ? value : _text.Get("Identity_NotReported")));
         }
         ComputerName = OfComputer("device_name");
+        _pcChosen = Text(report, "chosen", "pc");
+        _pcReported = Text(report, "effective", "pc") != "false";
+        _pc = _pcReported;
+        Changed(nameof(Pc));
+        Changed(nameof(PcSource));
         ComputerMakeModel = string.Join(" ", new[] { OfComputer("manufacturer"), OfComputer("model") }
             .Where(part => part.Length > 0));
         _loaded = true;
@@ -389,6 +422,10 @@ public sealed class DeviceIdentityViewModel : ObservableObject
             last = field.Value.Length == 0
                 ? await RunJsonAsync("settings", "reset", $"device.{field.Key}").ConfigureAwait(true)
                 : await RunJsonAsync("settings", "set", $"device.{field.Key}", field.Value).ConfigureAwait(true);
+        }
+        if (PcEdited)
+        {
+            last = await RunJsonAsync("settings", "set", "device.pc", _pc ? "true" : "false").ConfigureAwait(true);
         }
         if (last is { } report)
         {

@@ -12,7 +12,7 @@ use std::time::Duration;
 use dsa_host_core::android_api::conformance::{FakeAndroids, RunningService};
 use dsa_host_core::android_api::AndroidService;
 use dsa_host_core::host_api::{GivenLogReader, HostApiClient, LogReader, LogReaders};
-use dsa_host_unix::log_reader::{pass_log_reader, KERNEL_GUEST, LOG_READER};
+use dsa_host_unix::log_reader::{kernel_guest, pass_log_reader, LOG_READER};
 use dsa_host_unix::socket::{UnixLocalConnector, UnixLocalListener};
 use dsa_transport::Passed;
 
@@ -101,7 +101,7 @@ fn pr1_the_local_api_passes_logds_reader_over_a_unix_socket() {
 fn pr1_the_service_reaches_logd_at_the_kernels_place_and_passes_that_connection() {
     let folder = fresh_folder();
     let kernel = UnixListener::bind(folder.join(LOG_READER)).unwrap();
-    let address = format!("{KERNEL_GUEST}{}", folder.display());
+    let address = kernel_guest("1f", &folder);
     let passed = pass_log_reader(&address, "uid:1000", None).unwrap();
     let Some(LogReader::Passed(passed)) = passed else {
         panic!("expected a connection to pass, got {passed:?}");
@@ -117,6 +117,6 @@ fn pr1_the_service_reaches_logd_at_the_kernels_place_and_passes_that_connection(
         .unwrap()
         .is_none());
     // A kernel's place nobody listens at says so.
-    let gone = format!("{KERNEL_GUEST}{}", fresh_folder().display());
+    let gone = kernel_guest("1f", &fresh_folder());
     assert!(pass_log_reader(&gone, "uid:1000", None).is_err());
 }

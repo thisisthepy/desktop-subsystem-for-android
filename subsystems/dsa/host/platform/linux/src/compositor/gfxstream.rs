@@ -89,6 +89,18 @@ impl RendererFrames for FrameSink {
     }
 }
 
+/// The renderer this process started, for [`frame_damage`].
+static RENDERER_ENTRY: std::sync::OnceLock<&'static EntryPoints> = std::sync::OnceLock::new();
+
+/// Where the frame the renderer hands over on this thread changed, as the guest said.
+fn frame_damage() -> Option<[i32; 4]> {
+    let entry = RENDERER_ENTRY.get()?;
+    let mut rect = [0i32; 4];
+    // SAFETY: called only from inside the renderer's frame callback, on its thread; the
+    // renderer writes four integers.
+    (unsafe { (entry.frame_damage)(rect.as_mut_ptr()) } != 0).then_some(rect)
+}
+
 /// The context the backend calls back with: the frames' destination, boxed so its address
 /// stays put for as long as the process runs.
 type Context = Arc<dyn RendererFrames>;
@@ -158,6 +170,7 @@ unsafe extern "C" fn on_dmabuf_frame(
         slot,
         width,
         height,
+        damage: frame_damage(),
     };
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
         frames.dmabuf_frame(display_id, frame)
@@ -281,6 +294,8 @@ impl Renderer {
     ) -> Result<Renderer, String> {
         let mut notes = Vec::new();
         // The renderer's threads and its lines on standard error go by DSA's program name.
+        // Each frame says where it changed, which the frame callback asks the renderer.
+        let _ = RENDERER_ENTRY.set(entry);
         entry.set_program_name(dsa_host_core::renderer::RENDERER_PROGRAM);
         // SAFETY: each entry point is called as dsx_gfx_backend.h describes it: the GPU before
         // the start, the presentation after it.

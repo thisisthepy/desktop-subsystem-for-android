@@ -1,6 +1,5 @@
-//! `/data`'s file system grown to its partition when nothing else grows it: Android's data
-//! carried from a VM's disk keeps the VM's size in a larger partition. On a volume held in
-//! memory, through the mode's own entry.
+//! `/data`'s file system grown to its partition when nothing else grows it. On a
+//! volume held in memory, through the mode's own entry.
 
 use std::cell::RefCell;
 use std::io;

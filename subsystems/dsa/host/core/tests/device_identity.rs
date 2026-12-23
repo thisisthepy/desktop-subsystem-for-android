@@ -4,12 +4,12 @@ use std::sync::Arc;
 
 use dsa_host_core::computer_identity::{
     from_smbios, is_placeholder, same_family, soc_model_of, tidy_manufacturer, ComputerIdentity,
-    ComputerInfo, Origin,
+    ComputerInfo, HostKind, Origin,
 };
 use dsa_host_core::device_identity::{
     append_overlay, ramdisk_overlay, split_fingerprint, BootIdentity, DeviceIdentity,
     DeviceIdentityStore, Field, FileDeviceIdentities, IdentityReport, ImageBuild,
-    MemoryDeviceIdentities, RAMDISK_PROP_PATH,
+    MemoryDeviceIdentities, PC_VENDOR_SKU, RAMDISK_PROP_PATH,
 };
 
 fn build() -> ImageBuild {
@@ -39,6 +39,7 @@ fn galaxy_book() -> ComputerInfo {
         computer_name: "BREW-BOOK".into(),
         cpu_vendor: "GenuineIntel".into(),
         cpu_name: "Intel(R) Core(TM) Ultra 7 155H".into(),
+        host_kind: HostKind::Desktop,
     }
 }
 
@@ -53,6 +54,7 @@ fn dell() -> ComputerInfo {
         computer_name: "DESKTOP-4F2K9QL".into(),
         cpu_vendor: "GenuineIntel".into(),
         cpu_name: "Intel(R) Core(TM) Ultra 7 155H".into(),
+        host_kind: HostKind::Desktop,
     }
 }
 
@@ -67,6 +69,7 @@ fn lenovo() -> ComputerInfo {
         computer_name: "x1".into(),
         cpu_vendor: "AuthenticAMD".into(),
         cpu_name: "AMD Ryzen 7 7840U w/ Radeon 780M Graphics".into(),
+        host_kind: HostKind::Desktop,
     }
 }
 
@@ -81,6 +84,7 @@ fn placeholders() -> ComputerInfo {
         computer_name: "  ".into(),
         cpu_vendor: "".into(),
         cpu_name: "Default string".into(),
+        host_kind: HostKind::Desktop,
     }
 }
 
@@ -276,7 +280,8 @@ fn fr17_placeholders_and_empty_values_fall_back_to_dsas_own() {
         // Android then names the device after its model.
         let report = IdentityReport::new(&DeviceIdentity::default(), Some(&build()), &c);
         assert_eq!(report.computer.device_name, "Desktop Subsystem for Android");
-        assert!(report.from_computer.is_empty());
+        // Only the PC switch, whose default always follows the host.
+        assert_eq!(report.from_computer, vec!["pc".to_string()]);
     }
     // Each field falls back on its own: a known maker on a board with placeholders.
     let c = ComputerInfo {
@@ -754,4 +759,107 @@ fn fr17_a_boot_without_a_readable_image_folder_has_no_build_to_name() {
     // An initrd whose folder has no image.json is the same.
     let unreadable = std::path::Path::new("/dsa-test/no-such-image/initrd.img");
     assert_eq!(boot.boot_properties_of_initrd(Some(unreadable)), none);
+}
+
+fn on(host_kind: HostKind) -> ComputerIdentity {
+    ComputerInfo {
+        host_kind,
+        ..galaxy_book()
+    }
+    .identity()
+}
+
+#[test]
+fn fr17_a_desktop_host_declares_a_pc_and_a_mobile_host_does_not() {
+    let desktop = DeviceIdentity::default().effective(Some(&build()), &on(HostKind::Desktop));
+    assert_eq!(desktop.pc, "true");
+    let mobile = DeviceIdentity::default().effective(Some(&build()), &on(HostKind::Mobile));
+    assert_eq!(mobile.pc, "false");
+    // A computer that says nothing else is still the host it runs on.
+    assert_eq!(DeviceIdentity::default().effective(None, &dsa()).pc, "true");
+    let report = IdentityReport::new(&DeviceIdentity::default(), None, &on(HostKind::Mobile));
+    assert_eq!(report.defaults.pc, "false");
+    assert_eq!(report.origin("pc"), "computer");
+}
+
+#[test]
+fn fr17_a_pc_boots_with_the_pc_vendor_sku_and_a_phone_without_it() {
+    let pc = DeviceIdentity::default().boot_properties(Some(&build()), &on(HostKind::Desktop));
+    assert_eq!(
+        property(&pc, "ro.boot.product.vendor.sku").as_deref(),
+        Some(PC_VENDOR_SKU)
+    );
+    let phone = DeviceIdentity::default().boot_properties(Some(&build()), &on(HostKind::Mobile));
+    assert_eq!(property(&phone, "ro.boot.product.vendor.sku"), None);
+}
+
+#[test]
+fn fr17_the_users_pc_choice_wins_over_the_host_and_reset_restores_it() {
+    let mut identity = DeviceIdentity::default();
+    identity.set(Field::Pc, "false").unwrap();
+    let props = identity.boot_properties(Some(&build()), &on(HostKind::Desktop));
+    assert_eq!(property(&props, "ro.boot.product.vendor.sku"), None);
+    identity.set(Field::Pc, "true").unwrap();
+    assert_eq!(identity.effective(None, &on(HostKind::Mobile)).pc, "true");
+    identity.reset(Field::Pc);
+    assert!(identity.is_default());
+    assert_eq!(identity.effective(None, &on(HostKind::Mobile)).pc, "false");
+    for refused in ["yes", "1", "True"] {
+        let mut identity = DeviceIdentity::default();
+        assert!(
+            identity.set(Field::Pc, refused).is_err(),
+            "{refused:?} was taken"
+        );
+    }
+    assert_eq!(Field::parse("pc").unwrap(), Field::Pc);
+}
+
+#[test]
+fn fr17_a_browser_host_takes_the_kind_of_the_system_it_runs_on() {
+    let windows_chrome = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 \
+                          (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let android_chrome = "Mozilla/5.0 (Linux; Android 15; Pixel 9) AppleWebKit/537.36 \
+                          (KHTML, like Gecko) Chrome/131.0.0.0 Mobile Safari/537.36";
+    let android_tablet = "Mozilla/5.0 (Linux; Android 15; SM-X910) AppleWebKit/537.36 \
+                          (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+    let iphone = "Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X) AppleWebKit/605.1.15 \
+                  (KHTML, like Gecko) Version/18.2 Mobile/15E148 Safari/604.1";
+    let mac_safari = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 \
+                      (KHTML, like Gecko) Version/18.2 Safari/605.1.15";
+    let linux_firefox = "Mozilla/5.0 (X11; Linux x86_64; rv:133.0) Gecko/20100101 Firefox/133.0";
+    // User-Agent Client Hints, where the browser has them.
+    assert_eq!(
+        HostKind::of_browser(Some(false), "Windows", windows_chrome, 0),
+        HostKind::Desktop
+    );
+    assert_eq!(
+        HostKind::of_browser(Some(true), "Android", android_chrome, 5),
+        HostKind::Mobile
+    );
+    // An Android tablet reports mobile false, but its platform is still Android.
+    assert_eq!(
+        HostKind::of_browser(Some(false), "Android", android_tablet, 10),
+        HostKind::Mobile
+    );
+    // Without them (Safari, Firefox): the user agent string.
+    assert_eq!(HostKind::of_browser(None, "", iphone, 5), HostKind::Mobile);
+    assert_eq!(
+        HostKind::of_browser(None, "", android_tablet, 10),
+        HostKind::Mobile
+    );
+    assert_eq!(
+        HostKind::of_browser(None, "", linux_firefox, 0),
+        HostKind::Desktop
+    );
+    assert_eq!(
+        HostKind::of_browser(None, "", mac_safari, 0),
+        HostKind::Desktop
+    );
+    // An iPad asking for desktop sites calls itself a Mac, but has a touch screen.
+    assert_eq!(
+        HostKind::of_browser(None, "", mac_safari, 5),
+        HostKind::Mobile
+    );
+    assert!(HostKind::Desktop.declares_pc());
+    assert!(!HostKind::Mobile.declares_pc());
 }

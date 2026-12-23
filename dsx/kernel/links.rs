@@ -11,11 +11,12 @@
 //! guest's kernel has made no packet of it: the host's own network does all of that.
 //!
 //! How the host carries the bytes is its own (`links.mingw.rs`: a named pipe, and
-//! `sockets.mingw.rs`; `links.linux.rs`: a Unix socket, and `sockets.linux.rs`). A program of
+//! `sockets.mingw.rs`; `links.posix.rs`: a Unix socket, and `sockets.posix.rs`). A program of
 //! the host that runs in this process is reached without either ([`served`]).
 
 use crate::datagrams::{Datagrams, Wanted};
 use crate::echoes::{Asker, Came, Echoes, Request};
+use crate::guard::{Guard, Peers};
 use crate::listens::Listens;
 use std::collections::{BTreeMap, BTreeSet};
 use std::io;
@@ -33,17 +34,17 @@ pub use host::open_own;
 /// Says, for a program of the host, that it listens again ([`listens_name`]).
 #[cfg(windows)]
 pub use host::{listening_again, reach, Inside};
-#[cfg(target_os = "linux")]
-#[path = "links.linux.rs"]
+#[cfg(unix)]
+#[path = "links.posix.rs"]
 pub(crate) mod host;
 /// Has the loop that carries the guest's connections say when a descriptor of this process's is
 /// ready to be read, each time, with no thread of its own.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub use host::{hear, Hearing};
 /// Opens a Unix socket of the host for this process's own use, as the guest's connections are
 /// opened, and says, for a program of the host, that it listens again ([`listens_name`]) and,
 /// over what that gives, when it has room again.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub use host::{listening_again, open_own, reach, Listening};
 #[path = "lent.rs"]
 pub mod lent;
@@ -52,10 +53,10 @@ pub mod served;
 #[cfg(windows)]
 #[path = "sockets.mingw.rs"]
 pub(crate) mod sockets;
-#[cfg(target_os = "linux")]
-#[path = "sockets.linux.rs"]
+#[cfg(unix)]
+#[path = "sockets.posix.rs"]
 pub(crate) mod sockets;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, unix)))]
 mod sockets {
     //! No guest process runs on these hosts yet, so there is no socket of one.
     use super::{Link, SocketAddr, UNREACHABLE};
@@ -73,8 +74,10 @@ mod sockets {
     pub(super) fn accepted(_: &Arc<Link>, _: usize) -> Result<SocketAddr, i32> {
         Err(UNREACHABLE)
     }
+
+    pub(super) fn close(_: usize) {}
 }
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, unix)))]
 mod host {
     //! No guest process runs on these hosts yet, so nothing asks for a connection.
     use super::{Link, Program};
@@ -127,7 +130,7 @@ const PROTOCOL: i32 = 71;
 
 /// The kernel's error number for a network that cannot be reached (`ENETUNREACH`).
 #[cfg_attr(
-    any(windows, target_os = "linux"),
+    any(windows, unix),
     expect(dead_code, reason = "the host says why itself")
 )]
 const UNREACHABLE: i32 = 101;
@@ -392,7 +395,7 @@ impl Presence {
 
     /// The program said it listens again.
     #[cfg_attr(
-        not(any(windows, target_os = "linux")),
+        not(any(windows, unix)),
         expect(
             dead_code,
             reason = "only a host with programs that serve the guest hears it"
@@ -731,7 +734,7 @@ fn end_of_head(bytes: &[u8]) -> Option<usize> {
 const ANSWER_HEAD: usize = 12;
 
 #[cfg_attr(
-    not(any(windows, target_os = "linux")),
+    not(any(windows, unix)),
     expect(dead_code, reason = "only a host that carries bytes says how it went")
 )]
 impl Link {
@@ -1184,7 +1187,7 @@ impl Shared {
     /// `carrier`: the connection is made from this side, and the kernel connects it to the
     /// guest's socket once it hears of it ([`Links::reached`]).
     #[cfg_attr(
-        not(any(windows, target_os = "linux")),
+        not(any(windows, unix)),
         expect(
             dead_code,
             reason = "only a host with programs that reach the guest has them"
@@ -1232,6 +1235,8 @@ pub struct Links {
     lend: Option<lent::Lend>,
     shared: Arc<Shared>,
     datagrams: Datagrams,
+    /// Keeps the guest from the host's own services, where this process does.
+    guard: Option<Guard>,
     echoes: Echoes,
     listens: Listens,
     /// Whether each of `programs` is there, by the same place.
@@ -1283,6 +1288,7 @@ impl Links {
             lend: None,
             shared,
             datagrams: Datagrams::default(),
+            guard: None,
             echoes: Echoes::default(),
             listens: Listens::default(),
             presences,
@@ -1375,6 +1381,14 @@ impl Links {
     /// ([`Program::memory`]).
     pub fn with_lending(mut self, lend: Option<lent::Lend>) -> Self {
         self.lend = lend;
+        self
+    }
+
+    /// With `guard` asked before each connection and each datagram: what is to go to the host's
+    /// own services is refused, and nothing of it reaches the host.
+    pub fn with_guard(mut self, guard: Guard) -> Self {
+        self.datagrams.guard = Some(guard.clone());
+        self.guard = Some(guard);
         self
     }
 
@@ -1488,6 +1502,13 @@ impl Links {
         from: Option<SocketAddr>,
         to: SocketAddr,
     ) -> Result<u64, i32> {
+        if let Some(guard) = &self.guard {
+            // It heard from nobody: it makes one connection, and has made none.
+            if let Err(refused) = guard.check(to, &Peers::default()) {
+                sockets::close(socket);
+                return Err(refused);
+            }
+        }
         let link = self.begin();
         sockets::connect(&link, socket, from, to)
             .map(|()| link.number)

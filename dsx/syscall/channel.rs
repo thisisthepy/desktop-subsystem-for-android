@@ -201,6 +201,10 @@ pub enum Reply {
     /// of it as a handle of the process, which is to close it once written (`dsx_memory::views`
     /// says how). Sent on the process's control channel only, which then says
     /// [`Request::Spawned`] again at once.
+    ///
+    /// macOS counts each process by its own footprint, in which shared memory is once, so its
+    /// kernel's process never asks and this is no reply there.
+    #[cfg(not(target_os = "macos"))]
     Views(usize),
     /// Do an atomic operation on the 4 bytes at `address` of the process, in its memory, and say
     /// [`Request::Word`]: a futex's operation (`op` 0 to 4: set, add, or, and not, exclusive or,
@@ -319,6 +323,7 @@ const NARROW: u32 = 20;
 const RELEASE: u32 = 21;
 const SET_DEBUG_PAIRS: u32 = 22;
 const SET_KEYS: u32 = 23;
+#[cfg(not(target_os = "macos"))]
 const VIEWS: u32 = 24;
 
 const IDLE: u32 = 0;
@@ -523,6 +528,7 @@ impl Channel {
                 datagrams: self.word(1) != 0,
             }),
             PROXY => Reply::Proxy(self.word(0) as usize),
+            #[cfg(not(target_os = "macos"))]
             VIEWS => Reply::Views(self.word(0) as usize),
             RELEASE => Reply::Release(self.word(0)),
             SET_DEBUG => Reply::SetDebug(std::array::from_fn(|index| self.word(index))),
@@ -664,6 +670,7 @@ impl Channel {
                 self.put(NAMES, &[names.pipe as u64, names.datagrams as u64]);
             }
             Reply::Proxy(pipe) => self.put(PROXY, &[*pipe as u64]),
+            #[cfg(not(target_os = "macos"))]
             Reply::Views(pipe) => self.put(VIEWS, &[*pipe as u64]),
             Reply::SetDebug(registers) => self.put(SET_DEBUG, &registers[..]),
             Reply::SetDebugPairs(registers) => self.put(SET_DEBUG_PAIRS, &registers[..]),

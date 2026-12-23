@@ -31,9 +31,7 @@ architecture than the image's, when the ramdisk lacks the directories and links 
 first stage init needs, when the network adapter is not shown to Android as Wi-Fi with its
 address and DNS servers from DHCP, when the kernel command line, a mount table or an init script
 names a disk by its kernel name (/dev/block/sda), which follows the order the disks were
-probed in, or when the SELinux policy lacks an access zram's backing device and its writeback
-runs make, grants one Android's neverallow rules forbid, or labels one of their files otherwise
-than their rules expect.
+probed in.
 
 The signatures are read from the apps themselves. sign_target_files_apks copies
 META/apkcerts.txt over unchanged, so that file still names AOSP's keys after signing.
@@ -123,6 +121,18 @@ with zipfile.ZipFile(image / "signed-target_files.zip") as z:
     if 'name="android.software.aiseal"' not in features:
         problems.append("the AiSeal feature is still declared, so its service looks for a protected VM "
                         "the guest does not have once a second and keeps the idle guest awake")
+    # The PC feature is read from the pc vendor SKU only, which the boot names when the user's
+    # device identity says PC; anywhere else it would be declared whatever the user chose.
+    pc_xml = "VENDOR/etc/permissions/sku_pc/dsa-pc-feature.xml"
+    if pc_xml not in names or 'name="android.hardware.type.pc"' not in z.read(pc_xml).decode():
+        problems.append("the image has no PC feature for the pc vendor SKU, so declaring the "
+                        "device a PC changes nothing")
+    for name in names:
+        if (name.endswith(".xml") and "/etc/permissions/" in name and name != pc_xml
+                and 'name="android.hardware.type.pc"' in z.read(name).decode(errors="replace")):
+            problems.append(f"{name} declares the PC feature whatever the device identity says")
+        if name.endswith("build.prop") and "ro.boot.product.vendor.sku=" in z.read(name).decode(errors="replace"):
+            problems.append(f"{name} sets the vendor SKU, so the device identity cannot choose the PC feature")
     props = z.read("SYSTEM/build.prop").decode()
     if "ro.debuggable=1" in props or "ro.build.type=userdebug" in props:
         problems.append("the system is still a debuggable build")
@@ -293,43 +303,6 @@ with zipfile.ZipFile(image / "signed-target_files.zip") as z:
     problems += make_image.boot_image_problems(z)
     if "VENDOR/etc/fstab.dsa" not in names:
         problems.append("the Hyper-V mount table is missing")
-    elif b"zram_backingdev_size=" in z.read("VENDOR/etc/fstab.dsa"):
-        problems.append("the mount table gives zram a backing file on /data, whose pages the guest "
-                        "caches a second time")
-    # zram's backing device is the host's disk for it, which the helper names before the swap
-    # starts.
-    if make_image.MEMORY_RC in names and b"exec_start dsa_zram_backing" not in z.read(make_image.MEMORY_RC):
-        problems.append("dsa-memory.rc does not set up zram's backing device, so its cold pages stay "
-                        "in memory")
-    plat_contexts = "SYSTEM/etc/selinux/plat_file_contexts"
-    if plat_contexts in names and make_image.ZRAM_BACKING_CONTEXT not in z.read(plat_contexts).decode().splitlines():
-        problems.append("plat_file_contexts does not label the folder an earlier image left zram's "
-                        "backing file in, so init.rc could not remove it")
-    # The mapping over the host's disk for zram has a type of its own, which ueventd gives its
-    # node through its /dev/block/mapper link; without it the node is dm_device, which the
-    # helper may not open, and zram has no backing device.
-    if plat_contexts in names and make_image.ZRAM_BACKING_DEVICE_CONTEXT not in z.read(
-            plat_contexts).decode().splitlines():
-        problems.append("plat_file_contexts does not label zram's backing mapping "
-                        f"({make_image.ZRAM_BACKING_DEVICE_PATH}), so the helper cannot name it zram's "
-                        "backing device")
-    # Every access the helper and the daemon make on the way, against the policy the image
-    # loads, and the labels those rules assume (1.0.1-dev.45 had the helper read /sys/class/block
-    # as plain sysfs, where Android 17 labels it sysfs_block, and zram never got its disk; Android
-    # 16 has no sysfs_block, and there the folder is plain sysfs).
-    if "SYSTEM/etc/selinux/plat_sepolicy.cil" in names:
-        loaded = z.read("SYSTEM/etc/selinux/plat_sepolicy.cil").decode()
-        if "VENDOR/etc/selinux/vendor_sepolicy.cil" in names:
-            loaded += "\n" + z.read("VENDOR/etc/selinux/vendor_sepolicy.cil").decode()
-        problems += make_image.zram_backing_policy_problems(loaded)
-        # The disks' folders on a virtio host take the vendor's file_contexts label, which
-        # ueventd applies over the genfscon one (the Image test on Linux: zram had no backing
-        # device at any boot while the helper read them as plain sysfs).
-        contexts = "\n".join(z.read(name).decode(errors="replace")
-                             for name in ("SYSTEM/etc/selinux/plat_file_contexts",
-                                          "VENDOR/etc/selinux/vendor_file_contexts")
-                             if name in names)
-        problems += make_image.zram_backing_label_problems(loaded, contexts)
     problems += make_image.direct_mapped_problems(names, z.read, manifest.get("direct_mapped"))
     if "SYSTEM/etc/selinux/plat_sepolicy.cil" not in names:
         problems.append("plat_sepolicy.cil is missing from the image")
@@ -404,13 +377,6 @@ with zipfile.ZipFile(image / "signed-target_files.zip") as z:
             z.read("SYSTEM/etc/selinux/plat_sepolicy.cil").decode()):
         problems.append("the SELinux policy does not let dsa_channeld clear pstore records the host "
                         "has collected")
-    # The reclaim logs how much memory free page reporting handed the host (reported_kb, a type
-    # of its own); an image without the rule logs an SELinux denial on every reclaim.
-    if "SYSTEM/etc/selinux/plat_sepolicy.cil" in names and not re.search(
-            r"\(allow\s+dsa_channeld\s+dsa_sysfs_page_reporting_stats\s+\(\s*file\s+\([^)]*\bread\b",
-            z.read("SYSTEM/etc/selinux/plat_sepolicy.cil").decode()):
-        problems.append("the SELinux policy does not let dsa_channeld read the free page reporting "
-                        "numbers (reported_kb), so every reclaim logs a denial")
     if "META/file_contexts.bin" in names and b"dsa_channeld_exec" not in z.read("META/file_contexts.bin"):
         problems.append("META/file_contexts.bin does not label dsa-channeld, so the vendor image leaves it "
                         "vendor_file and init refuses to start it")

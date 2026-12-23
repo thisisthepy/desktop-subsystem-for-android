@@ -58,8 +58,10 @@ use crate::compositor::frame_buffers::{
     buffers_after_frame, frame_keeps_pace, frame_scale, swapchain_buffers,
     wanted_swapchain_buffers, HiddenBuffers, HiddenFrame, IDLE_SWAPCHAIN_DELAY,
 };
+use crate::compositor::frame_damage::{DamageRect, FrameDamage};
 use crate::compositor::frame_follow::{Arrival, FrameFollow};
 use crate::compositor::grown_window::{in_place_fill, Area, InPlaceFrame, Reshape, ScreenRect};
+use crate::compositor::host_vsync::{period_between, Phase, PhaseWatch};
 use crate::compositor::present_watch::{FrameStatistics, PresentWatch};
 use crate::compositor::resize_latency::ResizeLatency;
 use crate::compositor::splash;
@@ -73,7 +75,9 @@ use crate::compositor::window_sizing::{
     FramePlacement, Scale,
 };
 use crate::window_names::WindowNames;
-use dsx_protocol::window_host::types::{SurfaceAnswer, SurfaceCall};
+use dsx_protocol::window_host::types::{
+    envelope::Body, SurfaceAnswer, SurfaceCall, WindowPresented,
+};
 use windows::core::IUnknown;
 use windows::Win32::Foundation::{CloseHandle, HANDLE, HWND};
 use windows::Win32::Graphics::Direct2D::Common::D2D_RECT_F;
@@ -86,8 +90,8 @@ use windows_numerics::Matrix3x2;
 
 pub use super::gpu::{Devices, Gpu, SharedTexture};
 use super::log::{
-    host_clock, input_trace, input_trace_on, note, qpc_frequency, trace_stage, trace_summary,
-    CompositorLogger,
+    host_clock, input_trace, input_trace_on, note, qpc_frequency, qpc_to_duration, trace_stage,
+    trace_summary, CompositorLogger,
 };
 use super::surfaces::STALE_FRAME;
 use super::window_marks;
@@ -334,6 +338,8 @@ unsafe fn place_caption_visuals(tree: &Tree, placement: CaptionPlacement, hidden
 
 struct State {
     tree: Option<Tree>,
+    /// Where the task's frames changed since the window last presented one.
+    damage: FrameDamage,
     /// The surfaces the window shows, as the window manager placed them in this process.
     frame_surface: Option<Handle>,
     caption_surface: Option<Handle>,
@@ -373,6 +379,10 @@ struct State {
     latency: ResizeLatency,
     presents: PresentWatch,
     no_statistics: bool,
+    /// The phase of the display's refresh under the window, last reported to the window manager.
+    vsync: PhaseWatch,
+    /// The last blank the swapchain counted, and when it was: two give the refresh period.
+    last_blank: Option<(Instant, u32)>,
     first_frame: Option<u32>,
     first_shown: bool,
     hidden: HiddenBuffers,
@@ -571,6 +581,7 @@ impl WindowPresenter {
             hwnd,
             link,
             state: Mutex::new(State {
+                damage: FrameDamage::new(),
                 tree: Some(tree),
                 frame_surface: None,
                 caption_surface: None,
@@ -600,6 +611,8 @@ impl WindowPresenter {
                 latency: ResizeLatency::new(),
                 presents: PresentWatch::new(),
                 no_statistics: false,
+                vsync: PhaseWatch::new(),
+                last_blank: None,
                 first_frame: None,
                 first_shown: false,
                 hidden: HiddenBuffers::new(),
@@ -893,6 +906,7 @@ impl WindowPresenter {
         if !answer.has_statistics || state.no_statistics {
             return;
         }
+        self.follow_refresh(state, answer);
         let tracing = input_trace_on();
         let shown = state.presents.statistics(
             FrameStatistics {
@@ -927,10 +941,45 @@ impl WindowPresenter {
         }
     }
 
-    /// Whether the statistics are wanted: while the input trace is on, and until the first
-    /// frame is known to be on the screen.
+    /// Reads, from statistics an answer carries, where the display is in its refresh under the
+    /// window, and tells the window manager when that changed, for the guest's vsync.
+    fn follow_refresh(&self, state: &mut State, answer: &SurfaceAnswer) {
+        let frequency = qpc_frequency();
+        let blank = qpc_to_duration(answer.statistics_sync_qpc, frequency);
+        let since = host_clock().saturating_sub(blank);
+        // A blank from long ago says nothing of the phase now: the window shows no new frames.
+        if answer.statistics_sync_qpc <= 0 || since > Duration::from_secs(1) {
+            return;
+        }
+        let now = Instant::now();
+        let vblank = now.checked_sub(since).unwrap_or(now);
+        let period = if answer.has_sync_refresh {
+            let reading = (vblank, answer.statistics_sync_refresh);
+            let period = state
+                .last_blank
+                .and_then(|earlier| period_between(earlier, reading));
+            state.last_blank = Some(reading);
+            period
+        } else {
+            None
+        };
+        let Some(phase) = state.vsync.shown(Phase::reported(now, since, period)) else {
+            return;
+        };
+        let since_vblank = phase.since_vblank(Instant::now());
+        self.link.tell(Body::WindowPresented(WindowPresented {
+            task_id: self.task_id,
+            since_vblank_ns: i64::try_from(since_vblank.as_nanos()).unwrap_or(i64::MAX),
+            period_ns: phase
+                .period
+                .map_or(0, |p| i64::try_from(p.as_nanos()).unwrap_or(0)),
+        }));
+    }
+
+    /// Whether the statistics are wanted: for as long as the swapchain gives them, as they say
+    /// where the display is in its refresh, which the guest's vsync follows.
     fn watching(state: &State) -> bool {
-        (input_trace_on() || !state.first_shown) && !state.no_statistics
+        !state.no_statistics
     }
 
     /// Draws again, after the window manager's devices were made again, what this window
@@ -1661,7 +1710,20 @@ impl WindowPresenter {
     /// top-left `content` pixels, and returns once the window manager has copied it out, so
     /// the texture may be written again.
     pub fn present(&self, texture_id: u64, content: (u32, u32)) -> Result<(), String> {
+        self.present_damaged(texture_id, content, None)
+    }
+
+    /// Shows it as [`Self::present`] does, knowing where it differs from the frame before it
+    /// (`None`: anywhere), which the desktop's compositor is told.
+    pub fn present_damaged(
+        &self,
+        texture_id: u64,
+        content: (u32, u32),
+        damage: Option<DamageRect>,
+    ) -> Result<(), String> {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Counted even when this frame is not shown: the next one carries its change.
+        state.damage.add(damage);
         if state.closed {
             return Ok(());
         }
@@ -2264,6 +2326,12 @@ impl WindowPresenter {
             None
         };
         let capture = frame && state.capture_wanted;
+        // A new frame shown says where it changed; anything else is presented whole.
+        let dirty = if frame && !stage {
+            state.damage.take(region)
+        } else {
+            None
+        };
         let call = SurfaceCall {
             op: SURFACE_OP_PRESENT_FRAME,
             texture_id: texture,
@@ -2279,18 +2347,29 @@ impl WindowPresenter {
             press_y: press.map_or(0.0, |((_, y), _)| y),
             press_at_us: press.map_or(0, |(_, at)| at.as_micros() as u64),
             statistics: Self::watching(state),
+            has_dirty: dirty.is_some(),
+            dirty_left: dirty.map_or(0, |d| d[0]),
+            dirty_top: dirty.map_or(0, |d| d[1]),
+            dirty_right: dirty.map_or(0, |d| d[2]),
+            dirty_bottom: dirty.map_or(0, |d| d[3]),
             ..Default::default()
         };
         let generation = state.wm_generation;
         let answers = match self.ask(state, call, CALL_WAIT) {
             Ok(answers) => answers,
             Err(why) => {
+                // Whether the window manager showed it is not known.
+                state.damage.forget();
                 if generation != 0 && generation != state.wm_generation {
                     self.redraw(state);
                 }
                 return Err(why);
             }
         };
+        if !stage && !frame {
+            // Presented whole: the next frame is compared with it.
+            state.damage.shown_whole();
+        }
         if generation != 0 && generation != state.wm_generation {
             self.redraw(state);
         }

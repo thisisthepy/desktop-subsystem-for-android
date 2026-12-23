@@ -102,6 +102,8 @@ impl WindowEvents for Events {
     }
 
     fn focused(&mut self, focused: bool) {
+        // The title bar's cells dim with the window's title.
+        super::key_map::title_look_changed(self.task_id);
         if !focused {
             // The keys' releases go to another window now: the key map's touches lift.
             super::key_map::ended(self.task_id, MapEnd::FocusLost);
@@ -209,7 +211,13 @@ impl WindowEvents for Events {
         );
     }
 
+    fn title_look(&mut self) {
+        super::key_map::title_look_changed(self.task_id);
+    }
+
     fn caption(&mut self, band: CaptionBand) {
+        // The key map's HUD starts below the band, so it moves when the band changes.
+        super::key_map::window_changed(self.task_id);
         report(
             &self.reports,
             FromHost::Caption {
@@ -288,6 +296,8 @@ struct State {
     editors: Editors,
     /// Where the screen the app's last window closed on is remembered, and the app.
     records: Option<(Arc<dyn AppPlaces>, String)>,
+    /// The shape each window keeps while its app cannot be resized, as the window manager said.
+    aspects: HashMap<i32, Option<crate::compositor::aspect::Aspect>>,
 }
 
 thread_local! {
@@ -416,6 +426,44 @@ fn report_room(reports: Option<&Reports>, task_id: i32, window: &mut TaskWindow)
     }
 }
 
+/// Watches the accessibility display options for as long as the window host runs: when the
+/// user turns Reduce motion on or off, the key map's press effects and knob follow at once.
+fn watch_reduce_motion() {
+    use block2::RcBlock;
+    use objc2::rc::Retained;
+    unsafe {
+        let Ok(workspaces) = class(c"NSWorkspace") else {
+            return;
+        };
+        let workspace: *mut AnyObject = msg_send![workspaces, sharedWorkspace];
+        let Ok(queues) = class(c"NSOperationQueue") else {
+            return;
+        };
+        let main_queue: *mut AnyObject = msg_send![queues, mainQueue];
+        if workspace.is_null() || main_queue.is_null() {
+            return;
+        }
+        // The workspace posts it on its own notification centre, not the default one.
+        let center: *mut AnyObject = msg_send![workspace, notificationCenter];
+        if center.is_null() {
+            return;
+        }
+        let changed = RcBlock::new(|_note: *mut AnyObject| {
+            super::key_map::reduced_motion_changed();
+        });
+        let none: *mut AnyObject = std::ptr::null_mut();
+        let observer: Option<Retained<AnyObject>> = msg_send![
+            center,
+            addObserverForName: &*ns_string("NSWorkspaceAccessibilityDisplayOptionsDidChangeNotification"),
+            object: none,
+            queue: main_queue,
+            usingBlock: &*changed
+        ];
+        // The window host watches until it quits, which ends the process.
+        std::mem::forget(observer);
+    }
+}
+
 /// Watches the screens for as long as the window host runs: when the Dock or the menu bar
 /// changes a screen's visible frame, or the screens are arranged anew, each window may turn to
 /// another size there, and says so.
@@ -538,6 +586,7 @@ fn handle(message: ToHost) {
         ToHost::Close { task_id } => STATE.with(|state| {
             super::key_map::window_closed(task_id);
             let mut state = state.borrow_mut();
+            state.aspects.remove(&task_id);
             // The app's next window opens on the screen this one closes on.
             if let (Some(window), Some((places, package))) =
                 (state.windows.get(&task_id), state.records.as_ref())
@@ -622,6 +671,13 @@ fn handle(message: ToHost) {
                 report_held(reports.as_ref(), task_id, window);
             }
         }),
+        // A window that keeps its shape: AppKit keeps every resize to its ratio.
+        ToHost::Aspect { task_id, aspect } => STATE.with(|state| {
+            if let Some(window) = state.borrow().windows.get(&task_id) {
+                window.set_aspect(aspect);
+            }
+            state.borrow_mut().aspects.insert(task_id, aspect);
+        }),
         // The key map hears the controllers through this window host's own GameController
         // observers, as they change, while its window is the key window.
         ToHost::Pad { .. } => {}
@@ -671,6 +727,7 @@ fn handle(message: ToHost) {
                 window.set_back(back);
             }
         }),
+        ToHost::AppColor { color, .. } => super::key_map::app_color(color),
         // The window's view holds the pointer for the app's capture while it is the key window.
         ToHost::PointerCapture { task_id, captured } => {
             let view = STATE.with(|state| {
@@ -778,6 +835,20 @@ fn front_task(state: &State) -> Option<i32> {
 }
 
 /// Whether a task window is in front, for the Window menu's Android entries.
+/// How the front window turns between portrait and landscape, while its app cannot be resized
+/// ([`crate::compositor::window_menu::turn_item`]); `None` otherwise, and in full screen.
+fn front_turn() -> Option<crate::compositor::window_menu::TurnItem> {
+    STATE.with(|state| {
+        let state = state.try_borrow().ok()?;
+        let task_id = front_task(&state)?;
+        let window = state.windows.get(&task_id)?;
+        if window.is_full_screen() {
+            return None;
+        }
+        crate::compositor::window_menu::turn_item(state.aspects.get(&task_id).copied().flatten())
+    })
+}
+
 fn has_front_task() -> bool {
     STATE.with(|state| {
         state
@@ -1056,6 +1127,18 @@ pub fn run_window_host(host: MacHostRun) -> Result<(), String> {
         (host.listen_to_pads)();
     }
 
+    // Where each window's display is in its refresh, for the guest's vsync.
+    let presented_reports = reports.clone();
+    super::presented::set_report(Box::new(move |task_id, since_vblank, period| {
+        report(
+            &presented_reports,
+            FromHost::Presented {
+                task_id,
+                since_vblank,
+                period,
+            },
+        );
+    }));
     STATE.with(|state| {
         let mut state = state.borrow_mut();
         state.reports = Some(reports);
@@ -1065,6 +1148,7 @@ pub fn run_window_host(host: MacHostRun) -> Result<(), String> {
         state.records = host.records.map(|places| (places, package.clone()));
     });
     watch_screen_parameters();
+    watch_reduce_motion();
 
     std::thread::Builder::new()
         .name(names().thread("messages"))
@@ -1102,7 +1186,7 @@ pub fn run_window_host(host: MacHostRun) -> Result<(), String> {
 
     // The menu bar, with the guest's window menu's entries in its Window menu. New Window
     // shows once the window manager says the app supports several windows.
-    if let Err(why) = menu_bar::install(false, menu_chosen, has_front_task) {
+    if let Err(why) = menu_bar::install(false, menu_chosen, has_front_task, front_turn) {
         names().log(&format!("the menu bar is incomplete: {why}"));
     }
     // The Dock menu, with the app's shortcuts.

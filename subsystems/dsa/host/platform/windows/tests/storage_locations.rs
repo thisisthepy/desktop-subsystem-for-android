@@ -251,12 +251,11 @@ fn fr19_uninstalling_leaves_only_the_users_android_disk() {
     std::fs::create_dir_all(&programs).unwrap();
     std::fs::write(user.android_disk(), b"disk").unwrap();
     std::fs::write(user.android_disk_version(), b"16").unwrap();
-    // The kernel's disk of the user's data, and the record that the VM's was carried to it.
+    // The kernel's disk of the user's data.
     let kernel_disk = user.dir().join("kernel-disk");
     std::fs::create_dir_all(&kernel_disk).unwrap();
     std::fs::write(kernel_disk.join("data.img"), b"data").unwrap();
     std::fs::write(kernel_disk.join("data.image-version"), b"17").unwrap();
-    std::fs::write(user.dir().join("android.carried"), b"carried").unwrap();
     std::fs::write(user.old_pstore_disk(), b"pstore").unwrap();
     std::fs::write(user.window_manager_log(), b"log").unwrap();
     std::fs::write(user.compositor_settings(), b"{}").unwrap();
@@ -280,12 +279,7 @@ fn fr19_uninstalling_leaves_only_the_users_android_disk() {
     left.sort();
     assert_eq!(
         left,
-        vec![
-            "android.carried",
-            "android.image-version",
-            "android.vhdx",
-            "kernel-disk"
-        ]
+        vec!["android.image-version", "android.vhdx", "kernel-disk"]
     );
     assert_eq!(
         std::fs::read(kernel_disk.join("data.img")).unwrap(),

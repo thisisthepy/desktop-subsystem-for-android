@@ -12,7 +12,9 @@ import io.github.thisisthepy.dsa.control.v1.PowerState
  * The guest's side of the lifecycle. The guest has no screen and no battery of its own, so
  * Doze never starts by itself: the host says when no task window is shown, and the agent
  * turns the display off and forces the device into deep idle. When the host says a window is
- * shown again, the agent lets the device out of idle and turns the display on. The host's
+ * shown again, the agent lets the device out of idle and turns the display on, and keeps it on
+ * until the host says no window is shown, even on battery, where Android's own timeout would
+ * turn it off. The host's
  * battery saver becomes the guest's, and the display refreshes at the rate the host says,
  * which its battery saver caps at 60 Hz.
  *
@@ -20,6 +22,10 @@ import io.github.thisisthepy.dsa.control.v1.PowerState
  * frames and is the device's battery, which Android's battery service follows; a host without
  * a battery is a full battery on AC power there. The HAL cannot turn battery saver on or off,
  * so that alone stays here.
+ *
+ * Battery saver is the host's alone: when the agent starts it has Android stop turning saver on
+ * or off by itself (its automatic trigger and its sticky auto-disable, which posts a "battery
+ * saver turned off" notice each time the device is charged enough).
  *
  * The agent tells the host whether the device is in deep idle whenever it changes, so the
  * host knows when the guest is dozing. The host takes it not to be when the agent connects.
@@ -52,8 +58,17 @@ class Lifecycle(
     private var screenOn = true
     private var reported = false
 
+    /**
+     * What battery saver was last set to: the host's saver, and whether the host is on AC power.
+     * Android's own state machine refuses to turn saver on while the device is plugged in and
+     * turns a sticky one off when it is, so the saver is set again only when one of the two
+     * changed, not on every power frame (the battery percentage changes them all the time).
+     */
+    private var saverApplied: Pair<Boolean, Boolean>? = null
+
     /** Starts following the device's idle state; [post] runs work on the agent's thread. */
     fun start(post: (() -> Unit) -> Unit) {
+        attempt("leaving battery saver to the host") { power.holdBatterySaverToHost() }
         try {
             power.listenIdle { post(::report) }
         } catch (e: Exception) {
@@ -73,7 +88,22 @@ class Lifecycle(
      */
     fun connected() {
         reported = false
-        if (!screenOn) screen(true) else report()
+        if (!screenOn) {
+            screen(true)
+        } else {
+            keepScreenOn(true)
+            report()
+        }
+    }
+
+    /**
+     * Android's own screen-off timeout still runs while a window is shown. On a host on AC power
+     * the guest's stay-on-while-plugged-in setting holds it off; on battery it would put the
+     * device to sleep a minute after the last input, and the host's windows would stop drawing.
+     */
+    private fun keepScreenOn(on: Boolean) {
+        val what = if (on) "keeping the screen on while a window is shown" else "letting the screen go off"
+        attempt(what) { power.keepScreenOn(on) }
     }
 
     /** Acts on the frame if it is the host's word on the screen or its power. */
@@ -94,8 +124,10 @@ class Lifecycle(
         if (on) {
             attempt("letting the device out of Doze") { power.unforceIdle() }
             attempt("turning the screen on") { power.screenOn() }
+            keepScreenOn(true)
             log.info("screen on: a task window is shown")
         } else {
+            keepScreenOn(false)
             attempt("turning the screen off") { power.screenOff() }
             attempt("putting the device into Doze") {
                 power.forceIdle()
@@ -160,7 +192,14 @@ class Lifecycle(
      * setting them here as well would stop the battery service from following the HAL.
      */
     private fun follow(state: PowerState) {
-        attempt("setting battery saver") { power.setPowerSaver(state.powerSaver) }
+        val wanted = state.powerSaver to state.acOnline
+        if (wanted == saverApplied) return
+        try {
+            power.setPowerSaver(state.powerSaver)
+            saverApplied = wanted
+        } catch (e: Exception) {
+            log.warn("setting battery saver failed", e)
+        }
     }
 
     /** Tells the host whether the device is in deep idle, if that changed since it was told. */

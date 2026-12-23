@@ -99,32 +99,15 @@
 (allow dsa_channeld powerctl_prop (property_service (set)))
 (allow dsa_channeld powerctl_prop (file (read open getattr map)))
 
-; Handing idle memory back to the host: the daemon reads how the guest uses its memory and,
-; when it should drop its caches, sets vendor.dsa.memory.reclaim (its type, dsa_memory_prop,
-; is in memory.cil). init's vendor scripts do the rest (dsa-channeld.rc).
+; The daemon reads how the guest uses its memory for its reports to the host, and sets the
+; memory report's property (vendor.dsa.memory.report; its type, dsa_memory_prop, is in
+; memory.cil), which has init's vendor script run the report (dsa-channeld.rc).
 (allow dsa_channeld proc_meminfo (file (read open getattr)))
 (allow dsa_channeld property_socket (sock_file (write)))
 (allow dsa_channeld init (unix_stream_socket (connectto)))
 (allow dsa_channeld dsa_memory_prop (property_service (set)))
 (allow dsa_channeld dsa_memory_prop (file (read open getattr map)))
-;
-; The zram writeback reads zram's backing device and statistics (backing_dev, mm_stat,
-; bd_stat), to skip a guest whose zram has no backing device and to log and count what each run
-; wrote against the day's budget. It writes nothing there: the writeback helper does
-; (dsa_zram_backing, memory.cil).
-(allow dsa_channeld sysfs_zram (dir (search)))
-(allow dsa_channeld sysfs_zram (file (read open getattr)))
-; It starts a run by setting vendor.dsa.memory.writeback, whose type, dsa_memory_writeback_prop,
-; is in memory.cil, and reads it to know whether a run is still going.
-(allow dsa_channeld dsa_memory_writeback_prop (property_service (set)))
-(allow dsa_channeld dsa_memory_writeback_prop (file (read open getattr map)))
-
-; The reclaim logs how much memory free page reporting has handed the host before and after
-; (reported_kb, a read-only parameter whose type, dsa_sysfs_page_reporting_stats, is in
-; memory.cil), and sizes the second zram device from zram0's disksize (read above). Without the
-; rule the daemon read nothing and logged the reporting as unknown.
 (allow dsa_channeld sysfs (dir (search)))
-(allow dsa_channeld dsa_sysfs_page_reporting_stats (file (read open getattr)))
 
 ; Once Android has booted, the daemon logs which file backs each loop device and whether the
 ; kernel reads it with direct I/O (/sys/devices/virtual/block/loop*/loop/backing_file and dio),
@@ -164,14 +147,7 @@
 (allow dsa_channeld dsa_graphics_memory_prop (property_service (set)))
 (allow dsa_channeld dsa_graphics_memory_prop (file (read open getattr map)))
 
-; The answer of the agent's trim script (vendor.dsa.app.trim.done; its type,
-; dsa_app_memory_prop, is in app-memory.cil, which the image always carries): the daemon waits
-; on it and tells the agent its new value, which the agent, a Java process, cannot wait for. It
-; only reads it.
-(allow dsa_channeld dsa_app_memory_prop (file (read open getattr map)))
-
-; The gradual trim skips a guest under memory pressure, which the daemon reads from the
-; kernel's pressure stall information.
+; The pressure reports to the host read the kernel's pressure stall information.
 (allow dsa_channeld proc_pressure_mem (file (read open getattr)))
 ;
 ; The pressure reports to the host wait on the kernel instead of sampling: the daemon writes a
@@ -180,22 +156,14 @@
 ; runs as system.
 (allow dsa_channeld proc_pressure_mem (file (write)))
 ;
-; The reclaim sleeps until something can have changed what it decides by, never on a clock: one
-; of the waits is an I/O stall trigger ("some 1 10000000") it writes to /proc/pressure/io and
-; polls for POLLPRI, since cache read back from the disks shows there first. The kernel makes the
-; file writable by everyone (0666) and lets an unprivileged trigger use a window that is a
-; multiple of two seconds, up to its longest, ten.
-; proc_pressure_io is Android's own label for the file (genfs_contexts) in 16 and 17.
-(allow dsa_channeld proc_pressure_io (file (read open getattr write)))
-;
-; The pageout after a wake and the pressure reports learn that an app's process started,
+; The pressure reports learn that an app's process started,
 ; exited, froze or thawed from the cgroup v2 groups Android makes for each
 ; (/sys/fs/cgroup[/apps|/system]/uid_<uid>/pid_<pid>): the daemon lists the uid folders and
 ; watches them, and each process group's cgroup.events, with inotify. Reads and watches only;
-; it writes nothing there but the trigger below. inotify_add_watch asks read of what it watches
+; it writes nothing there. inotify_add_watch asks read of what it watches
 ; as well as watch (the kernel checks a watch as a read of the file), so without read every
 ; cgroup.events watch was refused ("Permission denied"), no freeze, thaw or emptied group was
-; heard, and the pageout fell back to looking at every app every 2 s. The daemon never
+; heard. The daemon never
 ; opens cgroup.events: read is for the watch. Every file of the hierarchy is cgroup_v2, so the
 ; read cannot be given to cgroup.events alone. The kernel reports a group at its mkdir, before
 ; libprocessgroup gives the folder its owner and mode, so the daemon adds each watch with
@@ -203,44 +171,29 @@
 (allow dsa_channeld cgroup_v2 (dir (search read open getattr watch)))
 (allow dsa_channeld cgroup_v2 (file (getattr watch read)))
 ;
-; A process that stays unfrozen and runs where it is (a binder call or an alarm wakes it) does
-; none of the above, so the pageout also arms a CPU stall trigger ("some 1 2000000") on each app
-; process group's cpu.pressure and polls it for POLLPRI. That is a write of a file of the group,
-; which is cgroup_v2 like every file of the hierarchy: no narrower type exists, since the groups'
-; paths carry each process's uid and pid. zygote makes the group as root, so the file is root's
-; and mode 0644, and the daemon (the system user) writes it with dac_override, which init gives
-; it (dsa-channeld.rc). The daemon holds dac_override in effect only around those opens and
-; around adding a watch on a group (above). Android's source policy lets only dac_override_allowed domains use
-; dac_override, but that attribute appears only in neverallow rules, which the built
-; plat_sepolicy.cil leaves out, so the shipped policy does not declare it and naming it here
-; would stop the policy from compiling. The image compiles and loads the policy without
-; neverallow checks, so the grant below is all the daemon needs.
-(allow dsa_channeld cgroup_v2 (file (write open)))
+; The daemon (the system user) adds each watch on a group root made with dac_override, which
+; init gives it (dsa-channeld.rc) and which it holds in effect only around adding a watch.
+; Android's source policy lets only dac_override_allowed domains use dac_override, but that
+; attribute appears only in neverallow rules, which the built plat_sepolicy.cil leaves out, so
+; the shipped policy does not declare it and naming it here would stop the policy from
+; compiling. The image compiles and loads the policy without neverallow checks, so the grant
+; below is all the daemon needs.
 (allow dsa_channeld self (capability (dac_override)))
 ;
-; Evicted page cache read back (workingset_refault_file in /proc/vmstat) tells the trim the
-; working set is larger than it assumed. Without this the read was refused every check and the
-; trim never learned it, so idle memory stayed in the guest.
+; The memory report carries /proc/vmstat.
 (allow dsa_channeld proc_vmstat (file (read open getattr)))
 ;
-; When an app's last window closes, the daemon waits for its processes to exit before it
-; reclaims: it lists /proc and reads each process's /proc/<pid>/cmdline. An app's processes are
-; appdomain (the rules for system_app and platform_app above are part of this). Every other
-; domain's process is of no interest to it, so those reads are refused without being logged.
+; The daemon tells a caller by its /proc/<pid>/cmdline, and reads the processes' smaps for the
+; agent's memory report (below). An app's processes are appdomain (the rules for system_app and
+; platform_app above are part of this). Every other domain's process is of no interest to it,
+; so those reads are refused without being logged.
 (allow dsa_channeld proc (dir (search read open getattr)))
 (allow dsa_channeld appdomain (dir (search getattr)))
 (allow dsa_channeld appdomain (file (read open getattr)))
 ;
-; After something wakes an app that no window shows, the daemon pages its anonymous memory back
-; to zram (process_madvise with MADV_PAGEOUT on the private anonymous ranges of
-; /proc/<pid>/maps). It tells an app's process by the owner of its /proc entry (dir getattr
-; above), reads its oom_score_adj, stat and status, and never touches the foreground app or one
-; with a window. The kernel checks the advice against the target as a read of its address
-; space, which SELinux checks as the file read above; the capabilities are the ones the kernel
-; asks for: sys_nice for advising another process, sys_ptrace for reading the address space of
-; a process of another user. init gives the daemon both (dsa-channeld.rc), and sys_resource,
-; which growing /data online asks for (below).
-(allow dsa_channeld self (capability (sys_nice sys_ptrace sys_resource)))
+; sys_ptrace reads the smaps of a process of another user, and sys_resource is what growing
+; /data online asks for (below). init gives the daemon both (dsa-channeld.rc).
+(allow dsa_channeld self (capability (sys_ptrace sys_resource)))
 ;
 ; The agent's memory report lists the processes with the largest PSS, and the daemon fills in
 ; how much of each is the system disk mapped in place (DAX), from /proc/<pid>/smaps and its own
@@ -587,8 +540,3 @@
 (allow dsa_google_id dsa_google_id_prop (property_service (set)))
 (allow dsa_google_id dsa_google_id_prop (file (read open getattr map)))
 
-; The second zram device's helper (dsa_zram_extra, memory.cil) runs the daemon's binary, so its
-; entrypoint rule is here, with the type: an image without the daemon has neither. So does the
-; helper of zram's backing device and its writeback runs (dsa_zram_backing, memory.cil).
-(allow dsa_zram_extra dsa_channeld_exec (file (entrypoint read getattr map execute open)))
-(allow dsa_zram_backing dsa_channeld_exec (file (entrypoint read getattr map execute open)))

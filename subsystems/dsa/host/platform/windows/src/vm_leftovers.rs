@@ -1,15 +1,10 @@
 //! What only Android's VM used, which releases that ran Android in a VM left on the computer.
 //!
-//! Two events remove it, and nothing looks for it in between:
-//!
-//! - As the service starts, [`remove_machine_leftovers`] removes what those releases kept in
-//!   the machine's DSA folder: the direct-mapped mode's copies of the system disk, the record of
-//!   the graphics memory device having ended the VM's worker, and each user's pstore and zram
-//!   backing disks. What is not there costs a look at the folder, once a start.
-//! - The first time Android finishes booting on the data carried from a user's VM disk,
-//!   [`retire_vm_disk`] removes that disk and what is recorded beside it
-//!   (`dsa_host_core::data_migration::retire_vm_disk`). Until then the VM's disk is the only
-//!   proof that the carried data was whole, so it stays.
+//! As the service starts, [`remove_machine_leftovers`] removes what those releases kept in the
+//! machine's DSA folder: the direct-mapped mode's copies of the system disk, the record of the
+//! graphics memory device having ended the VM's worker, and each user's pstore and zram backing
+//! disks. What is not there costs a look at the folder, once a start. A user's disk of the VM is
+//! not among them: it holds their data, and this version neither reads nor removes it.
 
 use std::io;
 use std::path::{Path, PathBuf};
@@ -71,53 +66,6 @@ pub fn leftovers_beside(vm_disk: &Path) -> [PathBuf; 2] {
     [pstore_disk_beside(vm_disk), zram_disk_beside(vm_disk)]
 }
 
-/// Removes the VM's disk `vm_disk` of the user whose DSA folder is `root` (the folder they may
-/// change, held while the files go) and what is recorded beside it, once Android has finished
-/// booting on the data carried from it (`dsa_host_core::data_migration::retire_vm_disk`). Each
-/// file is checked to be a plain file with one name and removed through the handle that checked
-/// it. `root` is `None` for a disk in a folder only the service writes. Returns the lines to log.
-#[cfg(windows)]
-pub fn retire_vm_disk(vm_disk: &Path, root: Option<&Path>) -> Vec<String> {
-    use dsa_host_core::data_migration::{carried_marker, vm_disk_sidecars};
-    let mut files = vec![vm_disk.to_path_buf(), carried_marker(vm_disk)];
-    files.extend(vm_disk_sidecars(vm_disk));
-    let _guard = match root {
-        Some(root) => {
-            let files: Vec<&Path> = files.iter().map(PathBuf::as_path).collect();
-            match crate::safe_fs::guard_files(root, &files) {
-                Ok(guard) => guard,
-                Err(why) => {
-                    return vec![format!(
-                        "{} stays, as its folder is not the one the service expected: {why}",
-                        vm_disk.display()
-                    )]
-                }
-            }
-        }
-        None => Vec::new(),
-    };
-    match dsa_host_core::data_migration::retire_vm_disk(
-        vm_disk,
-        |marker| crate::safe_fs::read_plain_file(marker, 4096),
-        crate::safe_fs::remove_plain_file,
-    ) {
-        Ok(removed) if removed.is_empty() => Vec::new(),
-        Ok(removed) => vec![format!(
-            "Android finished booting on the data carried from the VM's disk, so it goes: \
-             removed {}",
-            removed
-                .iter()
-                .map(|file| file.display().to_string())
-                .collect::<Vec<_>>()
-                .join(", ")
-        )],
-        Err(why) => vec![format!(
-            "{} stays until Android next finishes booting: {why}",
-            vm_disk.display()
-        )],
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -167,26 +115,6 @@ mod tests {
         assert!(machine.kernel_disks().exists());
         // The next start finds nothing to do.
         assert!(remove_machine_leftovers(&machine).is_empty());
-        fs::remove_dir_all(&dir).unwrap();
-    }
-
-    #[cfg(windows)]
-    #[test]
-    fn fr15_the_vm_disk_goes_when_android_has_booted_on_its_carried_data() {
-        use dsa_host_core::data_migration::{carried_marker, version_file};
-        let dir = scratch("retire");
-        let vm = dir.join("android.vhdx");
-        fs::write(&vm, b"a VM's disk").unwrap();
-        fs::write(version_file(&vm), b"16.0.3").unwrap();
-        // Without a record of the carrying, the VM's disk stays.
-        assert!(retire_vm_disk(&vm, Some(&dir)).is_empty());
-        assert!(vm.exists());
-        fs::write(carried_marker(&vm), b"carried\n").unwrap();
-        let notes = retire_vm_disk(&vm, Some(&dir));
-        assert_eq!(notes.len(), 1, "{notes:?}");
-        assert!(!vm.exists());
-        assert!(!version_file(&vm).exists());
-        assert!(!carried_marker(&vm).exists());
         fs::remove_dir_all(&dir).unwrap();
     }
 }

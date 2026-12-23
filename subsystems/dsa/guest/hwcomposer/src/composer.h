@@ -27,6 +27,10 @@ class Composer : public composer3::BnComposer {
     // now, and a client made later, for a SurfaceFlinger that restarted, starts at that size.
     void growDisplay(int64_t width, int64_t height);
 
+    // The host's screen last refreshed `sinceVblankNanos` ago, every `periodNanos` (0: not
+    // known) (DisplayVsync): SurfaceFlinger's client puts its vsync on that grid.
+    void alignVsync(int64_t sinceVblankNanos, int64_t periodNanos);
+
    private:
     std::shared_ptr<TaskComposer> mTasks;
     DisplayConfig mConfig;

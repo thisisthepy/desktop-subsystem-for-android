@@ -292,11 +292,17 @@ void TaskComposer::uploadCpuWritten(std::vector<CpuLayer>& layers) {
             continue;
         }
         mUploadedAhead.insert(layer.buffer.id);
-        mUploads.upload(mHost, handle, layer.buffer, layer.fresh);
+        mUploads.upload(mHost, handle, layer.buffer, layer.fresh, layer.id, layer.damage,
+                        layer.damageKnown);
     }
     if (!mHost.connected()) {
         hostLost();
     }
+}
+
+void TaskComposer::forgetLayer(int64_t id) {
+    std::lock_guard<std::mutex> lock(mMutex);
+    mUploads.forgetLayer(id);
 }
 
 void TaskComposer::drain() { mPipeline.drain(); }
@@ -377,6 +383,37 @@ void TaskComposer::compose(Frame& frame, double presentedMs) {
                                               traceWallMs()));
                 }
             }
+            // Where this frame differs from the one last posted to the window, for the host
+            // to tell its desktop's compositor (and nothing else: the frame is composed whole).
+            std::vector<DamageLayer> shapes;
+            const auto shapeOf = [](const FrameLayer& layer) {
+                DamageLayer shape;
+                shape.id = layer.id;
+                shape.client = layer.client;
+                shape.frame = layer.frame;
+                shape.crop = layer.crop;
+                shape.blendMode = layer.blendMode;
+                shape.alpha = layer.alpha;
+                std::copy(std::begin(layer.color), std::end(layer.color), std::begin(shape.color));
+                shape.transform = layer.transform;
+                shape.buffer = layer.buffer.id;
+                shape.newPicture = layer.newPicture;
+                shape.damageKnown = layer.damageKnown;
+                shape.damageTop = layer.damage.top;
+                shape.damageBottom = layer.damage.bottom;
+                return shape;
+            };
+            for (int64_t id : task.layers) {
+                shapes.push_back(shapeOf(*byId[id]));
+            }
+            if (!task.overlay) {
+                for (int64_t id : layout.screen) {
+                    if (!byId[id]->frame.intersect(task.bounds).empty()) {
+                        shapes.push_back(shapeOf(*byId[id]));
+                    }
+                }
+            }
+            output.damage.frame(task.bounds, shapes);
             // A task whose app shows nothing any more is ending: its window keeps its last
             // frame and closes with it, rather than emptying first.
             if (leavesLastFrameUndrawn(fills, output.posted)) {
@@ -643,13 +680,17 @@ void TaskComposer::compose(Frame& frame, double presentedMs) {
                 }
             }
 
+            const Rect damage = output.posted ? output.damage.pending(task.bounds)
+                                              : Rect{0, 0, static_cast<int32_t>(task.bounds.width()),
+                                                     static_cast<int32_t>(task.bounds.height())};
+
             // Composed for display 0, which names no task window: given the task's display,
             // the host would make the target that display's frame before composing into
             // it, and the window would show each frame one late. The frame goes to the
             // task's display only once it is whole (post).
             const double composeStart = traceMonoMs();
             ComposeResult composed =
-                mHost.compose(buildComposeRequest(kNoDisplay, target, task.bounds, inputs));
+                mHost.compose(buildComposeRequest(kNoDisplay, target, task.bounds, inputs, &damage));
             if (composed == ComposeResult::TargetBusy) {
                 // The host was still copying the task's last frame out of this ColorBuffer into
                 // its window. The frame goes into the other one, and frames go into the two in
@@ -665,7 +706,7 @@ void TaskComposer::compose(Frame& frame, double presentedMs) {
                 slot ^= 1;
                 target = targetIn(slot);
                 composed = target != 0 ? mHost.compose(buildComposeRequest(kNoDisplay, target,
-                                                                           task.bounds, inputs))
+                                                                           task.bounds, inputs, &damage))
                                        : ComposeResult::Failed;
                 if (composed == ComposeResult::TargetBusy) {
                     // Both are still being copied: the frame is composed again shortly, so the
@@ -677,6 +718,7 @@ void TaskComposer::compose(Frame& frame, double presentedMs) {
                 const double postStart = traceMonoMs();
                 mHost.post(output.display, target);
                 output.posted = true;
+                output.damage.posted();
                 if (inputTraceRequested()) {
                     const double posted = traceMonoMs();
                     HWC_LOGI("%s", frameTraceLine(task.task, traceWallMs(), posted,

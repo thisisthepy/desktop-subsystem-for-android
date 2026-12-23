@@ -39,10 +39,6 @@
 //!   finished booting, and whether the agent is connected, which ends when its process dies.
 //!   Only the agent may say so: the platform gives the router a check for the caller, and
 //!   [`agent_caller`] is the rule it applies to what binder and the kernel say of the caller.
-//! - The daemon keeps the last value of each system property it watches for the agent
-//!   ([`Router::agent_property`], [`crate::agent_properties`]) and calls the agent's listener
-//!   with each change, and with every value when the agent says it is there; no other process
-//!   is called.
 //!
 //! - The host's `DeveloperMode` stops here too: it goes to the platform's developer mode
 //!   switch ([`Router::on_developer_mode`]), which has init start or stop adbd. A guest boots
@@ -180,11 +176,35 @@ pub enum Delivery {
 pub trait Listener: Send + Sync {
     fn deliver(&self, frame: &[u8]) -> Delivery;
 
-    /// Tells the listener that the system property `name` holds `value` now. Only the agent's
-    /// listener is called. One that cannot be told does not take it.
-    fn property(&self, _name: &str, _value: &str) -> Delivery {
-        Delivery::Failed
+    /// Like [`Listener::deliver`], but returns only once the listener has the frame, so no
+    /// frame given this way waits in its queue behind another. It may block: the router calls
+    /// it without its state locked.
+    fn deliver_waiting(&self, frame: &[u8]) -> Delivery {
+        self.deliver(frame)
     }
+}
+
+/// Whether a message from the host is the agent's alone and may carry a piece of something large
+/// (an APK, a file, a clip, a backup, speech), or belongs in order with those pieces.
+///
+/// A process takes one-way calls in half of its 1 MiB binder buffer, beside what the rest of
+/// Android sends it, and one that does not fit is lost. The pieces of an APK were: one went
+/// missing on the way to a busy agent, which then gave the install up. So these wait until the
+/// agent has each, and are not copied to the HALs, which do nothing with them.
+fn waits_for_agent(body: &Body) -> bool {
+    matches!(
+        body,
+        Body::InstallApk(_)
+            | Body::ApkChunk(_)
+            | Body::CancelInstall(_)
+            | Body::OpenFile(_)
+            | Body::FileChunk(_)
+            | Body::ClipboardText(_)
+            | Body::ClipboardImage(_)
+            | Body::BackupFetchData(_)
+            | Body::SpeechAudio(_)
+            | Body::SpeechDone(_)
+    )
 }
 
 /// Why a frame a guest client sent was not passed on.
@@ -284,27 +304,9 @@ struct State {
     /// stack holds, nor died: what the platform keeps to hear of its death, dropped once
     /// either comes.
     bluetooth_hal_unheard: Option<Box<dyn Send>>,
-    /// The last value of each property the daemon watches for the agent, by name.
-    agent_properties: BTreeMap<String, String>,
 }
 
 impl State {
-    /// Tells the agent, if it is connected, the value of each property in `names` the daemon
-    /// knows, and drops its listener if its process is gone.
-    fn tell_agent_properties<'a>(&mut self, names: impl IntoIterator<Item = &'a str>) {
-        let Some(agent) = self.agent else {
-            return;
-        };
-        for name in names {
-            let Some(value) = self.agent_properties.get(name) else {
-                continue;
-            };
-            let value = value.clone();
-            self.listeners
-                .retain(|s| s.peer != agent || s.listener.property(name, &value) != Delivery::Gone);
-        }
-    }
-
     /// Hands `frame` to every listener not in `except`'s process, and drops those whose
     /// process is gone.
     fn deliver(&mut self, frame: &[u8], except: Option<Peer>) {
@@ -874,20 +876,6 @@ impl Router {
         }
     }
 
-    /// The system property `name`, which the daemon watches for the agent, holds `value` now:
-    /// the agent is told if it is connected, and otherwise when it says it is. A value that did
-    /// not change tells it nothing.
-    pub fn agent_property(&self, name: &str, value: &str) {
-        let mut state = self.lock();
-        if state.agent_properties.get(name).map(String::as_str) == Some(value) {
-            return;
-        }
-        state
-            .agent_properties
-            .insert(name.to_string(), value.to_string());
-        state.tell_agent_properties([name]);
-    }
-
     /// Whether the agent is connected.
     pub fn agent_connected(&self) -> bool {
         self.lock().agent.is_some()
@@ -1131,6 +1119,9 @@ impl Router {
             state.shown_tasks = Some(shown.task_ids.iter().copied().collect());
             state.tasks_shown_frame = Some(frame.to_vec());
         }
+        if body.as_ref().is_some_and(waits_for_agent) && self.hand_to_agent(frame) {
+            return;
+        }
         let mut state = self.lock();
         match body {
             // The agent settles a task's insets when the task starts, and it starts after the
@@ -1168,6 +1159,36 @@ impl Router {
         }
         state.deliver(frame, None);
         self.tell_host_of_departures(&mut state);
+    }
+
+    /// Hands `frame` to the agent alone and returns once it has it. False when no agent is
+    /// connected. The host's frames come from one thread, so they stay in order.
+    fn hand_to_agent(&self, frame: &[u8]) -> bool {
+        let agent: Vec<_> = {
+            let state = self.lock();
+            let Some(agent) = state.agent else {
+                return false;
+            };
+            state
+                .listeners
+                .iter()
+                .filter(|s| s.peer == agent)
+                .map(|s| (s.id, Arc::clone(&s.listener)))
+                .collect()
+        };
+        for (id, listener) in agent {
+            match listener.deliver_waiting(frame) {
+                Delivery::Delivered => {}
+                Delivery::Gone => {
+                    self.remove(id);
+                }
+                Delivery::Failed => eprintln!(
+                    "dsa-channeld: the agent did not take a message of {} bytes from the host",
+                    frame.len()
+                ),
+            }
+        }
+        true
     }
 
     /// The host stops Android: the agent has it shut down, which lets apps and the system's
@@ -1364,9 +1385,6 @@ impl Router {
                     // or once the HAL that ran when the daemon started has said it.
                     state.agent_heard_bluetooth = false;
                     state.tell_agent_bluetooth();
-                    // It may have asked for an answer before it went away.
-                    let names: Vec<String> = state.agent_properties.keys().cloned().collect();
-                    state.tell_agent_properties(names.iter().map(String::as_str));
                 }
                 return Ok(());
             }

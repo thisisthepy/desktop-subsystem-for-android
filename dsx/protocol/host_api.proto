@@ -395,6 +395,15 @@ message SetWindowsShown {
 // The window manager sends it on each change. The caller's Android keeps less memory for an
 // app whose windows are all minimized. The service keeps the latest value while the Android is
 // not running, for its next start.
+// Says where the host's screen is in its refresh under the window that leads, so the caller's
+// guest ticks its vsync with it: the display last refreshed `since_vblank_ns` ago, as the
+// window manager sends it, and refreshes every `period_ns` (0: not known). The window manager
+// sends it only when that changed. The service passes it to a running guest and keeps nothing.
+message SetDisplayVsync {
+  int64 since_vblank_ns = 1;
+  int64 period_ns = 2;
+}
+
 message SetTasksShown {
   repeated int32 task_ids = 1;
 }
@@ -1794,6 +1803,9 @@ message Task {
   // The status bar color the app set, as 0xAARRGGBB; 0 when none. Used only while the
   // appearance is unspecified.
   fixed32 status_bar_color = 12;
+  // The colour the app gives its task as its own (its task description's primary colour), as
+  // 0xAARRGGBB, which the title bar's key map accent follows. 0 when the app has none.
+  fixed32 primary_color = 30;
   // The orientation the task's top activity is locked to, if any.
   TaskOrientation orientation = 20;
   // Whether the task's app asked to fill the screen, in either way.
@@ -1832,6 +1844,10 @@ message Task {
   // the task started (see the control protocol's TaskUpdated.title_bar_contract_forced): the
   // window draws no icon cell, and that place is the app's controls or the drag area.
   bool title_bar_contract_forced = 41;
+  // Whether the task's top activity cannot be resized (see the control protocol's
+  // TaskUpdated.non_resizeable): its window changes size only from its corners, keeping its
+  // shape, and turns between portrait and landscape.
+  bool non_resizeable = 42;
 }
 
 // An app overlay window: a window an app adds over other apps with Android's "display over
@@ -3285,6 +3301,10 @@ message DeviceIdentity {
   // computer does not say.
   string soc_manufacturer = 15;
   string soc_model = 16;
+  // Whether Android declares the device a PC (the android.hardware.type.pc feature): "true" or
+  // "false". Chosen like the fields above; empty is the default, which follows the host: a
+  // desktop host is a PC, a phone or tablet host is not.
+  string pc = 17;
 }
 
 // The answer to GetDeviceIdentity and SetDeviceIdentity.
@@ -3716,6 +3736,24 @@ enum KeyControlKind {
   // The key plays `steps` in order, each after its delay: a key step sends the key to the app
   // as a key press and release, a touch step taps its point.
   KEY_CONTROL_KIND_MACRO = 7;
+  // A mouse view that fires too: while the view is on, the mouse's motion drags its area as
+  // MOUSE_VIEW does, and its keys or mouse button tap the fire button at (x + dx, y + dy). A
+  // map holds one MOUSE_VIEW or FIRE at most.
+  KEY_CONTROL_KIND_FIRE = 8;
+  // The key puts a touch on the skill button at (x, y); while it is down the touch moves from
+  // the button toward the pointer, as far as the radius, and the release lifts it there.
+  KEY_CONTROL_KIND_SKILL = 9;
+  // The wheel turned up, or the first key, pinches out at (x, y) with two touches; the wheel
+  // turned down, or the second key, pinches in. With mode 1 one touch drags up or down
+  // instead.
+  KEY_CONTROL_KIND_SCROLL = 10;
+  // The first key tilts the device to the left, the second to the right: the accelerometer's
+  // reading turns while the key is down when the app reads the accelerometer, and otherwise
+  // a touch at (x, y) drags that way as far as the radius.
+  KEY_CONTROL_KIND_TILT = 11;
+  // Holding the key opens a wheel of four options around (x, y), radius away (up, left, down,
+  // right); the pointer's direction from (x, y) picks one, and the release taps it.
+  KEY_CONTROL_KIND_WHEEL = 12;
 }
 
 // One step of a macro: after `delay_ms` (0 to 10000) from the step before (or from the
@@ -3764,6 +3802,20 @@ message KeyControl {
   uint32 pad_stick = 12;
   // A macro's steps, 64 at most.
   repeated MacroStep steps = 13;
+  // Whether the user placed the control themselves (moved or sized it, or added it where it
+  // is). A design that arranges the controls its own way (fantasy's honeycomb) leaves such a
+  // control where the user put it.
+  bool placed = 14;
+  // How a JOYSTICK works: 0 fixed at (x, y), 1 floating (it starts where the pointer is when
+  // that is inside its circle), 2 in eight directions only. How a SCROLL works: 0 a pinch,
+  // 1 a drag. 0 for the other kinds.
+  uint32 mode = 15;
+  // The name the user gave the control, shown in its caption and the editor; empty for none.
+  string name = 16;
+  // How opaque the control is drawn while playing, in percent (20 to 100); 0 for fully.
+  uint32 opacity = 17;
+  // True when the control's hint is not drawn while playing; it still works.
+  bool hint_hidden = 18;
 }
 
 // A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
@@ -3786,6 +3838,9 @@ message KeyMap {
   string profile = 4;
   // The app's other profiles, in the order the user made them.
   repeated KeyProfile profiles = 5;
+  // The design the app's key map is drawn in: "sf", "tactical", "fantasy", "neon", "casual" or
+  // "arcade". Empty while the app follows the default design (KeyMapLook.theme).
+  string theme = 6;
 }
 
 // Lists the caller's key maps. The service answers KeyMaps.
@@ -3801,6 +3856,25 @@ message SetKeyMap {
 // The caller's key maps, one for each app that has one.
 message KeyMaps {
   repeated KeyMap maps = 1;
+  // How every map is drawn unless an app chose otherwise.
+  KeyMapLook look = 2;
+}
+
+// How the caller's key maps are drawn: the default design, whether the key hints show over
+// a game, and whether a press shows its design's effect. Every field is off by default, so
+// the default is SF with the hints and the effects on.
+message KeyMapLook {
+  // The default design ("sf" when empty), which every app without its own follows.
+  string theme = 1;
+  bool hide_hints = 2;
+  bool no_press_effects = 3;
+}
+
+// Replaces how the caller's key maps are drawn. The service answers KeyMaps with every map
+// and the look as they are then, or ERROR_CODE_INVALID_SETTING for a design it does not
+// know; the watches of the maps hear the change.
+message SetKeyMapLook {
+  KeyMapLook look = 1;
 }
 
 // Watches the caller's key maps. The service answers KeyMaps with every map as it is now, and
@@ -4018,6 +4092,7 @@ message Request {
     SetSettings set_settings = 17;
     SetWindowsShown set_windows_shown = 20;
     SetTasksShown set_tasks_shown = 47;
+    SetDisplayVsync set_display_vsync = 845;
     FreezeSession freeze_session = 21;
     WatchLinks watch_links = 25;
     OpenFile open_file = 26;
@@ -4118,6 +4193,7 @@ message Request {
     WatchGamepadList watch_gamepad_list = 766;
     PressKeys press_keys = 767;
     AnswerWindowKeys answer_window_keys = 768;
+    SetKeyMapLook set_key_map_look = 769;
     ServeBluetooth serve_bluetooth = 800;
     ReportDevicePort report_device_port = 810;
     WatchStatus watch_status = 820;
@@ -4127,7 +4203,7 @@ message Request {
     ListGraphicsMemory list_graphics_memory = 842;
     GrowGraphicsTable grow_graphics_table = 843;
     ShrinkGraphicsTable shrink_graphics_table = 844;
-    ServeMemoryViews serve_memory_views = 845;
+    ServeMemoryViews serve_memory_views = 846;
   }
 }
 

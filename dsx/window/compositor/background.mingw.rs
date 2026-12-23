@@ -1481,7 +1481,7 @@ pub mod win {
     /// the size of the notification area for `window`, drawn for the taskbar's current theme;
     /// the default application icon when it cannot be read. The caller destroys it unless it
     /// is the default one, which the flag says.
-    pub fn own_icon(window: HWND, png: fn(u32, bool) -> Option<Vec<u8>>) -> (HICON, bool) {
+    pub fn own_icon(window: HWND, png: &dyn Fn(u32, bool) -> Option<Vec<u8>>) -> (HICON, bool) {
         let size = small_icon_size(window);
         let pixels = crate::compositor::png::Decoder::new()
             .ok()

@@ -26,7 +26,10 @@ mod host;
 #[cfg(not(target_os = "linux"))]
 mod host {
     //! Where the host's kernel carries out no call of a guest process, no guest process talks
-    //! to its GPU this way: there are no nodes to show.
+    //! to its GPU this way: there are no nodes to show. On Windows and macOS the guest's Vulkan
+    //! reaches the GPU by remoting instead: its graphics streams are links of the kernel to the
+    //! host's renderer (the window manager's, on the Mac through MoltenVK), which runs them
+    //! with the host's own driver.
     use std::fs::File;
     use std::io;
 

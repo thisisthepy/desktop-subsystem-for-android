@@ -26,7 +26,7 @@ use std::sync::atomic::{AtomicBool, AtomicPtr, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, RwLock};
 
 #[cfg_attr(windows, path = "interrupt.mingw.rs")]
-#[cfg_attr(target_os = "linux", path = "interrupt.linux.rs")]
+#[cfg_attr(unix, path = "interrupt.posix.rs")]
 mod host;
 
 #[cfg_attr(target_arch = "x86_64", path = "interrupt_x86_64.rs")]

@@ -273,6 +273,10 @@ impl<S: Subsystem> Client<S> {
             TaskRequest::CaptionGeometry { bands } => self.set_caption_geometry(bands),
             TaskRequest::WindowsShown { shown } => self.set_windows_shown(*shown),
             TaskRequest::TasksShown { task_ids } => self.set_tasks_shown(task_ids),
+            TaskRequest::DisplayVsync {
+                since_vblank,
+                period,
+            } => self.set_display_vsync(*since_vblank, *period),
             TaskRequest::StopApp { package_name } => self.stop_app(package_name),
             TaskRequest::LaunchShortcut {
                 package_name,

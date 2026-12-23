@@ -33,6 +33,8 @@ use std::time::{Duration, Instant};
 use crate::compositor::caption::CaptionBand;
 use crate::compositor::early_frames::EarlyFrames;
 use crate::compositor::frame_buffers::{pixel_texture_fits, texture_fits};
+use crate::compositor::frame_damage::{DamageRect, FrameDamage};
+use crate::compositor::frame_ring::{choose, RingChoice, RingSlot};
 use crate::compositor::frame_stall::Stall;
 use crate::compositor::idle_device::IdleDevice;
 use crate::compositor::program_exit::{describe_exit, ended_by_crash, EXIT_WAIT};
@@ -52,8 +54,9 @@ use dsx_protocol::window_host::{decode, encode_body};
 use dsx_transport::{Closer, Connection, FrameSender, Listener, Stop, TransportError};
 use windows_sys::Win32::Foundation::{CloseHandle, DuplicateHandle, DUPLICATE_SAME_ACCESS, HANDLE};
 use windows_sys::Win32::System::Threading::{
-    GetCurrentProcess, GetExitCodeProcess, OpenProcess, WaitForSingleObject, PROCESS_DUP_HANDLE,
-    PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
+    GetCurrentProcess, GetExitCodeProcess, OpenProcess, WaitForMultipleObjects,
+    WaitForSingleObject, PROCESS_DUP_HANDLE, PROCESS_QUERY_LIMITED_INFORMATION,
+    PROCESS_SYNCHRONIZE,
 };
 
 use super::frames::{FrameRouter, FrameTarget};
@@ -244,11 +247,15 @@ pub struct HostLink {
     progress: Condvar,
     closed: AtomicBool,
     next_texture: AtomicU64,
-    /// Each task's frame texture now and its ID, which the window host's calls copy from.
-    textures: Mutex<HashMap<i32, (Arc<SharedTexture>, u64)>>,
+    /// Each task's frame textures now and their IDs, newest last, which the window host's
+    /// calls show or copy from.
+    textures: Mutex<HashMap<i32, FrameTextures>>,
     /// Each task window's swapchains, which the window host's calls draw into.
     surfaces: Mutex<Surfaces>,
 }
+
+/// A task's frame textures and their IDs, newest last.
+type FrameTextures = Vec<(Arc<SharedTexture>, u64)>;
 
 struct ProcessHandle(HANDLE);
 
@@ -326,12 +333,25 @@ impl HostLink {
             .clear();
     }
 
-    /// Task `task_id`'s frames are in `texture`, named `id`, from now on.
+    /// Task `task_id`'s frames come in `texture`, named `id`, too, besides the textures it
+    /// already has.
     fn set_texture(&self, task_id: i32, texture: &HostTexture) {
-        self.textures
+        let mut textures = self.textures.lock().unwrap_or_else(|e| e.into_inner());
+        let list = textures.entry(task_id).or_default();
+        list.retain(|(_, id)| *id != texture.id);
+        list.push((Arc::clone(&texture.shared), texture.id));
+    }
+
+    /// Task `task_id`'s frames no longer come in any texture but those named in `keep`.
+    fn keep_textures(&self, task_id: i32, keep: &[u64]) {
+        if let Some(list) = self
+            .textures
             .lock()
             .unwrap_or_else(|e| e.into_inner())
-            .insert(task_id, (Arc::clone(&texture.shared), texture.id));
+            .get_mut(&task_id)
+        {
+            list.retain(|(_, id)| keep.contains(id));
+        }
     }
 
     /// Task `task_id`'s window is gone: its swapchains and texture go.
@@ -362,12 +382,18 @@ impl HostLink {
                 ..Default::default()
             }];
         };
+        // The texture the call names, or the newest for a call that names none.
         let texture = self
             .textures
             .lock()
             .unwrap_or_else(|e| e.into_inner())
             .get(&call.task_id)
-            .cloned();
+            .and_then(|list| {
+                list.iter()
+                    .find(|(_, id)| *id == call.texture_id)
+                    .or_else(|| list.last())
+                    .cloned()
+            });
         let mut surfaces = self.surfaces.lock().unwrap_or_else(|e| e.into_inner());
         let window = match surfaces.entry(call.task_id) {
             std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
@@ -448,6 +474,16 @@ impl HostLink {
     }
 }
 
+/// An event handle this process owns, closed when dropped.
+struct OwnedEvent(HANDLE);
+
+impl Drop for OwnedEvent {
+    fn drop(&mut self) {
+        // SAFETY: an owned handle, closed once.
+        unsafe { CloseHandle(self.0) };
+    }
+}
+
 /// A texture a window host shows a task's frames from.
 pub struct HostTexture {
     shared: Arc<SharedTexture>,
@@ -457,10 +493,15 @@ pub struct HostTexture {
 struct RemoteState {
     /// The window host's connection; `None` until it connects.
     link: Option<Arc<HostLink>>,
+    /// The texture the newest frame was given, which a window host that connects is told of.
     texture: Option<Arc<HostTexture>>,
+    /// Every texture the window has for its frames (`frame_ring`).
+    ring: Vec<Arc<HostTexture>>,
     /// What has reached the window host of the texture and the frames in it.
     early: EarlyFrames,
     sequence: u64,
+    /// Where the frames changed since the window host was last sent one.
+    damage: FrameDamage,
     closed: bool,
 }
 
@@ -526,8 +567,10 @@ impl RemoteWindow {
             state: Mutex::new(RemoteState {
                 link,
                 texture: None,
+                ring: Vec::new(),
                 early,
                 sequence: 0,
+                damage: FrameDamage::new(),
                 closed: false,
             }),
             logger,
@@ -557,6 +600,8 @@ impl RemoteWindow {
         let texture = state.texture.clone();
         let handover = state.early.link(texture.is_some());
         state.link = Some(Arc::clone(&link));
+        // A new window host shows nothing of the frames before.
+        state.damage.forget();
         let Some(texture) = texture else {
             return;
         };
@@ -565,6 +610,7 @@ impl RemoteWindow {
         if handover.texture && !announce(&link, self.task_id, &texture) {
             // The window host cannot open it: the next frame makes a texture it can.
             state.texture = None;
+            state.ring.clear();
             note(
                 self.logger.as_deref(),
                 &format!(
@@ -577,6 +623,8 @@ impl RemoteWindow {
         }
         if let Some(size) = handover.frame {
             let (width, height) = frame_size(&texture, size);
+            // Shown whole: the frames after it are compared with it.
+            state.damage.shown_whole();
             state.sequence += 1;
             let sequence = state.sequence;
             drop(state);
@@ -588,6 +636,7 @@ impl RemoteWindow {
                 sequence,
                 width,
                 height,
+                ..Default::default()
             }));
             trace_stage(
                 self.logger.as_deref(),
@@ -609,6 +658,7 @@ impl RemoteWindow {
         let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
         state.closed = true;
         state.texture = None;
+        state.ring.clear();
         if let Some(link) = &state.link {
             link.forget(self.task_id);
         }
@@ -662,14 +712,78 @@ impl RemoteWindow {
             return None;
         }
         let generation = self.gpu.generation();
-        if let Some(texture) = &state.texture {
-            if texture.shared.generation() == generation
-                && fits(texture.shared.size(), (width, height))
-            {
-                return Some(Arc::clone(texture));
+        // Where the host's compositor shows the textures as they are, the one on the screen is
+        // not written: the frame goes into another of the window's textures (`frame_ring`).
+        // Where the window manager copies frames out, the one texture is free again by now.
+        let mut waited = false;
+        loop {
+            let slots: Vec<RingSlot> = state
+                .ring
+                .iter()
+                .map(|texture| RingSlot {
+                    size: texture.shared.size(),
+                    generation: texture.shared.generation(),
+                    free: texture.shared.is_free(),
+                })
+                .collect();
+            match choose(&slots, (width, height), generation, fits) {
+                RingChoice::Use(index) => {
+                    let texture = Arc::clone(&state.ring[index]);
+                    state.texture = Some(Arc::clone(&texture));
+                    return Some(texture);
+                }
+                RingChoice::Make => break,
+                RingChoice::Replace => {
+                    state.ring.clear();
+                    state.texture = None;
+                    if let Some(link) = &state.link {
+                        link.keep_textures(self.task_id, &[]);
+                    }
+                    break;
+                }
+                RingChoice::Wait if waited => {
+                    note(
+                        self.logger.as_deref(),
+                        &format!(
+                            "task {}'s window held all its textures for longer than {} ms: \
+                             the frame is dropped",
+                            self.task_id,
+                            PRESENT_WAIT.as_millis()
+                        ),
+                    );
+                    return None;
+                }
+                RingChoice::Wait => {
+                    // The host's compositor sets each texture's event when it lets it go.
+                    let events: Vec<OwnedEvent> = state
+                        .ring
+                        .iter()
+                        .filter_map(|texture| texture.shared.release_event())
+                        .map(|event| OwnedEvent(event.0 as HANDLE))
+                        .collect();
+                    if events.is_empty() {
+                        return None;
+                    }
+                    drop(state);
+                    let handles: Vec<HANDLE> = events.iter().map(|event| event.0).collect();
+                    // SAFETY: event handles this thread owns until `events` drops.
+                    unsafe {
+                        WaitForMultipleObjects(
+                            handles.len() as u32,
+                            handles.as_ptr(),
+                            0,
+                            PRESENT_WAIT.as_millis() as u32,
+                        )
+                    };
+                    drop(events);
+                    waited = true;
+                    state = self.state.lock().unwrap_or_else(|e| e.into_inner());
+                    if state.closed {
+                        return None;
+                    }
+                }
             }
         }
-        state.texture = None;
         // The renderer has the first frame for this window, or the guest's buffers changed
         // size, which they do only when its display does.
         let started = Instant::now();
@@ -736,6 +850,7 @@ impl RemoteWindow {
         if !announced {
             return None;
         }
+        state.ring.push(Arc::clone(&texture));
         state.texture = Some(Arc::clone(&texture));
         Some(texture)
     }
@@ -773,12 +888,19 @@ impl FrameTarget for RemoteWindow {
     }
 
     fn present(&self, texture: &HostTexture, size: (u32, u32)) {
+        self.present_damaged(texture, size, None);
+    }
+
+    fn present_damaged(&self, texture: &HostTexture, size: (u32, u32), damage: Option<DamageRect>) {
         let (width, height) = frame_size(texture, size);
-        let (link, sequence) = {
+        let (link, sequence, damage) = {
             let mut state = self.state.lock().unwrap_or_else(|e| e.into_inner());
             if state.closed {
                 return;
             }
+            // Counted before the frame may be held: a frame never sent leaves its change to
+            // the next one.
+            state.damage.add(damage);
             if !state.early.frame((width, height)) {
                 // No window host yet: the frame stays in the texture until one connects, and
                 // is shown then, so the window need not ask the guest for one.
@@ -790,7 +912,8 @@ impl FrameTarget for RemoteWindow {
                 return;
             };
             state.sequence += 1;
-            (link, state.sequence)
+            let damage = state.damage.take((width, height));
+            (link, state.sequence, damage)
         };
         // The app has drawn this size: the next size of a drag may go to it.
         self.drawn
@@ -802,7 +925,20 @@ impl FrameTarget for RemoteWindow {
             sequence,
             width,
             height,
+            has_damage: damage.is_some(),
+            damage_left: damage.map_or(0, |d| d[0]),
+            damage_top: damage.map_or(0, |d| d[1]),
+            damage_right: damage.map_or(0, |d| d[2]),
+            damage_bottom: damage.map_or(0, |d| d[3]),
         }));
+        if !sent {
+            // The window host did not get it: what it shows is not known.
+            self.state
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .damage
+                .forget();
+        }
         // The renderer writes the texture again once this returns, so the window host must
         // have copied the frame out by then.
         let shown = sent && link.wait_presented(self.task_id, sequence, PRESENT_WAIT);

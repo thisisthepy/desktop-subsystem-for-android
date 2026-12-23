@@ -2,12 +2,24 @@
 //! shared core's title bar takes them as buttons.
 
 use dsa_host_core::compositor::caption::{CaptionCells, CaptionKind, CaptionLayout};
-use dsa_host_core::key_map_hud::{KeyMapCell, KeyMapCells};
+use dsa_host_core::key_map_hud::{CaptionKeyMap, KeyMapCell, KeyMapCells, TitleStyle};
 
 #[test]
 fn fr44_the_key_map_cells_are_title_bar_buttons_between_the_icon_and_minimize() {
     let layout = CaptionLayout::new(1200, 32, 96, 4);
-    let map = KeyMapCells::of(&layout, 96, "Default");
+    let state = CaptionKeyMap {
+        on: true,
+        hints: false,
+        editing: false,
+        help: false,
+        profile: "Default".into(),
+        labels: Default::default(),
+        chips: Default::default(),
+        label_ems: Default::default(),
+        chip_ems: Default::default(),
+        app_color: 0,
+    };
+    let map = KeyMapCells::of(&layout, 96, &state, &TitleStyle::WINDOWS);
     assert_eq!(map.cells.len(), 4, "a wide band has room for the cells");
     let cells = CaptionCells::of(&layout, false, false, true, false).with_key_map(&map);
     assert_eq!(
@@ -17,7 +29,7 @@ fn fr44_the_key_map_cells_are_title_bar_buttons_between_the_icon_and_minimize() 
             CaptionKind::KeyMapSwitch,
             CaptionKind::KeyMapHints,
             CaptionKind::KeyMapEdit,
-            CaptionKind::KeyMapProfile,
+            CaptionKind::KeyMapHelp,
             CaptionKind::Minimize,
             CaptionKind::Maximize,
             CaptionKind::Close,

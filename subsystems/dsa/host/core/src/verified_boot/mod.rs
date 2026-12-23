@@ -351,8 +351,8 @@ pub const UNLOCKED_BOOT_KEYS_BOOTCONFIG: &str = "androidboot.dsa.keymint.unlocke
 
 /// The file beside a user's data disk that records that the data was booted unverified for a
 /// reason other than an image made before signing. Once it is there, KeyMint is never again
-/// told it may upgrade keys made in an unverified boot for that data. It belongs to the data, so
-/// carrying the data to another disk carries it too ([`crate::data_migration`]).
+/// told it may upgrade keys made in an unverified boot for that data. It belongs to the data,
+/// so it goes wherever the data goes.
 pub use crate::unverified_boot::unverified_boot_record;
 
 /// Whether the boot `verified` may let KeyMint upgrade the keys made in an unverified boot of the

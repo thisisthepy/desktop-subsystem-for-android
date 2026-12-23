@@ -1,0 +1,34 @@
+diff --git a/fs/fuse/readdir.c b/fs/fuse/readdir.c
+index 744c54e9d..34f1fdf4a 100644
+--- a/fs/fuse/readdir.c
++++ b/fs/fuse/readdir.c
+@@ -415,16 +415,27 @@ static int fuse_readdir_uncached(struct file *file, struct dir_context *ctx)
+ 		goto out;
+ 	}
+ 
+-	buf = vm_map_ram(pages, ap->num_folios, -1);
++	/*
++	 * The reply is read from memory of its own: the kernel maps pages only in whole blocks
++	 * (VMAP_MIN_ORDER), which the reply's scattered pages are not.
++	 */
++	buf = kvmalloc(res, GFP_KERNEL);
+ 	if (!buf) {
+ 		res = -ENOMEM;
+ 	} else {
++		size_t done, part;
++		unsigned int i;
++
++		for (i = 0, done = 0; done < res; i++, done += part) {
++			part = min_t(size_t, res - done, PAGE_SIZE);
++			memcpy_from_page(buf + done, pages[i], 0, part);
++		}
+ 		if (plus)
+ 			res = parse_dirplusfile(buf, res, file, ctx, attr_version, evict_ctr);
+ 		else
+ 			res = parse_dirfile(buf, res, file, ctx);
+ 
+-		vm_unmap_ram(buf, ap->num_folios);
++		kvfree(buf);
+ 	}
+ out:
+ 	kfree(ap->folios);

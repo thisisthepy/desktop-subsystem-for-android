@@ -153,6 +153,14 @@ message Frame {
   // means the frame fills the whole texture.
   uint32 width = 4;
   uint32 height = 5;
+  // Where the frame differs from the task's frame before it, in the frame's pixels from its
+  // top left (right and bottom excluded). Without it the whole frame may differ. A frame the
+  // window manager never sent leaves its region to the next one.
+  bool has_damage = 6;
+  int32 damage_left = 7;
+  int32 damage_top = 8;
+  int32 damage_right = 9;
+  int32 damage_bottom = 10;
 }
 
 // Window host to window manager: the frame has been copied out of the texture, so the
@@ -338,6 +346,16 @@ message WindowShown {
 // minimized (`covered`: other windows cover all of it, or it is on another desktop), or can be
 // seen again. Sent by a window host whose window system tells each window so; a window that
 // opens is not covered until it says otherwise.
+// Window host to window manager: where the desktop is in its refresh under the task's window,
+// read when a frame of it reached the screen. `since_vblank_ns` is how long ago, as the window
+// host sends it, the display last refreshed (a vertical blank), and `period_ns` the time
+// between two refreshes (0: not known). Sent only when that phase or period changed.
+message WindowPresented {
+  int32 task_id = 1;
+  int64 since_vblank_ns = 2;
+  int64 period_ns = 3;
+}
+
 message WindowCovered {
   int32 task_id = 1;
   bool covered = 2;
@@ -430,6 +448,14 @@ message SetCaptionBack {
   bool back = 2;
 }
 
+// Window manager to window host: the colour the app gives the task as its own, as 0xAARRGGBB
+// (0 when it has none). The title bar's key map buttons take their accent from it, and the
+// system's accent while it is 0. Sent when the window opens and whenever the colour changes.
+message SetAppColor {
+  int32 task_id = 1;
+  fixed32 color = 2;
+}
+
 // Window manager to window host: what the app's windows offer in their system menu. Sent
 // after Attached, and again when the app changes.
 message AppMenu {
@@ -494,6 +520,9 @@ enum MenuAction {
   MENU_ACTION_OPEN_BY_DEFAULT = 3;
   // The app's page in DSA's settings.
   MENU_ACTION_APP_INFO = 4;
+  // Turn the window between portrait and landscape: offered only while its app cannot be
+  // resized (SetWindowAspect).
+  MENU_ACTION_TURN = 5;
 }
 
 // Window host to window manager: the user chose an item of the task window's system menu.
@@ -581,6 +610,19 @@ message SetWindowMode {
   bool top_edge_reveal = 4;
 }
 
+// Window manager to window host: the shape the window's client area keeps, `width` by
+// `height`, while its task's app cannot be resized. The window then changes size only from its
+// corners, at this ratio, takes the largest size of it in the middle of the area it is
+// maximised or snapped to, and its menu offers to turn it between portrait and landscape
+// (MENU_ACTION_TURN). 0 by 0: the window has any shape, as every window has until it is told
+// otherwise. Sent whenever the shape changes: the app's top activity can or cannot be resized
+// from now on, or the window turned.
+message SetWindowAspect {
+  int32 task_id = 1;
+  uint32 width = 2;
+  uint32 height = 3;
+}
+
 // Window manager to window host: the window opened for task `task_id` shows task
 // `shown_task_id` from now on. After a GPU reset an app's task can end and the app start
 // again; its new task then takes the window over, so the window keeps its place and its size.
@@ -645,6 +687,14 @@ message SurfaceCall {
   uint64 press_at_us = 21;
   // Whether the frame swapchain's statistics are wanted in the answer.
   bool statistics = 22;
+  // For a presented frame: where the frame differs from the last one the window showed, in
+  // the frame's pixels, for the desktop's compositor (DXGI Present1's dirty rectangle). Without
+  // it the whole frame is presented as changed.
+  bool has_dirty = 23;
+  int32 dirty_left = 24;
+  int32 dirty_top = 25;
+  int32 dirty_right = 26;
+  int32 dirty_bottom = 27;
 }
 
 // Window manager to window host: what a SurfaceCall did. A read frame is answered in several
@@ -702,6 +752,10 @@ message SurfaceAnswer {
   bool more = 34;
   // The frame was read back (a capture), as opposed to there being none to read.
   bool has_frame = 35;
+  // The vertical blank count of the statistics (DXGI `SyncRefreshCount`), when the swapchain
+  // gives one: with two readings it gives the display's refresh period.
+  bool has_sync_refresh = 36;
+  uint32 statistics_sync_refresh = 37;
 }
 
 // The one message type on the wire. Each frame carries exactly one.
@@ -749,5 +803,8 @@ message Envelope {
     WindowKeysAnswered window_keys_answered = 73;
     PadInput pad_input = 74;
     WindowCovered window_covered = 75;
+    SetWindowAspect set_window_aspect = 76;
+    SetAppColor set_app_color = 77;
+    WindowPresented window_presented = 78;
   }
 }

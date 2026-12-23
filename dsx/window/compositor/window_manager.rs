@@ -30,13 +30,16 @@ use crate::compositor::blank_windows::BlankWatch;
 use crate::compositor::caption::CaptionBand;
 use crate::compositor::frame_stall::{FrameStall, Stall};
 use crate::compositor::gpu_reset::{GpuResetWindows, Report};
+use crate::compositor::host_vsync::{GuestVsync, HostVsync, Phase};
 use crate::compositor::manager_looks::{earliest, ManagerLooks};
 use crate::compositor::program_exit::CrashRestarts;
 use crate::compositor::resize_queue::DrawnFrames;
 use crate::compositor::shown_windows::{CoverWatch, ShownWindows};
 use crate::compositor::task_windows::WindowChange;
 use crate::compositor::window_hosts::HostedApp;
-use crate::compositor::window_hosts::{FromHost, HostId, MediaButtons, MenuWork, ToHost};
+use crate::compositor::window_hosts::{
+    FromHost, HostId, MediaButtons, MenuAction, MenuWork, ToHost,
+};
 use crate::compositor::window_monitor::{opening_monitor, ClosedSize, DesktopMonitor};
 use crate::media::MediaCommand;
 use crate::tasks::TaskRequest;
@@ -355,6 +358,8 @@ pub struct Manager<P: Platform> {
     focused: BTreeSet<i32>,
     /// The task window that was the active window last, while it is known.
     last_focused: Option<i32>,
+    /// The windows' refreshes, and the phase the guest's vsync was told.
+    vsync: HostVsync,
     /// Whether a task window was the active window, as the platform was last told.
     front: bool,
     platform: P,
@@ -388,6 +393,7 @@ impl<P: Platform> Manager<P> {
             hearing_covers: false,
             looks,
             focused: BTreeSet::new(),
+            vsync: HostVsync::new(),
             last_focused: None,
             front: false,
             platform,
@@ -559,6 +565,9 @@ impl<P: Platform> Manager<P> {
                 // A new watch may follow a restart of the service, which forgot the word on
                 // shown windows.
                 self.shown.retell();
+                // And a guest that started again ticks on its own clock's phase.
+                let told = self.vsync.guest_restarted(now);
+                self.tell_vsync(told);
                 for event in &current {
                     self.app_event(event, now);
                 }
@@ -781,6 +790,17 @@ impl<P: Platform> Manager<P> {
                 self.focus_changed();
             }
             FromHost::Shown { task_id, shown } => self.shown.reported(task_id, shown),
+            // A frame of the window reached the screen at a new phase of its display's
+            // refresh: the guest's vsync follows the window that leads.
+            FromHost::Presented {
+                task_id,
+                since_vblank,
+                period,
+            } => {
+                let phase = Phase::reported(now, since_vblank, period);
+                let told = self.vsync.reported(task_id, phase, now);
+                self.tell_vsync(told);
+            }
             // A window that keeps the size the desktop gave it asks for it once more when its
             // task did not take it in time, rather than fall back to the task's size.
             FromHost::Held { task_id, held } => {
@@ -801,6 +821,14 @@ impl<P: Platform> Manager<P> {
                 width,
                 height,
             } => self.windows.window_room(task_id, (width, height)),
+            // The user turned a window that keeps its shape between portrait and landscape.
+            FromHost::MenuChosen {
+                task_id,
+                action: MenuAction::Turn,
+            } => {
+                let changes = self.windows.turn_window(task_id);
+                self.change(changes, now);
+            }
             FromHost::MenuChosen { task_id, action } => {
                 let window = self.resets.window_of(task_id);
                 match self.hosts.menu_chosen(window, action) {
@@ -839,6 +867,7 @@ impl<P: Platform> Manager<P> {
             .last_focused
             .filter(|task_id| self.focused.contains(task_id))
             .and_then(|task_id| Some((task_id, self.hosts.host_of(task_id)?)));
+        let keyboard_task = keyboard.as_ref().map(|(task_id, _)| *task_id);
         let kept = self.focused.is_empty()
             && self
                 .last_focused
@@ -848,10 +877,24 @@ impl<P: Platform> Manager<P> {
             keyboard,
             kept,
         });
+        // The window with the keyboard leads the guest's vsync once it has reported.
+        let now = self.platform.now();
+        let told = self.vsync.focused(keyboard_task, now);
+        self.tell_vsync(told);
         let front = !self.focused.is_empty();
         if front != self.front {
             self.front = front;
             self.platform.focused(front);
+        }
+    }
+
+    /// Tells the guest where the host's screen is in its refresh, when that changed.
+    fn tell_vsync(&mut self, told: Option<GuestVsync>) {
+        if let Some(told) = told {
+            self.request(vec![TaskRequest::DisplayVsync {
+                since_vblank: told.since_vblank,
+                period: told.period,
+            }]);
         }
     }
 
@@ -883,15 +926,40 @@ impl<P: Platform> Manager<P> {
     /// The task rules' changes the guest did not cause by ending a task: to the window hosts,
     /// with the IDs of the windows the tasks show.
     fn change(&mut self, changes: Vec<WindowChange>, now: Instant) {
+        self.log_modes(&changes);
         self.closing(&changes);
         let changes = self.resets.changes(changes);
         self.send_to_hosts(changes, now);
+    }
+
+    /// Logs every mode a task window is told, with why the task rules chose it. A mode
+    /// changes rarely, so the line costs nothing between changes.
+    fn log_modes(&mut self, changes: &[WindowChange]) {
+        for change in changes {
+            if let WindowChange::Mode {
+                task_id,
+                mode,
+                resizable,
+                top_edge_reveal,
+            } = change
+            {
+                let why = self
+                    .windows
+                    .mode_reason(*task_id)
+                    .unwrap_or_else(|| "the task is not known".to_string());
+                self.log(&format!(
+                    "task {task_id}: its window is told mode {mode:?} (resizable {resizable}, \
+                     top edge reveal {top_edge_reveal}): {why}"
+                ));
+            }
+        }
     }
 
     /// The task rules' changes after the guest's tasks changed. A task that ended soon after a
     /// GPU reset keeps its window and its app is started again; the app's new task takes the
     /// window over.
     fn guest_change(&mut self, changes: Vec<WindowChange>, now: Instant) {
+        self.log_modes(&changes);
         self.closing(&changes);
         let outcome = self.resets.guest_changes(changes, now);
         for window in &outcome.kept {
@@ -936,6 +1004,10 @@ impl<P: Platform> Manager<P> {
     /// Changes by window ID, to the window hosts.
     fn send_to_hosts(&mut self, changes: Vec<WindowChange>, now: Instant) {
         for change in changes {
+            if let WindowChange::Close { task_id } = &change {
+                let told = self.vsync.closed(*task_id, now);
+                self.tell_vsync(told);
+            }
             let actions = self.hosts.change(&change, now);
             self.carry_out(actions);
         }
@@ -1226,9 +1298,11 @@ impl<P: Platform> Manager<P> {
                         | ToHost::CaptionTone { .. }
                         | ToHost::CaptionMode { .. }
                         | ToHost::CaptionBack { .. }
+                        | ToHost::AppColor { .. }
                         | ToHost::ShownTask { .. }
                         | ToHost::Overlay { .. }
-                        | ToHost::Mode { .. } => {}
+                        | ToHost::Mode { .. }
+                        | ToHost::Aspect { .. } => {}
                     }
                     self.platform.send(host, &message);
                     // A window whose task drew before its window host connected: its frames

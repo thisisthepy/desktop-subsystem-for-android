@@ -45,6 +45,8 @@ int main() {
                 tasks->frameRequested(request->id);
             } else if (const auto* growth = std::get_if<DisplayGrowth>(&event)) {
                 composer->growDisplay(growth->width, growth->height);
+            } else if (const auto* vsync = std::get_if<HostVsync>(&event)) {
+                composer->alignVsync(vsync->sinceVblankNanos, vsync->periodNanos);
             }
         },
         [tasks] { tasks->channelConnected(); });

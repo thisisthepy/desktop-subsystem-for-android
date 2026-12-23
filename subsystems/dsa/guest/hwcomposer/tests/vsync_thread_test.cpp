@@ -177,3 +177,45 @@ TEST(fr10_battery_saver_caps_the_guest_refresh_rate_by_slowing_the_vsync_clock) 
 }
 
 int main() { return dsa::test::runAll(); }
+
+TEST(fr60_a_host_period_within_one_percent_of_the_mode_is_taken) {
+    // A 59.94 Hz screen under a 60 Hz mode is measured better by the host.
+    EXPECT_EQ(hostPeriodFor(kPeriod, 16683350), 16683350);
+    // A 50 Hz screen, or none known, leaves the mode's period.
+    EXPECT_EQ(hostPeriodFor(kPeriod, 20000000), 0);
+    EXPECT_EQ(hostPeriodFor(kPeriod, 0), 0);
+}
+
+TEST(fr60_ticks_move_onto_the_grid_of_the_blank_the_host_reported) {
+    std::mutex mutex;
+    std::condition_variable done;
+    std::vector<int64_t> ticks;
+    VsyncThread vsync(kPeriod, [&](int64_t timestamp) {
+        std::lock_guard<std::mutex> lock(mutex);
+        ticks.push_back(timestamp);
+        done.notify_all();
+    });
+    vsync.setEnabled(true);
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        done.wait_for(lock, std::chrono::seconds(5), [&] { return ticks.size() >= 2; });
+    }
+    // The host's screen refreshed 5 ms ago, off the clock's own grid.
+    const int64_t blank = monotonicNanos() - 5000000;
+    vsync.align(blank, kPeriod);
+    size_t aligned = 0;
+    {
+        std::unique_lock<std::mutex> lock(mutex);
+        aligned = ticks.size();
+        done.wait_for(lock, std::chrono::seconds(5), [&] { return ticks.size() >= aligned + 4; });
+    }
+    vsync.setEnabled(false);
+    std::lock_guard<std::mutex> lock(mutex);
+    EXPECT_TRUE(ticks.size() >= aligned + 4);
+    // The tick already waited for may still come on the old grid; the ones after it are on
+    // the host's.
+    for (size_t i = aligned + 1; i < ticks.size(); ++i) {
+        EXPECT_TRUE(ticks[i] > blank);
+        EXPECT_EQ((ticks[i] - blank) % kPeriod, 0);
+    }
+}

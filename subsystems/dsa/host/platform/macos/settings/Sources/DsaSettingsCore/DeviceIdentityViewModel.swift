@@ -128,6 +128,13 @@ public final class DeviceIdentityViewModel: ObservableObject {
     @Published private var loaded = false
     @Published private var savedSinceStart = false
     @Published private var state = SessionState.unknown
+    /// Whether Android declares the device a PC (android.hardware.type.pc), as the switch
+    /// shows it. Apps read it to offer mouse and keyboard layouts, hover and right-click menus.
+    /// Without a choice it follows this Mac: a desktop is a PC.
+    @Published public var pc = true
+    /// What Android reports, and what the user chose (empty: none).
+    @Published private var pcReported = true
+    @Published private var pcChosen = ""
 
     public init(service: DsaService, text: TextSource) {
         self.service = service
@@ -187,7 +194,15 @@ public final class DeviceIdentityViewModel: ObservableObject {
         fields[key]?.value = value
     }
 
-    public var hasEdits: Bool { fields.values.contains(where: \.isEdited) }
+    /// Whether the switch differs from what Android reports; saving makes it a choice. Left
+    /// alone, the value keeps following this Mac.
+    public var pcEdited: Bool { pc != pcReported }
+    /// Where the PC value comes from, under the switch.
+    public var pcSource: String { text.get(pcChosen.isEmpty ? "Identity_PcFollowsComputer" : "Identity_Changed") }
+    public var pcLabel: String { text.get("Identity_pc") }
+    public var pcDetail: String { text.get("Identity_pc_Description") }
+
+    public var hasEdits: Bool { pcEdited || fields.values.contains(where: \.isEdited) }
     public var hasProblems: Bool { fields.values.contains { $0.problemKey != nil } }
     public var canSave: Bool { loaded && !isBusy && hasEdits && !hasProblems }
     public var canReset: Bool { loaded && !isBusy }
@@ -239,6 +254,9 @@ public final class DeviceIdentityViewModel: ObservableObject {
             }
         }
         aboutValues = about
+        pcChosen = report["chosen"].string("pc")
+        pcReported = report["effective"].string("pc") != "false"
+        pc = pcReported
         loaded = true
     }
 
@@ -282,6 +300,9 @@ public final class DeviceIdentityViewModel: ObservableObject {
                 } else {
                     last = try await service.runJson(["settings", "set", "device.\(key)", field.value])
                 }
+            }
+            if pcEdited {
+                last = try await service.runJson(["settings", "set", "device.pc", pc ? "true" : "false"])
             }
             if let report = last {
                 show(report)

@@ -23,6 +23,7 @@ use dsx_protocol::window_host::{
 };
 use dsx_transport::Connection;
 
+use super::aspect::Aspect;
 use super::caption::{CaptionBand, CaptionTone};
 use super::task_windows::WindowChange;
 use super::window_mode::WindowMode;
@@ -163,6 +164,12 @@ pub enum ToHost {
         resizable: bool,
         top_edge_reveal: bool,
     },
+    /// The shape the window's client area keeps while its task's app cannot be resized, or
+    /// `None` for any shape ([`super::aspect`]). On the wire, `None` is 0 by 0.
+    Aspect {
+        task_id: i32,
+        aspect: Option<Aspect>,
+    },
     /// Whether the app draws its own title bar, and where its controls are in the band, in
     /// client pixels; or (`below`) that the app starts below the title bar, so the window
     /// paints its band itself and the app draws nothing of its own there. `forced`, only with
@@ -179,6 +186,12 @@ pub enum ToHost {
     CaptionBack {
         task_id: i32,
         back: bool,
+    },
+    /// The colour the app gives the task as its own, as 0xAARRGGBB (0 for none): the title
+    /// bar's key map accent.
+    AppColor {
+        task_id: i32,
+        color: u32,
     },
     /// The window opened for task `task_id` shows task `shown_task_id` from now on, which
     /// took it over after a GPU reset. Messages still name the window by `task_id`; what the
@@ -298,8 +311,10 @@ impl ToHost {
             | ToHost::Pad { task_id, .. }
             | ToHost::CaptionTone { task_id, .. }
             | ToHost::Mode { task_id, .. }
+            | ToHost::Aspect { task_id, .. }
             | ToHost::CaptionMode { task_id, .. }
             | ToHost::CaptionBack { task_id, .. }
+            | ToHost::AppColor { task_id, .. }
             | ToHost::ShownTask { task_id, .. }
             | ToHost::Overlay { task_id, .. }
             | ToHost::Close { task_id } => *task_id,
@@ -319,6 +334,9 @@ pub enum MenuAction {
     OpenByDefault,
     /// Open the app's page in the subsystem's settings.
     AppInfo,
+    /// Turn the window between portrait and landscape, while its app cannot be resized. The
+    /// window manager turns it itself; nothing is asked of the guest but the new size.
+    Turn,
 }
 
 /// What the window manager does for a choice in a task window's system menu.
@@ -350,6 +368,8 @@ pub fn menu_work(action: MenuAction, package: &str, multiple_windows: bool) -> O
         MenuAction::AppInfo => MenuWork::AppPage {
             package: package.to_string(),
         },
+        // The task windows turn the window ([`super::task_windows::TaskWindows::turn_window`]).
+        MenuAction::Turn => return None,
     })
 }
 
@@ -393,6 +413,14 @@ pub enum FromHost {
     MenuChosen { task_id: i32, action: MenuAction },
     /// The user clicked `button` in the taskbar preview of the window.
     MediaButton { task_id: i32, button: MediaButton },
+    /// A frame of the window reached the screen, whose display last refreshed `since_vblank`
+    /// before the report was sent, every `period` (`None`: not known). Sent only when that
+    /// changed ([`super::host_vsync::PhaseWatch`]).
+    Presented {
+        task_id: i32,
+        since_vblank: Duration,
+        period: Option<Duration>,
+    },
     /// How the window took the keys of the command line's press `press_id` ([`ToHost::Keys`]),
     /// or that it has none for the task.
     KeysAnswered {
@@ -416,6 +444,7 @@ impl FromHost {
             | FromHost::Room { task_id, .. }
             | FromHost::Caption { task_id, .. }
             | FromHost::MenuChosen { task_id, .. }
+            | FromHost::Presented { task_id, .. }
             | FromHost::KeysAnswered { task_id, .. } => *task_id,
         }
     }
@@ -909,6 +938,10 @@ impl<A: HostedApp> WindowHosts<A> {
                 resizable: *resizable,
                 top_edge_reveal: *top_edge_reveal,
             }),
+            WindowChange::Aspect { task_id, aspect } => self.forward(ToHost::Aspect {
+                task_id: *task_id,
+                aspect: *aspect,
+            }),
             WindowChange::CaptionMode {
                 task_id,
                 app_drawn,
@@ -925,6 +958,10 @@ impl<A: HostedApp> WindowHosts<A> {
             WindowChange::CaptionBack { task_id, back } => self.forward(ToHost::CaptionBack {
                 task_id: *task_id,
                 back: *back,
+            }),
+            WindowChange::AppColor { task_id, color } => self.forward(ToHost::AppColor {
+                task_id: *task_id,
+                color: *color,
             }),
             WindowChange::ShownTask {
                 task_id,
@@ -1454,6 +1491,7 @@ pub fn window_change(message: &ToHost, package: &str) -> Option<WindowChange> {
             resizable,
             top_edge_reveal,
         },
+        ToHost::Aspect { task_id, aspect } => WindowChange::Aspect { task_id, aspect },
         ToHost::CaptionMode {
             task_id,
             app_drawn,
@@ -1492,6 +1530,7 @@ pub fn window_change(message: &ToHost, package: &str) -> Option<WindowChange> {
             touchable,
             owner_task_id,
         },
+        ToHost::AppColor { task_id, color } => WindowChange::AppColor { task_id, color },
         ToHost::Pad { .. }
         | ToHost::AppMenu { .. }
         | ToHost::AppIcon { .. }
@@ -1615,6 +1654,15 @@ pub fn to_wire(message: &ToHost) -> Body {
                 top_edge_reveal,
             })
         }
+        ToHost::Aspect { task_id, aspect } => {
+            use dsx_protocol::window_host::types::SetWindowAspect;
+            let (width, height) = Aspect::to_wire(aspect);
+            Body::SetWindowAspect(SetWindowAspect {
+                task_id,
+                width,
+                height,
+            })
+        }
         ToHost::CaptionMode {
             task_id,
             app_drawn,
@@ -1641,6 +1689,9 @@ pub fn to_wire(message: &ToHost) -> Body {
         }
         ToHost::CaptionBack { task_id, back } => {
             Body::SetCaptionBack(dsx_protocol::window_host::types::SetCaptionBack { task_id, back })
+        }
+        ToHost::AppColor { task_id, color } => {
+            Body::SetAppColor(dsx_protocol::window_host::types::SetAppColor { task_id, color })
         }
         ToHost::PointerCapture { task_id, captured } => {
             Body::SetPointerCapture(dsx_protocol::window_host::types::SetPointerCapture {
@@ -1816,6 +1867,10 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
                 top_edge_reveal: set.top_edge_reveal,
             }
         }
+        Body::SetWindowAspect(set) => ToHost::Aspect {
+            task_id: set.task_id,
+            aspect: Aspect::from_wire(set.width, set.height),
+        },
         Body::SetCaptionMode(set) => ToHost::CaptionMode {
             task_id: set.task_id,
             // An app that starts below the title bar never draws its own.
@@ -1841,6 +1896,10 @@ pub fn to_host_from_wire(body: &Body) -> Option<ToHost> {
         Body::SetCaptionBack(set) => ToHost::CaptionBack {
             task_id: set.task_id,
             back: set.back,
+        },
+        Body::SetAppColor(set) => ToHost::AppColor {
+            task_id: set.task_id,
+            color: set.color,
         },
         Body::SetPointerCapture(set) => ToHost::PointerCapture {
             task_id: set.task_id,
@@ -1944,6 +2003,7 @@ pub fn report_to_wire(report: &FromHost) -> Body {
                 MenuAction::AspectRatio => WireAction::AspectRatio,
                 MenuAction::OpenByDefault => WireAction::OpenByDefault,
                 MenuAction::AppInfo => WireAction::AppInfo,
+                MenuAction::Turn => WireAction::Turn,
             };
             Body::MenuChosen(MenuChosen {
                 task_id,
@@ -1963,6 +2023,15 @@ pub fn report_to_wire(report: &FromHost) -> Body {
                 button: button as i32,
             })
         }
+        FromHost::Presented {
+            task_id,
+            since_vblank,
+            period,
+        } => Body::WindowPresented(dsx_protocol::window_host::types::WindowPresented {
+            task_id,
+            since_vblank_ns: i64::try_from(since_vblank.as_nanos()).unwrap_or(i64::MAX),
+            period_ns: period.map_or(0, |p| i64::try_from(p.as_nanos()).unwrap_or(0)),
+        }),
         FromHost::KeysAnswered {
             task_id,
             press_id,
@@ -2042,6 +2111,7 @@ pub fn report_from_wire(body: &Body) -> Option<FromHost> {
                     WireAction::AspectRatio => MenuAction::AspectRatio,
                     WireAction::OpenByDefault => MenuAction::OpenByDefault,
                     WireAction::AppInfo => MenuAction::AppInfo,
+                    WireAction::Turn => MenuAction::Turn,
                     WireAction::Unspecified => return None,
                 },
             }
@@ -2077,6 +2147,12 @@ pub fn report_from_wire(body: &Body) -> Option<FromHost> {
                 },
             }
         }
+        Body::WindowPresented(ref presented) => FromHost::Presented {
+            task_id: presented.task_id,
+            since_vblank: Duration::from_nanos(presented.since_vblank_ns.max(0) as u64),
+            period: (presented.period_ns > 0)
+                .then(|| Duration::from_nanos(presented.period_ns as u64)),
+        },
         _ => return None,
     })
 }

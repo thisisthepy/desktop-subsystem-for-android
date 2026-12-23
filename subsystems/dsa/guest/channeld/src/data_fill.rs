@@ -4,10 +4,8 @@
 //! (`androidboot.dsa.data_space`, [`crate::data_disk`]): its kernel grows `/data`'s ext4 online
 //! as it fills, so the file system stays as small as what Android wrote. Without those numbers
 //! nothing grows it, so the file system has to be as large as its partition. A file system can
-//! be smaller: Android's data carried from a VM's disk keeps the size the VM's ext4 had, though
-//! the partition it is carried into is larger, and on a boot on the kernel process a new
-//! `/data` is the image's 8 GiB template ([`crate::data_template`]), so its journal and inode
-//! tables are not sized after the volume. Android's fs_mgr has no step that grows a file
+//! be smaller: on a boot on the kernel process a new `/data` is the image's 8 GiB template
+//! ([`crate::data_template`]), so its journal and inode tables are not sized after the volume. Android's fs_mgr has no step that grows a file
 //! system to its partition, so this does it.
 //!
 //! After `/data` is mounted, init starts [`MODE`] ([`run`]): when the host gave no numbers and

@@ -72,6 +72,12 @@ struct Layer {
     bool hasLuts = false;
     // The buffer's Android Dataspace: a YUV buffer's matrix and range.
     int32_t dataspace = 0;
+    // Where the layer's picture differs from the one before it (SurfaceFlinger's
+    // surfaceDamage), in buffer rows; not known until SurfaceFlinger says.
+    dsx::RowBand damage;
+    bool damageKnown = false;
+    // A buffer came with the commands since the last frame was taken.
+    bool newPicture = false;
 };
 
 class Display {

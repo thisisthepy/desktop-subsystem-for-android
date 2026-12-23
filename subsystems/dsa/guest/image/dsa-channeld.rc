@@ -7,17 +7,10 @@ service dsa_channeld /vendor/bin/dsa-channeld
     # daemon reads the name of a caller that says it is the agent. uhid: /dev/uinput, where the
     # daemon makes the host's game controllers gamepads.
     group system readproc uhid
-    # SYS_NICE and SYS_PTRACE: after something wakes an app that no window shows, or one of the
-    # system's resident services (the extension services, the media provider, the network
-    # stack), the daemon pages its anonymous memory back to zram (process_madvise with
-    # MADV_PAGEOUT). The kernel asks SYS_NICE of a caller that advises another process, and
-    # SYS_PTRACE to read the address space of another user's process. SYS_RESOURCE: the kernel
-    # takes the pageout's stall triggers as privileged ones only with it in effect.
-    # DAC_OVERRIDE: the pageout hears an app process that runs where it is through a CPU stall
-    # trigger it writes to that process's cgroup, /sys/fs/cgroup/.../pid_<pid>/cpu.pressure. zygote
-    # makes the group as root, so the file is root's, mode 0644. The daemon also watches each
-    # app's group and its cgroup.events as the group appears, which is before libprocessgroup
-    # gives the new folder its owner and mode, while it is root's alone. /data's ext4 files in
+    # SYS_PTRACE: the daemon reads the smaps of another user's process for the memory report.
+    # SYS_RESOURCE: the kernel takes the pressure reports' stall trigger as a privileged one only
+    # with it in effect. DAC_OVERRIDE: the daemon watches each app's group and its
+    # cgroup.events as the group appears, which is before libprocessgroup gives the new folder its owner and mode, while it is root's alone. /data's ext4 files in
     # /sys/fs/ext4/<device>/ that the daemon reads and writes for the host's space (the use limit,
     # the free space watch) are root's too, mode 0600. The daemon takes the capability out of
     # effect when it starts and puts it in effect only around each of those opens and watches.
@@ -25,7 +18,7 @@ service dsa_channeld /vendor/bin/dsa-channeld
     # host's disk file gives back blocks freed before they were discarded; the kernel asks it
     # of the trim. It too is out of effect but for that one call. The user is system, not
     # root, so init raises these in the ambient set for the exec.
-    capabilities SYS_NICE SYS_PTRACE SYS_RESOURCE SYS_ADMIN DAC_OVERRIDE
+    capabilities SYS_PTRACE SYS_RESOURCE SYS_ADMIN DAC_OVERRIDE
     # /data's partition, read only: the daemon reads its group descriptors to leave the inode
     # tables ext4 never wrote out of the disk use it reports to the host. init opens it, so the
     # daemon needs no right to open a block device, only to read this one.
@@ -126,8 +119,8 @@ service dsa_data_space /vendor/bin/dsa-channeld --data-space ${ro.boot.dsa.data_
     stdio_to_kmsg
 
 # /data's file system as large as its partition, when the host gives no numbers for /data and so
-# nothing grows it as it fills. Android's data carried from a VM's disk keeps the size the VM's
-# ext4 had in a larger partition, and fs_mgr has no step that grows a file system. Once /data is
+# nothing grows it as it fills. A new /data is a template smaller than its partition,
+# a user's disk grows with its volume, and fs_mgr has no step that grows a file system. Once /data is
 # mounted, dsa-channeld --data-fill asks ext4 to grow online (EXT4_IOC_RESIZE_FS) to the
 # partition's end, which the kernel does in its journal, so a stop at any moment leaves a file
 # system that mounts with every file in it. It does nothing with the host's numbers (the kernel
@@ -151,102 +144,6 @@ on post-fs-data
 # daemon's own, because the policy that lets a vendor process read system properties varies.
 on property:sys.boot_completed=1
     setprop vendor.dsa.boot_completed 1
-
-# Handing idle memory back to the host. dsa-channeld sets this when no task is in use for a
-# while, an app closed, the host is short of memory, or the guest holds mostly cache. Clean page
-# cache goes first: the clean page cache no process maps and the reclaimable kernel caches are
-# dropped before any app memory is compressed, so zram never holds an app's memory beside cache
-# that could simply have gone. A guest with memory to spare is never short, so the kernel would
-# never swap by itself: next it is asked to move cold pages to zram, a quarter at a time because
-# init does nothing else during a command. Writing to the root cgroup covers every process, and
-# "swappiness=200" takes anonymous pages only. vendor.dsa.memory.reclaim_step says how many MiB
-# each quarter takes: with no app open, together half the anonymous memory, the coldest, so the
-# pages of the processes still running are not swapped out only to come straight back; with
-# apps open, 0 (nothing), unless the host is short and the cache is already down to the apps'
-# working set. What zram holds is then compressed again with zstd (dsa-memory.rc names it),
-# which takes about a fifth less than LZ4: every page in zram is marked idle, and up to 64 MiB
-# of them (16384 pages) is compressed again each time, so one reclaim keeps init busy for a
-# fraction of a second and the rest follows in the next ones. A page already compressed again
-# is skipped, and one swapped back in leaves zram, so only what stays cold is ever recompressed.
-# zram's own compaction then frees the memory the old copies left in its pages. Nothing is
-# lost: what left is read back when needed.
-# Then, on a host that takes back only whole blocks (2 MiB or 128 KiB; the host puts
-# androidboot.dsa.memory_compaction=on on the command line for those), compaction gathers the
-# free pages into whole blocks for free page reporting to hand back. A host that takes back
-# every free 4 KiB page gets them without it, and there compaction would only move memory: each
-# page it copies lands in a free page the host had already taken back, which the host backs
-# again before the page left behind is reported, so the VM's memory rose for the length of the
-# pass before it fell.
-# Last, every free page is reported to the host again (page_reporting.rereport, DSA's kernel):
-# Hyper-V backs a VM's memory in 64 KiB clusters, so a page the guest touches again brings its
-# reported free neighbours back with it, and a guest that marked them reported would not offer
-# them again until the kernel saw the page handed out (page_reporting.fault_cluster_order);
-# the per-CPU lists' free pages go to the free lists first.
-# The three actions share the trigger, so init runs them one after the other, in this order.
-# It waits for boot to finish, so a boot still under way does not swap out what it is using;
-# a request made before then stays set, and runs when boot completes.
-on property:vendor.dsa.memory.reclaim=1 && property:sys.boot_completed=1
-    write /proc/sys/vm/drop_caches 3
-    write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.reclaim_step}M swappiness=200"
-    write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.reclaim_step}M swappiness=200"
-    write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.reclaim_step}M swappiness=200"
-    write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.reclaim_step}M swappiness=200"
-    write /sys/devices/virtual/block/zram0/idle all
-    write /sys/devices/virtual/block/zram0/recompress "type=idle max_pages=16384"
-    write /sys/devices/virtual/block/zram0/compact 1
-
-on property:vendor.dsa.memory.reclaim=1 && property:sys.boot_completed=1 && property:ro.boot.dsa.memory_compaction=on
-    write /proc/sys/vm/compact_memory 1
-
-on property:vendor.dsa.memory.reclaim=1 && property:sys.boot_completed=1
-    write /sys/module/page_reporting/parameters/rereport 1
-    setprop vendor.dsa.memory.reclaim 0
-
-# zram writeback: what stays cold in zram goes to its backing device (dsa-memory.rc), so the
-# host keeps disk space for it instead of memory. dsa-channeld sets this only after no app has
-# been open for vendor.dsa.memory.writeback_after seconds, every half minute until zram's store
-# is down to 16 MiB and at most every ten minutes after that. It gives the run
-# vendor.dsa.memory.writeback_pages, the 4 KiB pages it may write (what is left of the boot's
-# budget, 2 GiB, and of the day's across boots, 4 GiB, and at most 64 MiB), and
-# vendor.dsa.memory.writeback_run_age, how long a page must have gone unused. init starts the
-# helper (dsa-memory.rc), which runs it outside init, so init is never busy with the disk:
-# it gives zram the budget, marks the pages untouched for the age idle (zram keeps when each
-# page was last read or written, and compressing one again with zstd is not a use), marks the
-# swapped pages of Google Play services used again, so a push notification never waits for the
-# disk, writes the incompressible idle pages first (each frees a whole 4 KiB
-# page, a compressed one only its share of one) and then the rest, takes the budget away,
-# compacts zram, reports the memory freed to the host again as after the idle reclaim, and sets
-# this back to 0. A page read back leaves the disk.
-on property:vendor.dsa.memory.writeback=1 && property:sys.boot_completed=1
-    start dsa_zram_writeback
-
-# The working set trim: dsa-channeld sets this on the first look that finds page cache grown
-# past the guest's working set (an app closed, or files were read), while the guest is not
-# under memory pressure, whether or not the host is short. When what the last trim took is
-# being read back, with apps open or none, the next waits a minute, twice as long each time
-# it happens again (up to ten minutes). vendor.dsa.memory.trim_size says
-# how many MiB: all of the excess at once. The kernel takes them from the
-# root cgroup, which every process's memory is charged under, coldest pages first.
-# vendor.dsa.memory.trim_swappiness says how: 0 while a window is shown, so the trim takes page
-# cache only, and 30 while none is, so it also takes a little of the coldest anonymous memory
-# into zram, such as a background service's heap. At 30 with a window shown the trim took the
-# shown app's own heap too (YouTube playing: the apps' memory 315 -> 133 MiB in one trim, back
-# within 20 s), because the guest has no memory cgroup per app to leave out. The shown app's
-# working files are spared by dsa-channeld instead: what of a trim is read back raises the
-# working set target and makes the next trim wait. The root's file is
-# root's, unlike those of the groups libprocessgroup makes, so init's vendor scripts can always
-# open it. The pages it frees are scattered among pages in use. On a host that takes back only
-# whole free blocks (androidboot.dsa.memory_compaction=on), compaction then gathers them and they
-# go back to the host at once rather than whenever background compaction gets to them; a host
-# that takes back every free page gets them as they are, without moving any memory.
-on property:vendor.dsa.memory.trim=1
-    write /sys/fs/cgroup/memory.reclaim "${vendor.dsa.memory.trim_size}M swappiness=${vendor.dsa.memory.trim_swappiness:-0}"
-
-on property:vendor.dsa.memory.trim=1 && property:ro.boot.dsa.memory_compaction=on
-    write /proc/sys/vm/compact_memory 1
-
-on property:vendor.dsa.memory.trim=1
-    setprop vendor.dsa.memory.trim 0
 
 # Developer mode. dsa-channeld sets vendor.dsa.adb as the host says: 1 while the user's
 # developer mode is on, 0 when it is off. adbd then listens on vsock only

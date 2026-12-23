@@ -495,11 +495,16 @@ impl AddressSpace {
                     pages,
                     at,
                     access,
+                    ..
                 } => self.put(guest, run(pages, Source::Own, at, access))?,
                 Change::Unmap { guest, pages } => self.take(guest, pages)?,
+                // The shelf has a place for each page of the pool, at the page's own byte: the
+                // kernel's process of this host says `own` is `at`.
                 Change::Bring { pages, at, .. } => self.bring(pages, at)?,
-                Change::Home { guest, pages, at } => self.home(guest, pages, at)?,
-                Change::Drop { pages, at } => self.drop_own(at, pages)?,
+                Change::Home {
+                    guest, pages, at, ..
+                } => self.home(guest, pages, at)?,
+                Change::Drop { pages, at, .. } => self.drop_own(at, pages)?,
                 // Every page of the pool is reached through the pool's file: there are no pieces.
                 Change::Give { .. } | Change::Take { .. } => {}
             }

@@ -24,7 +24,6 @@
 #include <cstring>
 #include <map>
 #include <mutex>
-#include <set>
 #include <string>
 #include <thread>
 #include <vector>
@@ -102,19 +101,8 @@ inline dsx::CopyEnd finish_copy(gfxstream::vk::VkEmulation& emu, VkFence fence,
     return end;
 }
 
-/* Whether a slow copy may be logged now: at most one line every two seconds, so a GPU that
- * stays slow does not fill the log. */
-inline bool slow_copy_may_log() {
-    static std::mutex mutex;
-    static std::chrono::steady_clock::time_point last;
-    std::lock_guard<std::mutex> lock(mutex);
-    const auto now = std::chrono::steady_clock::now();
-    if (last.time_since_epoch().count() != 0 && now - last < std::chrono::seconds(2)) {
-        return false;
-    }
-    last = now;
-    return true;
-}
+inline constexpr uint32_t kGlRgba = 0x1908;
+inline constexpr uint32_t kGlUnsignedByte = 0x1401;
 
 /* The largest frame shown, in pixels on a side. A size beyond it is a broken guest. */
 inline constexpr uint32_t kMaxSide = 16384;
@@ -127,8 +115,6 @@ inline constexpr uint32_t kMaxSide = 16384;
  * frame's size, its rows at the start of `buffer` with no padding. */
 inline bool read_frame(uint32_t color_buffer, uint32_t frame_width, uint32_t frame_height,
                        std::vector<uint8_t>& buffer, dsx::FrameSize* shown) {
-    constexpr uint32_t kGlRgba = 0x1908;
-    constexpr uint32_t kGlUnsignedByte = 0x1401;
     gfxstream::FrameBuffer* fb = gfxstream::FrameBuffer::getFB();
     if (!fb) {
         return false;
@@ -152,28 +138,19 @@ inline bool read_frame(uint32_t color_buffer, uint32_t frame_width, uint32_t fra
     return true;
 }
 
-/* Whether the frames go to the window textures on the GPU or are read back to memory. The
- * first refused import switches to reading back, once, for as long as the renderer runs: the
- * same driver refuses the next texture too, and trying each frame would cost an import and a
- * log line a frame. */
-class ImportFallback {
-   public:
-    /* Frames are read back now. */
-    bool reading_back() const { return read_back_; }
-
-    /* An import was refused. Returns true only for the first refusal, when the switch is made
-     * and said. */
-    bool refused() {
-        if (read_back_) {
-            return false;
-        }
-        read_back_ = true;
-        return true;
+/* Whether a slow copy may be logged now: at most one line every two seconds, so a GPU that
+ * stays slow does not fill the log. */
+inline bool slow_copy_may_log() {
+    static std::mutex mutex;
+    static std::chrono::steady_clock::time_point last;
+    std::lock_guard<std::mutex> lock(mutex);
+    const auto now = std::chrono::steady_clock::now();
+    if (last.time_since_epoch().count() != 0 && now - last < std::chrono::seconds(2)) {
+        return false;
     }
-
-   private:
-    bool read_back_ = false;
-};
+    last = now;
+    return true;
+}
 
 }  // namespace dsx::display
 

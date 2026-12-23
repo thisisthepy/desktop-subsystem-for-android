@@ -14,11 +14,8 @@ interface ChannelEndpoint {
     /** Sends one control frame (one encoded Envelope) to the host. */
     fun send(frame: ByteArray)
 
-    /**
-     * Delivers every frame for the agent to [onFrame], and each new value of a system property
-     * the daemon watches for the agent to [onProperty] (name, value), on any thread.
-     */
-    fun subscribe(onFrame: (ByteArray) -> Unit, onProperty: (String, String) -> Unit)
+    /** Delivers every frame for the agent to [onFrame], on any thread. */
+    fun subscribe(onFrame: (ByteArray) -> Unit)
 
     /** Calls [onGone], on any thread, once the daemon behind this endpoint dies. */
     fun onGone(onGone: () -> Unit)
@@ -58,8 +55,7 @@ fun interface ChannelLocator {
  * and calls [onConnected]. When the daemon dies it calls [onLost] and waits for the next
  * registration. Nothing is tried on a timer: a daemon that refused is tried again when it is
  * registered again. Frames for the agent reach [onFrame] on the scheduler's thread, unless
- * [intercept] takes them first. The values of the properties the daemon watches for the agent
- * reach [onProperty] there too: each change, and each value once the agent says it is there.
+ * [intercept] takes them first.
  *
  * Every method runs on the scheduler's thread.
  */
@@ -76,8 +72,6 @@ class ChannelClient(
     private val intercept: (ByteArray) -> Boolean = { false },
     /** Called once a connection [onConnected] reported is gone, before waiting for the next. */
     private val onLost: () -> Unit = {},
-    /** Takes each value the daemon tells of a property it watches for the agent: name, value. */
-    private val onProperty: (String, String) -> Unit = { _, _ -> },
 ) {
     // Read from the input thread too ([touch]).
     @Volatile
@@ -146,12 +140,9 @@ class ChannelClient(
         val mine = ++generation
         try {
             found.onGone { scheduler.post { lost(mine) } }
-            found.subscribe(
-                { frame ->
-                    if (!intercept(frame)) scheduler.post { if (mine == generation) onFrame(frame) }
-                },
-                { name, value -> scheduler.post { if (mine == generation) onProperty(name, value) } },
-            )
+            found.subscribe { frame ->
+                if (!intercept(frame)) scheduler.post { if (mine == generation) onFrame(frame) }
+            }
         } catch (e: Exception) {
             log.warn("subscribing to the control daemon failed; it is tried again when the daemon is registered again", e)
             return

@@ -96,7 +96,8 @@ fi
 # ANGLE takes as a failed export. One thread at a time copies a drawing back, so none says it is
 # there while another is still writing it. A buffer that finds no host because the renderer
 # ended says the device is lost, and a renderer that started again is asked to open every
-# buffer again.
+# buffer again. A thread that finds a fence signalled, or a semaphore at its value, without waiting
+# for it gets the drawing too, and each drawing is copied once.
 for patch in "$mesa_patch_dir"/guest/*.patch; do
     git -C "$mesa_dir" apply --recount --check "$patch"
     git -C "$mesa_dir" apply --recount "$patch"

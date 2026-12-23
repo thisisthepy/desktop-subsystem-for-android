@@ -3155,14 +3155,14 @@ fn nfr1_the_session_tells_the_idle_vm_trim_when_the_guest_settles() {
     // A watch that begins now finds the device in deep idle.
     assert!(session.watch_guest_idle().deep_idle);
 
-    // The control daemon reports its memory, as it does after giving some back.
+    // The control daemon reports its memory, as it does after an app's processes ended.
     send_body(
         &mut agent,
         Body::GuestMemoryPressure(dsa_protocol::control::GuestMemoryPressure {
             mem_total_kb: 1_572_864,
             mem_available_kb: 1_048_576,
             stall_centipercent: 50,
-            reason: MemoryReportReason::Reclaim as i32,
+            reason: MemoryReportReason::AppExit as i32,
             given_back_kb: 40 * 1024,
             stalled: true,
         }),
@@ -3172,8 +3172,7 @@ fn nfr1_the_session_tells_the_idle_vm_trim_when_the_guest_settles() {
         GuestIdleEvent::MemoryReported {
             stalled: true,
             given_back: GivenBack {
-                reclaim_kb: 40 * 1024,
-                ..GivenBack::default()
+                app_exit_kb: 40 * 1024,
             },
         }
     );

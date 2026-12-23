@@ -269,7 +269,7 @@ class Agent(
     appAudio: AppAudioPort = AppAudioPort.NONE,
     appVolumes: AppVolumeStore = AppVolumeStore.memory(),
     /** Trims the apps the user cannot see. */
-    private val appMemory: AppMemoryPort = AppMemoryPort.NONE,
+    appMemory: AppMemoryPort = AppMemoryPort.NONE,
     /** Takes the apps an earlier agent compiled with speed back, once. */
     speedUndoPort: SpeedUndoPort = SpeedUndoPort.NONE,
     /** The default display's windows, among them the apps' overlay windows the host shows. */
@@ -307,7 +307,6 @@ class Agent(
         onConnected = ::onConnected,
         intercept = ::interceptFrame,
         onLost = ::onLost,
-        onProperty = ::onProperty,
     )
     private val reporter = TaskReporter(ownPackage, apps) { frame -> channel.send(frame) }
     private val requests = HostRequests(
@@ -750,11 +749,9 @@ class Agent(
         playing = { appAudio.playing() },
         hasForegroundService = appProcesses::hasForegroundService,
         ownPackage = ownPackage,
-        // Both must tell, or a busy app is looked at on the clock.
         followBusy = { changed ->
-            val players = appAudio.followPlaying(changed)
-            val services = appProcesses.followForegroundServices(changed)
-            players && services
+            appAudio.followPlaying(changed)
+            appProcesses.followForegroundServices(changed)
         },
     )
     private val speedUndo = SpeedUndo(speedUndoPort, scheduler, log, clock)
@@ -817,11 +814,6 @@ class Agent(
             closedApps.configure()
             cachedProcesses?.start()
             playServices.start()
-            try {
-                appMemory.start()
-            } catch (e: Exception) {
-                log.warn("could not make sure the apps the user cannot see are compacted", e)
-            }
             try {
                 inputMethods.useHostInputMethod()
             } catch (e: Exception) {
@@ -1199,11 +1191,6 @@ class Agent(
     private fun onLost() {
         // What Android's Bluetooth stack holds is heard only from the daemon.
         bluetoothUse.disconnected()
-    }
-
-    /** A property the control daemon watches for the agent holds [value] now. */
-    private fun onProperty(name: String, value: String) {
-        if (name == TRIM_ANSWER) hiddenApps.trimAnswered(value)
     }
 
     private fun onFrame(frame: ByteArray) {
@@ -1848,9 +1835,6 @@ class Agent(
 
     private companion object {
         const val RETRY_MILLIS = 1000L
-
-        /** The trim script's answer, which the daemon tells as it changes. */
-        const val TRIM_ANSWER = "vendor.dsa.app.trim.done"
 
         /** How long the thread that draws widget previews waits for more before it ends. */
         const val PREVIEW_THREAD_IDLE_SECONDS = 30L

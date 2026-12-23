@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0">
+<dict>
+	<!-- Each guest process runs its app's code in a compartment of Hypervisor.framework, which
+	     only a program carrying this entitlement may make. -->
+	<key>com.apple.security.hypervisor</key>
+	<true/>
+	<!-- The kernel's code that it writes (its BPF programs) is written at one address and run
+	     at another; the hardened runtime allows a second mapping to be run only with this. No
+	     page is ever written and run at once. -->
+	<key>com.apple.security.cs.allow-unsigned-executable-memory</key>
+	<true/>
+	<!-- The kernel's process uses the camera, the microphone and the location itself, as the
+	     user's own program; the user still allows each one in the privacy settings. -->
+	<key>com.apple.security.device.camera</key>
+	<true/>
+	<key>com.apple.security.device.audio-input</key>
+	<true/>
+	<key>com.apple.security.personal-information.location</key>
+	<true/>
+</dict>
+</plist>

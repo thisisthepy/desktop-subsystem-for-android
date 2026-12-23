@@ -14,9 +14,10 @@ use objc2::rc::{Allocated, Retained};
 use objc2::runtime::{AnyClass, AnyObject, Bool, ClassBuilder, Sel};
 use objc2::sel;
 
+use crate::compositor::window_menu::TurnItem;
 use crate::compositor::window_menu_bar::{
     app_menu, from_tag, guest_items, key_equivalent, label, menu_text, system_action, tag,
-    window_menu, with_app, AppMenuItem, MenuText, WindowMenuItem,
+    turn_label, window_menu, with_app, AppMenuItem, MenuText, WindowMenuItem,
 };
 use crate::objc::{class, ns_string, string_of};
 use crate::program_names::names;
@@ -32,6 +33,8 @@ struct Handlers {
     chosen: fn(WindowMenuItem),
     /// Whether a task window is in front, for the entries to act on.
     available: fn() -> bool,
+    /// How the front window turns, while its app cannot be resized; `None` otherwise.
+    turn: fn() -> Option<TurnItem>,
 }
 
 static HANDLERS: OnceLock<Handlers> = OnceLock::new();
@@ -58,7 +61,25 @@ unsafe extern "C-unwind" fn choose(_this: &AnyObject, _: Sel, sender: *mut AnyOb
     }
 }
 
-unsafe extern "C-unwind" fn validate(_this: &AnyObject, _: Sel, _item: *mut AnyObject) -> Bool {
+unsafe extern "C-unwind" fn validate(_this: &AnyObject, _: Sel, item: *mut AnyObject) -> Bool {
+    // Turn shows only for a front window that keeps its shape, with the words for its way.
+    if !item.is_null() {
+        let item_tag: isize = msg_send![item, tag];
+        if item_tag == tag(WindowMenuItem::Turn) {
+            let turn = HANDLERS
+                .get()
+                .and_then(|handlers| std::panic::catch_unwind(handlers.turn).ok())
+                .flatten();
+            let _: () = msg_send![item, setHidden: Bool::new(turn.is_none())];
+            if let Some(turn) = turn {
+                let text = MENU.with(|menu| menu.borrow().as_ref().map(|bar| bar.text));
+                if let Some(text) = text {
+                    let _: () = msg_send![item, setTitle: &*ns_string(turn_label(&text, turn))];
+                }
+            }
+            return Bool::new(turn.is_some());
+        }
+    }
     let available = HANDLERS
         .get()
         .and_then(|handlers| std::panic::catch_unwind(handlers.available).ok())
@@ -184,8 +205,13 @@ pub fn install(
     new_window: bool,
     chosen: fn(WindowMenuItem),
     available: fn() -> bool,
+    turn: fn() -> Option<TurnItem>,
 ) -> Result<(), String> {
-    let _ = HANDLERS.set(Handlers { chosen, available });
+    let _ = HANDLERS.set(Handlers {
+        chosen,
+        available,
+        turn,
+    });
     unsafe {
         let text = menu_text(dsx_base::ui_language::host::user_language());
         let target: Option<Retained<AnyObject>> = msg_send![target_class()?, new];

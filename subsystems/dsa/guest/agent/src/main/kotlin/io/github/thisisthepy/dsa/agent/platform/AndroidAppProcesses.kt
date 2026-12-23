@@ -42,7 +42,7 @@ class AndroidAppProcesses(context: Context) : AppProcesses {
      * `onForegroundServicesChanged` whenever a process's foreground services change, and
      * `onProcessDied` when a process ends with whatever it ran.
      */
-    override fun followForegroundServices(changed: () -> Unit): Boolean {
+    override fun followForegroundServices(changed: () -> Unit) {
         val observer = object : IProcessObserver.Stub() {
             override fun onProcessStarted(
                 pid: Int,
@@ -63,7 +63,6 @@ class AndroidAppProcesses(context: Context) : AppProcesses {
         manager.javaClass
             .getMethod("registerProcessObserver", IProcessObserver::class.java)
             .invoke(manager, observer)
-        return true
     }
 
     /**

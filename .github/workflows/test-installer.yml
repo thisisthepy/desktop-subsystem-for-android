@@ -1885,7 +1885,7 @@ jobs:
           # fr19: everything DSA made in the user's folder goes but the Android disk.
           if ($hadDisk -and -not (Test-Path "$userRoot\android.vhdx")) { throw "the user's Android disk was removed" }
           $left = Get-ChildItem $userRoot -Force -ErrorAction SilentlyContinue |
-            Where-Object { $_.Name -notin 'android.vhdx', 'android.image-version', 'android.carried', 'kernel-disk' }
+            Where-Object { $_.Name -notin 'android.vhdx', 'android.image-version', 'kernel-disk' }
           if ($left) { throw "uninstalling left in the user's folder: $($left.Name -join ', ')" }
           if (Test-Path $ours) { throw "uninstalling left an Android app in Windows' list of installed apps" }
           if (-not (Test-Path $theirs)) { throw "uninstalling removed another program's entry in the list of installed apps" }

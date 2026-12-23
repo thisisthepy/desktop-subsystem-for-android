@@ -163,6 +163,9 @@ jobs:
               /usr/share/metainfo/io.github.thisisthepy.DSA.Settings.metainfo.xml \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.svg \
               /usr/share/icons/hicolor/symbolic/apps/io.github.thisisthepy.DSA-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-stopped-symbolic.svg \
+              /usr/share/icons/hicolor/scalable/status/io.github.thisisthepy.DSA.Tray-attention-symbolic.svg \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.Settings.svg \
               /usr/share/icons/hicolor/symbolic/apps/io.github.thisisthepy.DSA.Settings-symbolic.svg \
               /usr/share/icons/hicolor/scalable/apps/io.github.thisisthepy.DSA.ApkInstaller.svg \
@@ -238,7 +241,7 @@ jobs:
           cat /etc/apt/sources.list.d/dsa.sources
           grep -qx 'Signed-By: /usr/share/keyrings/dsa-archive-keyring.gpg' /etc/apt/sources.list.d/dsa.sources
           test -f /usr/share/keyrings/dsa-archive-keyring.gpg
-          sudo apt-get update 2>&1 | tee .scratch/apt-update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" 2>&1 | tee .scratch/apt-update
           ! grep -qi 'NO_PUBKEY\|not signed\|BADSIG\|127.0.0.1.*Err' .scratch/apt-update
           apt-cache policy desktop-subsystem-for-android | tee .scratch/apt-policy
           grep -q '127.0.0.1:8080/apt stable/main' .scratch/apt-policy
@@ -256,7 +259,7 @@ jobs:
             sudo sed -i 's/^Suites: stable$/Suites: prerelease/' /etc/apt/sources.list.d/dsa.sources
           fi
           grep -qx 'Suites: prerelease' /etc/apt/sources.list.d/dsa.sources
-          sudo apt-get update 2>&1 | tee .scratch/apt-update-prerelease
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" 2>&1 | tee .scratch/apt-update-prerelease
           ! grep -qi 'NO_PUBKEY\|not signed\|BADSIG\|127.0.0.1.*Err' .scratch/apt-update-prerelease
           apt-cache policy desktop-subsystem-for-android | grep -q '127.0.0.1:8080/apt prerelease/main'
           # An upgrade keeps the entry; only a removal takes it away.

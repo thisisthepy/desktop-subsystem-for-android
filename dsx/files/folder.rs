@@ -24,6 +24,9 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "folder.linux.rs"]
 mod host;
+#[cfg(target_os = "macos")]
+#[path = "folder.macos.rs"]
+mod host;
 
 /// Why a call failed: one of Linux's error numbers, which is what the guest is told.
 pub type Errno = u32;
@@ -103,6 +106,8 @@ struct Open {
     file: File,
     folder: usize,
     path: PathBuf,
+    /// The file was opened to go past the host's cache.
+    direct: bool,
     /// The file's id, when it was opened to be written.
     written: Option<u64>,
     /// The guest set the file's times, and nothing was written since.
@@ -197,6 +202,7 @@ impl Folders {
             file,
             folder,
             path,
+            direct: matches!(purpose, host::For::Direct),
             written: (how & WRITE != 0).then_some(about.id),
             timed: AtomicBool::new(false),
             holes: AtomicBool::new(false),
@@ -220,6 +226,9 @@ impl Folders {
     /// Reads from byte `at` of an open file, until `into` is full or the file ends.
     pub fn read(&self, open: u64, at: u64, into: &mut [u8]) -> Result<usize, Errno> {
         let open = self.known(open)?;
+        if open.direct && host::refuses_direct(at, into.len()) {
+            return Err(errno::EINVAL);
+        }
         let mut done = 0;
         while done < into.len() {
             match host::read_at(&open.file, at + done as u64, &mut into[done..]) {
@@ -238,6 +247,9 @@ impl Folders {
     /// returns how many were written: fewer when the disk was full after some.
     pub fn write(&self, open: u64, at: u64, bytes: &[u8]) -> Result<usize, Errno> {
         let open = self.known(open)?;
+        if open.direct && host::refuses_direct(at, bytes.len()) {
+            return Err(errno::EINVAL);
+        }
         if open.timed.swap(false, Ordering::Relaxed) {
             host::time_again(&open.file).map_err(number_of)?;
         }

@@ -1,24 +1,16 @@
 //! Reading the disks of an image's dynamic VHDX files.
 //!
 //! The image ships its disks as dynamic VHDX files, which Hyper-V attaches. A host that needs
-//! the disk's own bytes (a raw copy for crosvm or the Virtualization framework, the
-//! direct-mapped system disk made from it, or the kernel's disk a VM user's Android data is
-//! carried to) reads them through [`layout`] and [`VirtualDisk`].
+//! the disk's own bytes (a raw copy for crosvm or the Virtualization framework, or the
+//! direct-mapped system disk made from it) reads them through [`layout`] and [`VirtualDisk`].
 //!
 //! The reader follows the VHDX format: the file identifier, the two headers (the one with
 //! the higher sequence number wins), the region table that locates the block allocation
 //! table and the metadata, the metadata items that give the block size, the logical sector
-//! size and the virtual size, and the allocation table's payload entries. A differencing disk is
-//! refused: the image makes none. A file with a log to replay (its writer ended without closing
-//! it) is read through [`Replayed`], which replays the log over it without writing it; [`layout`]
-//! alone refuses one, and so does [`checked_layout`], whose callers write the file.
+//! size and the virtual size, and the allocation table's payload entries. A file with a log
+//! to replay, or one that is a differencing disk, is refused: the image makes neither.
 
 use std::io::{self, Read, Seek, SeekFrom};
-
-mod log;
-#[cfg(any(test, feature = "test-images"))]
-pub use log::test_log;
-pub use log::Replayed;
 
 /// The host core's reading at an offset, which a VHDX's virtual disk also offers.
 pub use crate::read_at::{RawDisk, ReadAt};
@@ -396,11 +388,6 @@ impl<F: Read + Seek> VirtualDisk<F> {
         Ok(VirtualDisk { file, layout })
     }
 
-    /// Opens the virtual disk of the VHDX `file` as its log's replay leaves it ([`Replayed`]).
-    pub fn open_replayed(file: F) -> io::Result<VirtualDisk<Replayed<F>>> {
-        VirtualDisk::new(Replayed::new(file)?)
-    }
-
     /// The virtual disk of the VHDX `file`, whose layout was read already.
     pub fn with_layout(file: F, layout: Layout) -> VirtualDisk<F> {
         VirtualDisk { file, layout }
@@ -449,8 +436,7 @@ pub fn is_vhdx(path: &std::path::Path) -> io::Result<bool> {
     Ok(file.read_exact(&mut signature).is_ok() && &signature == FILE_SIGNATURE)
 }
 
-/// Opens a disk file as the disk it holds: a VHDX's virtual disk (its log replayed, if it has
-/// one), or a raw image as it is.
+/// Opens a disk file as the disk it holds: a VHDX's virtual disk, or a raw image as it is.
 pub fn open_disk(path: &std::path::Path) -> io::Result<Box<dyn ReadAt + Send>> {
     let mut file = std::fs::File::open(path)?;
     let mut signature = [0u8; 8];
@@ -459,7 +445,7 @@ pub fn open_disk(path: &std::path::Path) -> io::Result<Box<dyn ReadAt + Send>> {
     // No read buffer: the readers above read whole blocks and keep their own cache, and a
     // buffer would be thrown away at every seek.
     Ok(if is_vhdx {
-        Box::new(VirtualDisk::open_replayed(file)?)
+        Box::new(VirtualDisk::new(file)?)
     } else {
         Box::new(RawDisk::new(file)?)
     })

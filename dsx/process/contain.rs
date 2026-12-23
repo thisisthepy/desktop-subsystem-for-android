@@ -9,6 +9,7 @@
 
 #[cfg_attr(windows, path = "contain.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "contain.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "contain.macos.rs")]
 pub(crate) mod host;
 
 use std::fs::File;
@@ -61,6 +62,14 @@ impl Container {
     /// the folder itself.
     pub fn admit_writing(&self, folder: &Path) -> Result<()> {
         self.0.admit(folder, host::Right::Write)
+    }
+
+    /// Lets programs inside connect to the Unix sockets of the host's programs at `place` or below
+    /// it, and to no others but the host's resolver's. To be let into a folder is not to be let
+    /// connect there.
+    #[cfg(target_os = "macos")]
+    pub fn admit_connecting(&self, place: &Path) -> Result<()> {
+        self.0.admit_connecting(place)
     }
 
     /// Takes back what [`Container::admit`] or [`Container::admit_writing`] gave for `folder`.
@@ -122,6 +131,20 @@ impl Container {
             .start(program, arguments, Some((input, output)))
             .map(Contained)
     }
+}
+
+/// Ends this process when the program that started it in a container ends, on a host that ends
+/// no program with another by itself (macOS). A program not started in a container goes on.
+#[cfg(target_os = "macos")]
+pub fn follow_starter() -> Result<()> {
+    host::follow_starter()
+}
+
+/// Whether this process runs in a container, on a host where its programs themselves keep the
+/// guest from the host's own services (macOS, whose sandbox cannot name the host's addresses).
+#[cfg(target_os = "macos")]
+pub fn contained() -> bool {
+    host::contained()
 }
 
 /// Programs of the host reach programs inside a container over the host's own addresses while

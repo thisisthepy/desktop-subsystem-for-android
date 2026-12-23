@@ -48,6 +48,8 @@ wayland-protocols-wlr = { version = "0.3", features = ["client"] }
 # Picture-in-picture windows through XWayland on desktops without a layer shell, with their GPU
 # frames as DRI3 pixmaps. Pure Rust.
 x11rb = { version = "0.13", features = ["dri3", "randr", "render"] }
+# The desktop portal's file chooser, for a key map's import and export. Pure Rust.
+zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
 [target.'cfg(windows)'.dependencies]
 # The Windows window code: window classes, properties and messages, the monitors and their
@@ -95,6 +97,7 @@ windows = { version = "0.62", features = [
     "Win32_Globalization",
     "Win32_Graphics_Direct2D",
     "Win32_Graphics_Direct2D_Common",
+    "Win32_Graphics_CompositionSwapchain",
     "Win32_Graphics_Direct3D",
     "Win32_Graphics_Direct3D11",
     "Win32_Graphics_DirectComposition",

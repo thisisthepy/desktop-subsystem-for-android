@@ -370,9 +370,8 @@ impl UserRoot {
 
     /// Whether uninstalling keeps the entry named `name` in this root: the user's data, which is
     /// the folder of the kernel's disk (`kernel-disk`, its `data.img` and the image version
-    /// recorded with it) and a VM's disk not yet carried there with what is recorded beside it
-    /// (the record that it was carried among them, so a new installation does not carry it
-    /// again), and the sealed keys, without which Android's keys on those disks and the backup
+    /// recorded with it) and the disk of a version that ran Android in a VM with what is recorded
+    /// beside it, and the sealed keys, without which Android's keys on those disks and the backup
     /// folder could not be read again.
     pub fn kept_on_uninstall(name: &str) -> bool {
         let name = name.to_ascii_lowercase();
@@ -381,7 +380,6 @@ impl UserRoot {
             || name == "android.image-version"
             || name == "android.fitted-size"
             || name == "android.returned-size"
-            || name == "android.carried"
             || name == "keys"
     }
 }

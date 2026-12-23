@@ -38,10 +38,7 @@
  * free are the host's disk's.
  *
  * fs-verity keeps its tree after the end of the file in the host's file, encrypted as the file
- * is, and where it is in an extended attribute of ext4's that programs cannot reach. A file whose
- * tree ext4 made itself, on a disk that held the file's blocks and was split into host files
- * afterwards, has no such attribute: its descriptor is where ext4 puts it, at the end of the
- * host's file, which ends where ext4's last block did.
+ * is, and where it is in an extended attribute of ext4's that programs cannot reach.
  */
 
 #include <linux/backing-dev.h>
@@ -2368,44 +2365,6 @@ undo:
 	return err;
 }
 
-/*
- * The descriptor of a file whose tree ext4 made itself: the last four bytes of its last block
- * are the descriptor's length, little endian, and the descriptor comes right before them, after
- * the tree. Its last block is the last of the host's file.
- */
-static int data_ext4_verity_descriptor(struct inode *inode, void *buf, size_t bufsize)
-{
-	struct data_inode *di = DI(inode);
-	loff_t tree = data_verity_pos(inode);
-	loff_t end, at;
-	__le32 length;
-	size_t size;
-	long host;
-	int err;
-
-	mutex_lock(&di->host_lock);
-	host = data_host(inode, false);
-	end = di->host_end;
-	mutex_unlock(&di->host_lock);
-	if (host <= 0)
-		return host < 0 ? host : -ENODATA;
-	if (end < tree + (loff_t)sizeof(length))
-		return -EUCLEAN;
-	err = data_read_kernel(inode, end - sizeof(length), &length, sizeof(length));
-	if (err)
-		return err;
-	size = le32_to_cpu(length);
-	at = end - (loff_t)sizeof(length) - (loff_t)size;
-	if (!size || size > INT_MAX || at < tree)
-		return -EUCLEAN;
-	if (!bufsize)
-		return size;
-	if (size > bufsize)
-		return -ERANGE;
-	err = data_read_kernel(inode, at, buf, size);
-	return err ?: size;
-}
-
 static int data_get_verity_descriptor(struct inode *inode, void *buf, size_t bufsize)
 {
 	struct data_verity_place place;
@@ -2417,8 +2376,6 @@ static int data_get_verity_descriptor(struct inode *inode, void *buf, size_t buf
 		return -ENOENT;
 	got = __vfs_getxattr(lower, DI(inode)->lower, VERITY_PLACE, &place, sizeof(place));
 	dput(lower);
-	if (got == -ENODATA)
-		return data_ext4_verity_descriptor(inode, buf, bufsize);
 	if (got != sizeof(place))
 		return got < 0 ? got : -EINVAL;
 	size = le32_to_cpu(place.size);

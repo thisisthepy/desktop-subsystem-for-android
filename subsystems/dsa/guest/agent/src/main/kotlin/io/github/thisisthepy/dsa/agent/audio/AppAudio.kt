@@ -55,9 +55,9 @@ interface AppAudioPort {
 
     /**
      * Calls [changed], on any thread, whenever what [playing] says may have changed: a player
-     * started, paused, stopped or was released. True when it will.
+     * started, paused, stopped or was released.
      */
-    fun followPlaying(changed: () -> Unit): Boolean = false
+    fun followPlaying(changed: () -> Unit) = Unit
 
     companion object {
         val NONE = object : AppAudioPort {

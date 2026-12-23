@@ -183,8 +183,14 @@ pub mod system {
     }
 
     impl AppCgroups {
-        /// Watches every app's group in the folders of [`PARENTS`] that exist. Fails when inotify cannot be had or none of the folders can be watched.
+        /// Watches every app's group in the folders of [`PARENTS`] that exist. Fails when
+        /// inotify cannot be had or none of the folders can be watched.
         pub fn open() -> std::io::Result<AppCgroups> {
+            Self::open_in(&PARENTS.map(Path::new))
+        }
+
+        /// [`AppCgroups::open`] for the groups in `parents`.
+        pub fn open_in(parents: &[&Path]) -> std::io::Result<AppCgroups> {
             // SAFETY: inotify_init1 takes flags and returns a new descriptor or -1.
             let fd = unsafe { libc::inotify_init1(libc::IN_CLOEXEC | libc::IN_NONBLOCK) };
             if fd < 0 {
@@ -197,10 +203,9 @@ pub mod system {
                 watches: HashMap::new(),
                 failures: Vec::new(),
             };
-            let mut parents = 0;
+            let mut watched = 0;
             let mut last_error = None;
-            for parent in PARENTS {
-                let path = Path::new(parent);
+            for path in parents.iter().copied() {
                 if !path.is_dir() {
                     continue;
                 }
@@ -209,14 +214,14 @@ pub mod system {
                         cgroups
                             .watches
                             .insert(wd, Watch::Parent(path.to_path_buf()));
-                        parents += 1;
+                        watched += 1;
                         let mut ignored = Change::default();
                         cgroups.scan_parent(path, &mut ignored);
                     }
                     Err(error) => last_error = Some(error),
                 }
             }
-            if parents == 0 {
+            if watched == 0 {
                 return Err(last_error.unwrap_or_else(|| {
                     std::io::Error::new(
                         std::io::ErrorKind::NotFound,

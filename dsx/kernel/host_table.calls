@@ -622,6 +622,10 @@ call guest_vector_length() -> u64
 /// kernel touches it again (memory_ready). Its contents are left as they are, for whoever holds
 /// them still. The kernel calls it before the pages go back to its allocator.
 call memory_retire(at: u64, length: u64)
+/// Has the kernel's code in the `len` bytes of its memory from byte `at` be written as the rest of
+/// its memory is: code it frees once it has started, which runs no more. On a host that never lets
+/// memory be written and run at once, whole pages of the host's. 1, or 0 when the host could not.
+call code_free(at: u64, len: u64) -> u64
 /// The guest's sockets that programs of the host connect to through this process. reach_path
 /// puts the path in the guest of socket `index`, counted from 0, at `path`, as much as
 /// `capacity` holds, and returns how many bytes it put; 0 when there is no such socket. reach_came

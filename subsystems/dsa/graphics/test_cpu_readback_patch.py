@@ -144,6 +144,52 @@ class CpuReadbackPatchTests(unittest.TestCase):
                 [line for line in added if "supportsAsyncQueueSubmit() &&" in line], patch.name
             )
 
+    def test_pr3_a_thread_that_finds_the_work_done_gets_the_drawing(self):
+        # ANGLE's glFinish asks for a fence's status before it waits, and waits for none that is
+        # signalled: a capture the host had drawn by then was handed out as zeros.
+        folder = HERE.parents[2] / "patches/mesa/guest"
+        patch = next(folder.glob("0029-*.patch"))
+        text = patch.read_text(encoding="utf-8")
+        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+        # At a fence's status and a semaphore's value, before the return for a host that shares
+        # its memory.
+        for call in ("    readBackForCpuAfterFence(enc, device, fence);",
+                     "    readBackForCpuAfterSemaphoreValue(enc, device, semaphore, value);"):
+            self.assertIn(call, added)
+            at = text.index("+" + call)
+            self.assertLess(at, text.index("     if (usingDirectMapping()) return;", at))
+        # The waits that only read back mapped memory. What the device had before its wait is
+        # done after it, so nothing waits for the device a second time.
+        waits, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/func_table.cpp")
+        self.assertEqual(
+            [line.strip() for line in waits if "ResourceTracker" in line],
+            ["const uint64_t work = gfxstream::vk::ResourceTracker::get()->workSoFar();",
+             "gfxstream::vk::ResourceTracker::get()->readBackForCpuUpTo(",
+             "gfxstream::vk::ResourceTracker::get()->readBackForCpuAfterSemaphoreWait("])
+
+    def test_pr3_a_thread_that_asks_waits_for_no_work_and_copies_no_drawing_again(self):
+        patch = next((HERE.parents[2] / "patches/mesa/guest").glob("0029-*.patch"))
+        text = patch.read_text(encoding="utf-8")
+        added, _ = file_hunks(patch, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
+        # The one wait for the device is in the call that waits, before the lock the copies are
+        # made under: a thread that asks for a status would otherwise wait for that work too.
+        waits = [line for line in added if "vkDeviceWaitIdle(" in line]
+        self.assertEqual(len(waits), 1)
+        start = text.index("+void ResourceTracker::readBackForCpu(VkEncoder* enc, VkDevice device) {")
+        wait = text.index("vkDeviceWaitIdle(", start)
+        self.assertLess(wait, text.index("+    readBackForCpuUpTo(enc, device, upTo);", start))
+        # Every way to learn that work is done takes the drawing out of the set, by the number of
+        # the work it covers.
+        for take in ("mCpuReadback.takeFinished((uint64_t)device, upTo)",
+                     "mCpuReadback.takeFinished((uint64_t)device, (uint64_t)it->second.workQueue,",
+                     "mCpuReadback.takeReached((uint64_t)device, (uint64_t)semaphore, value)"):
+            self.assertTrue(any(take in line for line in added), take)
+        # A piece of a submit with no commands draws nothing, and each has a number of its own: a
+        # semaphore says nothing of the pieces after the one that signals it.
+        self.assertIn("                if (getCommandBufferCount(pSubmits[i]) > 0) {", added)
+        self.assertIn("                    work = mCpuReadback.submitted(device, (uint64_t)queue);", added)
+        self.assertIn("    mCpuReadback.forgetSemaphore((uint64_t)sem);", added)
+
     def test_pr3_composition_without_cpu_readers_pays_nothing(self):
         added, _ = file_hunks(PATCH, "src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp")
         text = "\n".join(added)

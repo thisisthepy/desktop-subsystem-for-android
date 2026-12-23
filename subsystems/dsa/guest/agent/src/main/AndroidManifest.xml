@@ -21,8 +21,9 @@
   Its backup transport (platform/HostBackupTransport.kt) keeps app data in the
   host's backup folder, and its credential provider (platform/HostCredentialProvider.kt) makes
   and uses passkeys with the host's authenticator.
-  Every permission here is also in privapp-permissions-dsa-agent.xml, but for the runtime
-  permissions, which default-permissions-dsa-agent.xml grants instead.
+  Every privileged permission here is also in privapp-permissions-dsa-agent.xml. The runtime
+  permissions are granted by default-permissions-dsa-agent.xml instead, and the normal ones
+  (WAKE_LOCK) at install.
 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     package="io.github.thisisthepy.dsa.agent"
@@ -86,6 +87,11 @@
       and setting battery saver to the host's.
     -->
     <uses-permission android:name="android.permission.DEVICE_POWER" />
+    <!--
+      Keeping the screen on while a task window is shown, so Android's screen-off timeout does
+      not turn it off on a host on battery. A normal permission, granted at install.
+    -->
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
     <!-- Shutting Android down when the host stops it. -->
     <uses-permission android:name="android.permission.REBOOT" />
     <!--

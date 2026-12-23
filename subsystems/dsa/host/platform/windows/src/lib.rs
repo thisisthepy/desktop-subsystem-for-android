@@ -50,7 +50,7 @@
 //! - [`start_menu`]: a Start menu shortcut for each app installed in the user's Android, which
 //!   Windows search finds (Windows only).
 //! - [`vm_leftovers`]: removing what releases that ran Android in a VM left, as the service
-//!   starts and once Android has booted on the data carried from the VM's disk.
+//!   starts.
 //! - [`ui_language`]: the language DSA's own words are shown in, from the user's Windows
 //!   display language.
 
@@ -144,6 +144,7 @@ pub mod stack_tray;
 pub mod start_menu;
 #[cfg(windows)]
 pub(crate) use dsa_host_windows_base::stop_event;
+pub mod tray_icon;
 pub mod ui_automation;
 /// The language DSA's own words are shown in: the shared core's, and on Windows how it is read
 /// from the user's display languages.

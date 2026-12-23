@@ -178,6 +178,11 @@ pub struct TaskUpdated {
     /// `transparent_caption` is not and `caption_interactive` is empty: the band is the host's.
     #[prost(bool, tag = "40")]
     pub below_title_bar: bool,
+    /// The colour the app gives its task as its own: its task description's primary colour, which
+    /// comes from the theme's colorPrimary unless the app set one, as 0xAARRGGBB. The title bar's
+    /// key map buttons take their accent from it. 0 when the app has none.
+    #[prost(fixed32, tag = "30")]
+    pub primary_color: u32,
     /// Whether the task's app has the title bar contract forced on it (CaptionCompat's
     /// `title_bar_contract`), settled when the task starts: it is reported with
     /// `transparent_caption` set although it never asked. Such an app is given no top inset, so it
@@ -188,6 +193,14 @@ pub struct TaskUpdated {
     /// it from its own list, because a task keeps what it started with after the list changes.
     #[prost(bool, tag = "41")]
     pub title_bar_contract_forced: bool,
+    /// Whether the task's top activity cannot be resized: its resize mode is unresizeable
+    /// (ActivityInfo.resizeMode RESIZE_MODE_UNRESIZEABLE, from resizeableActivity="false"), or it
+    /// declares a smallest or largest aspect ratio. Read from what the activity declares, so the
+    /// developer option that forces every activity resizeable does not hide it. The host then lets
+    /// the window change size only from its corners, keeping its shape, and turn between portrait
+    /// and landscape. False when the agent cannot read it.
+    #[prost(bool, tag = "42")]
+    pub non_resizeable: bool,
 }
 /// An app overlay window: a window an app adds over other apps with the "display over other
 /// apps" permission (SYSTEM_ALERT_WINDOW), such as floating lyrics, a chat head or a screen
@@ -1187,6 +1200,19 @@ pub struct DisplayRefresh {
 /// larger than the display's on either side changes nothing on that side. SurfaceFlinger takes
 /// the new size as a reconnection of the same display, and the agent reports every task again
 /// with the new size as its largest. A hwcomposer that subscribes later is told the last size.
+/// Host to guest, to the hwcomposer: where the host's screen is in its refresh, so the guest's
+/// vsync ticks with it. `since_vblank_ns` is how long ago, as the host sends it, the host's
+/// display last refreshed (a vertical blank) under the window that leads, and `period_ns` the
+/// time between two refreshes there (0: not known). The host sends it only when that phase or
+/// period changed. The hwcomposer puts its next tick on that grid, and takes the period only
+/// when it is within 1% of its display mode's; between two of these it ticks as before.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DisplayVsync {
+    #[prost(int64, tag = "1")]
+    pub since_vblank_ns: i64,
+    #[prost(int64, tag = "2")]
+    pub period_ns: i64,
+}
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct DisplaySize {
     #[prost(uint32, tag = "1")]
@@ -3718,7 +3744,8 @@ pub struct AudioOutputOpen {
     /// Frames per second. The guest uses 48000.
     #[prost(uint32, tag = "1")]
     pub sample_rate: u32,
-    /// The guest uses 2 (left, right).
+    /// The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+    /// set in `channel_mask`.
     #[prost(uint32, tag = "2")]
     pub channel_count: u32,
     #[prost(enumeration = "AudioSampleFormat", tag = "3")]
@@ -3729,6 +3756,27 @@ pub struct AudioOutputOpen {
     /// Names the stream in the host's log, such as "primary".
     #[prost(string, tag = "5")]
     pub name: ::prost::alloc::string::String,
+    /// The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+    /// frame go in the order of their bits, lowest first. 0 means front left and right.
+    #[prost(uint32, tag = "6")]
+    pub channel_mask: u32,
+}
+/// Guest to host, first after the handshake on a third kind of connection: the audio module
+/// wants to know the speakers of the host's default output device. The host answers with
+/// AudioOutputLayout at once, and again each time the device or its format changes, until the
+/// connection closes. The guest sends nothing more on it.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AudioLayoutWatch {}
+/// Host to guest: the speakers the guest's outputs play on, which are the default output
+/// device's speakers up to 7.1. Front left and right are always among them.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AudioOutputLayout {
+    /// One bit per speaker, in the order of WAVEFORMATEXTENSIBLE's dwChannelMask and of
+    /// Android's AudioChannelLayout: 0x1 front left, 0x2 front right, 0x4 front center, 0x8 low
+    /// frequency, 0x10 back left, 0x20 back right, 0x200 side left, 0x400 side right. Stereo is
+    /// 0x3, 5.1 is 0x3f, 7.1 is 0x63f.
+    #[prost(uint32, tag = "1")]
+    pub channel_mask: u32,
 }
 /// Host to guest: the stream is open, and how much sound the host keeps queued before the
 /// device plays it.
@@ -4889,7 +4937,7 @@ pub struct SpellingResult {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 48, 407, 416, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 48, 407, 416, 419, 110, 140, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -4981,6 +5029,8 @@ pub mod envelope {
         DisplayRefresh(super::DisplayRefresh),
         #[prost(message, tag = "416")]
         DisplaySize(super::DisplaySize),
+        #[prost(message, tag = "419")]
+        DisplayVsync(super::DisplayVsync),
         #[prost(message, tag = "110")]
         PowerHint(super::PowerHint),
         #[prost(message, tag = "140")]
@@ -5131,6 +5181,10 @@ pub mod envelope {
         AppAudio(super::AppAudio),
         #[prost(message, tag = "107")]
         SetAppVolume(super::SetAppVolume),
+        #[prost(message, tag = "108")]
+        AudioLayoutWatch(super::AudioLayoutWatch),
+        #[prost(message, tag = "109")]
+        AudioOutputLayout(super::AudioOutputLayout),
         #[prost(message, tag = "120")]
         VideoCapabilities(super::VideoCapabilities),
         #[prost(message, tag = "121")]
@@ -6017,14 +6071,8 @@ pub enum MemoryReportReason {
     Stall = 2,
     /// Tasks no longer wait on memory.
     StallEnded = 3,
-    /// The guest reclaimed or trimmed its memory.
-    Reclaim = 4,
     /// An app's processes ended.
     AppExit = 5,
-    /// Apps that woke in the background were paged back out to zram.
-    Pageout = 6,
-    /// Cold pages in zram were written to its backing disk.
-    Writeback = 7,
 }
 impl MemoryReportReason {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -6037,10 +6085,7 @@ impl MemoryReportReason {
             Self::Started => "MEMORY_REPORT_REASON_STARTED",
             Self::Stall => "MEMORY_REPORT_REASON_STALL",
             Self::StallEnded => "MEMORY_REPORT_REASON_STALL_ENDED",
-            Self::Reclaim => "MEMORY_REPORT_REASON_RECLAIM",
             Self::AppExit => "MEMORY_REPORT_REASON_APP_EXIT",
-            Self::Pageout => "MEMORY_REPORT_REASON_PAGEOUT",
-            Self::Writeback => "MEMORY_REPORT_REASON_WRITEBACK",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6050,10 +6095,7 @@ impl MemoryReportReason {
             "MEMORY_REPORT_REASON_STARTED" => Some(Self::Started),
             "MEMORY_REPORT_REASON_STALL" => Some(Self::Stall),
             "MEMORY_REPORT_REASON_STALL_ENDED" => Some(Self::StallEnded),
-            "MEMORY_REPORT_REASON_RECLAIM" => Some(Self::Reclaim),
             "MEMORY_REPORT_REASON_APP_EXIT" => Some(Self::AppExit),
-            "MEMORY_REPORT_REASON_PAGEOUT" => Some(Self::Pageout),
-            "MEMORY_REPORT_REASON_WRITEBACK" => Some(Self::Writeback),
             _ => None,
         }
     }

@@ -10,6 +10,10 @@
  * what it remembers of mappings it took away (flush_tlb_kernel_range). Between taking a
  * mapping away and that, its pages stay readable, as they would behind a processor's
  * translation cache.
+ *
+ * On a host whose pages are larger than the kernel's (HOSTED_GRANULE_16K), every mapping here is
+ * made of whole blocks of the host's page, so what is told to the host is too: the range told
+ * is widened to whole host pages, which hold nothing else.
  */
 
 #include <linux/gfp.h>
@@ -19,6 +23,7 @@
 #include <linux/minmax.h>
 #include <linux/panic.h>
 #include <linux/pgtable.h>
+#include <linux/slab.h>
 #include <linux/spinlock.h>
 #include <linux/vmalloc.h>
 
@@ -114,7 +119,7 @@ static void hide(unsigned long address, unsigned long end, pte_t *ptep)
 static void kernel_sync(unsigned long start, unsigned long end, bool present)
 {
 	struct span span = { 0 };
-	unsigned long address = max(start & PAGE_MASK, hosted_vmemmap_start);
+	unsigned long address = max(start & HOSTED_GRANULE_MASK, hosted_vmemmap_start);
 	unsigned long next;
 	unsigned long flags;
 
@@ -122,7 +127,7 @@ static void kernel_sync(unsigned long start, unsigned long end, bool present)
 		raw_spin_lock_irqsave(&hiding, flags);
 		raw_spin_unlock_irqrestore(&hiding, flags);
 	}
-	end = min(PAGE_ALIGN(end), VMALLOC_END);
+	end = min(HOSTED_GRANULE_ALIGN(end), VMALLOC_END);
 	for (; address < end; address = next) {
 		p4d_t *p4d = p4d_offset(pgd_offset_k(address), address);
 		pud_t *pud;
@@ -157,6 +162,88 @@ static void kernel_sync(unsigned long start, unsigned long end, bool present)
 	span_end(&span);
 }
 
+#ifdef CONFIG_HOSTED_GRANULE_16K
+/*
+ * Puts memory behind the records from `start` to `end` a block of the host's page at a time,
+ * so the host can show each block: physically contiguous and aligned to it. A block is either
+ * all there or not at all, since every call here fills whole blocks. Each of its pages is freed
+ * on its own later (vmemmap_free), as the kernel's other pages are.
+ */
+static int __meminit populate_in_blocks(unsigned long start, unsigned long end, int node)
+{
+	unsigned long address, i;
+
+	for (address = start & HOSTED_GRANULE_MASK; address < end; address += HOSTED_GRANULE) {
+		unsigned long pfn = 0;
+
+		for (i = 0; i < HOSTED_GRANULE; i += PAGE_SIZE) {
+			pgd_t *pgd = vmemmap_pgd_populate(address + i, node);
+			p4d_t *p4d = pgd ? vmemmap_p4d_populate(pgd, address + i, node) : NULL;
+			pud_t *pud = p4d ? vmemmap_pud_populate(p4d, address + i, node) : NULL;
+			pmd_t *pmd = pud ? vmemmap_pmd_populate(pud, address + i, node) : NULL;
+
+			if (!pmd)
+				return -ENOMEM;
+			if (!pte_none(ptep_get(pte_offset_kernel(pmd, address + i))))
+				continue;
+			if (!pfn) {
+				void *block = vmemmap_alloc_block(HOSTED_GRANULE, node);
+
+				if (!block)
+					return -ENOMEM;
+				pfn = PHYS_PFN(__pa(block));
+				/* A block from the page allocator is freed a page at a time. */
+				if (slab_is_available())
+					split_page(pfn_to_page(pfn), HOSTED_GRANULE_SHIFT - PAGE_SHIFT);
+			}
+			if (!vmemmap_pte_populate(pmd, address + i, node, NULL,
+						  pfn + i / PAGE_SIZE, 0))
+				return -ENOMEM;
+		}
+	}
+	return 0;
+}
+
+/*
+ * Mapping in units of the host's page is what HAVE_ARCH_HUGE_VMAP gives; no level of the tables
+ * above the last maps a block itself.
+ */
+int pud_set_huge(pud_t *pud, phys_addr_t addr, pgprot_t prot)
+{
+	return 0;
+}
+
+int pmd_set_huge(pmd_t *pmd, phys_addr_t addr, pgprot_t prot)
+{
+	return 0;
+}
+
+int pud_clear_huge(pud_t *pud)
+{
+	return 0;
+}
+
+int pmd_clear_huge(pmd_t *pmd)
+{
+	return 0;
+}
+
+int p4d_free_pud_page(p4d_t *p4d, unsigned long addr)
+{
+	return 0;
+}
+
+int pud_free_pmd_page(pud_t *pud, unsigned long addr)
+{
+	return 0;
+}
+
+int pmd_free_pte_page(pmd_t *pmd, unsigned long addr)
+{
+	return 0;
+}
+#endif
+
 /*
  * Puts memory behind the records of some pages, from address `start` to `end`. Nothing flushes
  * after the tables are written here, so the host is told at once.
@@ -164,7 +251,11 @@ static void kernel_sync(unsigned long start, unsigned long end, bool present)
 int __meminit vmemmap_populate(unsigned long start, unsigned long end, int node,
 			       struct vmem_altmap *altmap)
 {
+#ifdef CONFIG_HOSTED_GRANULE_16K
+	int error = populate_in_blocks(start, end, node);
+#else
 	int error = vmemmap_populate_basepages(start, end, node, altmap);
+#endif
 
 	if (!error)
 		kernel_sync(start, end, true);

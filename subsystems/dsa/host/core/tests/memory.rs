@@ -1763,16 +1763,10 @@ fn nfr1_only_a_report_of_something_that_frees_memory_says_any_was_given_back() {
             stalled: false,
         })
     };
-    for (reason, said) in [
-        (Reason::Reclaim, "reclaim 9 MiB"),
-        (Reason::AppExit, "ended apps 9 MiB"),
-        (Reason::Pageout, "pageout 9 MiB"),
-        (Reason::Writeback, "zram writeback 9 MiB"),
-    ] {
-        assert_eq!(given(reason as i32, 9 * 1024).to_string(), said);
-        // It ran and freed nothing.
-        assert!(given(reason as i32, 0).is_empty(), "{reason:?}");
-    }
+    let app_exit = Reason::AppExit as i32;
+    assert_eq!(given(app_exit, 9 * 1024).to_string(), "ended apps 9 MiB");
+    // It ran and freed nothing.
+    assert!(given(app_exit, 0).is_empty());
     // The rest free nothing, whatever they say, and so does a reason this host does not know.
     for reason in [
         Reason::Unspecified,
@@ -1784,10 +1778,9 @@ fn nfr1_only_a_report_of_something_that_frees_memory_says_any_was_given_back() {
     }
     assert!(given(99, 9 * 1024).is_empty());
 
-    let mut both = given(Reason::Pageout as i32, 700);
-    both.add(given(Reason::Reclaim as i32, 634 * 1024));
-    both.add(given(Reason::Pageout as i32, 200));
-    assert_eq!(both.to_string(), "reclaim 634 MiB, pageout 900 KiB");
+    let mut both = given(Reason::AppExit as i32, 700);
+    both.add(given(Reason::AppExit as i32, 200));
+    assert_eq!(both.to_string(), "ended apps 900 KiB");
 }
 
 #[test]

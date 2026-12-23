@@ -8,6 +8,7 @@
 //! decided here too. How a desktop draws them (an access key in the label, an ellipsis, a
 //! command ID) stays with its host.
 
+use crate::compositor::aspect::Aspect;
 use crate::compositor::window_hosts::MenuAction;
 use dsx_base::ui_text::window_menu::MenuText;
 
@@ -46,6 +47,45 @@ impl GuestItem {
             GuestItem::OpenByDefault => text.open_by_default,
             GuestItem::AppInfo => text.app_info,
         }
+    }
+}
+
+/// The item that turns a window between portrait and landscape, offered while its app cannot be
+/// resized ([`super::aspect`]). Each host puts it after the guest items, and its choice goes to
+/// the window manager as [`MenuAction::Turn`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum TurnItem {
+    /// The window is portrait and turns to landscape.
+    ToLandscape,
+    /// The window is landscape and turns to portrait.
+    ToPortrait,
+}
+
+impl TurnItem {
+    /// What the window manager does for the item.
+    pub fn action(self) -> MenuAction {
+        MenuAction::Turn
+    }
+
+    /// The item's words as written, before a desktop's own marks.
+    pub fn label(self, text: &MenuText) -> &'static str {
+        match self {
+            TurnItem::ToLandscape => text.turn_landscape,
+            TurnItem::ToPortrait => text.turn_portrait,
+        }
+    }
+}
+
+/// The turn item a window that keeps `aspect` offers; `None` for a window of any shape, which
+/// the user resizes freely, and for a square one, which a turn would not change.
+pub fn turn_item(aspect: Option<Aspect>) -> Option<TurnItem> {
+    let aspect = aspect?;
+    if aspect.width > aspect.height {
+        Some(TurnItem::ToPortrait)
+    } else if aspect.height > aspect.width {
+        Some(TurnItem::ToLandscape)
+    } else {
+        None
     }
 }
 
@@ -95,6 +135,19 @@ mod tests {
             guest_items(false, true),
             [NewWindow, Screenshot, AspectRatio, OpenByDefault, AppInfo]
         );
+    }
+
+    #[test]
+    fn fr57_only_a_window_that_keeps_its_shape_offers_to_turn() {
+        assert_eq!(turn_item(None), None);
+        let portrait = Aspect::of((720, 1280));
+        assert_eq!(turn_item(portrait), Some(TurnItem::ToLandscape));
+        assert_eq!(
+            turn_item(portrait.map(Aspect::turned)),
+            Some(TurnItem::ToPortrait)
+        );
+        assert_eq!(turn_item(Aspect::of((800, 800))), None);
+        assert_eq!(TurnItem::ToLandscape.action(), MenuAction::Turn);
     }
 
     #[test]

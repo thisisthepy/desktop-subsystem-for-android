@@ -646,6 +646,42 @@ mod tests {
     }
 
     #[test]
+    fn fr44_the_title_bar_accent_follows_the_apps_own_colour() {
+        let mut windows = TaskWindows::new();
+        let plain = task(1, "Game", 720, 1280);
+        assert!(windows
+            .apply(&TaskEvent::Updated(plain.clone()))
+            .iter()
+            .all(|change| !matches!(change, WindowChange::AppColor { .. })));
+        let purple = Task {
+            primary_color: 0xFF67_50A4,
+            ..plain.clone()
+        };
+        assert!(windows.apply(&TaskEvent::Updated(purple.clone())).contains(
+            &WindowChange::AppColor {
+                task_id: 1,
+                color: 0xFF67_50A4
+            }
+        ));
+        // Nothing changes, nothing is sent.
+        assert!(windows
+            .apply(&TaskEvent::Updated(purple.clone()))
+            .iter()
+            .all(|change| !matches!(change, WindowChange::AppColor { .. })));
+        // A window that opens with a colour has it from the start.
+        let opened = Task {
+            task_id: 2,
+            ..purple
+        };
+        assert!(windows
+            .apply(&TaskEvent::Updated(opened))
+            .contains(&WindowChange::AppColor {
+                task_id: 2,
+                color: 0xFF67_50A4
+            }));
+    }
+
+    #[test]
     fn fr22_the_icon_becomes_a_back_button_when_the_task_can_go_back() {
         let mut windows = TaskWindows::new();
         let first = task(1, "Settings", 720, 1280);
@@ -2483,6 +2519,88 @@ mod tests {
             .filter(|change| matches!(change, WindowChange::Turn { .. }))
             .cloned()
             .collect()
+    }
+
+    fn shapes(changes: &[WindowChange]) -> Vec<WindowChange> {
+        changes
+            .iter()
+            .filter(|change| matches!(change, WindowChange::Aspect { .. }))
+            .cloned()
+            .collect()
+    }
+
+    #[test]
+    fn fr57_turning_the_window_turns_its_ratio() {
+        use dsx_window::compositor::aspect::Aspect;
+        use TaskOrientation::{Landscape, Unspecified};
+        let now = Instant::now();
+        let portrait = Aspect::of((720, 1280));
+        let landscape = portrait.map(Aspect::turned);
+        let game = |width, height, orientation| {
+            TaskEvent::Updated(Task {
+                non_resizeable: true,
+                orientation,
+                max_width: 4096,
+                max_height: 2304,
+                ..task(5, "Game", width, height)
+            })
+        };
+        // The window of an app that cannot be resized keeps the shape it opens at.
+        let mut windows = TaskWindows::new();
+        let changes = windows.apply(&game(720, 1280, Unspecified));
+        assert_eq!(
+            shapes(&changes),
+            vec![WindowChange::Aspect {
+                task_id: 5,
+                aspect: portrait,
+            }]
+        );
+        windows.reconfigures(now);
+        windows.window_room(5, (3000, 2000));
+        // The user turns it from its menu: its client area lies on its side, and so does the
+        // shape it keeps.
+        let changes = windows.turn_window(5);
+        assert_eq!(
+            turns(&changes),
+            vec![WindowChange::Turn {
+                task_id: 5,
+                width: 1280,
+                height: 720,
+            }]
+        );
+        assert_eq!(
+            shapes(&changes),
+            vec![WindowChange::Aspect {
+                task_id: 5,
+                aspect: landscape,
+            }]
+        );
+        // The guest takes the turned size; the shape stays turned.
+        windows.window_resized(5, (1280, 720), now);
+        assert!(shapes(&windows.apply(&game(1280, 720, Unspecified))).is_empty());
+        // Maximized or snapped, the window keeps the size the desktop gave it: no turn.
+        windows.window_held(5, true);
+        assert!(windows.turn_window(5).is_empty());
+
+        // An activity locked to the other orientation turns the window, and its shape with it.
+        let mut windows = TaskWindows::new();
+        windows.apply(&game(720, 1280, Unspecified));
+        windows.reconfigures(now);
+        let changes = windows.apply(&game(720, 1280, Landscape));
+        assert_eq!(turns(&changes).len(), 1, "{changes:?}");
+        assert_eq!(
+            shapes(&changes),
+            vec![WindowChange::Aspect {
+                task_id: 5,
+                aspect: landscape,
+            }]
+        );
+
+        // An app that can be resized has a window of any shape, which does not turn.
+        let mut windows = TaskWindows::new();
+        let changes = windows.apply(&updated(6, "Notes"));
+        assert!(shapes(&changes).is_empty(), "{changes:?}");
+        assert!(windows.turn_window(6).is_empty());
     }
 
     #[test]

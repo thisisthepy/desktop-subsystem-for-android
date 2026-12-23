@@ -1,5 +1,6 @@
 //! The device identity a user's Android reports to its apps: the manufacturer, brand, model,
-//! device and product name, the form factor, and the build fingerprint.
+//! device and product name, the form factor, the build fingerprint, and whether the device is
+//! a PC.
 //!
 //! By default the manufacturer, brand and model are the computer's, as its firmware says them
 //! ([`crate::computer_identity`]), and the chip is its CPU; the device and product name, the
@@ -43,6 +44,11 @@ pub const DEFAULT_CHARACTERISTICS: &str = "tablet";
 /// The image is a user build, so its fingerprints say so.
 pub const DEFAULT_BUILD_TYPE: &str = "user";
 pub const DEFAULT_BUILD_TAGS: &str = "release-keys";
+/// The vendor SKU a PC boots with. Android's SystemConfig reads the features in
+/// `/vendor/etc/permissions/sku_<sku>` when the boot names a vendor SKU, and the image keeps the
+/// PC feature (`android.hardware.type.pc`) there, so naming this SKU declares the device a PC
+/// and leaving it out does not, with no file written at boot.
+pub const PC_VENDOR_SKU: &str = "pc";
 
 /// The partitions whose own `ro.product.<partition>.*` values and fingerprints the identity
 /// sets, so that every one of them says the same.
@@ -81,10 +87,12 @@ pub enum Field {
     FingerprintIncremental,
     FingerprintType,
     FingerprintTags,
+    /// Whether Android declares the device a PC: `true` or `false`.
+    Pc,
 }
 
 impl Field {
-    pub const ALL: [Field; 12] = [
+    pub const ALL: [Field; 13] = [
         Field::Manufacturer,
         Field::Brand,
         Field::Model,
@@ -97,6 +105,7 @@ impl Field {
         Field::FingerprintIncremental,
         Field::FingerprintType,
         Field::FingerprintTags,
+        Field::Pc,
     ];
 
     /// The name `dsa settings set device.<name>` takes.
@@ -114,6 +123,7 @@ impl Field {
             Field::FingerprintIncremental => "fingerprint.incremental",
             Field::FingerprintType => "fingerprint.type",
             Field::FingerprintTags => "fingerprint.tags",
+            Field::Pc => "pc",
         }
     }
 
@@ -155,6 +165,7 @@ impl Field {
             Field::FingerprintIncremental => part("the fingerprint's incremental version", value),
             Field::FingerprintType => build_type(value),
             Field::FingerprintTags => tags(value),
+            Field::Pc => pc(value),
         }
     }
 }
@@ -204,6 +215,15 @@ fn characteristics(value: &str) -> Result<(), String> {
         ));
     }
     Ok(())
+}
+
+fn pc(value: &str) -> Result<(), String> {
+    match value {
+        "true" | "false" => Ok(()),
+        _ => Err(format!(
+            "whether the device is a PC is true or false, not {value:?}"
+        )),
+    }
 }
 
 fn part(what: &str, value: &str) -> Result<(), String> {
@@ -380,6 +400,9 @@ pub struct DeviceIdentity {
     pub fingerprint_type: String,
     #[serde(skip_serializing_if = "String::is_empty")]
     pub fingerprint_tags: String,
+    /// `true` or `false`; empty follows the host: a desktop host is a PC.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub pc: String,
 }
 
 impl DeviceIdentity {
@@ -397,6 +420,7 @@ impl DeviceIdentity {
             Field::FingerprintIncremental => &self.fingerprint_incremental,
             Field::FingerprintType => &self.fingerprint_type,
             Field::FingerprintTags => &self.fingerprint_tags,
+            Field::Pc => &self.pc,
         }
     }
 
@@ -414,6 +438,7 @@ impl DeviceIdentity {
             Field::FingerprintIncremental => &mut self.fingerprint_incremental,
             Field::FingerprintType => &mut self.fingerprint_type,
             Field::FingerprintTags => &mut self.fingerprint_tags,
+            Field::Pc => &mut self.pc,
         }
     }
 
@@ -501,6 +526,7 @@ impl DeviceIdentity {
             fingerprint_incremental: or(&self.fingerprint_incremental, &build.incremental),
             fingerprint_type: or(&self.fingerprint_type, DEFAULT_BUILD_TYPE),
             fingerprint_tags: or(&self.fingerprint_tags, image_tags),
+            pc: or(&self.pc, &computer.pc.value),
         };
         out.fingerprint = if self.fingerprint.is_empty() {
             out.composed_fingerprint().unwrap_or_default()
@@ -560,6 +586,9 @@ impl DeviceIdentity {
             }
         }
         lines.push(format!("ro.build.characteristics={}", e.characteristics));
+        if e.pc == "true" {
+            lines.push(format!("ro.boot.product.vendor.sku={PC_VENDOR_SKU}"));
+        }
         lines.push(format!("ro.build.product={}", e.device));
         lines.push(format!("ro.build.flavor={}-{}", e.name, e.fingerprint_type));
         // Each partition's fingerprint is always the composed one, so it keeps the image's own
@@ -653,6 +682,7 @@ impl IdentityReport {
             from("device_name", &computer.device_name),
             from("soc_manufacturer", &computer.soc_manufacturer),
             from("soc_model", &computer.soc_model),
+            from("pc", &computer.pc),
         ]
         .into_iter()
         .flatten()
@@ -815,6 +845,7 @@ pub fn to_wire(identity: &DeviceIdentity) -> types::DeviceIdentity {
         fingerprint_incremental: identity.fingerprint_incremental.clone(),
         fingerprint_type: identity.fingerprint_type.clone(),
         fingerprint_tags: identity.fingerprint_tags.clone(),
+        pc: identity.pc.clone(),
         ..Default::default()
     }
 }
@@ -834,6 +865,7 @@ pub fn from_wire(identity: types::DeviceIdentity) -> DeviceIdentity {
         fingerprint_incremental: identity.fingerprint_incremental,
         fingerprint_type: identity.fingerprint_type,
         fingerprint_tags: identity.fingerprint_tags,
+        pc: identity.pc,
     }
 }
 

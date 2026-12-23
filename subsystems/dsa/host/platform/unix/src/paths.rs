@@ -20,6 +20,29 @@ use std::path::{Path, PathBuf};
 
 use dsa_host_core::host_paths::HostPaths;
 
+/// The size in bytes of the volume that holds, or will hold, `file`, which a user's sparse disk
+/// is made as large as.
+#[cfg(unix)]
+pub fn volume_bytes(file: &Path) -> Result<u64, String> {
+    let folder = file.parent().unwrap_or(file);
+    let failed = |why| {
+        format!(
+            "reading the size of the volume of {}: {why}",
+            folder.display()
+        )
+    };
+    let path = c_path(folder).map_err(failed)?;
+    // SAFETY: statvfs is plain data that the call fills in.
+    let mut space: libc::statvfs = unsafe { std::mem::zeroed() };
+    // SAFETY: a NUL-terminated path and a place for the answer, both alive for the call.
+    if unsafe { libc::statvfs(path.as_ptr(), &mut space) } != 0 {
+        return Err(failed(std::io::Error::last_os_error()));
+    }
+    // The fields' widths differ between Linux and macOS.
+    #[allow(clippy::unnecessary_cast)]
+    Ok(space.f_blocks as u64 * space.f_frsize as u64)
+}
+
 /// `path` as a C string for the system's calls. A path with a NUL in it is not one a system
 /// call can take.
 #[cfg(unix)]

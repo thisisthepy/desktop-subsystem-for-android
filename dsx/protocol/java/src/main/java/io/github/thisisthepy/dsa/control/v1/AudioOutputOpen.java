@@ -61,7 +61,8 @@ public  final class AudioOutputOpen extends
   private int channelCount_;
   /**
    * <pre>
-   * The guest uses 2 (left, right).
+   * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+   * set in `channel_mask`.
    * </pre>
    *
    * <code>uint32 channel_count = 2;</code>
@@ -73,7 +74,8 @@ public  final class AudioOutputOpen extends
   }
   /**
    * <pre>
-   * The guest uses 2 (left, right).
+   * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+   * set in `channel_mask`.
    * </pre>
    *
    * <code>uint32 channel_count = 2;</code>
@@ -85,7 +87,8 @@ public  final class AudioOutputOpen extends
   }
   /**
    * <pre>
-   * The guest uses 2 (left, right).
+   * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+   * set in `channel_mask`.
    * </pre>
    *
    * <code>uint32 channel_count = 2;</code>
@@ -242,6 +245,47 @@ public  final class AudioOutputOpen extends
     
   }
 
+  public static final int CHANNEL_MASK_FIELD_NUMBER = 6;
+  private int channelMask_;
+  /**
+   * <pre>
+   * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+   * frame go in the order of their bits, lowest first. 0 means front left and right.
+   * </pre>
+   *
+   * <code>uint32 channel_mask = 6;</code>
+   * @return The channelMask.
+   */
+  @java.lang.Override
+  public int getChannelMask() {
+    return channelMask_;
+  }
+  /**
+   * <pre>
+   * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+   * frame go in the order of their bits, lowest first. 0 means front left and right.
+   * </pre>
+   *
+   * <code>uint32 channel_mask = 6;</code>
+   * @param value The channelMask to set.
+   */
+  private void setChannelMask(int value) {
+    
+    channelMask_ = value;
+  }
+  /**
+   * <pre>
+   * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+   * frame go in the order of their bits, lowest first. 0 means front left and right.
+   * </pre>
+   *
+   * <code>uint32 channel_mask = 6;</code>
+   */
+  private void clearChannelMask() {
+    
+    channelMask_ = 0;
+  }
+
   public static io.github.thisisthepy.dsa.control.v1.AudioOutputOpen parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -384,7 +428,8 @@ public  final class AudioOutputOpen extends
 
     /**
      * <pre>
-     * The guest uses 2 (left, right).
+     * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+     * set in `channel_mask`.
      * </pre>
      *
      * <code>uint32 channel_count = 2;</code>
@@ -396,7 +441,8 @@ public  final class AudioOutputOpen extends
     }
     /**
      * <pre>
-     * The guest uses 2 (left, right).
+     * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+     * set in `channel_mask`.
      * </pre>
      *
      * <code>uint32 channel_count = 2;</code>
@@ -410,7 +456,8 @@ public  final class AudioOutputOpen extends
     }
     /**
      * <pre>
-     * The guest uses 2 (left, right).
+     * The channels in each frame: 2 for stereo, up to 8 for 7.1. Equal to the number of bits
+     * set in `channel_mask`.
      * </pre>
      *
      * <code>uint32 channel_count = 2;</code>
@@ -577,6 +624,49 @@ public  final class AudioOutputOpen extends
       return this;
     }
 
+    /**
+     * <pre>
+     * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+     * frame go in the order of their bits, lowest first. 0 means front left and right.
+     * </pre>
+     *
+     * <code>uint32 channel_mask = 6;</code>
+     * @return The channelMask.
+     */
+    @java.lang.Override
+    public int getChannelMask() {
+      return instance.getChannelMask();
+    }
+    /**
+     * <pre>
+     * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+     * frame go in the order of their bits, lowest first. 0 means front left and right.
+     * </pre>
+     *
+     * <code>uint32 channel_mask = 6;</code>
+     * @param value The channelMask to set.
+     * @return This builder for chaining.
+     */
+    public Builder setChannelMask(int value) {
+      copyOnWrite();
+      instance.setChannelMask(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The speaker of each channel, as AudioOutputLayout's `channel_mask`; the channels in a
+     * frame go in the order of their bits, lowest first. 0 means front left and right.
+     * </pre>
+     *
+     * <code>uint32 channel_mask = 6;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearChannelMask() {
+      copyOnWrite();
+      instance.clearChannelMask();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dsa.control.v1.AudioOutputOpen)
   }
   @java.lang.Override
@@ -598,10 +688,11 @@ public  final class AudioOutputOpen extends
             "format_",
             "framesPerBurst_",
             "name_",
+            "channelMask_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u000b\u0002\u000b" +
-              "\u0003\f\u0004\u000b\u0005\u0208";
+              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u000b\u0002\u000b" +
+              "\u0003\f\u0004\u000b\u0005\u0208\u0006\u000b";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

@@ -15,6 +15,7 @@ use dsx_process::follower::{Reconnect, ServiceStarts};
 use dsx_transport::{Connector, Stop};
 
 use crate::key_map::KeyMap;
+use crate::key_map_theme::KeyMapLook;
 
 /// Why the service did not keep a map.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -27,9 +28,9 @@ pub enum SaveError {
 
 /// A watch of the user's key maps on the service.
 pub trait KeyMapChanges {
-    /// Waits for the next change and returns every map then; an error, in words for the log,
-    /// when the watch ended.
-    fn changed(&mut self) -> Result<Vec<KeyMap>, String>;
+    /// Waits for the next change and returns every map then, with how the maps are drawn; an
+    /// error, in words for the log, when the watch ended.
+    fn changed(&mut self) -> Result<(Vec<KeyMap>, KeyMapLook), String>;
 }
 
 /// The service that keeps the user's key maps, as the subsystem reaches it.
@@ -38,13 +39,16 @@ pub trait KeyMapService: Send + Sync + 'static {
     type Changes: KeyMapChanges;
     /// The name of the thread that keeps the maps the user makes.
     const SAVE_THREAD: &'static str;
-    /// Connects through `connector` and begins a watch of the maps: every map now, and the
-    /// watch of their changes. An error, in words for the log, when the service cannot be
-    /// reached.
-    fn watch(&self, connector: &mut dyn Connector) -> Result<(Vec<KeyMap>, Self::Changes), String>;
+    /// Connects through `connector` and begins a watch of the maps: every map now with how they
+    /// are drawn, and the watch of their changes. An error, in words for the log, when the
+    /// service cannot be reached.
+    fn watch(&self, connector: &mut dyn Connector) -> Result<(Watched, Self::Changes), String>;
     /// Connects through `connector` and keeps `map` in the service.
     fn save(&self, connector: &mut dyn Connector, map: &KeyMap) -> Result<(), SaveError>;
 }
+
+/// Every map the service has now, with how they are drawn.
+pub type Watched = (Vec<KeyMap>, KeyMapLook);
 
 /// Makes a connection to the service's local API.
 pub type Connect = Arc<dyn Fn() -> Box<dyn Connector> + Send + Sync>;
@@ -53,18 +57,18 @@ pub type Connect = Arc<dyn Fn() -> Box<dyn Connector> + Send + Sync>;
 pub type Log = Arc<dyn Fn(&str) + Send + Sync>;
 
 /// Watches the user's key maps on `service` on a thread named `thread`: `on_maps` gets every
-/// map once the watch begins (and again after the service comes back) and each time one
-/// changes. The watch is made again as [`Reconnect`] says: at once after a watch that ended,
-/// and after a try that could not reach the service only once `starts` says the service
-/// listens, so a service that is away wakes nothing. Each watch that begins, and each change it
-/// brings, tells `saver` the service is there, so a map it could not keep is kept then. The
-/// thread lives as long as the process.
+/// map, with how the maps are drawn, once the watch begins (and again after the service comes
+/// back) and each time one changes. The watch is made again as [`Reconnect`] says: at once after
+/// a watch that ended, and after a try that could not reach the service only once `starts` says
+/// the service listens, so a service that is away wakes nothing. Each watch that begins, and
+/// each change it brings, tells `saver` the service is there, so a map it could not keep is kept
+/// then. The thread lives as long as the process.
 pub fn follow<S: KeyMapService>(
     connect: Connect,
     mut starts: Box<dyn ServiceStarts>,
     service: S,
     thread: &str,
-    on_maps: Box<dyn Fn(Vec<KeyMap>) + Send>,
+    on_maps: Box<dyn Fn(Vec<KeyMap>, KeyMapLook) + Send>,
     saver: KeyMapSaver<S>,
     log: Log,
 ) -> std::io::Result<()> {
@@ -78,7 +82,7 @@ pub fn follow<S: KeyMapService>(
             while reach.next(&never) {
                 let mut connector = connect();
                 let watch = service.watch(&mut *connector);
-                let (maps, mut changes) = match watch {
+                let ((maps, look), mut changes) = match watch {
                     Ok(watch) => watch,
                     Err(why) => {
                         if !warned {
@@ -89,12 +93,12 @@ pub fn follow<S: KeyMapService>(
                     }
                 };
                 warned = false;
-                on_maps(maps);
+                on_maps(maps, look);
                 saver.resume();
                 loop {
                     match changes.changed() {
-                        Ok(maps) => {
-                            on_maps(maps);
+                        Ok((maps, look)) => {
+                            on_maps(maps, look);
                             saver.resume();
                         }
                         Err(why) => {
@@ -238,12 +242,13 @@ impl<S: KeyMapService> KeyMapSaver<S> {
 
 /// How a window program follows the user's key maps, and keeps the ones the user makes.
 pub trait KeyMapFeed: Send {
-    /// Starts following the maps on a thread named `thread`: `on_maps` gets every map once the
-    /// watch begins and each time one changes. Returns what keeps a map the user made.
+    /// Starts following the maps on a thread named `thread`: `on_maps` gets every map, with how
+    /// the maps are drawn, once the watch begins and each time one changes. Returns what keeps a
+    /// map the user made.
     fn follow(
         self: Box<Self>,
         thread: &str,
-        on_maps: Box<dyn Fn(Vec<KeyMap>) + Send>,
+        on_maps: Box<dyn Fn(Vec<KeyMap>, KeyMapLook) + Send>,
         log: Log,
     ) -> std::io::Result<Box<dyn Fn(KeyMap)>>;
 }
@@ -260,7 +265,7 @@ impl<S: KeyMapService + Clone> KeyMapFeed for ServiceFeed<S> {
     fn follow(
         self: Box<Self>,
         thread: &str,
-        on_maps: Box<dyn Fn(Vec<KeyMap>) + Send>,
+        on_maps: Box<dyn Fn(Vec<KeyMap>, KeyMapLook) + Send>,
         log: Log,
     ) -> std::io::Result<Box<dyn Fn(KeyMap)>> {
         let saver = KeyMapSaver::new(self.connect.clone(), self.service.clone(), log.clone());

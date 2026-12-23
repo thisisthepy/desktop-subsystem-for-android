@@ -1184,6 +1184,7 @@ fn fr3_an_apps_window_program_shows_a_frame_made_in_another_process() {
                     sequence: 1,
                     width: 400,
                     height: 300,
+                    ..Default::default()
                 }),
             )
             .unwrap();
@@ -1200,6 +1201,7 @@ fn fr3_an_apps_window_program_shows_a_frame_made_in_another_process() {
                         sequence,
                         width,
                         height,
+                        ..Default::default()
                     }),
                 )
                 .unwrap();

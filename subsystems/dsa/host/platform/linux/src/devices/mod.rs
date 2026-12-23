@@ -46,7 +46,7 @@ pub mod location;
 pub use dsx_hal::camera::host::portal as portal_camera;
 pub mod power;
 pub mod print;
-pub use dsx_hal::audio::host::pulse_stream;
+pub use dsx_hal::audio::host::{pulse_layout, pulse_stream};
 pub mod relay;
 pub mod sensors;
 pub mod settings;

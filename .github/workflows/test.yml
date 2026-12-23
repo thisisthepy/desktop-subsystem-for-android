@@ -249,23 +249,16 @@ jobs:
       - name: Install GTK 4, libadwaita and erofs-utils
         if: runner.os == 'Linux'
         run: |
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           sudo apt-get install -y libgtk-4-dev libadwaita-1-dev erofs-utils
 
-      # One member at a time: `cargo fmt` hands every file it starts from to one rustfmt
-      # command line, and the members' files grew past Windows' limit of 32767 characters
-      # (os error 206). The shared core's packages, which are path dependencies, are left to
-      # their own step below. A member's name is the "name" that comes right before "version"
-      # in cargo's description of the workspace.
+      # On Linux only: rustfmt reads every file whatever the target, so one run says it for all,
+      # and cargo hands every target's path to one command, which has grown past what Windows
+      # takes (os error 206). Without `--all`, the shared core's packages, which are path
+      # dependencies, are left to their own step below.
       - name: Check formatting
-        shell: bash
-        run: |
-          failed=0
-          for package in $(cargo metadata --no-deps --format-version 1 \
-            | grep -o '"name":"[^"]*","version"' | cut -d'"' -f4); do
-            cargo fmt --check -p "$package" || failed=1
-          done
-          exit "$failed"
+        if: runner.os == 'Linux'
+        run: cargo fmt --check
 
       - name: Lint
         run: cargo clippy --workspace --all-targets -- -D warnings
@@ -273,6 +266,7 @@ jobs:
       # The shared core has its own workspace, so the workspace commands above do not reach
       # it: its packages are path dependencies of this one, not members.
       - name: Check the shared core's formatting
+        if: runner.os == 'Linux'
         working-directory: dsx
         run: cargo fmt --all --check
 
@@ -284,7 +278,7 @@ jobs:
       # lets only a program with a profile that allows it make. The package's profile for the
       # service is loaded for the container's tests, as users have it.
       - name: Let the container's tests make their user namespace
-        if: runner.os == 'Linux'
+        if: ${{ !cancelled() && runner.os == 'Linux' }}
         working-directory: .
         run: .github/scripts/apparmor/allow-container-tests.sh dsx/target
 
@@ -432,7 +426,7 @@ jobs:
           # A stalled download held the job for its whole 30 minutes: each try gets 5 minutes,
           # and man-db's trigger, the slowest part of an install on the runners, is skipped.
           echo 'man-db man-db/auto-update boolean false' | sudo debconf-set-selections
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           for try in 1 2 3; do
             timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y weston libxkbcommon0 dbus && break
             test "$try" -lt 3 || exit 1
@@ -519,7 +513,7 @@ jobs:
           # A stalled download held the job for its whole 30 minutes: each try gets 5 minutes,
           # and man-db's trigger, the slowest part of an install on the runners, is skipped.
           echo 'man-db man-db/auto-update boolean false' | sudo debconf-set-selections
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           for try in 1 2 3; do
             timeout 300 sudo DEBIAN_FRONTEND=noninteractive apt-get install -y libgtk-4-dev libadwaita-1-dev \
               gettext desktop-file-utils appstream weston && break
@@ -625,12 +619,12 @@ jobs:
       - name: Lint the shared core on macOS
         if: ${{ !cancelled() && needs.changes.outputs.macos == 'true' }}
         working-directory: dsx
-        run: cargo clippy -p dsx-api -p dsx-base -p dsx-files -p dsx-hal -p dsx-kernel -p dsx-memory -p dsx-process -p dsx-syscall -p dsx-window --all-targets -- -D warnings
+        run: cargo clippy -p dsx-api -p dsx-base -p dsx-files -p dsx-hal -p dsx-kernel -p dsx-memory -p dsx-process -p dsx-proxy -p dsx-syscall -p dsx-window --all-targets -- -D warnings
 
       - name: Test the shared core on macOS
         if: ${{ !cancelled() && needs.changes.outputs.macos == 'true' }}
         working-directory: dsx
-        run: cargo test --no-fail-fast -p dsx-api -p dsx-base -p dsx-files -p dsx-hal -p dsx-kernel -p dsx-memory -p dsx-process -p dsx-syscall -p dsx-window
+        run: cargo test --no-fail-fast -p dsx-api -p dsx-base -p dsx-files -p dsx-hal -p dsx-kernel -p dsx-memory -p dsx-process -p dsx-proxy -p dsx-syscall -p dsx-window
 
       # "Test the Rust code" fails on formatting already; here it must not hide what the
       # build and the tests say.
@@ -682,6 +676,26 @@ jobs:
           echo '{"version": "0-ci", "arch": "arm64", "kernel_cmdline": "init=/init androidboot.boot_devices=vmbus console=ttyAMA0", "files": {"system.img": {}, "data.img": {}}}' > "$image/image.json"
           echo "{\"image_dir\": \"$image\", \"data_dir\": \"$RUNNER_TEMP/user\"}" > "$RUNNER_TEMP/dsa-hostd.json"
           target/release/dsa-hostd check "$RUNNER_TEMP/dsa-hostd.json"
+
+      # The programs Android runs with its kernel as a program of the Mac, signed as the
+      # package signs them (dsa-kernel.entitlements). The runner has no hypervisor, so the
+      # guest's code is not run here: that is the test on a Mac (dsx/process/tests/page_size_macos.rs).
+      - name: Build and sign the kernel's programs
+        if: ${{ !cancelled() && needs.changes.outputs.macos == 'true' }}
+        working-directory: dsx
+        run: |
+          cargo build --release -p dsx-process --bin dsx-process-kernel --bin dsx-process-host
+          for program in dsx-process-kernel dsx-process-host; do
+            codesign --force --sign - --options runtime \
+              --entitlements ../subsystems/dsa/host/platform/macos/packaging/dsa-kernel.entitlements \
+              "target/release/$program"
+            codesign --display --entitlements - "target/release/$program" > "$RUNNER_TEMP/$program.entitlements" 2>&1
+            for entitlement in com.apple.security.hypervisor com.apple.security.cs.allow-unsigned-executable-memory; do
+              grep -q "$entitlement" "$RUNNER_TEMP/$program.entitlements" \
+                || { echo "$program is not signed with $entitlement"; exit 1; }
+            done
+          done
+          file target/release/dsx-process-kernel target/release/dsx-process-host | tee /dev/stderr | grep -c arm64
 
       # The settings app (SwiftUI): its view models' tests against a fake dsa, then the app
       # as the package builds it, and the committed icon as iconutil reads it.
@@ -847,7 +861,7 @@ jobs:
       # (3.21, the version Ubuntu 24.04 ships).
       - name: Install protoc and the protobuf runtimes
         run: |
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           sudo apt-get install -y --no-install-recommends \
             protobuf-compiler libprotobuf-dev libprotobuf-java default-jdk-headless g++
           protoc --version
@@ -949,7 +963,7 @@ jobs:
       # HALs' tests.
       - name: Install the protobuf runtime and libcrypto
         run: |
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           sudo apt-get install -y --no-install-recommends libprotobuf-dev libssl-dev g++
 
       - name: Test the guest hwcomposer's task rules

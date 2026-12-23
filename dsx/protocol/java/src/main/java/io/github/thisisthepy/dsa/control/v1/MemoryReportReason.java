@@ -42,36 +42,12 @@ public enum MemoryReportReason
   MEMORY_REPORT_REASON_STALL_ENDED(3),
   /**
    * <pre>
-   * The guest reclaimed or trimmed its memory.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_RECLAIM = 4;</code>
-   */
-  MEMORY_REPORT_REASON_RECLAIM(4),
-  /**
-   * <pre>
    * An app's processes ended.
    * </pre>
    *
    * <code>MEMORY_REPORT_REASON_APP_EXIT = 5;</code>
    */
   MEMORY_REPORT_REASON_APP_EXIT(5),
-  /**
-   * <pre>
-   * Apps that woke in the background were paged back out to zram.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_PAGEOUT = 6;</code>
-   */
-  MEMORY_REPORT_REASON_PAGEOUT(6),
-  /**
-   * <pre>
-   * Cold pages in zram were written to its backing disk.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_WRITEBACK = 7;</code>
-   */
-  MEMORY_REPORT_REASON_WRITEBACK(7),
   UNRECOGNIZED(-1),
   ;
 
@@ -105,36 +81,12 @@ public enum MemoryReportReason
   public static final int MEMORY_REPORT_REASON_STALL_ENDED_VALUE = 3;
   /**
    * <pre>
-   * The guest reclaimed or trimmed its memory.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_RECLAIM = 4;</code>
-   */
-  public static final int MEMORY_REPORT_REASON_RECLAIM_VALUE = 4;
-  /**
-   * <pre>
    * An app's processes ended.
    * </pre>
    *
    * <code>MEMORY_REPORT_REASON_APP_EXIT = 5;</code>
    */
   public static final int MEMORY_REPORT_REASON_APP_EXIT_VALUE = 5;
-  /**
-   * <pre>
-   * Apps that woke in the background were paged back out to zram.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_PAGEOUT = 6;</code>
-   */
-  public static final int MEMORY_REPORT_REASON_PAGEOUT_VALUE = 6;
-  /**
-   * <pre>
-   * Cold pages in zram were written to its backing disk.
-   * </pre>
-   *
-   * <code>MEMORY_REPORT_REASON_WRITEBACK = 7;</code>
-   */
-  public static final int MEMORY_REPORT_REASON_WRITEBACK_VALUE = 7;
 
 
   @java.lang.Override
@@ -162,10 +114,7 @@ public enum MemoryReportReason
       case 1: return MEMORY_REPORT_REASON_STARTED;
       case 2: return MEMORY_REPORT_REASON_STALL;
       case 3: return MEMORY_REPORT_REASON_STALL_ENDED;
-      case 4: return MEMORY_REPORT_REASON_RECLAIM;
       case 5: return MEMORY_REPORT_REASON_APP_EXIT;
-      case 6: return MEMORY_REPORT_REASON_PAGEOUT;
-      case 7: return MEMORY_REPORT_REASON_WRITEBACK;
       default: return null;
     }
   }

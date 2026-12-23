@@ -295,7 +295,9 @@ fn check_range(start: u32, end: u32) -> Result<(u32, u32), String> {
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash)]
 pub enum InputKind {
     /// No editor in the task takes text: the focus is on a view that reads keys (a game's) or
-    /// on nothing. Typed characters still reach it, as the keys that type them.
+    /// on nothing. Typed keys go to it as key events, held as long as the user holds them. A
+    /// character whose key did not go as a key event (the guest has no code for the key, or no
+    /// key typed it) still goes as text, which the agent turns into the keys that type it.
     None,
     /// Ordinary text, and what an agent that does not say is taken to have.
     #[default]

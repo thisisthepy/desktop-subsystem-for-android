@@ -404,6 +404,10 @@ impl GpuResetWindows {
                 resizable,
                 top_edge_reveal,
             },
+            WindowChange::Aspect { task_id, aspect } => WindowChange::Aspect {
+                task_id: window(task_id),
+                aspect,
+            },
             WindowChange::CaptionMode {
                 task_id,
                 app_drawn,
@@ -420,6 +424,10 @@ impl GpuResetWindows {
             WindowChange::CaptionBack { task_id, back } => WindowChange::CaptionBack {
                 task_id: window(task_id),
                 back,
+            },
+            WindowChange::AppColor { task_id, color } => WindowChange::AppColor {
+                task_id: window(task_id),
+                color,
             },
             // Made here, by window ID already.
             shown @ WindowChange::ShownTask { .. } => shown,
@@ -472,6 +480,15 @@ fn with_task_id(report: FromHost, task_id: i32) -> FromHost {
         FromHost::Caption { band, .. } => FromHost::Caption { task_id, band },
         FromHost::MenuChosen { action, .. } => FromHost::MenuChosen { task_id, action },
         FromHost::MediaButton { button, .. } => FromHost::MediaButton { task_id, button },
+        FromHost::Presented {
+            since_vblank,
+            period,
+            ..
+        } => FromHost::Presented {
+            task_id,
+            since_vblank,
+            period,
+        },
         FromHost::KeysAnswered {
             press_id, outcome, ..
         } => FromHost::KeysAnswered {

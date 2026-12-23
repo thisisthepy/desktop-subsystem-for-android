@@ -4,11 +4,10 @@ Android shows its task (0013, in services.jar).
 Android counts a task whose host window the user minimized or covered as visible, so its process
 stays in the foreground and the activity manager's setProcessMemoryTrimLevel refuses it
 TRIM_MEMORY_UI_HIDDEN and TRIM_MEMORY_BACKGROUND. The activity manager's shell command
-dsa-hidden-trim takes the packages the DSA agent says the host hides ("hidden") and sends a
-process of one of them a background level ("send"), for the shell only. Whether the patch
-applies to the pinned source, after 0012, is checked by .github/scripts/framework/check-patches.sh
-in the framework build; these tests check what it changes and that it changes nothing for
-send-trim-memory or an app that is not set."""
+dsa-hidden-trim sends the process one of those levels for a caller that holds
+MANAGE_ACTIVITY_TASKS, as the DSA agent does. Whether the patch applies to the pinned source,
+after 0012, is checked by .github/scripts/framework/check-patches.sh in the framework build;
+these tests check what it changes and that it changes nothing for send-trim-memory."""
 
 import unittest
 from pathlib import Path
@@ -85,49 +84,31 @@ class HiddenTrimPatchTests(unittest.TestCase):
             self.assertNotIn("setProcessMemoryTrimLevel(String", service, android)
             self.assertNotIn("PROCESS_STATE_IMPORTANT_FOREGROUND", service, android)
 
-    def test_nfr1_the_shell_command_answers_supported(self):
+    def test_nfr1_only_ui_hidden_and_background_are_sent_and_a_refusal_is_one_line(self):
         for android in VERSIONS:
             shell = added(patch(android), SHELL)
             self.assertIn('case "dsa-hidden-trim":\n                    return runDsaHiddenTrim(pw);', shell, android)
             body = method(shell, "int runDsaHiddenTrim(PrintWriter pw) throws RemoteException {")
-            self.assertIn('if (verb == null) {\n            pw.println("supported");\n            return 0;', body, android)
-
-    def test_nfr1_only_the_agent_sets_the_hidden_apps_and_the_set_is_replaced(self):
-        for android in VERSIONS:
-            body = method(added(patch(android), SHELL), "int runDsaHiddenTrim(PrintWriter pw) throws RemoteException {")
-            hidden = body[body.index('if ("hidden".equals(verb)) {'):body.index('if (!"send".equals(verb)) {')]
-            self.assertIn("enforceCallingOrSelfPermission(\n"
-                          "                    android.Manifest.permission.MANAGE_ACTIVITY_TASKS", hidden, android)
-            self.assertIn("mInternal.mDsaHiddenPackages = java.util.Collections.unmodifiableSet(packages);",
-                          hidden, android)
-            # Nothing is set until the agent sets it.
-            self.assertIn("volatile java.util.Set<String> mDsaHiddenPackages = java.util.Collections.emptySet();",
-                          added(patch(android), SERVICE), android)
-
-    def test_nfr1_only_ui_hidden_and_background_are_sent_and_a_refusal_is_one_line(self):
-        for android in VERSIONS:
-            body = method(added(patch(android), SHELL), "int runDsaHiddenTrim(PrintWriter pw) throws RemoteException {")
             self.assertIn("level = ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN;", body, android)
             self.assertIn("level = ComponentCallbacks2.TRIM_MEMORY_BACKGROUND;", body, android)
             self.assertIn('getErrPrintWriter().println("Error: expected HIDDEN or BACKGROUND, not " + levelArg);',
                           body, android)
-            self.assertIn("mInternal.dsaSetHiddenProcessMemoryTrimLevel(proc, UserHandle.USER_CURRENT, level);",
-                          body, android)
+            # The caller's own user, for which the agent needs no permission across users.
+            self.assertIn("proc, UserHandle.getCallingUserId(), level);", body, android)
             self.assertIn('} catch (IllegalArgumentException | SecurityException e) {', body, android)
             self.assertIn('getErrPrintWriter().println("Error: " + e.getMessage());\n            return -1;',
                           body, android)
 
-    def test_nfr1_the_trim_goes_only_from_the_shell_to_an_app_the_host_hides(self):
+    def test_nfr1_only_a_caller_that_manages_tasks_sends_the_trim(self):
         for android in VERSIONS:
             body = method(added(patch(android), SERVICE),
-                          "boolean dsaSetHiddenProcessMemoryTrimLevel(String process, @UserIdInt int userId, int level)")
-            shell_check = body.index('if (!isCallerShell()) {\n            throw new SecurityException("Only shell can call it");')
+                          "void dsaSetHiddenProcessMemoryTrimLevel(String process, @UserIdInt int userId, int level)")
+            permission = body.index("mContext.enforceCallingOrSelfPermission(\n"
+                                    "                android.Manifest.permission.MANAGE_ACTIVITY_TASKS")
             level_check = body.index("if (level < ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {")
-            hidden_check = body.index("if (app.info == null || !mDsaHiddenPackages.contains(app.info.packageName)) {")
             send = body.index("thread.scheduleTrimMemory(level);")
-            self.assertLess(shell_check, level_check, android)
-            self.assertLess(level_check, hidden_check, android)
-            self.assertLess(hidden_check, send, android)
+            self.assertLess(permission, level_check, android)
+            self.assertLess(level_check, send, android)
             # As setProcessMemoryTrimLevel: a level is sent once, never lower than the last.
             self.assertIn("if (app.mProfile.getTrimMemoryLevel() >= level) {", body, android)
             self.assertIn("app.mProfile.setTrimMemoryLevel(level);", body, android)
@@ -137,7 +118,7 @@ class HiddenTrimPatchTests(unittest.TestCase):
         # Only the trim callback is sent: no change of process state, no stop, no visibility.
         for android in VERSIONS:
             body = method(added(patch(android), SERVICE),
-                          "boolean dsaSetHiddenProcessMemoryTrimLevel(String process, @UserIdInt int userId, int level)")
+                          "void dsaSetHiddenProcessMemoryTrimLevel(String process, @UserIdInt int userId, int level)")
             for untouched in ("setProcState", "setCurProcState", "updateOomAdj", "setVisibility",
                               "makeInvisible", "stopActivity", "mWindowManager", "mAtmInternal"):
                 self.assertNotIn(untouched, body, (android, untouched))

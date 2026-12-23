@@ -19,18 +19,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aes"
-version = "0.8.4"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b169f7a6d4742236a0a00c541b845991d0ac43e546831af1249753ab4c3aa3a0"
-dependencies = [
- "cfg-if",
- "cipher",
- "cpufeatures 0.2.17",
- "zeroize",
-]
-
-[[package]]
 name = "anyhow"
 version = "1.0.104"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -544,7 +532,6 @@ dependencies = [
 name = "dsa-host-core"
 version = "0.1.0"
 dependencies = [
- "aes",
  "chacha20poly1305",
  "dsa-ext4",
  "dsa-host-core",
@@ -618,10 +605,13 @@ dependencies = [
  "dsx-files",
  "dsx-gfx-sys",
  "dsx-hal",
+ "dsx-kernel",
  "dsx-memory",
+ "dsx-process",
  "dsx-protocol",
  "dsx-transport",
  "dsx-window",
+ "getrandom 0.2.17",
  "libc",
  "objc2",
  "objc2-foundation",
@@ -637,6 +627,7 @@ dependencies = [
  "dsa-host-core",
  "dsa-host-vm",
  "dsx-hal",
+ "dsx-kernel",
  "dsx-transport",
  "libc",
 ]
@@ -940,6 +931,7 @@ dependencies = [
  "windows-numerics",
  "windows-sys 0.61.2",
  "x11rb",
+ "zbus",
 ]
 
 [[package]]

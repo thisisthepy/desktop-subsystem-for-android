@@ -3271,7 +3271,7 @@ pub fn device_identity_is_the_callers_own(make: MakeLocal<'_>) {
 }
 
 pub fn device_identity_defaults_are_the_computers(make: MakeLocal<'_>) {
-    use crate::computer_identity::ComputerInfo;
+    use crate::computer_identity::{ComputerInfo, HostKind};
     use crate::device_identity::{DeviceIdentity, Field, ImageBuild, MemoryDeviceIdentities};
     let (listener, mut connector, _user) = make();
     let build = ImageBuild {
@@ -3295,6 +3295,7 @@ pub fn device_identity_defaults_are_the_computers(make: MakeLocal<'_>) {
             computer_name: "BREW-BOOK".into(),
             cpu_vendor: "GenuineIntel".into(),
             cpu_name: "Intel(R) Core(TM) Ultra 7 155H".into(),
+            host_kind: HostKind::Desktop,
         }));
     let _service = RunningService::start_service(listener, service);
     let mut client = connect(&mut *connector);

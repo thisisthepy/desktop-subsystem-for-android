@@ -753,11 +753,6 @@ pub trait GuestLauncher: Send + 'static {
         None
     }
 
-    /// Android has finished booting, as its guest says once each start: what waited for a boot
-    /// that got that far is done now, such as removing what an earlier start left that the boot
-    /// no longer needs. The default does nothing.
-    fn android_booted(&mut self) {}
-
     /// Calls `changed` each time the OS says the host volume that holds the running guest's
     /// disk file changed, from now until the guest stops; the session calls this once Android
     /// has booted. The watch waits on the OS's notification and wakes for nothing else. The
@@ -4504,6 +4499,15 @@ impl Session {
             TaskRequest::RequestFrame { task_id } => {
                 Body::RequestTaskFrame(control::RequestTaskFrame { task_id })
             }
+            // Where the host's screen is in its refresh, for the hwcomposer's vsync. It goes at
+            // once: how long ago the screen refreshed is true only now.
+            TaskRequest::DisplayVsync {
+                since_vblank,
+                period,
+            } => Body::DisplayVsync(control::DisplayVsync {
+                since_vblank_ns: i64::try_from(since_vblank.as_nanos()).unwrap_or(i64::MAX),
+                period_ns: period.map_or(0, |p| i64::try_from(p.as_nanos()).unwrap_or(0)),
+            }),
             // The service takes the answer to a key press; Android has no part in it.
             TaskRequest::AnswerKeys { .. } => return Ok(()),
         };
@@ -8171,7 +8175,6 @@ impl Worker {
                 now.duration_since(self.lifecycle.started_at())
                     .as_secs_f64()
             );
-            self.launcher.android_booted();
             self.start_following_disk_space();
         }
         // A new agent takes the screen to be on, so what the last one said of Doze is over.
@@ -9191,6 +9194,7 @@ impl Worker {
                     min_height: update.min_height,
                     status_bar,
                     status_bar_color: update.status_bar_color,
+                    primary_color: update.primary_color,
                     orientation,
                     fullscreen_request,
                     picture_in_picture: update.picture_in_picture,
@@ -9217,6 +9221,7 @@ impl Worker {
                     }),
                     below_title_bar: update.below_title_bar,
                     title_bar_contract_forced: update.title_bar_contract_forced,
+                    non_resizeable: update.non_resizeable,
                 }));
             }
             Some(Body::TaskRemoved(removed)) => {
@@ -9616,6 +9621,7 @@ impl Worker {
             | Some(Body::HostConnection(_))
             | Some(Body::DisplayRefresh(_))
             | Some(Body::DisplaySize(_))
+            | Some(Body::DisplayVsync(_))
             | Some(Body::HostMemory(_))
             | Some(Body::DevicePortListening(_))
             | Some(Body::PowerOff(_))
@@ -9703,6 +9709,8 @@ impl Worker {
             | Some(Body::AudioOutputControl(_))
             | Some(Body::AudioInputOpen(_))
             | Some(Body::AudioInputOpened(_))
+            | Some(Body::AudioLayoutWatch(_))
+            | Some(Body::AudioOutputLayout(_))
             | Some(Body::VideoCapabilities(_))
             | Some(Body::VideoDecoderOpen(_))
             | Some(Body::VideoDecoderOpened(_))

@@ -29,7 +29,6 @@
 //! `--link-memory` says that the program given by that name (with `--link` or `--service-link`)
 //! takes the memory a program of the guest makes for its connection, for reading alone or for
 //! writing too: it is given those pieces of memory and nothing else (`dsx_kernel::links::lent`).
-//!
 //! `--reach` lets this program's user and the host's service connect to the guest's Unix socket at
 //! `path` through this process: the kernel connects each connection that comes to `place` (a
 //! named pipe of this process's on Windows, by its name under `\\.\pipe\LOCAL\`; a Unix socket at
@@ -72,6 +71,7 @@
 
 #[cfg_attr(windows, path = "kernel_main.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "kernel_main.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "kernel_main.macos.rs")]
 mod host;
 
 use crate::devices::{self, Names};
@@ -91,7 +91,7 @@ pub struct Command {
     pub folders: Vec<(String, PathBuf)>,
     /// The host's programs the guest connects to.
     pub links: Vec<Program>,
-    /// The guest's sockets the host's programs connect to through the kernel.
+    /// The guest's sockets that programs of the host connect to.
     pub reaches: Vec<Reach>,
     /// The kernel's memory, in MiB.
     pub memory: usize,
@@ -245,6 +245,8 @@ struct Reads<'a> {
     first_files: Option<&'a Path>,
     /// What the devices read of the host's ([`host::read_by_devices`]).
     devices: Option<&'a Path>,
+    /// Where the host's program that says which app each output plays answers.
+    app_audio: Option<&'a str>,
 }
 
 fn inside(
@@ -260,6 +262,7 @@ fn inside(
         guest_program,
         first_files,
         devices,
+        app_audio,
     } = reads;
     // The programs of the host the guest reaches, and the guest's sockets they reach.
     let (links, reaches) = links;
@@ -326,6 +329,7 @@ fn inside(
                 .clone()
                 .try_for_each(|folder| container.admit_writing(folder))
         })
+        .and_then(|()| host::let_connect(&container, links, app_audio))
         .and_then(|()| {
             host::while_inside(&container, || container.start(&own, &arguments)?.wait())
         });
@@ -422,6 +426,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
                 guest_program: &guest_program,
                 first_files: first_files.as_deref().map(Path::new),
                 devices: host::read_by_devices(&names),
+                app_audio: names.app_audio.as_deref(),
             },
             path.as_ref(),
             &rest,
@@ -474,6 +479,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
         folders,
         links,
         served: devices.served(),
+        own_addresses: host::own_addresses(),
         reaches,
         first_files,
         // Its other processors may wait for ever for the one that is gone.

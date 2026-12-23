@@ -749,6 +749,12 @@ struct hosted_host {
 	 */
 	void (*memory_retire)(unsigned long at, unsigned long length);
 	/*
+	 * Has the kernel's code in the `len` bytes of its memory from byte `at` be written as the rest of
+	 * its memory is: code it frees once it has started, which runs no more. On a host that never lets
+	 * memory be written and run at once, whole pages of the host's. 1, or 0 when the host could not.
+	 */
+	unsigned long (*code_free)(unsigned long at, unsigned long len);
+	/*
 	 * The guest's sockets that programs of the host connect to through this process. reach_path
 	 * puts the path in the guest of socket `index`, counted from 0, at `path`, as much as
 	 * `capacity` holds, and returns how many bytes it put; 0 when there is no such socket. reach_came

@@ -102,7 +102,7 @@ impl Shown {
             link: None,
             early: EarlyFrames::waiting(),
             slots: FrameSlots::new(),
-            surfaces: [None, None],
+            surfaces: std::array::from_fn(|_| None),
             copying: None,
         }
     }
@@ -119,7 +119,7 @@ impl Shown {
     /// The window shows nothing for now: its surfaces go, and the next frame makes new ones,
     /// which its window host is told of.
     fn release(&mut self) {
-        self.surfaces = [None, None];
+        self.surfaces = std::array::from_fn(|_| None);
         self.slots.reset();
         self.copying = None;
         self.early = EarlyFrames::linked();
@@ -360,7 +360,7 @@ impl Presenter {
                 names().log(&format!(
                     "could not hand task window {window}'s first frames to it: {why}"
                 ));
-                shown.surfaces = [None, None];
+                shown.surfaces = std::array::from_fn(|_| None);
                 return;
             }
         }
@@ -722,6 +722,7 @@ fn announce_frame(shown: &Shown, announce: Announce) {
         sequence: announce.sequence,
         width: announce.content.0,
         height: announce.content.1,
+        ..Default::default()
     }));
 }
 

@@ -3,6 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+#include "dsx_frame_damage.h"
 #include "dsx_gfx_backend.h"
 #include "dsx_gfx_display.h"
 #include "dsx_gfx_memory.h"
@@ -740,4 +741,15 @@ extern "C" DSX_GFX_EXPORT int dsx_gfx_set_color_buffer_post_callback(dsx_color_b
     s_color_buffer_post_cb = cb;
     s_color_buffer_post_ctx = user_data;
     return 0;
+}
+
+/* Where the frame whose display callback runs on this thread differs from the frame before
+ * it (dsx_frame_damage.h). 1 with the rectangle in `rect` when the guest said; 0 otherwise. */
+extern "C" DSX_GFX_EXPORT int dsx_gfx_frame_damage(int32_t* rect) {
+    const dsx::FrameDamage& damage = dsx::currentFrameDamage();
+    if (!rect || !damage.known) {
+        return 0;
+    }
+    std::copy(damage.rect, damage.rect + 4, rect);
+    return 1;
 }

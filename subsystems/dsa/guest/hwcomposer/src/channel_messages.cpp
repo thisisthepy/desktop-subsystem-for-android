@@ -29,6 +29,9 @@ ChannelEvent decodeChannelFrame(const uint8_t* data, size_t size) {
             return FrameRequest{envelope.request_task_frame().task_id()};
         case v1::Envelope::kDisplaySize:
             return DisplayGrowth{envelope.display_size().width(), envelope.display_size().height()};
+        case v1::Envelope::kDisplayVsync:
+            return HostVsync{envelope.display_vsync().since_vblank_ns(),
+                             envelope.display_vsync().period_ns()};
         default:
             return std::monostate{};
     }

@@ -3698,6 +3698,7 @@ fn fr17_dsa_shows_the_computers_identity_and_where_each_default_came_from() {
             computer_name: "BREW-BOOK".into(),
             cpu_vendor: "GenuineIntel".into(),
             cpu_name: "Intel(R) Core(TM) Ultra 7 155H".into(),
+            host_kind: dsa_host_core::computer_identity::HostKind::Desktop,
         }),
     );
     let shown = json_of(&dsa(&endpoint, "settings device --json"));

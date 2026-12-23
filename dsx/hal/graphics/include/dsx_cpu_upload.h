@@ -334,6 +334,82 @@ class UploadTracker {
     std::unordered_map<uint64_t, uint64_t> mPrints;
 };
 
+// A range of a buffer's rows, `top` included and `bottom` not.
+struct RowBand {
+    uint32_t top = 0;
+    uint32_t bottom = 0;
+    bool empty() const { return bottom <= top; }
+    static RowBand whole(uint32_t height) { return RowBand{0, height}; }
+    void add(RowBand other) {
+        if (other.empty()) return;
+        if (empty()) {
+            *this = other;
+            return;
+        }
+        top = other.top < top ? other.top : top;
+        bottom = other.bottom > bottom ? other.bottom : bottom;
+    }
+};
+
+// The rows of one layer's buffers that changed since each buffer's ColorBuffer last got them.
+//
+// A layer's damage (SurfaceFlinger's surfaceDamage) says where its new picture differs from
+// the picture before it, which was most often in another buffer of its queue. A buffer's
+// ColorBuffer holds the picture last uploaded into it, so what it lacks is every damage since
+// then: each new picture adds its damage to every buffer of the layer.
+class LayerDamage {
+   public:
+    // A new picture is shown in one of the layer's buffers. `damage` is where it differs from
+    // the picture before it; `known` is false when that is not known (it may differ anywhere).
+    void picture(RowBand damage, bool known) {
+        for (auto& [buffer, pending] : mPending) {
+            if (!pending.known) continue;
+            if (known) {
+                pending.rows.add(damage);
+            } else {
+                pending.known = false;
+            }
+        }
+    }
+    // The rows of `buffer` (`height` rows high) its ColorBuffer lacks: every row for a buffer
+    // never uploaded, or one whose changes are not known.
+    RowBand toUpload(uint64_t buffer, uint32_t height) const {
+        auto it = mPending.find(buffer);
+        if (it == mPending.end() || !it->second.known) {
+            return RowBand::whole(height);
+        }
+        RowBand rows = it->second.rows;
+        if (rows.bottom > height) rows.bottom = height;
+        return rows;
+    }
+    // The buffer's ColorBuffer has every row now.
+    void uploaded(uint64_t buffer) { mPending[buffer] = Pending{}; }
+    // Its ColorBuffer's contents are not known (a failed upload, a buffer let go of).
+    void forget(uint64_t buffer) { mPending.erase(buffer); }
+    size_t size() const { return mPending.size(); }
+
+   private:
+    struct Pending {
+        RowBand rows;
+        bool known = true;
+    };
+    std::unordered_map<uint64_t, Pending> mPending;
+};
+
+// An RGB layout cut to `rows` of its rows, and its sources moved to the first of them: the
+// band of a buffer that goes up alone. YUV planes always go up whole (their host image takes
+// them as one row of bytes), so a YUV layout or an empty band leaves `layout` as it is and
+// returns false.
+inline bool cutToRows(UploadLayout* layout, SourcePlane* source, RowBand rows) {
+    if (layout->kind != UploadKind::Rgb || rows.empty() || rows.bottom > layout->planes[0].rows) {
+        return false;
+    }
+    source->offset += uint64_t(source->stride) * rows.top;
+    layout->planes[0].rows = rows.bottom - rows.top;
+    layout->callHeight = static_cast<int32_t>(rows.bottom - rows.top);
+    return true;
+}
+
 // The bytes uploaded over each second, for a debug line.
 class UploadRate {
    public:

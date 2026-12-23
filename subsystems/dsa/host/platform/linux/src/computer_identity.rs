@@ -9,7 +9,7 @@
 
 use std::path::Path;
 
-use dsa_host_core::computer_identity::ComputerInfo;
+use dsa_host_core::computer_identity::{ComputerInfo, HostKind};
 
 /// What this computer says it is now.
 pub fn read() -> ComputerInfo {
@@ -46,6 +46,8 @@ pub fn read_from(root: &Path) -> ComputerInfo {
         },
         cpu_vendor,
         cpu_name,
+        // Linux here is a desktop operating system; an Android host is a host of its own.
+        host_kind: HostKind::Desktop,
     }
 }
 

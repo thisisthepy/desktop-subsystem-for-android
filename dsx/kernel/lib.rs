@@ -13,6 +13,7 @@
 //!   in this process ([`links::served`]).
 //! - [`listens`]: where others connect to a program of the guest.
 //! - [`networks`]: the host's addresses, for the guest's programs that ask.
+//! - [`guard`]: what of the host itself the guest's programs may reach over the network.
 //! - [`owners`]: which of the kernel's pages live in the memory of a guest process.
 //! - [`processors`]: how many processors the host has, and where each of the kernel's runs.
 //! - `shown`: the pages of host files that the kernel has among its own.
@@ -79,42 +80,53 @@ macro_rules! kernel_abi_with {
 pub mod datagrams;
 pub mod echoes;
 pub mod gpu;
+pub mod guard;
 pub mod image;
 pub mod links;
 pub mod listens;
 pub mod networks;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod owners;
+#[cfg(unix)]
+#[cfg_attr(target_os = "linux", path = "poll.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "poll.macos.rs")]
+mod poll;
 pub mod pressure;
 #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod processors;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod shown;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod spaces;
 pub mod tally;
 
-#[cfg(all(target_arch = "aarch64", any(windows, target_os = "linux")))]
+#[cfg(all(
+    target_arch = "aarch64",
+    any(windows, target_os = "linux", target_os = "macos")
+))]
 mod code;
 #[cfg(all(
     any(target_arch = "x86_64", target_arch = "aarch64"),
-    any(windows, target_os = "linux")
+    any(windows, target_os = "linux", target_os = "macos")
 ))]
 pub mod fault;
-#[cfg(all(target_arch = "aarch64", any(windows, target_os = "linux")))]
+#[cfg(all(
+    target_arch = "aarch64",
+    any(windows, target_os = "linux", target_os = "macos")
+))]
 mod ids;
 #[cfg(all(
     any(target_arch = "x86_64", target_arch = "aarch64"),
-    any(windows, target_os = "linux")
+    any(windows, target_os = "linux", target_os = "macos")
 ))]
 mod interrupt;
 #[cfg(all(
     any(target_arch = "x86_64", target_arch = "aarch64"),
-    any(windows, target_os = "linux")
+    any(windows, target_os = "linux", target_os = "macos")
 ))]
 pub mod start;
 #[cfg(all(
     any(target_arch = "x86_64", target_arch = "aarch64"),
-    any(windows, target_os = "linux")
+    any(windows, target_os = "linux", target_os = "macos")
 ))]
 mod time;

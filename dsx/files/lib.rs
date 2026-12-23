@@ -7,7 +7,7 @@
 //!   and each host's way of finding those folders and acting as their user.
 //! - [`guest_view`]: the guest's whole file tree, shown to the host's programs by path, served
 //!   by a program of the guest with its user's rights.
-//! - [`folder`] (Windows and Linux): the same folders as a file system of the guest's kernel,
+//! - [`folder`] (Windows, Linux and macOS): the same folders as a file system of the guest's kernel,
 //!   which runs as a host process and calls the host for each file.
 //! - `safe_fs` (Windows): file operations a service running as SYSTEM makes in a folder its
 //!   user can change, and [`safe_paths`], the path comparisons they check with and the names no
@@ -15,7 +15,7 @@
 
 pub mod file_share;
 pub mod file_write;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod folder;
 pub mod guest_view;
 pub mod paths;

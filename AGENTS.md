@@ -93,12 +93,14 @@ This file is shared by both repositories and kept identical in them (rule 5).
    window.linuxX64.rs   Linux on x86_64 only
    window.mingw.rs      Windows
    window.macos.rs      macOS
+   window.posix.rs      every Linux host and every Apple host
    ```
 
    The suffixes follow Kotlin Multiplatform's default source set names (`linux`,
    `linuxX64`, `linuxArm64`, `mingw`, `mingwX64`, `apple`, `macos`, `macosArm64`, `ios`,
    `android`, `native`, `jvm`, `wasmJs`), so the same name means the same hosts in Rust and
-   Kotlin. Kotlin files use the same rule with source sets; Rust picks the file with
+   Kotlin. `posix` is the one custom source set group: every Linux host and every Apple
+   host, as `group("posix") { withLinux(); withApple() }`. Kotlin files use the same rule with source sets; Rust picks the file with
    `#[cfg]` and `#[path]` on the module. The common file never names an operating system
    API; only the suffixed files do. A difference between guests is not a suffix: it goes in
    that subsystem's folder under `subsystems/`.
@@ -578,10 +580,12 @@ Never introduce anything that violates these. If a task seems to require it, sto
 ## Architecture rules
 
 - **Two structures, one per branch.** `preview` (1.2.0) keeps today's structure: the
-  dedicated VM below. `develop` (1.3.0) builds the new one: the guest's real kernel as one
+  dedicated VM below, and 1.2 is its last minor (v1). `develop` (2.0) builds the new one: the guest's real kernel as one
   host process, and every guest process as a host process with its own isolation
   compartment (D1). A bug fix for the VM goes to `preview`; work on the new structure goes
-  to `develop` and never back into `preview`.
+  to `develop` and never back into `preview`. When 2.0 ships, `preview` is split off as
+  `preview-v1` and keeps 1.2.x going for about a year. The code that carries a VM user's
+  `/data` into the new structure lives there, never in `develop`.
 - **The new structure (D1), on `develop`.** No VM. The real kernel runs as a host program
   (`dsa-kernel.exe` on Windows); only its `arch/` is new, and everything above it (VFS,
   network, scheduler, memory management, SELinux) stays the real kernel's. Each Android

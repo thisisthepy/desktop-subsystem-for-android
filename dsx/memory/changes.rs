@@ -34,6 +34,11 @@ const TAKE: u64 = 1 << 14;
 /// The pages go into the process's own memory ([`Change::Home`]).
 const HOME: u64 = 1 << 15;
 
+/// Where in the process's own memory pages are, in the upper half of the flags, in pages.
+fn slot(own: u64) -> u64 {
+    (own / PAGE) << 32
+}
+
 fn bits(access: Access) -> u64 {
     (if access.read { READ } else { 0 })
         | (if access.write { WRITE } else { 0 })
@@ -221,14 +226,25 @@ impl Changes {
                 guest,
                 pages,
                 at,
+                own,
                 access,
-            } => (guest, pages, at, MAP | OWN | bits(access)),
+            } => (guest, pages, at, MAP | OWN | bits(access) | slot(own)),
             Change::Unmap { guest, pages } => (guest, pages, 0, 0),
-            Change::Bring { guest, pages, at } => (guest, pages, at, BRING),
-            Change::Drop { pages, at } => (0, pages, at, DROP),
+            Change::Bring {
+                guest,
+                pages,
+                at,
+                own,
+            } => (guest, pages, at, BRING | slot(own)),
+            Change::Drop { pages, at, own } => (0, pages, at, DROP | slot(own)),
             Change::Give { at, handle } => (handle, 0, at, GIVE),
             Change::Take { at } => (0, 0, at, TAKE),
-            Change::Home { guest, pages, at } => (guest, pages, at, HOME),
+            Change::Home {
+                guest,
+                pages,
+                at,
+                own,
+            } => (guest, pages, at, HOME | slot(own)),
         };
         for (field, value) in [guest, pages, at, flags].into_iter().enumerate() {
             self.record(written, field as u64)
@@ -303,6 +319,7 @@ impl Changes {
     fn change(&self, number: u64) -> Change {
         let field = |field| self.record(number, field).load(Ordering::Relaxed);
         let (guest, pages, at, flags) = (field(0), field(1), field(2), field(3));
+        let own = (flags >> 32) * PAGE;
         let access = Access {
             read: flags & READ != 0,
             write: flags & WRITE != 0,
@@ -321,6 +338,7 @@ impl Changes {
                 guest,
                 pages,
                 at,
+                own,
                 access,
             }
         } else if flags & MAP != 0 {
@@ -331,11 +349,21 @@ impl Changes {
                 access,
             }
         } else if flags & BRING != 0 {
-            Change::Bring { guest, pages, at }
+            Change::Bring {
+                guest,
+                pages,
+                at,
+                own,
+            }
         } else if flags & HOME != 0 {
-            Change::Home { guest, pages, at }
+            Change::Home {
+                guest,
+                pages,
+                at,
+                own,
+            }
         } else if flags & DROP != 0 {
-            Change::Drop { pages, at }
+            Change::Drop { pages, at, own }
         } else if flags & GIVE != 0 {
             Change::Give { at, handle: guest }
         } else if flags & TAKE != 0 {

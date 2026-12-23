@@ -12,7 +12,11 @@
 
 #[cfg_attr(windows, path = "host.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "host.linux.rs")]
-#[cfg_attr(not(any(windows, target_os = "linux")), path = "host.rs")]
+#[cfg_attr(target_os = "macos", path = "host.macos.rs")]
+#[cfg_attr(
+    not(any(windows, target_os = "linux", target_os = "macos")),
+    path = "host.rs"
+)]
 pub mod host;
 mod request;
 pub mod settings;
@@ -90,12 +94,27 @@ pub fn reach_signed(
     ways: impl FnOnce(&str) -> Vec<Way>,
     signer: &dyn Signer,
 ) -> Reached {
+    reach_guarded(head, ways, signer, &|_| false)
+}
+
+/// Whether nothing of the guest's may connect to an address: this process asks it where the
+/// host does not refuse such a connection itself.
+pub type Refuses<'a> = &'a dyn Fn(SocketAddr) -> bool;
+
+/// [`reach_signed`], connecting to no address that `refuses` names, be it the destination's or a
+/// proxy's.
+pub fn reach_guarded(
+    head: &[u8],
+    ways: impl FnOnce(&str) -> Vec<Way>,
+    signer: &dyn Signer,
+    refuses: Refuses,
+) -> Reached {
     let Some(request) = Request::read(head) else {
         return Reached::refused("400 Bad Request");
     };
     let mut status = "502 Bad Gateway";
     for way in ways(&request.url) {
-        match go(&request, &way, signer) {
+        match go(&request, &way, signer, refuses) {
             Ok(reached) => return reached,
             Err(error) if error.kind() == ErrorKind::PermissionDenied => status = "403 Forbidden",
             Err(error) if error.kind() == ErrorKind::TimedOut => status = "504 Gateway Timeout",
@@ -105,19 +124,19 @@ pub fn reach_signed(
     Reached::refused(status)
 }
 
-fn go(request: &Request, way: &Way, signer: &dyn Signer) -> io::Result<Reached> {
+fn go(request: &Request, way: &Way, signer: &dyn Signer, refuses: Refuses) -> io::Result<Reached> {
     const MADE: &[u8] = b"HTTP/1.1 200 Connection established\r\n\r\n";
     let (mut stream, told) = match way {
         Way::Direct => (
-            connect((request.host.as_str(), request.port), true)?,
+            connect((request.host.as_str(), request.port), true, refuses)?,
             MADE.to_vec(),
         ),
         Way::Socks(host, port) => {
-            let mut stream = connect((host.as_str(), *port), false)?;
+            let mut stream = connect((host.as_str(), *port), false, refuses)?;
             socks(&mut stream, &request.host, request.port)?;
             (stream, MADE.to_vec())
         }
-        Way::Http(host, port) => return through(request, (host.as_str(), *port), signer),
+        Way::Http(host, port) => return through(request, (host.as_str(), *port), signer, refuses),
     };
     stream.set_read_timeout(None)?;
     if request.tunnel {
@@ -156,8 +175,13 @@ const STEPS: usize = 4;
 /// and only once. So a proxy that has not asked yet hears such a request at once, and one that
 /// may still ask hears a request for the same without it (`HEAD`) until it has the user's
 /// sign-in. Every other request's answer is read here first, as it may be the proxy asking.
-fn through(request: &Request, proxy: (&str, u16), signer: &dyn Signer) -> io::Result<Reached> {
-    let mut stream = connect(proxy, false)?;
+fn through(
+    request: &Request,
+    proxy: (&str, u16),
+    signer: &dyn Signer,
+    refuses: Refuses,
+) -> io::Result<Reached> {
+    let mut stream = connect(proxy, false, refuses)?;
     let carries = !request.tunnel && request.has_body();
     // The program may say who it is itself.
     let mut signing = match asking(proxy).filter(|_| !request.signs()) {
@@ -247,7 +271,7 @@ fn through(request: &Request, proxy: (&str, u16), signer: &dyn Signer) -> io::Re
         // belong to the connection they began on.
         stream = match kept && passed(&mut stream, &told, stands_in)? {
             true => stream,
-            false if next.is_empty() => connect(proxy, false)?,
+            false if next.is_empty() => connect(proxy, false, refuses)?,
             false => return Err(ErrorKind::ConnectionAborted.into()),
         };
         said = next;
@@ -346,11 +370,12 @@ fn passed(stream: &mut TcpStream, told: &[u8], to_head: bool) -> io::Result<bool
 }
 
 /// Connects to the first of the addresses that answers. One that is `theirs` is the program's
-/// choice, and not this computer itself: that is the guest to the program, and not the host.
-fn connect(to: impl ToSocketAddrs, theirs: bool) -> io::Result<TcpStream> {
+/// choice, and not this computer itself: that is the guest to the program, and not the host. None
+/// is one that `refuses` names.
+fn connect(to: impl ToSocketAddrs, theirs: bool, refuses: Refuses) -> io::Result<TcpStream> {
     let mut last = ErrorKind::NotFound.into();
     for address in to.to_socket_addrs()? {
-        if theirs && is_here(address) {
+        if theirs && is_here(address) || refuses(address) {
             last = ErrorKind::PermissionDenied.into();
             continue;
         }

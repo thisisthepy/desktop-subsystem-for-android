@@ -15,6 +15,7 @@ use std::io::{Error, ErrorKind, Result};
 
 #[cfg_attr(windows, path = "gather.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "gather.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "gather.macos.rs")]
 mod host;
 
 /// A range of this process's own views of lent pieces, which another part of the program maps

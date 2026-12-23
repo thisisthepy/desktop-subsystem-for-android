@@ -15,6 +15,8 @@ dsx-hal.workspace = true
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"
+# Telling the kernel's process that a program of the host listens for its guest.
+dsx-kernel.workspace = true
 
 [dev-dependencies]
 dsa-transport = { workspace = true, features = ["conformance"] }

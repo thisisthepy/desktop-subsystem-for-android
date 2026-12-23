@@ -11,6 +11,7 @@
 #ifndef DSX_GFX_DISPLAY_PRESENTER_H
 #define DSX_GFX_DISPLAY_PRESENTER_H
 
+#include "dsx_frame_damage.h"
 #include "dsx_gfx_display_common.h"
 
 namespace dsx::display {
@@ -20,7 +21,6 @@ using gfxstream::vk::BorrowedImageInfoVk;
 using gfxstream::vk::VkEmulation;
 using gfxstream::vk::VulkanDispatch;
 
-
 /* How many images each display cycles through, so the compositor reads one while the next
  * frame is copied into another. */
 constexpr uint32_t kSlots = 3;
@@ -29,6 +29,8 @@ struct PendingFrame {
     uint32_t color_buffer = 0;
     uint32_t width = 0;
     uint32_t height = 0;
+    /* Where it differs from the frame posted to the display before it. */
+    dsx::FrameDamage damage;
 };
 
 /* One exported image. */
@@ -66,6 +68,10 @@ struct PixelPresenter {
     dsx_display_iosurface_frame_fn iosurface_frame_cb = nullptr;
     void* context = nullptr;
     /* Only the presentation thread touches these. */
+    /* Frames handed to the embedder so far, and the damage of each display's frames that never
+     * reached it, which its next frame carries too. */
+    uint64_t delivered = 0;
+    std::map<uint32_t, dsx::FrameDamage> undelivered;
     std::vector<uint8_t> buffer;
     std::map<uint32_t, Display> displays;
     bool dmabuf_failed = false;

@@ -64,7 +64,7 @@ runs:
     - name: Install the packaging tools
       shell: bash
       run: |
-        sudo apt-get update
+        bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
         sudo apt-get install -y rpm desktop-file-utils gnupg dpkg-dev apt-utils createrepo-c appstream \
           libgtk-4-dev libadwaita-1-dev gettext libxml2-utils
 

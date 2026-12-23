@@ -230,6 +230,11 @@ pub struct EntryPoints {
     pub describe_device_costs: DescribeFn,
     pub give_back_spare: unsafe extern "C" fn(*mut u64, *mut u64) -> c_int,
     pub set_shared_graphics_memory: SetSharedGraphicsMemoryFn,
+    /// Where the frame whose display callback is running differs from the frame posted to
+    /// that display before it: left, top, right, bottom from the frame's top left. Nonzero when
+    /// the guest said; zero when the whole frame may differ. Called only from inside a frame
+    /// callback (`DisplayFrameFn`, `DmabufFrameFn`, `IosurfaceFrameFn`).
+    pub frame_damage: unsafe extern "C" fn(*mut i32) -> c_int,
 }
 
 /// What [`EntryPoints::on_device_state`] calls. One renderer runs in a process, so one call is
@@ -404,6 +409,7 @@ macro_rules! linked {
             fn dsx_gfx_describe_device_costs(out: *mut c_char, capacity: usize) -> usize;
             fn dsx_gfx_give_back_spare(before: *mut u64, after: *mut u64) -> c_int;
             #[allow(clippy::too_many_arguments)]
+            fn dsx_gfx_frame_damage(rect: *mut i32) -> c_int;
             fn dsx_gfx_set_shared_graphics_memory4(
                 grants: *mut u8,
                 grants_length: u64,
@@ -454,6 +460,7 @@ macro_rules! linked {
             describe_device_costs: dsx_gfx_describe_device_costs,
             give_back_spare: dsx_gfx_give_back_spare,
             set_shared_graphics_memory: dsx_gfx_set_shared_graphics_memory4,
+            frame_damage: dsx_gfx_frame_damage,
         };
         &ENTRY_POINTS
     }};

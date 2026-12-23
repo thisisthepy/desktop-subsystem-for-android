@@ -1414,6 +1414,9 @@ impl AndroidApi {
             Some(request::Body::SetKeyMap(set)) => {
                 self.key_maps(service, peer, Some(set.map.unwrap_or_default()))
             }
+            Some(request::Body::SetKeyMapLook(set)) => {
+                self.key_map_look(service, peer, set.look.unwrap_or_default())
+            }
             Some(request::Body::AnswerWindowKeys(answer)) => self.answer_window_keys(peer, answer),
             Some(request::Body::ActOnNotification(act)) => {
                 self.act_on_notification(service, peer, act)

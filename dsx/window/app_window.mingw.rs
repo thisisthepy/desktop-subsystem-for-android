@@ -25,6 +25,8 @@ pub mod caption;
 pub mod drag_source;
 #[path = "app_window/drop_target.mingw.rs"]
 pub mod drop_target;
+#[path = "app_window/file_dialog.mingw.rs"]
+pub mod file_dialog;
 #[path = "app_window/host.mingw.rs"]
 pub mod host;
 #[path = "app_window/ime.mingw.rs"]

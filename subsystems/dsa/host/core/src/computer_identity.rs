@@ -41,6 +41,74 @@ pub struct ComputerInfo {
     pub cpu_vendor: String,
     /// The CPU's brand string, such as `Intel(R) Core(TM) Ultra 7 155H`.
     pub cpu_name: String,
+    /// What kind of computer the host is, which decides whether Android declares itself a PC
+    /// by default. Each host says its own; it is not read from the firmware.
+    pub host_kind: HostKind,
+}
+
+/// The kind of computer a host runs on.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub enum HostKind {
+    /// A desktop or laptop operating system (Windows, macOS, Linux): mouse, keyboard and
+    /// windows, so Android declares the device a PC by default.
+    #[default]
+    Desktop,
+    /// A phone or tablet operating system (Android, iOS, iPadOS): touch first, so Android does
+    /// not declare the device a PC by default.
+    Mobile,
+}
+
+impl HostKind {
+    /// Whether Android declares the device a PC (`android.hardware.type.pc`) when the user has
+    /// not chosen.
+    pub fn declares_pc(self) -> bool {
+        self == HostKind::Desktop
+    }
+
+    /// The kind of the operating system a browser runs on, for a host that runs in one. Each
+    /// value is what the browser gives, empty when it gives nothing: `mobile` is
+    /// `navigator.userAgentData.mobile`, `platform` is `navigator.userAgentData.platform`, and
+    /// `user_agent` is `navigator.userAgent`, read when the other two do not say, and
+    /// `touch_points` is `navigator.maxTouchPoints`. An iPad asks for desktop sites by default
+    /// and then calls itself a Mac in the user agent string; no Mac has a touch screen, so a
+    /// Mac with touch points is an iPad.
+    pub fn of_browser(
+        mobile: Option<bool>,
+        platform: &str,
+        user_agent: &str,
+        touch_points: u32,
+    ) -> HostKind {
+        const MOBILE: [&str; 5] = ["android", "ios", "iphone", "ipad", "ipod"];
+        const DESKTOP: [&str; 6] = [
+            "windows",
+            "macos",
+            "mac os",
+            "linux",
+            "chrome os",
+            "chromeos",
+        ];
+        let platform = platform.trim().to_ascii_lowercase();
+        if MOBILE.iter().any(|name| platform.contains(name)) {
+            return HostKind::Mobile;
+        }
+        if mobile == Some(true) {
+            return HostKind::Mobile;
+        }
+        if mobile == Some(false) && DESKTOP.iter().any(|name| platform.contains(name)) {
+            return HostKind::Desktop;
+        }
+        let agent = user_agent.to_ascii_lowercase();
+        // Android's user agent also says Linux, and an iPad's may say Macintosh, so the mobile
+        // names are looked for first.
+        if MOBILE.iter().any(|name| agent.contains(name))
+            || agent.contains("mobile")
+            || (agent.contains("macintosh") && touch_points > 1)
+        {
+            HostKind::Mobile
+        } else {
+            HostKind::Desktop
+        }
+    }
 }
 
 impl ComputerInfo {
@@ -79,6 +147,10 @@ impl ComputerInfo {
             device_name: Derived::or(device_name, ""),
             soc_manufacturer: Derived::or(soc_manufacturer, ""),
             soc_model: Derived::or(soc_model, ""),
+            pc: Derived {
+                value: self.host_kind.declares_pc().to_string(),
+                origin: Origin::Computer,
+            },
         }
     }
 }
@@ -142,6 +214,9 @@ pub struct ComputerIdentity {
     pub device_name: Derived,
     pub soc_manufacturer: Derived,
     pub soc_model: Derived,
+    /// Whether Android declares the device a PC: `true` on a desktop host, `false` on a phone
+    /// or tablet host.
+    pub pc: Derived,
 }
 
 impl ComputerIdentity {

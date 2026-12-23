@@ -1,12 +1,14 @@
-//! Presenting a task's frames through a `CAMetalLayer`.
+//! Presenting a task's frames in its window's layers.
 //!
-//! A frame arrives in a shared `IOSurface`. The surface is made a Metal texture once, and
-//! each frame is copied from it into the layer's next drawable by a blit on the GPU and
-//! presented, without passing through memory. Where the surface cannot be made a texture,
-//! its BGRA pixels are read and written into a staging texture instead. The drawable takes
-//! the size of the frame's content ([`super::sizing::place`]). The task's layer sits in a
-//! root layer the window's view hosts, over the rectangle core places the frame in
-//! ([`Presenter::place`]), and the root layer is painted the colour core gives the rest.
+//! A frame normally arrives in a shared `IOSurface` the renderer wrote. That surface is made
+//! the contents of the window's surface layer as it is, so Core Animation reads the
+//! renderer's pixels with no copy ([`Presenter::present_surface`]). A frame that arrives as
+//! pixels instead (one the renderer read back to memory) is written into a staging texture
+//! and copied into the next drawable of a `CAMetalLayer` on the GPU. Only one of the two
+//! layers is shown at a time, the one the last frame went to. Each shows the frame's content
+//! from its top left ([`super::sizing::place`]). Both sit in a root layer the window's view
+//! hosts, over the rectangle core places the frame in ([`Presenter::place`]), and the root
+//! layer is painted the colour core gives the rest.
 
 use std::ffi::c_void;
 
@@ -79,15 +81,6 @@ unsafe impl RefEncode for MTLRegion {
     const ENCODING_REF: Encoding = Encoding::Pointer(&Self::ENCODING);
 }
 
-/// An `IOSurfaceRef`, encoded as the Metal method that takes one declares it.
-#[repr(transparent)]
-#[derive(Debug, Clone, Copy)]
-struct IOSurfaceRef(*mut c_void);
-
-unsafe impl Encode for IOSurfaceRef {
-    const ENCODING: Encoding = Encoding::Pointer(&Encoding::Struct("__IOSurface", &[]));
-}
-
 /// One frame of a task: BGRA pixels, `stride` bytes a row, of which `content` pixels from the
 /// top left are the task.
 #[derive(Debug, Clone, Copy)]
@@ -108,8 +101,10 @@ pub struct Presenter {
     /// The task's layer, over the rectangle the frame is placed in.
     layer: Retained<AnyObject>,
     staging: Option<(Retained<AnyObject>, (u32, u32))>,
-    /// The texture over the frame surface last shown, by its texture ID.
-    surface_texture: Option<(u64, Retained<AnyObject>)>,
+    /// The layer whose contents are the frame surface itself, over the same rectangle.
+    surface_layer: Retained<AnyObject>,
+    /// The texture ID of the frame surface the surface layer shows now.
+    shown_surface: Option<u64>,
     drawable: (u32, u32),
 }
 
@@ -144,13 +139,25 @@ impl Presenter {
             let _: () = msg_send![&*root, setContentsScale: scale];
             let _: () = msg_send![&*root, addSublayer: &*layer];
             let _: () = msg_send![&*layer, setAllowsNextDrawableTimeout: false];
+            // The frame surface's content is its top-left region, shown one to one: the
+            // surface is pinned to the layer's top left, never scaled, and the rest of it cut.
+            let surface_layer: Option<Retained<AnyObject>> = msg_send![root_class, layer];
+            let surface_layer = surface_layer.ok_or("no CALayer could be made")?;
+            let top_left = ns_string("topLeft");
+            let _: () = msg_send![&*surface_layer, setContentsGravity: &*top_left];
+            let _: () = msg_send![&*surface_layer, setContentsScale: scale];
+            let _: () = msg_send![&*surface_layer, setMasksToBounds: true];
+            let _: () = msg_send![&*surface_layer, setOpaque: true];
+            let _: () = msg_send![&*surface_layer, setHidden: true];
+            let _: () = msg_send![&*root, addSublayer: &*surface_layer];
             Ok(Presenter {
                 device,
                 queue,
                 root,
                 layer,
                 staging: None,
-                surface_texture: None,
+                surface_layer,
+                shown_surface: None,
                 drawable: (0, 0),
             })
         }
@@ -176,6 +183,7 @@ impl Presenter {
                 size: CGSize { width, height },
             };
             let _: () = msg_send![&*self.layer, setFrame: frame];
+            let _: () = msg_send![&*self.surface_layer, setFrame: frame];
             let mut colour: *const c_void = std::ptr::null();
             if let (Some(fill), Ok(colors)) = (fill, class(c"NSColor")) {
                 let channel = |shift: u32| f64::from((fill >> shift) & 0xFF) / 255.0;
@@ -199,6 +207,7 @@ impl Presenter {
     pub fn set_scale(&mut self, scale: f64) {
         unsafe {
             let _: () = msg_send![&*self.layer, setContentsScale: scale];
+            let _: () = msg_send![&*self.surface_layer, setContentsScale: scale];
             let _: () = msg_send![&*self.root, setContentsScale: scale];
         }
     }
@@ -229,45 +238,9 @@ impl Presenter {
         Ok(&self.staging.as_ref().expect("made above").0)
     }
 
-    /// The Metal texture over `surface`, made once for texture `texture_id`.
-    fn surface_texture(
-        &mut self,
-        texture_id: u64,
-        surface: &Surface,
-    ) -> Result<*const AnyObject, String> {
-        if let Some((id, texture)) = &self.surface_texture {
-            if *id == texture_id {
-                return Ok(Retained::as_ptr(texture));
-            }
-        }
-        self.surface_texture = None;
-        let (width, height) = surface.size();
-        unsafe {
-            let descriptor_class = class(c"MTLTextureDescriptor")?;
-            let descriptor: Option<Retained<AnyObject>> = msg_send![
-                descriptor_class,
-                texture2DDescriptorWithPixelFormat: BGRA8_UNORM,
-                width: width as usize,
-                height: height as usize,
-                mipmapped: false
-            ];
-            let descriptor = descriptor.ok_or("no texture descriptor")?;
-            let _: () = msg_send![&*descriptor, setUsage: USAGE_SHADER_READ];
-            let texture: Option<Retained<AnyObject>> = msg_send![
-                &*self.device,
-                newTextureWithDescriptor: &*descriptor,
-                iosurface: IOSurfaceRef(surface.as_raw()),
-                plane: 0usize
-            ];
-            let texture = texture.ok_or("the GPU cannot show the frame surface directly")?;
-            let pointer = Retained::as_ptr(&texture);
-            self.surface_texture = Some((texture_id, texture));
-            Ok(pointer)
-        }
-    }
-
-    /// Shows the frame in `surface` on the GPU: `content` pixels from its top left. Where the
-    /// GPU cannot take the surface as a texture, its pixels are read instead.
+    /// Shows the frame in `surface`, `content` pixels from its top left, by making the surface
+    /// itself the contents of the window's surface layer: Core Animation reads the renderer's
+    /// `IOSurface` as it is, with no copy into a drawable.
     pub fn present_surface(
         &mut self,
         texture_id: u64,
@@ -275,77 +248,26 @@ impl Presenter {
         content: (u32, u32),
     ) -> Result<(), String> {
         let buffer = surface.size();
-        let source = match self.surface_texture(texture_id, surface) {
-            Ok(source) => source,
-            Err(_) => {
-                return surface.read(|pixels, stride| {
-                    self.present(FrameRef {
-                        pixels,
-                        width: buffer.0,
-                        height: buffer.1,
-                        stride: stride as u32,
-                        content,
-                    })
-                })?;
-            }
-        };
-        let Some(placement) = place(content, buffer) else {
+        if place(content, buffer).is_none() {
             return Ok(());
-        };
-        let (width, height) = placement.copy;
-        let size = MTLSize {
-            width: width as usize,
-            height: height as usize,
-            depth: 1,
-        };
-        unsafe { self.blit(source, size, placement.drawable) }
-    }
-
-    /// Copies `size` from the top left of `source` into the next drawable, made `drawable`
-    /// big, and presents it.
-    unsafe fn blit(
-        &mut self,
-        source: *const AnyObject,
-        size: MTLSize,
-        drawable_size: (u32, u32),
-    ) -> Result<(), String> {
-        if self.drawable != drawable_size {
-            let size = CGSize {
-                width: f64::from(drawable_size.0),
-                height: f64::from(drawable_size.1),
-            };
-            let _: () = msg_send![&*self.layer, setDrawableSize: size];
-            self.drawable = drawable_size;
         }
-        let drawable: Option<Retained<AnyObject>> = msg_send![&*self.layer, nextDrawable];
-        let Some(drawable) = drawable else {
-            // The window is hidden or off screen: nothing to show into.
-            return Ok(());
-        };
-        let target: *mut AnyObject = msg_send![&*drawable, texture];
-        let buffer: Option<Retained<AnyObject>> = msg_send![&*self.queue, commandBuffer];
-        let buffer = buffer.ok_or("the GPU gave no command buffer")?;
-        let blit: Option<Retained<AnyObject>> = msg_send![&*buffer, blitCommandEncoder];
-        let blit = blit.ok_or("the GPU gave no blit encoder")?;
-        let _: () = msg_send![
-            &*blit,
-            copyFromTexture: source,
-            sourceSlice: 0usize,
-            sourceLevel: 0usize,
-            sourceOrigin: MTLOrigin::default(),
-            sourceSize: size,
-            toTexture: target,
-            destinationSlice: 0usize,
-            destinationLevel: 0usize,
-            destinationOrigin: MTLOrigin::default()
-        ];
-        let _: () = msg_send![&*blit, endEncoding];
-        let _: () = msg_send![&*buffer, presentDrawable: &*drawable];
-        let _: () = msg_send![&*buffer, commit];
-        // The window manager writes the surface again once the window host answers, so the
-        // copy out of it must be done by then. A copy of one frame takes well under a
-        // millisecond.
-        let _: () = msg_send![&*buffer, waitUntilCompleted];
+        unsafe {
+            let transactions = class(c"CATransaction")?;
+            let _: () = msg_send![transactions, begin];
+            let _: () = msg_send![transactions, setDisableActions: true];
+            // The same surface set again would not be read again: Core Animation takes a
+            // contents object that did not change as content that did not change.
+            if self.shown_surface == Some(texture_id) {
+                let none: *const AnyObject = std::ptr::null();
+                let _: () = msg_send![&*self.surface_layer, setContents: none];
+            }
+            let contents = surface.as_raw() as *const AnyObject;
+            let _: () = msg_send![&*self.surface_layer, setContents: contents];
+            let _: () = msg_send![&*self.surface_layer, setHidden: false];
+            let _: () = msg_send![&*self.layer, setHidden: true];
+            let _: () = msg_send![transactions, commit];
+        }
+        self.shown_surface = Some(texture_id);
         Ok(())
     }
 
@@ -369,6 +291,18 @@ impl Presenter {
         };
         let (width, height) = placement.copy;
         unsafe {
+            // This frame goes to the Metal layer: the surface layer stops showing an older one.
+            if self.shown_surface.take().is_some() {
+                if let Ok(transactions) = class(c"CATransaction") {
+                    let _: () = msg_send![transactions, begin];
+                    let _: () = msg_send![transactions, setDisableActions: true];
+                    let none: *const AnyObject = std::ptr::null();
+                    let _: () = msg_send![&*self.surface_layer, setContents: none];
+                    let _: () = msg_send![&*self.surface_layer, setHidden: true];
+                    let _: () = msg_send![&*self.layer, setHidden: false];
+                    let _: () = msg_send![transactions, commit];
+                }
+            }
             if self.drawable != placement.drawable {
                 let size = CGSize {
                     width: f64::from(placement.drawable.0),

@@ -30,7 +30,8 @@
 //!     remove <package>... | addable | watch]
 //! dsa gamepads [list | watch | android <key> on|off | rumble <key>]
 //! dsa keymap [list | show <package> | on|off <package> | delete <package> |
-//!     export <package> <file> | import <file>]
+//!     export <package> <file> | import <file> | look | design <design> |
+//!     design <package> <design>|default | hints on|off | effects on|off]
 //! dsa key <package> <key>... [--hold <ms>]
 //! dsa logcat [-d] [-b <buffers>] [<tag>[:<priority>] ...]
 //! dsa logs collect -o <file.zip>
@@ -519,7 +520,9 @@
 //! `model`, `device`, `name` (the product name), `characteristics` (the form factor, such as
 //! `tablet`), `fingerprint` (the whole string), or one part of the fingerprint
 //! (`fingerprint.release`, `fingerprint.id`, `fingerprint.incremental`, `fingerprint.type`,
-//! `fingerprint.tags`). `dsa settings reset device` puts every value back to the image's own,
+//! `fingerprint.tags`), or `pc` (`true` or `false`: whether Android declares the device a PC,
+//! which apps read to choose mouse and keyboard layouts; by default `true` on a desktop host
+//! and `false` on a phone or tablet host). `dsa settings reset device` puts every value back to the image's own,
 //! and `dsa settings reset device.<field>` one. Android reads them when it starts, so a change
 //! applies from its next start. With `--json` it prints `chosen` and `effective`, each with the
 //! fields above (`fingerprint_release` and so on for the parts).
@@ -609,7 +612,8 @@ pub const USAGE: &str =
      remove <package>... | addable | watch] | \
      gamepads [list | watch | android <key> on|off | rumble <key>] | \
      keymap [list | show <package> | on|off <package> | delete <package> | \
-     export <package> <file> | import <file>] | \
+     export <package> <file> | import <file> | look | design <design> | \
+     design <package> <design>|default | hints on|off | effects on|off] | \
      key <package> <key>... [--hold <ms>] | \
      logcat [-d] [-b <buffers>] [<tag>[:<priority>] ...] | logs collect -o <file.zip> | \
      arm-translation [status | install <folder> | fetch google [--yes] | remove | use-default] | \

@@ -1,7 +1,7 @@
 //! Programs that speak to a proxy, to destinations that the host knows different ways to.
 
 use dsx_proxy::sign::{decode, encode, serve, Remote, Scheme, Signer, Signing, Token};
-use dsx_proxy::{end_of_head, reach, reach_signed, Way};
+use dsx_proxy::{end_of_head, reach, reach_guarded, reach_signed, Way};
 use std::io::{self, Read, Write};
 use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::thread::{self, JoinHandle};
@@ -258,17 +258,19 @@ fn asking(
     })
 }
 
-/// A proxy at an address of this computer's own that no other test has: this process
-/// remembers proxies that asked for the user's sign-in by their address.
-fn listening(own: u8) -> (TcpListener, SocketAddr) {
-    let listener = TcpListener::bind((Ipv4Addr::new(127, 0, 0, own), 0)).unwrap();
+/// A proxy at a port that no other test gets, also after this one ends: this process
+/// remembers proxies that asked for the user's sign-in by their address and port.
+fn listening() -> (TcpListener, SocketAddr) {
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+    // Held until the process ends, so that the host does not give the port again.
+    std::mem::forget(listener.try_clone().unwrap());
     let address = listener.local_addr().unwrap();
     (listener, address)
 }
 
 #[test]
 fn fr28_a_proxy_that_asks_for_the_users_sign_in_is_given_it() {
-    let (listener, proxy) = listening(71);
+    let (listener, proxy) = listening();
     let fine = b"HTTP/1.1 200 Fine\r\n\r\n";
     let answered = asking(listener, "CONNECT far.test:443 ", fine, |it| {
         let mut said = [0; 4];
@@ -276,7 +278,7 @@ fn fr28_a_proxy_that_asks_for_the_users_sign_in_is_given_it() {
         assert_eq!(&said, b"word");
     });
     // The tokens are made by another process, as for a program in a container.
-    let (maker, at) = listening(1);
+    let (maker, at) = listening();
     let made = thread::spawn(move || serve(&mut maker.accept().unwrap().0, &Twice).unwrap());
     let signer = Remote(move || TcpStream::connect(at));
     let head = b"CONNECT far.test:443 HTTP/1.1\r\nHost: far.test:443\r\n\r\n";
@@ -289,7 +291,7 @@ fn fr28_a_proxy_that_asks_for_the_users_sign_in_is_given_it() {
 
 #[test]
 fn fr28_what_a_program_sends_after_its_head_goes_once_the_proxy_has_the_users_sign_in() {
-    let (listener, proxy) = listening(72);
+    let (listener, proxy) = listening();
     let fine = b"HTTP/1.1 200 Fine\r\n\r\n";
     let answered = asking(listener, "GET http://far.test/ ", fine, |_| {});
     let reached = reach_signed(
@@ -352,7 +354,7 @@ fn fr28_a_token_is_written_as_a_header_has_it() {
 
 #[test]
 fn fr28_a_proxy_that_refuses_the_users_sign_in_says_so_itself_to_the_program() {
-    let (listener, proxy) = listening(73);
+    let (listener, proxy) = listening();
     let fine = b"HTTP/1.1 200 Fine\r\n\r\n";
     let answered = asking(listener, "GET http://far.test/ ", fine, |_| {});
     let get = b"GET http://far.test/ HTTP/1.1\r\nHost: far.test\r\n\r\n";
@@ -384,4 +386,26 @@ fn fr28_a_proxy_that_refuses_the_users_sign_in_says_so_itself_to_the_program() {
         Content-Length: 0\r\nConnection: close\r\n\r\n"
     );
     assert!(reached.stream.is_none());
+}
+
+#[test]
+fn fr28_a_way_never_leads_to_an_address_the_guest_is_kept_from() {
+    let here = TcpListener::bind("127.0.0.1:0").unwrap();
+    let port = here.local_addr().unwrap().port();
+    here.set_nonblocking(true).unwrap();
+    let head = b"CONNECT example.test:443 HTTP/1.1\r\n\r\n";
+    // A proxy of the host's own is one of its services too, whichever way it is spoken to.
+    for way in [
+        Way::Http("127.0.0.1".into(), port),
+        Way::Socks("127.0.0.1".into(), port),
+    ] {
+        let reached = reach_guarded(head, |_| vec![way], &dsx_proxy::sign::Nobody, &|to| {
+            to.port() == port
+        });
+        assert!(reached.stream.is_none());
+        assert!(reached.told.starts_with(b"HTTP/1.1 403 "));
+    }
+    // Nobody ever came.
+    let came = here.accept().map(|_| ()).unwrap_err();
+    assert_eq!(came.kind(), std::io::ErrorKind::WouldBlock);
 }

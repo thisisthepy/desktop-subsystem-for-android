@@ -20,7 +20,10 @@ KBUILD_CFLAGS += -mgeneral-regs-only
 KBUILD_CFLAGS += -fPIE -include $(srctree)/include/linux/hidden.h
 LDFLAGS_vmlinux := -pie --no-dynamic-linker -z norelro
 
+# UTS_MACHINE is the processor's name that uname tells programs, as Linux has it for that
+# processor. Without it they would be told the name of this folder.
 ifdef CONFIG_HOSTED_ARM64
+UTS_MACHINE := aarch64
 # Code every ARM64 processor runs, the first of them included: atomic operations are the
 # exclusive loads and stores, inline and not calls into a library.
 #
@@ -31,6 +34,7 @@ ifdef CONFIG_HOSTED_ARM64
 KBUILD_CFLAGS += -march=armv8-a -mno-outline-atomics -ffixed-x18 -ffixed-x15
 KBUILD_LDFLAGS += -m aarch64elf
 else
+UTS_MACHINE := x86_64
 KBUILD_CFLAGS += -m64 -mno-red-zone
 KBUILD_AFLAGS += -m64
 KBUILD_LDFLAGS += -m elf_x86_64

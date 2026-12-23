@@ -137,6 +137,18 @@ config NR_CPUS
 	  are allocated, as ARM64 has them, as large as the processors there are, so that one is
 	  not too large for a kernel stack.
 
+config HOSTED_GRANULE_16K
+	bool "The host maps the kernel's memory in pages of 16 KiB"
+	select HAVE_ARCH_HUGE_VMAP
+	select HAVE_ARCH_HUGE_VMALLOC
+	help
+	  A host whose pages are 16 KiB (macOS on Apple silicon) shows the kernel's memory to
+	  itself only in whole pages of its own. The guest's pages stay 4 KiB, so every program
+	  runs as on any Linux of the processor; only the kernel's own mappings (vmalloc, vmap,
+	  the records of its pages, BPF's code) are made of whole 16 KiB blocks, and the code
+	  the kernel frees after it has started is in host pages of its own. The patches in
+	  dsx/kernel/linux/macos/ make the rest of the kernel map memory in such blocks.
+
 config HOSTED_DISK
 	bool "Disks that are files of the host"
 	depends on BLOCK && FS_DAX

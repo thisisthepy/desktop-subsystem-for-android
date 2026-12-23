@@ -60,13 +60,13 @@ pub const MISC_BYTES: u64 = 1 << 20;
 pub const METADATA_BYTES: u64 = 64 << 20;
 /// The smallest `userdata` partition a user's disk is made with.
 pub const MIN_USERDATA_BYTES: u64 = 1 << 30;
-/// The journal of `/data`'s ext4: 128 MiB, what the image's new `/data` is made with (its
-/// template, `DATA_TEMPLATE_JOURNAL_MIB` in the image's build) and what the VM's `/data` has had
-/// since it was made that way. The ext4 holds only names and attributes, so what its journal
-/// logs does not grow with the volume, and jbd2 writes its log round the whole journal, so a
-/// journal sized after the volume would come to take that much of the host's disk. A disk
-/// carried from a VM keeps no longer one.
-pub const DATA_JOURNAL_BYTES: u64 = 128 << 20;
+/// The record of the image version beside a disk.
+pub const VERSION_EXTENSION: &str = "image-version";
+
+/// The record of the image version the Android data on `disk` is from.
+pub fn version_file(disk: &std::path::Path) -> std::path::PathBuf {
+    disk.with_extension(VERSION_EXTENSION)
+}
 
 /// Words of an image's command line that are a VM's alone: its serial console. The kernel's
 /// own console is its process's output, which the host reads.
@@ -201,7 +201,7 @@ pub fn erase_user_disk(folder: &std::path::Path) -> Result<(), String> {
     let files = [
         disk.clone(),
         folder.join(format!("{DATA_FILE}.new")),
-        crate::data_migration::version_file(&disk),
+        version_file(&disk),
         crate::unverified_boot::unverified_boot_record(&disk),
     ];
     for file in &files {
@@ -386,7 +386,7 @@ mod tests {
         for file in [
             disk.clone(),
             dir.join(format!("{DATA_FILE}.new")),
-            crate::data_migration::version_file(&disk),
+            version_file(&disk),
             crate::unverified_boot::unverified_boot_record(&disk),
         ] {
             std::fs::write(file, b"x").unwrap();

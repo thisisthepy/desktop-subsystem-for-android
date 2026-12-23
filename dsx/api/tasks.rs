@@ -83,6 +83,7 @@ pub fn task_to_wire(task: Task) -> types::Task {
             StatusBarAppearance::Dark => types::StatusBarAppearance::Dark,
         } as i32,
         status_bar_color: task.status_bar_color,
+        primary_color: task.primary_color,
         orientation: match task.orientation {
             TaskOrientation::Unspecified => types::TaskOrientation::Unspecified,
             TaskOrientation::Portrait => types::TaskOrientation::Portrait,
@@ -114,6 +115,7 @@ pub fn task_to_wire(task: Task) -> types::Task {
         }),
         below_title_bar: task.below_title_bar,
         title_bar_contract_forced: task.title_bar_contract_forced,
+        non_resizeable: task.non_resizeable,
     }
 }
 
@@ -152,6 +154,7 @@ pub fn task_from_wire(task: types::Task) -> Task {
         min_height: task.min_height,
         status_bar,
         status_bar_color: task.status_bar_color,
+        primary_color: task.primary_color,
         orientation,
         fullscreen_request,
         picture_in_picture: task.picture_in_picture,
@@ -178,6 +181,7 @@ pub fn task_from_wire(task: types::Task) -> Task {
         }),
         below_title_bar: task.below_title_bar,
         title_bar_contract_forced: task.title_bar_contract_forced,
+        non_resizeable: task.non_resizeable,
     }
 }
 

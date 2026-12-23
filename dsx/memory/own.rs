@@ -17,13 +17,14 @@
 //!   (the shelf): a place with no page there cannot be read or written at all, so the kernel's
 //!   process can tell an empty place from a page of zeros.
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 use crate::space::Memory;
 use crate::PAGE;
 use std::io::Result;
 
 #[cfg_attr(windows, path = "own.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "own.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "own.macos.rs")]
 mod host;
 #[cfg(target_os = "linux")]
 pub(crate) use host::{map_fixed, move_pages, protect, unmap};
@@ -87,6 +88,55 @@ impl Own {
     pub(crate) fn drop_pages(&self, at: u64, len: u64) -> Result<()> {
         self.check(at, len);
         self.host.decommit(at as usize, len as usize)
+    }
+
+    /// Gives the host back every page there is, whoever put it there. The addresses stay.
+    pub(crate) fn empty(&self) -> Result<()> {
+        self.drop_pages(0, self.len)
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Own {
+    /// Places for the pages of a process of a pool of `len` bytes, side by side from the first:
+    /// a memory entry the process makes, and a mapping of it. None of them holds a page yet.
+    pub(crate) fn beside(len: u64) -> Result<Self> {
+        Ok(Self {
+            host: host::Reserved::new(len as usize)?,
+            len,
+        })
+    }
+
+    /// All the places.
+    pub(crate) fn memory(&self) -> Memory {
+        Memory {
+            base: self.host.base(),
+            len: self.len.next_multiple_of(crate::mach::host_page()),
+            write: true,
+        }
+    }
+
+    /// The memory entry the places are, which the kernel's process maps to read and write them.
+    pub(crate) fn entry(&self) -> u32 {
+        self.host.entry()
+    }
+
+    /// Has the pages from `at` for `len` bytes be there. One that was not reads as zeros; one
+    /// that was keeps what is in it.
+    pub(crate) fn have(&self, at: u64, len: u64) -> Result<()> {
+        self.check(at, len);
+        self.host.commit(at as usize, len as usize)
+    }
+
+    /// Gives the host back the pages from `at` for `len` bytes, and what is in them.
+    pub(crate) fn drop_pages(&self, at: u64, len: u64) -> Result<()> {
+        self.check(at, len);
+        self.host.decommit(at as usize, len as usize)
+    }
+
+    /// Gives the host back every page there is. The places stay, and the entry with them.
+    pub(crate) fn empty(&self) -> Result<()> {
+        self.host.empty()
     }
 }
 

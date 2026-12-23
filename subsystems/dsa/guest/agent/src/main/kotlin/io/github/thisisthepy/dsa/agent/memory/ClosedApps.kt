@@ -24,9 +24,9 @@ interface AppProcesses {
 
     /**
      * Calls [changed], on any thread, whenever an app's foreground services may have changed
-     * (one started or stopped, or the process that ran it ended). True when it will.
+     * (one started or stopped, or the process that ran it ended).
      */
-    fun followForegroundServices(changed: () -> Unit): Boolean = false
+    fun followForegroundServices(changed: () -> Unit) = Unit
 
     /**
      * Whether a process of the app is visible to the user or in front: one of its activities

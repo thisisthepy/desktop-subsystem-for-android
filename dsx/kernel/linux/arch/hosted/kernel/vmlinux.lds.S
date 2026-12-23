@@ -10,6 +10,10 @@
  * The rest, from the code and data that the kernel frees once it has started (init) to the end,
  * is copied into the kernel's memory. Each part begins at a multiple of 64 KiB, in the image and
  * in the file (-z max-page-size), because the host shows a file in pieces of that size.
+ *
+ * A host that never lets memory be written and run at once (HOSTED_GRANULE_16K) runs the code
+ * freed after the start from a part of its own between the read-only data and the rest, which
+ * the kernel has the host make writable before it frees it (free_initmem).
  */
 
 #include <asm-generic/vmlinux.lds.h>
@@ -32,8 +36,14 @@ ENTRY(hosted_start)
 PHDRS {
 	text PT_LOAD FLAGS(5);		/* read and run */
 	rodata PT_LOAD FLAGS(4);	/* read */
+#ifdef CONFIG_HOSTED_GRANULE_16K
+	inittext PT_LOAD FLAGS(5);	/* read and run until it is freed */
+	data PT_LOAD FLAGS(6);		/* read and write */
+#else
 	data PT_LOAD FLAGS(7);		/* read, write, and run what is freed after the start */
+#endif
 	dynamic PT_DYNAMIC FLAGS(6);
+	note PT_NOTE FLAGS(4);		/* what the host has to know before it places the image */
 }
 
 jiffies = jiffies_64;
@@ -62,12 +72,26 @@ SECTIONS
 	} :rodata
 	RO_DATA(PAGE_SIZE)
 	EXCEPTION_TABLE(16)
+	.hosted.note : {
+		KEEP(*(.hosted.note))
+	} :rodata :note
 
 	. = ALIGN(HOSTED_PIECE);
+#ifdef CONFIG_HOSTED_GRANULE_16K
+	.hosted.init : {
+		__init_begin = .;
+	} :inittext
+	INIT_TEXT_SECTION(PAGE_SIZE)
+	. = ALIGN(HOSTED_PIECE);
+	.hosted.initdata : {
+		__hosted_init_text_end = .;
+	} :data
+#else
 	.hosted.init : {
 		__init_begin = .;
 	} :data
 	INIT_TEXT_SECTION(PAGE_SIZE)
+#endif
 	INIT_DATA_SECTION(16)
 	PERCPU_SECTION(L1_CACHE_BYTES)
 	. = ALIGN(PAGE_SIZE);
@@ -91,6 +115,15 @@ SECTIONS
 	STABS_DEBUG
 	DWARF_DEBUG
 	ELF_DETAILS
+
+#ifdef CONFIG_HOSTED_GRANULE_16K
+	/*
+	 * The host makes the code freed after the start the kernel's memory again in whole pages of
+	 * its own; a part that began or ended inside one could not be, and its memory would be kept.
+	 */
+	ASSERT(__init_begin % HOSTED_PIECE == 0, "the code freed after the start begins inside a piece")
+	ASSERT(__hosted_init_text_end % HOSTED_PIECE == 0, "the code freed after the start ends inside a piece")
+#endif
 
 	DISCARDS
 	/DISCARD/ : {

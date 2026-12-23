@@ -1,0 +1,187 @@
+diff --git a/include/linux/vmalloc.h b/include/linux/vmalloc.h
+index e9a81f52b..55993266c 100644
+--- a/include/linux/vmalloc.h
++++ b/include/linux/vmalloc.h
+@@ -131,6 +131,21 @@ static inline int arch_vmap_pte_supported_shift(unsigned long size)
+ }
+ #endif
+ 
++/*
++ * The smallest unit, as a shift, that the kernel's own mappings are made of. Every area of the
++ * vmalloc space starts on it and is a whole number of it, and every unit of a mapping is one
++ * block of 2^VMAP_MIN_ORDER pages: physically contiguous and naturally aligned. An
++ * architecture whose host maps the kernel's memory in pages larger than the kernel's own sets
++ * it to the host's page. There is no fallback below it: memory management decides as before,
++ * only its mappings take whole blocks.
++ */
++#ifndef ARCH_VMAP_MIN_SHIFT
++#define ARCH_VMAP_MIN_SHIFT	PAGE_SHIFT
++#endif
++#define VMAP_MIN_ORDER		(ARCH_VMAP_MIN_SHIFT - PAGE_SHIFT)
++#define VMAP_MIN_PAGES		(1U << VMAP_MIN_ORDER)
++#define VMAP_MIN_SIZE		(PAGE_SIZE << VMAP_MIN_ORDER)
++
+ #ifndef arch_vmap_pgprot_tagged
+ static inline pgprot_t arch_vmap_pgprot_tagged(pgprot_t prot)
+ {
+diff --git a/mm/vmalloc.c b/mm/vmalloc.c
+index 78a2c6210..2a8ca05fc 100644
+--- a/mm/vmalloc.c
++++ b/mm/vmalloc.c
+@@ -3030,6 +3030,29 @@ void vm_unmap_ram(const void *mem, unsigned int count)
+ }
+ EXPORT_SYMBOL(vm_unmap_ram);
+ 
++/*
++ * Whether @count pages at @pages can be mapped: they are whole blocks of VMAP_MIN_PAGES pages,
++ * each physically contiguous and naturally aligned. A caller with scattered pages copies them
++ * into memory of its own instead.
++ */
++static bool vmap_pages_in_blocks(struct page **pages, unsigned int count)
++{
++	unsigned int i;
++
++	if (VMAP_MIN_ORDER == 0)
++		return true;
++	if (count % VMAP_MIN_PAGES)
++		return false;
++	for (i = 0; i < count; i++) {
++		unsigned long pfn = page_to_pfn(pages[i]);
++
++		if (i % VMAP_MIN_PAGES ? pfn != page_to_pfn(pages[i - 1]) + 1 :
++					 !IS_ALIGNED(pfn, VMAP_MIN_PAGES))
++			return false;
++	}
++	return true;
++}
++
+ /**
+  * vm_map_ram - map pages linearly into kernel virtual address (vmalloc space)
+  * @pages: an array of pointers to the pages to be mapped
+@@ -3050,6 +3073,13 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
+ 	unsigned long addr;
+ 	void *mem;
+ 
++	if (WARN_ON_ONCE(!vmap_pages_in_blocks(pages, count)))
++		return NULL;
++
++	/*
++	 * A vmap block hands out powers of two pages from its start, so every area it gives is
++	 * aligned to VMAP_MIN_SIZE: each request is a whole number of VMAP_MIN_PAGES.
++	 */
+ 	if (likely(count <= VMAP_MAX_ALLOC)) {
+ 		mem = vb_alloc(size, GFP_KERNEL);
+ 		if (IS_ERR(mem))
+@@ -3057,7 +3087,7 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
+ 		addr = (unsigned long)mem;
+ 	} else {
+ 		struct vmap_area *va;
+-		va = alloc_vmap_area(size, PAGE_SIZE,
++		va = alloc_vmap_area(size, VMAP_MIN_SIZE,
+ 				VMALLOC_START, VMALLOC_END,
+ 				node, GFP_KERNEL, VMAP_RAM,
+ 				NULL);
+@@ -3069,7 +3099,7 @@ void *vm_map_ram(struct page **pages, unsigned int count, int node)
+ 	}
+ 
+ 	if (vmap_pages_range(addr, addr + size, PAGE_KERNEL,
+-				pages, PAGE_SHIFT) < 0) {
++				pages, ARCH_VMAP_MIN_SHIFT) < 0) {
+ 		vm_unmap_ram(mem, count);
+ 		return NULL;
+ 	}
+@@ -3189,6 +3219,8 @@ struct vm_struct *__get_vm_area_node(unsigned long size,
+ 	unsigned long requested_size = size;
+ 
+ 	BUG_ON(in_interrupt());
++	/* Every area starts on the smallest unit of a mapping and is a whole number of it. */
++	shift = max_t(unsigned long, shift, ARCH_VMAP_MIN_SHIFT);
+ 	size = ALIGN(size, 1ul << shift);
+ 	if (unlikely(!size))
+ 		return NULL;
+@@ -3196,6 +3228,7 @@ struct vm_struct *__get_vm_area_node(unsigned long size,
+ 	if (flags & VM_IOREMAP)
+ 		align = 1ul << clamp_t(int, get_count_order_long(size),
+ 				       PAGE_SHIFT, IOREMAP_MAX_ORDER);
++	align = max(align, 1ul << ARCH_VMAP_MIN_SHIFT);
+ 
+ 	area = kzalloc_node(sizeof(*area), gfp_mask & GFP_RECLAIM_MASK, node);
+ 	if (unlikely(!area))
+@@ -3535,6 +3568,9 @@ void *vmap(struct page **pages, unsigned int count,
+ 	if (count > totalram_pages())
+ 		return NULL;
+ 
++	if (WARN_ON_ONCE(!vmap_pages_in_blocks(pages, count)))
++		return NULL;
++
+ 	size = (unsigned long)count << PAGE_SHIFT;
+ 	area = get_vm_area_caller(size, flags, __builtin_return_address(0));
+ 	if (!area)
+@@ -3542,7 +3578,7 @@ void *vmap(struct page **pages, unsigned int count,
+ 
+ 	addr = (unsigned long)area->addr;
+ 	if (vmap_pages_range(addr, addr + size, pgprot_nx(prot),
+-				pages, PAGE_SHIFT) < 0) {
++				pages, ARCH_VMAP_MIN_SHIFT) < 0) {
+ 		vunmap(area->addr);
+ 		return NULL;
+ 	}
+@@ -3742,9 +3778,11 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
+ 	 * and compaction etc.
+ 	 *
+ 	 * Please note, the __vmalloc_node_range_noprof() falls-back
+-	 * to order-0 pages if high-order attempt is unsuccessful.
++	 * to VMAP_MIN_ORDER pages if high-order attempt is unsuccessful.
++	 * Those are the smallest a mapping is made of, so a nofail
++	 * allocation keeps __GFP_NOFAIL for them.
+ 	 */
+-	area->nr_pages = vm_area_alloc_pages((page_order ?
++	area->nr_pages = vm_area_alloc_pages((page_order > VMAP_MIN_ORDER ?
+ 		gfp_mask & ~__GFP_NOFAIL : gfp_mask) | __GFP_NOWARN,
+ 		node, page_order, nr_small_pages, area->pages);
+ 
+@@ -3766,10 +3804,10 @@ static void *__vmalloc_area_node(struct vm_struct *area, gfp_t gfp_mask,
+ 		 * - a pending fatal signal
+ 		 * - insufficient huge page-order pages
+ 		 *
+-		 * Since we always retry allocations at order-0 in the huge page
+-		 * case a warning for either is spurious.
++		 * Since we always retry allocations at VMAP_MIN_ORDER in the
++		 * huge page case a warning for either is spurious.
+ 		 */
+-		if (!fatal_signal_pending(current) && page_order == 0)
++		if (!fatal_signal_pending(current) && page_order == VMAP_MIN_ORDER)
+ 			warn_alloc(gfp_mask, NULL,
+ 				"vmalloc error: size %lu, failed to allocate pages",
+ 				area->nr_pages * PAGE_SIZE);
+@@ -3848,7 +3886,7 @@ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+ 	void *ret;
+ 	kasan_vmalloc_flags_t kasan_flags = KASAN_VMALLOC_NONE;
+ 	unsigned long original_align = align;
+-	unsigned int shift = PAGE_SHIFT;
++	unsigned int shift = ARCH_VMAP_MIN_SHIFT;
+ 
+ 	trace_android_vh_vmalloc_node_range_start(size);
+ 
+@@ -3873,7 +3911,8 @@ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+ 		if (arch_vmap_pmd_supported(prot) && size >= PMD_SIZE)
+ 			shift = PMD_SHIFT;
+ 		else
+-			shift = arch_vmap_pte_supported_shift(size);
++			shift = max_t(unsigned int, arch_vmap_pte_supported_shift(size),
++				      ARCH_VMAP_MIN_SHIFT);
+ 
+ 		align = max(original_align, 1UL << shift);
+ 	}
+@@ -3951,8 +3990,9 @@ void *__vmalloc_node_range_noprof(unsigned long size, unsigned long align,
+ 	return area->addr;
+ 
+ fail:
+-	if (shift > PAGE_SHIFT) {
+-		shift = PAGE_SHIFT;
++	/* Never below the smallest unit of a mapping. */
++	if (shift > ARCH_VMAP_MIN_SHIFT) {
++		shift = ARCH_VMAP_MIN_SHIFT;
+ 		align = original_align;
+ 		goto again;
+ 	}

@@ -60,6 +60,7 @@
 use dsa_host_core::gamepads::{buttons, GamepadReport};
 use dsa_host_core::host_api::{GamepadList, HostApiClient};
 use dsa_host_core::key_map::{self, KeyMap};
+use dsa_host_core::key_map_theme::{KeyMapLook, ThemeId};
 use dsa_host_core::keys::PressedKeys;
 use serde_json::{json, Value};
 
@@ -86,6 +87,18 @@ pub enum KeyMapAction {
     Import(String),
     Presets,
     Profile(String, ProfileAction),
+    /// Shows how the maps are drawn, or changes it.
+    Look(Option<LookChange>),
+    /// Gives the app a design, or makes it follow the default (`None`).
+    Design(String, Option<ThemeId>),
+}
+
+/// What `dsa keymap design|hints|effects` changes of how every map is drawn.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LookChange {
+    Design(ThemeId),
+    Hints(bool),
+    Effects(bool),
 }
 
 /// What `dsa keymap profile <package>` does with the app's profiles.
@@ -113,7 +126,8 @@ pub const GAMEPADS_USAGE: &str =
 pub const KEYMAP_USAGE: &str = "dsa keymap [list | show <package> | on|off <package> | \
      delete <package> | export <package> <file> [<profile>] | import <file> | presets | \
      profile <package> use|delete <name> | profile <package> new <name> [<preset>] | \
-     profile <package> rename <name> <new name>] [--json]";
+     profile <package> rename <name> <new name> | look | design <design> | \
+     design <package> <design>|default | hints on|off | effects on|off] [--json]";
 pub const KEY_USAGE: &str =
     "dsa key <package> <key>... [--hold <ms>] [--json], such as dsa key com.example.game W --hold 500";
 
@@ -142,6 +156,35 @@ pub fn parse_gamepads(words: &[String]) -> Result<GamepadsAction, String> {
     }
 }
 
+/// The design `name` names (sf, tactical, fantasy, neon, casual or arcade).
+fn theme(name: &str) -> Result<ThemeId, String> {
+    ThemeId::from_key(name).ok_or_else(|| {
+        format!(
+            "{name:?} is not a design; the designs are {}\n{KEYMAP_USAGE}",
+            ThemeId::ALL.map(|id| id.key()).join(", ")
+        )
+    })
+}
+
+/// How the maps are drawn, as `dsa keymap look` prints it.
+pub fn look_text(look: &KeyMapLook, json: bool) -> String {
+    if json {
+        return json!({
+            "design": look.theme_id().key(),
+            "designs": ThemeId::ALL.map(|id| id.key()),
+            "hints": !look.hide_hints,
+            "press_effects": !look.no_press_effects,
+        })
+        .to_string();
+    }
+    format!(
+        "Design: {}\nHints: {}\nPress effects: {}",
+        look.theme_id().key(),
+        if look.hide_hints { "off" } else { "on" },
+        if look.no_press_effects { "off" } else { "on" },
+    )
+}
+
 /// The action the words after `dsa keymap` name.
 pub fn parse_keymap(words: &[String]) -> Result<KeyMapAction, String> {
     let words: Vec<&str> = words.iter().map(String::as_str).collect();
@@ -166,6 +209,16 @@ pub fn parse_keymap(words: &[String]) -> Result<KeyMapAction, String> {
         )),
         ["import", file] => Ok(KeyMapAction::Import(file.to_string())),
         ["presets"] => Ok(KeyMapAction::Presets),
+        ["look"] => Ok(KeyMapAction::Look(None)),
+        ["design", design] => Ok(KeyMapAction::Look(Some(LookChange::Design(theme(design)?)))),
+        ["design", name, "default"] => Ok(KeyMapAction::Design(package(name)?, None)),
+        ["design", name, design] => Ok(KeyMapAction::Design(package(name)?, Some(theme(design)?))),
+        ["hints", value] if on_off(value).is_some() => Ok(KeyMapAction::Look(Some(
+            LookChange::Hints(on_off(value).unwrap_or(true)),
+        ))),
+        ["effects", value] if on_off(value).is_some() => Ok(KeyMapAction::Look(Some(
+            LookChange::Effects(on_off(value).unwrap_or(true)),
+        ))),
         ["profile", name, "use", profile] => Ok(KeyMapAction::Profile(
             package(name)?,
             ProfileAction::Use(profile.to_string()),
@@ -450,6 +503,7 @@ fn key_maps_json(maps: &[KeyMap], apps: &[dsa_host_core::tasks::AppInfo]) -> Val
                 "controls": map.controls.iter().map(control_json).collect::<Vec<_>>(),
                 "profile": map.profile_name(),
                 "profiles": profiles,
+                "design": map.theme,
             })
         })
         .collect();
@@ -592,6 +646,36 @@ pub fn keymap(
             return Ok(imported_text(&maps, &apps, invocation.json, left_out));
         }
         KeyMapAction::Presets => return Ok(presets_text(invocation.json)),
+        KeyMapAction::Look(change) => {
+            let look = client.key_map_look().map_err(|e| e.to_string())?;
+            let look = match change {
+                None => look,
+                Some(change) => {
+                    let changed = match change {
+                        LookChange::Design(id) => look.with_theme(id),
+                        LookChange::Hints(on) => KeyMapLook {
+                            hide_hints: !on,
+                            ..look
+                        },
+                        LookChange::Effects(on) => KeyMapLook {
+                            no_press_effects: !on,
+                            ..look
+                        },
+                    };
+                    client
+                        .set_key_map_look(&changed)
+                        .map_err(|e| e.to_string())?
+                }
+            };
+            return Ok(look_text(&look, invocation.json));
+        }
+        KeyMapAction::Design(package, design) => {
+            let map = KeyMap {
+                theme: design.map_or(String::new(), |id| id.key().to_string()),
+                ..key_map::map_of(&maps, &package)
+            };
+            client.set_key_map(&map).map_err(|e| e.to_string())?
+        }
         KeyMapAction::Profile(package, action) => {
             let map = profile_changed(&key_map::map_of(&maps, &package), &action)?;
             client.set_key_map(&map).map_err(|e| e.to_string())?
@@ -903,5 +987,29 @@ mod tests {
             vec!["A", "RB", "Left"]
         );
         assert!(held_buttons(0).is_empty());
+    }
+
+    #[test]
+    fn fr44_keymap_names_the_default_design_and_each_apps_own() {
+        assert_eq!(
+            parse_keymap(&words("design neon")).unwrap(),
+            KeyMapAction::Look(Some(LookChange::Design(ThemeId::Neon)))
+        );
+        assert_eq!(
+            parse_keymap(&words("design com.example.game arcade")).unwrap(),
+            KeyMapAction::Design("com.example.game".into(), Some(ThemeId::Arcade))
+        );
+        assert_eq!(
+            parse_keymap(&words("design com.example.game default")).unwrap(),
+            KeyMapAction::Design("com.example.game".into(), None)
+        );
+        assert_eq!(
+            parse_keymap(&words("effects off")).unwrap(),
+            KeyMapAction::Look(Some(LookChange::Effects(false)))
+        );
+        assert!(parse_keymap(&words("design plaid")).is_err());
+        let look: Value = serde_json::from_str(&look_text(&KeyMapLook::default(), true)).unwrap();
+        assert_eq!(look["design"], "sf");
+        assert_eq!(look["hints"], true);
     }
 }

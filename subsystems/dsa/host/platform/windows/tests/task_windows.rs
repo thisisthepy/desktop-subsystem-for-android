@@ -36,6 +36,7 @@ use dsa_host_windows::compositor::{Compositor, CompositorConfig};
 use dsa_transport::local::{self, MemoryLocalConnector, Peer};
 use dsa_transport::memory::{self, MemoryConnector};
 use dsa_transport::{Connection, Connector, Listener, Stop, TransportError};
+use dsx_window::compositor::frame_ring::RING_MAX;
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{
     ClientToScreen, GetMonitorInfoW, MonitorFromWindow, MONITORINFO, MONITOR_DEFAULTTONEAREST,
@@ -43,7 +44,8 @@ use windows_sys::Win32::Graphics::Gdi::{
 use windows_sys::Win32::System::Threading::GetCurrentThreadId;
 use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    VK_A, VK_BACK, VK_CONTROL, VK_MENU, VK_OEM_1, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB,
+    MapVirtualKeyW, MAPVK_VK_TO_CHAR, VK_A, VK_BACK, VK_CONTROL, VK_MENU, VK_OEM_1, VK_OEM_102,
+    VK_Q, VK_RETURN, VK_RIGHT, VK_SHIFT, VK_TAB,
 };
 use windows_sys::Win32::UI::WindowsAndMessaging::{
     CallNextHookEx, GetClientRect, GetWindowRect, GetWindowTextW, GetWindowThreadProcessId,
@@ -950,19 +952,31 @@ fn fr4_frames_of_a_resizing_task_reuse_one_texture_and_each_is_shown() {
     let open = windows_of(&running, 1);
 
     // The guest keeps the task's buffers at its display's size and draws each frame into
-    // their top-left region, so every frame of the resize comes in the same texture.
+    // their top-left region, so every frame of the resize comes in the window's own
+    // textures. Where the compositor shows a texture itself, the window turns over at most
+    // RING_MAX of them (one on the screen, one being let go, one written) and never makes
+    // another; where it copies, one texture is all it has.
     let handle = running.wait_for("display 3 to reach task 1's window", || {
         sink.target(3, 1280, 720)
     });
+    let mut textures = BTreeSet::from([handle]);
     for step in 0..12u32 {
         let size = (400 + 10 * step, 300 + 8 * step);
         resize_to(open[0].hwnd, size.0 as i32 + 16, size.1 as i32 + 39);
-        assert_eq!(
-            sink.target(3, 1280, 720),
-            Some(handle),
-            "a frame of {}x{} made a new texture",
+        let texture = sink.target(3, 1280, 720);
+        assert!(
+            texture.is_some(),
+            "a frame of {}x{} found no texture",
             size.0,
             size.1
+        );
+        textures.extend(texture);
+        assert!(
+            textures.len() <= RING_MAX,
+            "a frame of {}x{} made a new texture: {:?}",
+            size.0,
+            size.1,
+            textures
         );
         let started = Instant::now();
         sink.frame(3, size);
@@ -1476,6 +1490,8 @@ fn fr4_a_maximised_task_window_shows_its_task_1_to_1_without_a_new_texture_or_a_
         sink.frame(3, (width as u32, height as u32));
         handle
     });
+    // The window's textures: the first, and the ones it turns over, at most RING_MAX.
+    let mut textures: BTreeSet<_> = texture.into_iter().collect();
 
     // Only the requests the maximise makes count, not the ones the window made opening.
     running.wait_for_opening(1, hwnd);
@@ -1492,8 +1508,9 @@ fn fr4_a_maximised_task_window_shows_its_task_1_to_1_without_a_new_texture_or_a_
     // at once: the guest's frame, smaller than that, is shown in its middle 1:1, in the same
     // texture, and the window does not shrink to it.
     assert_fills_its_work_area(hwnd, "maximised");
-    if let (Some(sink), Some(texture)) = (&sink, texture) {
-        assert_eq!(sink.target(3, 1280, 720), Some(texture), "a new texture");
+    if let (Some(sink), Some(_)) = (&sink, texture) {
+        textures.extend(sink.target(3, 1280, 720));
+        assert!(textures.len() <= RING_MAX, "a new texture: {textures:?}");
         sink.frame(3, max);
         thread::sleep(Duration::from_millis(300));
         assert_fills_its_work_area(hwnd, "after a frame of the guest's largest size");
@@ -1508,8 +1525,9 @@ fn fr4_a_maximised_task_window_shows_its_task_1_to_1_without_a_new_texture_or_a_
     running.wait_for("the task to be reconfigured", || {
         (resizes_since(&running, before, 1) == reconfigured).then_some(())
     });
-    if let (Some(sink), Some(texture)) = (&sink, texture) {
-        assert_eq!(sink.target(3, 1280, 720), Some(texture), "a new texture");
+    if let (Some(sink), Some(_)) = (&sink, texture) {
+        textures.extend(sink.target(3, 1280, 720));
+        assert!(textures.len() <= RING_MAX, "a new texture: {textures:?}");
         sink.frame(3, max);
     }
     // The window stays maximised on its work area, and the guest is asked for nothing larger
@@ -1850,7 +1868,8 @@ fn nfr5_every_input_of_a_window_taken_over_after_a_gpu_reset_reaches_the_new_tas
         ]
     );
 
-    // A key, and a letter typed as text.
+    // A key, and a letter typed as text into the new task's editor.
+    report_editor(&running, 14, ImeEditor::default());
     send_key(window, WM_KEYDOWN, VK_RETURN, 0x1c, false);
     send_key(window, WM_KEYUP, VK_RETURN, 0x1c, false);
     unsafe {
@@ -2358,10 +2377,155 @@ fn commit(text: &str) -> ImeEvent {
     }
 }
 
+/// The guest reports `editor` in `task_id`, and the one window open reads it.
+fn report_editor(running: &Running, task_id: i32, editor: ImeEditor) {
+    running.android.publish(TaskEvent::ImeEditor {
+        task_id,
+        editor: editor.clone(),
+    });
+    running.wait_for("the window to read the editor", || {
+        (running.windows().first()?.ime_editor.as_ref() == Some(&editor)).then_some(())
+    });
+}
+
+/// Posts a key message to the window, whose own message loop then takes it as it takes a real
+/// key's, and makes its character.
+fn post_key(hwnd: HWND, message: u32, vk: u16, scan: u32, extended: bool) {
+    let down = matches!(message, WM_KEYDOWN | WM_SYSKEYDOWN);
+    unsafe { PostMessageW(hwnd, message, vk as usize, key_lparam(scan, extended, down)) };
+}
+
+/// Each key event's action, key code and repeat count.
+fn presses(keys: &[KeyEvent]) -> Vec<(KeyAction, u32, u32)> {
+    keys.iter()
+        .map(|event| (event.action, event.key_code, event.repeat_count))
+        .collect()
+}
+
+/// The character the key beside the left Shift types on the layout the test runs with. The
+/// guest has no key code for that key.
+fn key_beside_shift_types() -> String {
+    let unit = unsafe { MapVirtualKeyW(u32::from(VK_OEM_102), MAPVK_VK_TO_CHAR) } & 0xffff;
+    String::from(char::from_u32(unit).expect("a character"))
+}
+
+#[test]
+fn fr44_a_letter_where_no_editor_takes_text_is_held_as_its_key_and_is_not_typed() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    // Held, so it repeats.
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 3)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Down, keycode::A, 1),
+            (KeyAction::Down, keycode::A, 2),
+        ]
+    );
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 4)[3..]),
+        vec![(KeyAction::Up, keycode::A, 0)]
+    );
+    // Ctrl+A, then AltGr (Ctrl and the right Alt) with Q, are the keys themselves.
+    post_key(hwnd, WM_KEYDOWN, VK_CONTROL, 0x1d, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYDOWN, VK_MENU, 0x38, true);
+    post_key(hwnd, WM_KEYDOWN, VK_Q, 0x10, false);
+    post_key(hwnd, WM_KEYUP, VK_Q, 0x10, false);
+    post_key(hwnd, WM_KEYUP, VK_CONTROL, 0x1d, false);
+    post_key(hwnd, WM_KEYUP, VK_MENU, 0x38, true);
+    assert_eq!(
+        presses(&keys(&running, 12)[4..]),
+        vec![
+            (KeyAction::Down, keycode::CTRL_LEFT, 0),
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0),
+            (KeyAction::Down, keycode::ALT_RIGHT, 0),
+            (KeyAction::Down, keycode::A + 16, 0),
+            (KeyAction::Up, keycode::A + 16, 0),
+            (KeyAction::Up, keycode::CTRL_LEFT, 0),
+            (KeyAction::Up, keycode::ALT_RIGHT, 0),
+        ]
+    );
+    // A character of those keys would lie in the window's queue before this one.
+    unsafe { PostMessageW(hwnd, WM_CHAR, usize::from(b'z'), 1) };
+    assert_eq!(text(&running, 1), vec![commit("z")]);
+}
+
+#[test]
+fn fr6_a_character_whose_key_did_not_go_as_a_key_event_is_typed_once_where_no_editor_is() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    let typed = key_beside_shift_types();
+    // Held, so it types twice, with a letter the guest has a key for pressed before either
+    // character is handled; then the window loses the keyboard before the last character.
+    post_key(hwnd, WM_KEYDOWN, VK_OEM_102, 0x56, false);
+    post_key(hwnd, WM_KEYDOWN, VK_OEM_102, 0x56, false);
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_OEM_102, 0x56, false);
+    unsafe { PostMessageW(hwnd, WM_KILLFOCUS, 0, 0) };
+    assert_eq!(text(&running, 2), vec![commit(&typed), commit(&typed)]);
+    assert_eq!(
+        presses(&keys(&running, 2)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0)
+        ]
+    );
+    // A character with a letter key's scan code whose press never went as a key event, as when
+    // the editor the key was pressed in has gone since.
+    unsafe {
+        PostMessageW(
+            hwnd,
+            WM_CHAR,
+            usize::from(b'e'),
+            key_lparam(0x12, false, true),
+        )
+    };
+    assert_eq!(text(&running, 3)[2..], [commit("e")]);
+    assert_eq!(keys(&running, 2).len(), 2);
+}
+
+#[test]
+fn fr6_an_editor_that_appears_while_a_key_is_held_neither_loses_nor_doubles_it() {
+    let running = start(None);
+    let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::none());
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    keys(&running, 1);
+    // The game opens its chat field while the key is down: the key still comes up.
+    report_editor(&running, 7, ImeEditor::default());
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(
+        presses(&keys(&running, 2)),
+        vec![
+            (KeyAction::Down, keycode::A, 0),
+            (KeyAction::Up, keycode::A, 0)
+        ]
+    );
+    // The next press types, and is no key event.
+    post_key(hwnd, WM_KEYDOWN, VK_A, 0x1e, false);
+    post_key(hwnd, WM_KEYUP, VK_A, 0x1e, false);
+    assert_eq!(text(&running, 1), vec![commit("a")]);
+    // A second character of that key would lie in the window's queue before this one.
+    unsafe { PostMessageW(hwnd, WM_CHAR, usize::from(b'z'), 1) };
+    assert_eq!(text(&running, 2), vec![commit("a"), commit("z")]);
+    assert_eq!(keys(&running, 2).len(), 2);
+}
+
 #[test]
 fn fr6_a_key_that_types_a_letter_reaches_the_task_as_text_and_never_as_a_key() {
     let running = start(None);
     let hwnd = one_task_window(&running);
+    report_editor(&running, 7, ImeEditor::default());
     // Through the window's own message loop, which turns the key into its character as it
     // does for a real key; then Enter, which types no text and goes as a key.
     unsafe {

@@ -1671,3 +1671,28 @@ fn fr2_start_at_sign_in_is_on_unless_the_service_says_off() {
     assert!(settings(json!({"render_gpu": "display"})).start_at_sign_in);
     assert!(!settings(json!({"start_at_sign_in": false})).start_at_sign_in);
 }
+
+#[test]
+fn fr17_the_pc_switch_says_what_it_does_in_every_language() {
+    assert_eq!(view::PC_KEY, "pc");
+    assert_eq!(view::identity_label(view::PC_KEY), "Declare as a PC");
+    let follows = view::pc_subtitle("", "computer");
+    assert!(
+        follows.ends_with("Default: follows this computer"),
+        "{follows}"
+    );
+    assert!(view::pc_subtitle("false", "computer").ends_with("Changed"));
+    for (language, catalogue) in catalogues() {
+        for text in [
+            "Declare as a PC",
+            "Default: follows this computer",
+            "Changed",
+            "Apps that support PCs offer mouse and keyboard layouts, hover and right-click menus.",
+        ] {
+            assert!(
+                catalogue.get(text).is_some_and(|t| !t.trim().is_empty()),
+                "po/{language}.po has no translation for {text:?}"
+            );
+        }
+    }
+}

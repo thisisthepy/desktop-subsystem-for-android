@@ -26,7 +26,13 @@ public sealed record KeyMapControl(string Kind, string Label, double Sensitivity
 /// <summary>One app's keyboard to touch map: its current profile's controls, the current
 /// profile's name, and every profile's name, the current one first.</summary>
 public sealed record KeyMapEntry(string Package, string Label, byte[] IconPng, bool On, IReadOnlyList<KeyMapControl> Controls,
-    string Profile = "", IReadOnlyList<string>? Profiles = null);
+    string Profile = "", IReadOnlyList<string>? Profiles = null, string Design = "");
+
+/// <summary>How every key map is drawn, as <c>dsa keymap look</c> reports it: the default
+/// design (<c>sf</c>, <c>tactical</c>, <c>fantasy</c>, <c>neon</c>, <c>casual</c> or
+/// <c>arcade</c>), whether the key hints show over a game, and whether a press shows its
+/// design's effect.</summary>
+public sealed record KeyMapLook(string Design, bool Hints, bool PressEffects);
 
 /// <summary>What an import gave: every map then, and how many of the file's controls were left
 /// out because they had no key or mouse button and would do nothing.</summary>
@@ -107,9 +113,46 @@ public sealed partial class DsaService
                 .Where(p => p.ValueKind == JsonValueKind.Object)
                 .Select(p => String(p, "name"))
                 .Where(name => name.Length > 0)
-                .ToList()))
+                .ToList(),
+            String(m, "design")))
         .Where(m => m.Package.Length > 0)
         .ToList();
+
+    /// <summary>The designs, in the order the page shows them.</summary>
+    public static readonly IReadOnlyList<string> Designs =
+        new[] { "sf", "tactical", "fantasy", "neon", "casual", "arcade" };
+
+    /// <summary>Reads what <c>dsa keymap look --json</c> prints.</summary>
+    public static KeyMapLook ReadKeyMapLook(JsonElement json)
+    {
+        var design = String(json, "design");
+        return new KeyMapLook(
+            Designs.Contains(design) ? design : "sf",
+            !json.TryGetProperty("hints", out var h) || h.ValueKind != JsonValueKind.False,
+            !json.TryGetProperty("press_effects", out var p) || p.ValueKind != JsonValueKind.False);
+    }
+
+    /// <summary>How every key map is drawn now.</summary>
+    public async Task<KeyMapLook> KeyMapLookAsync() =>
+        ReadKeyMapLook(await RunJsonAsync("keymap", "look").ConfigureAwait(true));
+
+    /// <summary>Makes <paramref name="design"/> the design of every game without its own.</summary>
+    public async Task<KeyMapLook> SetDefaultDesignAsync(string design) =>
+        ReadKeyMapLook(await RunJsonAsync("keymap", "design", design).ConfigureAwait(true));
+
+    /// <summary>Shows or hides the key hints over games.</summary>
+    public async Task<KeyMapLook> SetKeyHintsAsync(bool on) =>
+        ReadKeyMapLook(await RunJsonAsync("keymap", "hints", on ? "on" : "off").ConfigureAwait(true));
+
+    /// <summary>Turns the press effects on or off.</summary>
+    public async Task<KeyMapLook> SetPressEffectsAsync(bool on) =>
+        ReadKeyMapLook(await RunJsonAsync("keymap", "effects", on ? "on" : "off").ConfigureAwait(true));
+
+    /// <summary>Gives the game its own design, or makes it follow the default (an empty
+    /// <paramref name="design"/>).</summary>
+    public async Task<IReadOnlyList<KeyMapEntry>> SetAppDesignAsync(string package, string design) =>
+        ReadKeyMaps(await RunJsonAsync("keymap", "design", package, design.Length > 0 ? design : "default")
+            .ConfigureAwait(true));
 
     /// <summary>Every app's key map.</summary>
     public async Task<IReadOnlyList<KeyMapEntry>> KeyMapsAsync() =>

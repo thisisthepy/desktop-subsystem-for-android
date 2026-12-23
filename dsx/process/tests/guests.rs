@@ -525,6 +525,24 @@ fn fr44_a_copy_for_one_process_is_in_its_own_memory() {
     guest.guests.close(space, false);
 }
 
+/// The kernel copies a page for a process that writes to it, and lets go of the copy without
+/// mapping it when another thread changed the mapping meanwhile. It is the first page of its own
+/// the process ever had. The next page there is zeros all the same.
+#[test]
+fn fr44_a_copy_that_was_never_mapped_leaves_nothing_in_the_next_page() {
+    let Some(guest) = Adders::new() else { return };
+    let (space, thread) = guest.process(0);
+    let from = PAGE_AT + PAGE;
+    guest.pool.commit(from, PAGE).unwrap();
+    guest.pool.write(from, &7u64.to_le_bytes()).unwrap();
+    assert!(guest.guests.own_copy(PAGE_AT, from, thread));
+    guest.guests.drop_pages(PAGE_AT, 1);
+    guest.hand_out(space);
+    assert_eq!(guest.add(thread), Left::Syscall);
+    assert_eq!(guest.own_word(PAGE_AT), Some(1));
+    guest.guests.close(space, false);
+}
+
 /// The pieces of the kernel's memory that no process was given are the kernel's own, and are
 /// told apart from those processes share, so that each counts once; one that goes counts no more.
 #[test]

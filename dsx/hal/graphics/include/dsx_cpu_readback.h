@@ -11,9 +11,11 @@
 //
 // The guest Vulkan driver now does it, at the point the drawing is finished for the CPU: when
 // it hands out a fence or semaphore for the work (SurfaceFlinger's capture, which screencap
-// waits on), when it waits for that work itself, and when it releases a window image to its
-// consumer (an ImageReader). It reads the ColorBuffer back from the host and writes it over
-// the buffer's memory, row by row at the buffer's stride.
+// waits on), when it waits for that work itself, when it answers a thread that only asks that the
+// work is done (glFinish in ANGLE asks for a fence's status first, and does not wait for one that
+// is signalled), and when it releases a window image to its consumer (an ImageReader). It reads
+// the ColorBuffer back from the host and writes it over the buffer's memory, row by row at the
+// buffer's stride.
 //
 // Only buffers a CPU reads and the GPU draws into, and the CPU does not write, are read back.
 // Every other buffer pays nothing: a process with no such buffer never waits or reads, and
@@ -25,10 +27,13 @@
 
 #pragma once
 
+#include <algorithm>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
+#include <iterator>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 namespace dsx {
@@ -141,45 +146,162 @@ inline bool copyReadbackRows(const uint8_t* host, size_t hostSize, const Readbac
     return true;
 }
 
-// The buffers of one process that are read back, by the Vulkan memory they are imported as.
+// The buffers of one process that are read back, by the Vulkan memory they are imported as, and
+// which work may have drawn into each since. A drawing is given out once: whoever learns first
+// that the work is done takes it, and the others find nothing left.
+//
+// Each piece of work given to a queue has a number, later work a higher one. The host finishes a
+// queue's signals in order, so a fence or a semaphore that is signalled says that the work with
+// its number and all before it on that queue is done.
+//
 // Not thread safe: the driver holds its lock around every call.
 class CpuReadbackSet {
    public:
     void add(uint64_t memory, uint64_t device, void* buffer) {
-        mEntries[memory] = Entry{device, buffer, false};
+        mEntries[memory] = Entry{device, buffer, {}};
     }
     void remove(uint64_t memory) { mEntries.erase(memory); }
     bool empty() const { return mEntries.empty(); }
 
-    // A submit on `device`: the GPU may draw into any of its buffers. With no buffer to read
-    // back, which is every process but the few that read the GPU's drawing, this does nothing.
-    void submitted(uint64_t device) {
+    // Work given to `queue` of `device`: the GPU may draw into any of the device's buffers. With no
+    // buffer to read back, which is every process but the few that read the GPU's drawing, this
+    // marks nothing. Returns the work's number, never 0.
+    uint64_t submitted(uint64_t device, uint64_t queue) {
+        ++mLast;
         for (auto& item : mEntries) {
-            if (item.second.device == device) item.second.pending = true;
+            if (item.second.device != device) continue;
+            auto drawn = item.second.drawn.emplace(queue, Drawn{mLast, mLast}).first;
+            drawn->second.last = mLast;
         }
+        return mLast;
     }
 
-    // The buffers of `device` a submit may have drawn into since they were last read back.
-    // They are no longer pending: the caller reads them back now.
-    std::vector<void*> takePending(uint64_t device) {
+    // The number of the last work given to any queue, 0 before the first.
+    uint64_t last() const { return mLast; }
+
+    // Whether work may have drawn into a buffer of `device` that nobody has read back since.
+    bool pending(uint64_t device) const {
+        for (const auto& item : mEntries) {
+            if (item.second.device == device && !item.second.drawn.empty()) return true;
+        }
+        return false;
+    }
+
+    // `queue` has finished its work up to number `upTo`: the buffers that work may have drawn into
+    // and nobody has read back since. The caller reads them back now. One that later work or
+    // another queue may still draw into stays pending for that work alone.
+    std::vector<void*> takeFinished(uint64_t device, uint64_t queue, uint64_t upTo) {
         std::vector<void*> buffers;
         for (auto& item : mEntries) {
             Entry& entry = item.second;
-            if (entry.device == device && entry.pending) {
-                entry.pending = false;
-                buffers.push_back(entry.buffer);
-            }
+            if (entry.device != device) continue;
+            auto drawn = entry.drawn.find(queue);
+            if (drawn == entry.drawn.end() || drawn->second.first > upTo) continue;
+            buffers.push_back(entry.buffer);
+            if (finish(drawn->second, upTo)) entry.drawn.erase(drawn);
         }
         return buffers;
     }
 
+    // The same when every queue of `device` has finished its work up to number `upTo`.
+    std::vector<void*> takeFinished(uint64_t device, uint64_t upTo) {
+        std::vector<void*> buffers;
+        for (auto& item : mEntries) {
+            Entry& entry = item.second;
+            if (entry.device != device) continue;
+            bool taken = false;
+            for (auto drawn = entry.drawn.begin(); drawn != entry.drawn.end();) {
+                if (drawn->second.first > upTo) {
+                    ++drawn;
+                    continue;
+                }
+                taken = true;
+                drawn = finish(drawn->second, upTo) ? entry.drawn.erase(drawn) : std::next(drawn);
+            }
+            if (taken) buffers.push_back(entry.buffer);
+        }
+        return buffers;
+    }
+
+    // Work number `submit` on `queue` moves the timeline semaphore `semaphore` to `value` when it
+    // is done. Only signals of work with a drawing nobody has read back are kept.
+    void signals(uint64_t semaphore, uint64_t value, uint64_t queue, uint64_t submit) {
+        std::vector<Signal>& kept = mSignals[semaphore];
+        kept.push_back(Signal{value, queue, submit});
+        kept.erase(std::remove_if(kept.begin(), kept.end(),
+                                  [this](const Signal& signal) { return !awaited(signal); }),
+                   kept.end());
+        if (kept.empty()) mSignals.erase(semaphore);
+    }
+
+    // Whether a value of `semaphore` can say that a drawing is done.
+    bool hasSignals(uint64_t semaphore) const { return mSignals.count(semaphore) != 0; }
+
+    // `semaphore` has reached `value`: the buffers to read back now, each once.
+    std::vector<void*> takeReached(uint64_t device, uint64_t semaphore, uint64_t value) {
+        std::vector<void*> buffers;
+        auto found = mSignals.find(semaphore);
+        if (found == mSignals.end()) return buffers;
+        std::vector<Signal> later;
+        for (const Signal& signal : found->second) {
+            if (signal.value > value) {
+                later.push_back(signal);
+                continue;
+            }
+            for (void* buffer : takeFinished(device, signal.queue, signal.submit)) {
+                if (std::find(buffers.begin(), buffers.end(), buffer) == buffers.end()) {
+                    buffers.push_back(buffer);
+                }
+            }
+        }
+        if (later.empty()) {
+            mSignals.erase(found);
+        } else {
+            found->second = std::move(later);
+        }
+        return buffers;
+    }
+
+    void forgetSemaphore(uint64_t semaphore) { mSignals.erase(semaphore); }
+
    private:
+    // The first and the last work on a queue that may have drawn into a buffer since it was read
+    // back.
+    struct Drawn {
+        uint64_t first;
+        uint64_t last;
+    };
     struct Entry {
         uint64_t device;
         void* buffer;
-        bool pending;
+        std::unordered_map<uint64_t, Drawn> drawn;  // by queue
     };
+    struct Signal {
+        uint64_t value;
+        uint64_t queue;
+        uint64_t submit;
+    };
+
+    // The work up to number `upTo` is read back. Returns whether that was all of it.
+    static bool finish(Drawn& drawn, uint64_t upTo) {
+        if (drawn.last <= upTo) return true;
+        drawn.first = upTo + 1;
+        return false;
+    }
+
+    bool awaited(const Signal& signal) const {
+        for (const auto& item : mEntries) {
+            auto drawn = item.second.drawn.find(signal.queue);
+            if (drawn != item.second.drawn.end() && drawn->second.first <= signal.submit) {
+                return true;
+            }
+        }
+        return false;
+    }
+
     std::unordered_map<uint64_t, Entry> mEntries;
+    std::unordered_map<uint64_t, std::vector<Signal>> mSignals;  // by semaphore
+    uint64_t mLast = 0;
 };
 
 }  // namespace dsx

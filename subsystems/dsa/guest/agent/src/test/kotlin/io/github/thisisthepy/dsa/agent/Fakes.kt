@@ -109,7 +109,6 @@ class FakeEndpoint : ChannelEndpoint {
     /** The key map's touches given to the daemon's touchscreen: pointer, action, x and y. */
     val touches = mutableListOf<List<Number>>()
     var subscriber: ((ByteArray) -> Unit)? = null
-    var propertySubscriber: ((String, String) -> Unit)? = null
     private var gone: (() -> Unit)? = null
     var dead = false
 
@@ -120,15 +119,9 @@ class FakeEndpoint : ChannelEndpoint {
         sent += frame
     }
 
-    override fun subscribe(onFrame: (ByteArray) -> Unit, onProperty: (String, String) -> Unit) {
+    override fun subscribe(onFrame: (ByteArray) -> Unit) {
         if (dead) throw IllegalStateException("dead object")
         subscriber = onFrame
-        propertySubscriber = onProperty
-    }
-
-    /** The daemon telling the agent a property it watches for it holds [value] now. */
-    fun property(name: String, value: String) {
-        propertySubscriber!!.invoke(name, value)
     }
 
     override fun touch(pointerId: Int, action: Int, x: Float, y: Float) {

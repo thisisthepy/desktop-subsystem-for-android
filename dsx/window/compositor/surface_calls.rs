@@ -312,6 +312,17 @@ impl SurfaceLink {
         self.calls.wait(id, wait).map_err(|e| e.to_string())
     }
 
+    /// Sends `body` to the window manager, which answers nothing to it. A connection that is
+    /// gone loses it: what it says is true only now.
+    pub fn tell(&self, body: Body) {
+        let frame = encode_body(body);
+        let _ = self
+            .sender
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .send(&frame);
+    }
+
     /// An answer came from the window manager.
     pub fn answered(&self, answer: SurfaceAnswer) {
         self.calls.deliver(answer);

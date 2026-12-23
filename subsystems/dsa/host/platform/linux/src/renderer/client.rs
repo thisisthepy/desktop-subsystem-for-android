@@ -205,6 +205,12 @@ impl RendererHandler for RendererClient {
                     slot: frame.slot,
                     width: frame.width,
                     height: frame.height,
+                    damage: frame.has_damage.then_some([
+                        frame.damage_left,
+                        frame.damage_top,
+                        frame.damage_right,
+                        frame.damage_bottom,
+                    ]),
                 },
             ),
             Body::PixelFrame(frame) => {

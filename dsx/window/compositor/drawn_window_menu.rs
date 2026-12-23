@@ -29,7 +29,7 @@
 use crate::compositor::caption::scaled;
 use crate::compositor::window_hosts::MenuAction;
 pub use crate::compositor::window_hosts::{menu_work, MenuWork};
-use crate::compositor::window_menu::{guest_items, GuestItem};
+use crate::compositor::window_menu::{guest_items, GuestItem, TurnItem};
 use crate::key_map_windows::EditorCommand;
 use dsx_base::ui_language::UiLanguage;
 use dsx_base::ui_text::window_menu::{menu_text as guest_menu_text, MenuText as GuestMenuText};
@@ -58,6 +58,8 @@ pub enum MenuItem {
     MoreOptions,
     /// Opens the key map's editor over the game, or closes it.
     KeyMapping,
+    /// Turns a window that keeps its shape between portrait and landscape.
+    Turn(TurnItem),
     /// A command of the key map editor's menu, which opens over the game.
     Editor(EditorCommand),
 }
@@ -89,6 +91,19 @@ pub fn items(maximized: bool, resizable: bool, new_window: bool) -> Vec<MenuItem
     );
     items.push(MenuItem::KeyMapping);
     items.extend([MenuItem::Separator, MenuItem::MoreOptions]);
+    items
+}
+
+/// `items` with the turn item of a window that keeps its shape (`turn`) after the guest's items,
+/// before Key mapping. A window of any shape, or a maximized one, has none.
+pub fn with_turn(mut items: Vec<MenuItem>, turn: Option<TurnItem>) -> Vec<MenuItem> {
+    if let Some(turn) = turn {
+        let at = items
+            .iter()
+            .position(|item| *item == MenuItem::KeyMapping)
+            .unwrap_or(items.len());
+        items.insert(at, MenuItem::Turn(turn));
+    }
     items
 }
 
@@ -278,6 +293,9 @@ pub fn desktop_menu_point(place: MenuPlace) -> (i32, i32) {
 /// What the window rules do for an entry; `None` for the window's own items, the separator
 /// and Screenshot, which the window carries out itself.
 pub fn action(item: MenuItem) -> Option<MenuAction> {
+    if let MenuItem::Turn(turn) = item {
+        return Some(turn.action());
+    }
     item.guest().and_then(GuestItem::action)
 }
 
@@ -439,6 +457,7 @@ pub fn label(text: &MenuText, item: MenuItem) -> Option<&'static str> {
         MenuItem::MoreOptions => text.guest.more_options,
         // Their words come from the key map's own.
         MenuItem::KeyMapping | MenuItem::Editor(_) => return None,
+        MenuItem::Turn(turn) => turn.label(&text.guest),
         MenuItem::FullScreen
         | MenuItem::NewWindow
         | MenuItem::Screenshot

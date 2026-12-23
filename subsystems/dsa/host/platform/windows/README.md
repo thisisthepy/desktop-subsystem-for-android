@@ -146,7 +146,7 @@ that builds their paths. The settings app and the installer follow the same layo
 | Each user (`%LOCALAPPDATA%\DSA`) | |
 |---|---|
 | `kernel-disk\data.img`, `kernel-disk\data.image-version` | the user's Android data and the image version it is from. The disk holds Android's `misc`, `metadata` and `userdata` partitions one after the other, in a sparse file: only what Android writes takes room on the host's disk, and what it deletes is given back. The kernel encrypts each 4096-byte page with a key made from the user's KeyMint root key, which the service writes at the start of the kernel's input, the only way into that process no other program has. A new disk is `data_disk_size_gb` GiB (64 by default), and a disk keeps the size it was made with. Resetting Android's data replaces it with an empty one |
-| `android.vhdx`, `android.image-version`, `android.carried` | the disk of Android in a VM, from versions that ran it there, with the image it holds. The first start carries its `misc`, `metadata` and `userdata` to `kernel-disk\data.img`, page by page and encrypted, once: `android.carried` records it, so a later start, or a data reset, never carries the old data again. A disk that another program has open for writing (a tool changing it) is not read: the start stops and says so. Data from a newer Android than the image to boot is not carried. The first time Android finishes booting after its data was carried, or when the VM's disk was never written to, the service removes the VM's disk and the records beside it (`android.image-version`, `android.fitted-size`, `android.returned-size`, `android.vhdx.unverified-boot`, then `android.carried`). Until then it is the only proof that the carried data is whole. A disk whose data was not carried (a newer Android's, or one beside a kernel disk that was there already) stays, and `android.carried` says why |
+| `android.vhdx`, `android.image-version` | the disk of Android in a VM, from versions that ran it there, with the image it holds. This version neither reads nor removes it |
 | `keys\` | the user's backup key and KeyMint root key, each sealed in a file; Android's data disk is encrypted with a key made from the KeyMint root key |
 | `apps\<package>\` | each app's window program |
 | `notifications\` | the icons notifications show |
@@ -175,7 +175,7 @@ and each app's AppUserModelID, and each app's entry in the user's list of instal
   remove-images`, `remove-updates` and `remove-machine-data`). For every user, signed in or
   not, it removes everything in their DSA folder except their Android data: `kernel-disk\`,
   `android.vhdx` with the records kept with it (`android.image-version`,
-  `android.fitted-size`, `android.returned-size`, `android.carried`), and the sealed keys in
+  `android.fitted-size`, `android.returned-size`), and the sealed keys in
   `keys\` that the data disk's key is made from (`dsa-hostd remove-user-data`). It also lets
   Android's container out of the folders the user shared.
 - The installer removes the Hyper-V socket registrations that versions which ran Android in a

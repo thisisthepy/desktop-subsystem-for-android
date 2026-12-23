@@ -17,9 +17,9 @@
 //! else English ([`dsx_base::ui_language::host`]).
 
 use crate::compositor::window_hosts::MenuAction;
-use crate::compositor::window_menu::{guest_items as shared_items, GuestItem};
+use crate::compositor::window_menu::{guest_items as shared_items, GuestItem, TurnItem};
+use crate::ui_text::key_map::key_map_text;
 use dsx_base::ui_language::UiLanguage;
-use dsx_base::ui_text::key_map::key_map_text;
 use dsx_base::ui_text::window_menu::menu_text as shared_menu_text;
 
 /// One entry of the Window menu, before the window list AppKit adds.
@@ -33,6 +33,9 @@ pub enum WindowMenuItem {
     AspectRatio,
     OpenByDefault,
     AppInfo,
+    /// Turns the front window between portrait and landscape, while its app cannot be resized.
+    /// Shown only then, with the words for the way it turns ([`turn_label`]).
+    Turn,
     /// Opens the key map's editor over the game, or closes it.
     KeyMapping,
     BringAllToFront,
@@ -58,6 +61,7 @@ pub fn guest_items(new_window: bool) -> Vec<WindowMenuItem> {
         .into_iter()
         .filter_map(WindowMenuItem::of_guest)
         .collect();
+    items.push(WindowMenuItem::Turn);
     items.push(WindowMenuItem::KeyMapping);
     items
 }
@@ -99,6 +103,7 @@ pub fn tag(item: WindowMenuItem) -> isize {
         WindowMenuItem::OpenByDefault => 4,
         WindowMenuItem::AppInfo => 5,
         WindowMenuItem::KeyMapping => 6,
+        WindowMenuItem::Turn => 7,
         _ => 0,
     }
 }
@@ -111,6 +116,7 @@ pub fn from_tag(tag: isize) -> Option<WindowMenuItem> {
         WindowMenuItem::AspectRatio,
         WindowMenuItem::OpenByDefault,
         WindowMenuItem::AppInfo,
+        WindowMenuItem::Turn,
         WindowMenuItem::KeyMapping,
     ]
     .into_iter()
@@ -120,6 +126,9 @@ pub fn from_tag(tag: isize) -> Option<WindowMenuItem> {
 /// What the window manager does for an entry; `None` for Screenshot and Key Mapping, which the
 /// window host carries out, and for macOS's own entries.
 pub fn action(item: WindowMenuItem) -> Option<MenuAction> {
+    if item == WindowMenuItem::Turn {
+        return Some(MenuAction::Turn);
+    }
     item.guest().and_then(GuestItem::action)
 }
 
@@ -154,6 +163,8 @@ pub struct MenuText {
     pub open_by_default: &'static str,
     pub app_info: &'static str,
     pub key_mapping: &'static str,
+    pub turn_landscape: &'static str,
+    pub turn_portrait: &'static str,
     pub bring_all_to_front: &'static str,
     pub hide_app: &'static str,
     pub hide_others: &'static str,
@@ -267,6 +278,8 @@ pub fn menu_text(lang: UiLanguage) -> MenuText {
                         key_map_text(lang).menu_item,
                         false,
                     ),
+                    turn_landscape: shared.turn_landscape,
+                    turn_portrait: shared.turn_portrait,
                     bring_all_to_front: os.bring_all_to_front,
                     hide_app: os.hide_app,
                     hide_others: os.hide_others,
@@ -437,8 +450,17 @@ pub fn label(text: &MenuText, item: WindowMenuItem) -> Option<&'static str> {
         WindowMenuItem::OpenByDefault => text.open_by_default,
         WindowMenuItem::AppInfo => text.app_info,
         WindowMenuItem::KeyMapping => text.key_mapping,
+        WindowMenuItem::Turn => text.turn_landscape,
         WindowMenuItem::BringAllToFront => text.bring_all_to_front,
     })
+}
+
+/// The words of the Turn entry for the front window, which turns the way `turn` says.
+pub fn turn_label(text: &MenuText, turn: TurnItem) -> &'static str {
+    match turn {
+        TurnItem::ToLandscape => text.turn_landscape,
+        TurnItem::ToPortrait => text.turn_portrait,
+    }
 }
 
 /// One entry of the app menu.
@@ -484,6 +506,7 @@ mod tests {
                 AspectRatio,
                 OpenByDefault,
                 AppInfo,
+                Turn,
                 KeyMapping,
                 Separator,
                 BringAllToFront,

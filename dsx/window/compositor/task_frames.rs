@@ -119,6 +119,9 @@ pub struct GpuFrame {
     pub slot: u32,
     pub width: u32,
     pub height: u32,
+    /// Where it differs from the display's frame before it, for the desktop's compositor;
+    /// `None` when it may differ anywhere (`frame_damage`).
+    pub damage: Option<crate::compositor::frame_damage::DamageRect>,
 }
 
 /// One GPU image of a display, as the renderer exported it.
@@ -205,7 +208,15 @@ impl LatestFrames {
     }
 
     /// `display_id` has a new frame in a GPU image.
-    pub fn put_gpu(&mut self, display_id: u32, frame: GpuFrame) {
+    /// A frame still waiting is replaced, and the new one claims its change too.
+    pub fn put_gpu(&mut self, display_id: u32, mut frame: GpuFrame) {
+        if let Some(Shown::Gpu(older)) = self.frames.get(&display_id) {
+            let mut damage = crate::compositor::frame_damage::FrameDamage::new();
+            damage.shown_whole();
+            damage.add(older.damage);
+            damage.add(frame.damage);
+            frame.damage = damage.take((u32::MAX >> 1, u32::MAX >> 1));
+        }
         self.frames.insert(display_id, Shown::Gpu(frame));
     }
 
@@ -264,6 +275,7 @@ mod tests {
                 slot: 1,
                 width: 4,
                 height: 4,
+                damage: None,
             },
         );
         let taken = frames.take();
@@ -271,6 +283,32 @@ mod tests {
         assert!(matches!(&taken[&3], Shown::Pixels(frame) if frame.width == 2));
         assert!(matches!(taken[&7], Shown::Gpu(GpuFrame { slot: 1, .. })));
         assert!(frames.take().is_empty());
+    }
+
+    #[test]
+    fn fr59_a_gpu_frame_that_replaces_another_claims_its_change_too() {
+        let mut frames = LatestFrames::new();
+        let frame = |damage| GpuFrame {
+            slot: 0,
+            width: 4,
+            height: 4,
+            damage,
+        };
+        frames.put_gpu(1, frame(Some([0, 0, 4, 1])));
+        frames.put_gpu(1, frame(Some([0, 3, 4, 4])));
+        assert!(matches!(
+            frames.take()[&1],
+            Shown::Gpu(GpuFrame {
+                damage: Some([0, 0, 4, 4]),
+                ..
+            })
+        ));
+        frames.put_gpu(1, frame(None));
+        frames.put_gpu(1, frame(Some([0, 3, 4, 4])));
+        assert!(matches!(
+            frames.take()[&1],
+            Shown::Gpu(GpuFrame { damage: None, .. })
+        ));
     }
 
     #[test]

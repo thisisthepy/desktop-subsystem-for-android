@@ -80,7 +80,7 @@ const SOCKET_STORAGE: u32 = 24;
 const ADDRESSES: u32 = 1024;
 /// How many of the host's addresses and ports a socket of the guest's keeps, that it heard
 /// from: the newest, each in place of the oldest.
-pub(super) const PEERS: usize = 4;
+pub(super) const PEERS: usize = dsx_kernel::guard::PEERS;
 /// The words of a socket's storage: the place the next peer goes to, then each peer as its
 /// address's four words and its port's word.
 const PEER_WORDS: usize = 5;
@@ -109,7 +109,7 @@ const SOCKET: i16 = 64;
 
 /// The port of the host's resolver, as the description holds it: in the network's byte order,
 /// in the low bytes of its word.
-const DNS: u32 = u16::from_ne_bytes(53u16.to_be_bytes()) as u32;
+const DNS: u32 = u16::from_ne_bytes(dsx_kernel::guard::RESOLVER.to_be_bytes()) as u32;
 /// The third word of an IPv4 address within IPv6 (`::ffff:a.b.c.d`), as memory holds it.
 const MAPPED: u32 = u32::from_ne_bytes([0, 0, 0xff, 0xff]);
 /// The last word of `::1`, as memory holds it.
@@ -1272,6 +1272,51 @@ mod tests {
         assert_eq!(run(&ask4, (loopback, 40001), &own, socket), REFUSE);
         for port in 40004..40004 + PEERS as u16 {
             assert_eq!(run(&ask4, (loopback, port), &own, socket), PASS, "{port}");
+        }
+    }
+
+    #[test]
+    fn fr28_the_programs_answer_as_the_rule_every_host_shares() {
+        use dsx_kernel::guard::{Guard, Own, Peers};
+        fn addresses() -> Result<Vec<IpAddr>> {
+            Ok(vec![
+                Ipv4Addr::new(192, 168, 1, 20).into(),
+                "2001:db8::20".parse::<Ipv6Addr>().unwrap().into(),
+            ])
+        }
+        let own: HashSet<[u8; 16]> = addresses().unwrap().into_iter().map(key).collect();
+        let guard = Guard::new(std::sync::Arc::new(Own::new(addresses)));
+        let (mut peers, socket) = (Peers::default(), &mut Socket::default());
+        let all: Vec<IpAddr> = [
+            "127.0.0.1",
+            "127.9.9.9",
+            "0.0.0.0",
+            "::1",
+            "::",
+            "192.168.1.20",
+            "192.168.1.30",
+            "::ffff:192.168.1.20",
+            "::ffff:127.0.0.1",
+            "2001:db8::20",
+            "2001:db8::30",
+            "224.0.0.251",
+            "ff02::fb",
+        ]
+        .map(|it| it.parse().unwrap())
+        .into();
+        // Before any was heard from, and after each was in turn.
+        for heard in std::iter::once(None).chain(all.iter().copied().map(Some)) {
+            if let Some(from) = heard {
+                run(&hearing(from.is_ipv6()), (from, 4001), &own, socket);
+                guard.heard((from, 4001).into(), &mut peers);
+            }
+            for to in &all {
+                for port in [0, 22, 53, 4001] {
+                    let said = run(&asking(to.is_ipv6()), (*to, port), &own, socket);
+                    let rule = guard.check((*to, port).into(), &peers);
+                    assert_eq!(said == PASS, rule.is_ok(), "{to}:{port} after {heard:?}");
+                }
+            }
         }
     }
 

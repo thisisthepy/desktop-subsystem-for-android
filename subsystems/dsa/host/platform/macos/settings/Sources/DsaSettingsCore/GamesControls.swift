@@ -62,6 +62,24 @@ public struct KeyMapEntry: Equatable, Sendable {
     public var iconPng: Data
     public var on: Bool
     public var controls: [KeyMapControl]
+    /// The app's own design (`sf`, `tactical`, ...), or empty when it follows the default.
+    public var design: String = ""
+}
+
+/// How every key map is drawn, as `dsa keymap look` reports it: the default design, whether
+/// the key hints show over a game, and whether a press shows its design's effect.
+public struct KeyMapLook: Equatable, Sendable {
+    /// The designs, in the order the page shows them.
+    public static let designs = ["sf", "tactical", "fantasy", "neon", "casual", "arcade"]
+
+    public var design: String
+    public var hints: Bool
+    public var pressEffects: Bool
+}
+
+/// A design's choice: its stored name (empty follows the default) and its name.
+public struct DesignChoice: Equatable, Hashable, Sendable {
+    public var key, name: String
 }
 
 /// What an import gave: every map then, and how many of the file's controls were left out
@@ -76,6 +94,9 @@ public struct KeyMapRow: Equatable, Identifiable, Sendable {
     public var package, label, detail: String
     public var on: Bool
     public var icon: Data?
+    /// The game's design choices, following the default first, and the one chosen.
+    public var designs: [DesignChoice] = []
+    public var design: String = ""
     public var id: String { package }
 }
 
@@ -203,9 +224,43 @@ extension DsaService {
                                 KeyMapControl(kind: $0.string("kind"), label: $0.string("label"),
                                               sensitivity: $0["sensitivity"].number?.doubleValue ?? 0,
                                               mouseButton: $0["mouse_button"].number?.intValue ?? 0)
-                            })
+                            },
+                            design: map.string("design"))
             }
             .filter { !$0.package.isEmpty }
+    }
+
+    /// Reads what `dsa keymap look --json` prints; a design it does not know is SF.
+    static func readKeyMapLook(_ json: Json) -> KeyMapLook {
+        let design = json.string("design")
+        return KeyMapLook(design: KeyMapLook.designs.contains(design) ? design : "sf",
+                          hints: json.bool("hints", missing: true),
+                          pressEffects: json.bool("press_effects", missing: true))
+    }
+
+    /// How every key map is drawn now.
+    public func keyMapLook() async throws -> KeyMapLook {
+        DsaService.readKeyMapLook(try await runJson(["keymap", "look"]))
+    }
+
+    /// Makes `design` the design of every game without its own.
+    public func setDefaultDesign(_ design: String) async throws -> KeyMapLook {
+        DsaService.readKeyMapLook(try await runJson(["keymap", "design", design]))
+    }
+
+    /// Shows or hides the key hints over games.
+    public func setKeyHints(_ on: Bool) async throws -> KeyMapLook {
+        DsaService.readKeyMapLook(try await runJson(["keymap", "hints", on ? "on" : "off"]))
+    }
+
+    /// Turns the press effects on or off.
+    public func setPressEffects(_ on: Bool) async throws -> KeyMapLook {
+        DsaService.readKeyMapLook(try await runJson(["keymap", "effects", on ? "on" : "off"]))
+    }
+
+    /// Gives the game its own design, or makes it follow the default (an empty `design`).
+    public func setAppDesign(_ package: String, _ design: String) async throws -> [KeyMapEntry] {
+        DsaService.readKeyMaps(try await runJson(["keymap", "design", package, design.isEmpty ? "default" : design]))
     }
 
     /// Every app's key map.

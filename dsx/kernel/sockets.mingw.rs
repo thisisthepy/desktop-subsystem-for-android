@@ -383,6 +383,12 @@ pub(super) fn accepted(link: &Arc<Link>, socket: usize) -> Result<SocketAddr, i3
     Ok(peer)
 }
 
+/// Closes `socket`, which the caller gives away and nothing is done with.
+pub(super) fn close(socket: usize) {
+    // SAFETY: the caller gives the socket away.
+    unsafe { close_socket(socket as HANDLE) };
+}
+
 /// Has `link` be the connection to `to`.
 pub(super) fn connect(
     link: &Arc<Link>,

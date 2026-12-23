@@ -217,7 +217,7 @@ bool CpuUploads::holdsPicture(HostRenderer& host, const BufferRef& buffer) const
 }
 
 bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRef& buffer,
-                        bool fresh) {
+                        bool fresh, int64_t layer, dsx::RowBand damage, bool damageKnown) {
     if (!buffer.cpuWritten() || colorBuffer == 0) {
         return true;
     }
@@ -239,6 +239,26 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
     }
     const size_t mapped = buffer.planeBytes > first ? size_t(buffer.planeBytes - first) : 0;
 
+    // A new picture adds where it differs from the one before it to every buffer of the
+    // layer; this buffer's ColorBuffer then lacks only the rows changed since its last upload.
+    dsx::LayerDamage& layerDamage = mDamage[layer];
+    if (fresh) {
+        layerDamage.picture(damage, damageKnown);
+    }
+    const dsx::RowBand rows = layerDamage.toUpload(buffer.id, buffer.height);
+    if (fresh && rows.empty() && mTracker.holds(buffer.id)) {
+        // The new picture is the one before it, which its ColorBuffer holds already.
+        return true;
+    }
+    dsx::UploadLayout sent = layout;
+    dsx::SourcePlane bandSource = sources[0];
+    const bool band = rows.top != 0 || rows.bottom != layout.planes[0].rows
+                          ? dsx::cutToRows(&sent, &bandSource, rows)
+                          : false;
+    const dsx::SourcePlane* sentSources = band ? &bandSource : sources;
+    const uint32_t sentPlanes = band ? 1 : planes;
+    uint64_t sentPrint = 0;
+
     int result = 0;
     bool send = false;
     bool noPicture = false;
@@ -254,15 +274,16 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
         }
         // Into the graphics memory the host shares where it offers some: the host reads the
         // planes there, and they do not cross the stream.
-        packed = host.stagingFor(layout.packedSize());
+        packed = host.stagingFor(sent.packedSize());
         if (!packed) {
-            mStaging.resize(layout.packedSize());
+            mStaging.resize(sent.packedSize());
             packed = mStaging.data();
         }
-        send = dsx::packPlanes(bytes, mapped, sources, planes, layout, packed);
+        send = dsx::packPlanes(bytes, mapped, sentSources, sentPlanes, sent, packed);
+        sentPrint = band ? dsx::fingerprint(bytes, mapped, sentSources, sentPlanes, sent) : print;
         // Zeros where a picture should be (no producer wrote this buffer) never go up: its
         // ColorBuffer would show solid green. The layer keeps its last picture.
-        noPicture = send && dsx::packedHoldsNoPicture(packed, layout);
+        noPicture = send && dsx::packedHoldsNoPicture(packed, sent);
         return send;
     }, &result);
     if (noPicture) {
@@ -275,6 +296,7 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
                      buffer.id, buffer.width, buffer.height, buffer.format, failures);
         }
         mTracker.forget(buffer.id);
+        layerDamage.forget(buffer.id);
         return false;
     }
     if (!ok) {
@@ -285,12 +307,14 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
                      buffer.id, buffer.width, buffer.height, buffer.format, result, failures);
         }
         mTracker.forget(buffer.id);
+        layerDamage.forget(buffer.id);
         return false;
     }
     if (!send) {
         return true;
     }
-    const bool uploaded = host.uploadColorBuffer(colorBuffer, layout, packed);
+    const bool uploaded =
+        host.uploadColorBuffer(colorBuffer, sent, packed, static_cast<int32_t>(band ? rows.top : 0));
     // The host has the planes, so the copy is dead until the next picture: its pages past the
     // first part go back once the guest reclaims page cache, not when the hwcomposer ends
     // (a 2880x2880 picture is 32 MiB). The next picture writes them again without a fault.
@@ -305,13 +329,14 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
                      buffer.id, buffer.width, buffer.height, buffer.format, failures);
         }
         mTracker.forget(buffer.id);
+        layerDamage.forget(buffer.id);
         return false;
     }
     // Planes in the shared graphics memory are read by the host where they lie. If they are
     // not what was packed once it has answered, something wrote that memory while the host
     // read it (a scrub of the region, another writer), and the ColorBuffer may hold zeros: the
     // layer keeps its last picture rather than show it.
-    if (packed != mStaging.data() && dsx::packedFingerprint(packed, layout) != print) {
+    if (packed != mStaging.data() && dsx::packedFingerprint(packed, sent) != sentPrint) {
         mTally.changedUnderHost();
         uint32_t failures = 0;
         if (mFailures.shouldLog(&failures)) {
@@ -321,12 +346,14 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
                      buffer.id, buffer.width, buffer.height, buffer.format, failures);
         }
         mTracker.forget(buffer.id);
+        layerDamage.forget(buffer.id);
         return false;
     }
     mFailures.reset();
     mTracker.uploaded(buffer.id, print);
+    layerDamage.uploaded(buffer.id);
     std::string line;
-    if (mTally.uploaded(monotonicNs(), layout, &line)) {
+    if (mTally.uploaded(monotonicNs(), sent, &line)) {
         HWC_LOGD("%s", line.c_str());
     }
     return true;

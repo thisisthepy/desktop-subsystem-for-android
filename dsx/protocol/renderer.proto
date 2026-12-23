@@ -294,6 +294,13 @@ message GpuFrame {
   uint32 slot = 2;
   uint32 width = 3;
   uint32 height = 4;
+  // Where the frame differs from the display's frame before it, from its top left (right and
+  // bottom excluded); without it the whole frame may differ.
+  bool has_damage = 5;
+  int32 damage_left = 6;
+  int32 damage_top = 7;
+  int32 damage_right = 8;
+  int32 damage_bottom = 9;
 }
 
 // Renderer to window manager (Linux): a frame read back to memory, `width` x `height` RGBA

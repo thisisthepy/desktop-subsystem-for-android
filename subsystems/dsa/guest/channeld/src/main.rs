@@ -440,33 +440,6 @@ mod daemon {
     #[cfg(not(target_os = "android"))]
     fn watch_boot(_router: Arc<Router>) {}
 
-    /// Tells the agent each value the property `name` takes (`agent_properties`), waking only
-    /// when it changes.
-    #[cfg(target_os = "android")]
-    fn watch_agent_property(router: Arc<Router>, name: &'static str) {
-        let Ok(c_name) = std::ffi::CString::new(name) else {
-            return;
-        };
-        let mut last = read_property(name);
-        router.agent_property(name, &last);
-        loop {
-            let seen = std::cell::RefCell::new(String::new());
-            wait_for_property(&c_name, |value| {
-                let changed = value != last;
-                if changed {
-                    *seen.borrow_mut() = value.to_string();
-                }
-                changed
-            });
-            last = seen.into_inner();
-            router.agent_property(name, &last);
-        }
-    }
-
-    /// A Linux system other than Android has no such properties.
-    #[cfg(not(target_os = "android"))]
-    fn watch_agent_property(_router: Arc<Router>, _name: &'static str) {}
-
     /// Has init start adbd (developer mode on) or stop it (`dsa-channeld.rc`). Only init may
     /// start a service; the daemon sets the property it watches.
     /// Where the kernel is a program of the host, the way from the host's adb to adbd follows.
@@ -763,20 +736,14 @@ mod daemon {
         }
     }
 
-    /// What the daemon's threads gave back, for the thread that reports the guest's memory.
-    static MEMORY_REPORTS: dsa_guest_channeld::pressure::ReportRequests =
-        dsa_guest_channeld::pressure::ReportRequests::new();
-
     /// Tells the host how much memory the guest has, so it can add memory before the guest
     /// runs out and take it back once the guest no longer needs it (see `pressure`): woken by
-    /// the kernel's stall trigger, by app processes exiting and by the threads that give memory
-    /// back (`MEMORY_REPORTS`), and otherwise asleep. While the guest dozes with no app window
-    /// open, the host also takes a report of memory given back as the guest having settled, and
-    /// empties the VM's working set of what it touched meanwhile.
+    /// the kernel's stall trigger and by app processes exiting, and otherwise asleep. While the
+    /// guest dozes with no app window open, the host also takes a report of memory given back as
+    /// the guest having settled, and empties the VM's working set of what it touched meanwhile.
     fn report_memory_pressure(router: Arc<Router>) {
         use dsa_guest_channeld::app_cgroups::system::AppCgroups;
-        use dsa_guest_channeld::pressure::system::{arm_stall_trigger, KernelEvents};
-        use dsa_guest_channeld::pressure::watch;
+        use dsa_guest_channeld::pressure::system::{arm_stall_trigger, report};
         let trigger = match arm_stall_trigger() {
             Ok((trigger, armed)) => {
                 say!("memory pressure: the kernel wakes the daemon on a stall ({armed} on /proc/pressure/memory)");
@@ -807,16 +774,7 @@ mod daemon {
                 None
             }
         };
-        let mut events = match KernelEvents::new(trigger, exits, &MEMORY_REPORTS) {
-            Ok(events) => events,
-            Err(error) => {
-                say!("WARNING: memory pressure: cannot wait for the guest's memory to change ({error}): it is not reported to the host");
-                return;
-            }
-        };
-        watch(&mut events, |report| {
-            router.to_host(report.frame());
-        });
+        report(&router, trigger, exits);
         say!("WARNING: memory pressure: the wait for the guest's memory to change failed: it is no longer reported to the host");
     }
 
@@ -1270,10 +1228,6 @@ mod daemon {
         {
             let router = Arc::clone(&router);
             thread::spawn(move || watch_boot(router));
-        }
-        for name in dsa_guest_channeld::agent_properties::WATCHED {
-            let router = Arc::clone(&router);
-            thread::spawn(move || watch_agent_property(router, name));
         }
         start_device_port_count();
         thread::spawn(name_host_memory_apps);

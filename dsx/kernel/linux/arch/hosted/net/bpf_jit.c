@@ -50,7 +50,12 @@ static void write_code(void *to, const void *from, size_t len)
 /* Pages for the code, and what will be written there: instructions that no one may run. */
 static bool place(struct bpf_jit_kept *kept)
 {
+#ifdef CONFIG_HOSTED_GRANULE_16K
+	/* The host shows code in whole pages of its own, which vmalloc gives here anyway. */
+	u32 size = round_up(sizeof(*kept->header) + kept->len + 128, HOSTED_GRANULE);
+#else
 	u32 size = round_up(sizeof(*kept->header) + kept->len + 128, PAGE_SIZE);
+#endif
 	u32 hole;
 
 	if (bpf_jit_charge_modmem(size))

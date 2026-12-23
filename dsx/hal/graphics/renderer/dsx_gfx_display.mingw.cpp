@@ -16,7 +16,11 @@
  * thread keeps only the newest frame of each display, so a slow window never makes the
  * guest wait and never shows a stale frame after a newer one. */
 
+#include "dsx_frame_damage.h"
 #include "dsx_gfx_display_common.h"
+#include "dsx_window_import.h"
+
+#include <set>
 
 namespace {
 
@@ -26,6 +30,7 @@ using gfxstream::vk::VkEmulation;
 using gfxstream::vk::VulkanDispatch;
 using dsx::display::finish_copy;
 using dsx::display::kNoDevice;
+using dsx::display::read_frame;
 using dsx::display::slow_copy_may_log;
 
 /* A texture of the embedder's, imported into Vulkan. */
@@ -43,6 +48,8 @@ struct PendingFrame {
     uint32_t color_buffer = 0;
     uint32_t width = 0;
     uint32_t height = 0;
+    /* Where it differs from the frame posted to the display before it. */
+    dsx::FrameDamage damage;
 };
 
 /* A ColorBuffer posted as a display's frame, and when it last was (steady clock). */
@@ -81,9 +88,13 @@ struct Presenter {
     void* pixels_context = nullptr;
 
     /* Only the presentation thread touches these. */
+    /* Frames handed to the embedder so far, and the damage of each display's frames that never
+     * reached it, which its next frame carries too. */
+    uint64_t delivered = 0;
+    std::map<uint32_t, dsx::FrameDamage> undelivered;
     std::map<uint32_t, Target> targets;
     /* Whether frames are read back, decided at the first refused import. */
-    dsx::display::ImportFallback fallback;
+    dsx::ImportFallback fallback;
     /* The read-back frame, one buffer reused by every display, and the displays that had
      * one: freed when the last of them is forgotten. */
     std::vector<uint8_t> read_buffer;
@@ -186,8 +197,8 @@ void log_once(const char* what) {
         }
     }
     said.emplace_back(what);
-    /* Through the renderer's log, which the window manager keeps: its standard error is not
-     * kept anywhere. */
+    /* Through the renderer's log, which reaches the window manager's: the renderer's own
+     * stderr goes nowhere. */
     WARN("%s", what);
 }
 
@@ -221,6 +232,9 @@ int hooked_set_display_color_buffer(uint32_t display_id, uint32_t color_buffer) 
             frame.height = h;
         }
     }
+    if (FrameBuffer* fb = FrameBuffer::getFB()) {
+        frame.damage.known = fb->dsaTakeComposeDamage(color_buffer, frame.damage.rect);
+    }
     std::lock_guard<std::mutex> lock(s_presenter_mutex);
     if (!s_presenter) {
         log_once("a task window's frame was dropped: nothing copies frames into windows yet");
@@ -232,6 +246,7 @@ int hooked_set_display_color_buffer(uint32_t display_id, uint32_t color_buffer) 
         if (replaced != s_presenter->pending.end()) {
             /* The newer frame goes instead; the older is never copied. */
             dropped = replaced->second.color_buffer;
+            frame.damage.unite(replaced->second.damage);
         }
         copy_queued(color_buffer);
         s_presenter->pending[display_id] = frame;
@@ -268,26 +283,15 @@ void destroy_target(VkEmulation& emu, Target& target) {
     target = Target{};
 }
 
-/* Says once why a task window's texture could not be imported: the step, the driver's result
- * and the memory types the image and the handle allow, so a refusal on one GPU can be read
- * from the log rather than guessed. */
-void say_refused(const char* step, VkResult result, uint32_t image_bits, uint32_t handle_bits) {
-    char line[256];
-    std::snprintf(line, sizeof(line),
-                  "could not import a task window's Direct3D 11 texture: %s (VkResult %d, image "
-                  "memory types %#x, handle memory types %#x)",
-                  step, static_cast<int>(result), image_bits, handle_bits);
-    log_once(line);
-}
-
-/* Imports the embedder's texture as a Vulkan image the copy can write. */
+/* Imports the embedder's texture as a Vulkan image the copy can write. On failure returns
+ * false and says why in `reason`: the step, the driver's result and the memory types. */
 bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t height,
-                   Target* out) {
+                   Target* out, std::string* reason) {
     VulkanDispatch* vk = emu.getDeviceDispatch();
     VkDevice device = emu.getDevice();
     if (!vk->vkGetMemoryWin32HandlePropertiesKHR) {
-        log_once("the Vulkan driver cannot import Direct3D 11 textures "
-                 "(VK_KHR_external_memory_win32): task windows show frames read back");
+        *reason = dsx::import_failure(dsx::ImportStep::NoExtension, VK_SUCCESS, width, height,
+                                      0, 0);
         return false;
     }
     const VkExternalMemoryHandleTypeFlagBits handle_type =
@@ -317,28 +321,31 @@ bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t heig
     target.height = height;
     VkResult result = vk->vkCreateImage(device, &image_info, nullptr, &target.image);
     if (result != VK_SUCCESS) {
-        say_refused("vkCreateImage failed", result, 0, 0);
+        target.image = VK_NULL_HANDLE;
+        *reason = dsx::import_failure(dsx::ImportStep::CreateImage, result, width, height, 0, 0);
         return false;
     }
 
+    VkMemoryRequirements requirements = {};
+    vk->vkGetImageMemoryRequirements(device, target.image, &requirements);
     VkMemoryWin32HandlePropertiesKHR handle_properties = {};
     handle_properties.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR;
     result = vk->vkGetMemoryWin32HandlePropertiesKHR(device, handle_type, handle,
                                                      &handle_properties);
     if (result != VK_SUCCESS) {
-        say_refused("vkGetMemoryWin32HandlePropertiesKHR refused its handle", result, 0, 0);
+        *reason = dsx::import_failure(dsx::ImportStep::HandleProperties, result, width, height,
+                                      requirements.memoryTypeBits, 0);
         destroy_target(emu, target);
         return false;
     }
-    VkMemoryRequirements requirements = {};
-    vk->vkGetImageMemoryRequirements(device, target.image, &requirements);
     uint32_t type_bits = requirements.memoryTypeBits & handle_properties.memoryTypeBits;
     if (type_bits == 0) {
         type_bits = handle_properties.memoryTypeBits;
     }
     if (type_bits == 0) {
-        say_refused("no memory type can hold it", VK_SUCCESS, requirements.memoryTypeBits,
-                    handle_properties.memoryTypeBits);
+        *reason = dsx::import_failure(dsx::ImportStep::NoMemoryType, VK_SUCCESS, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
@@ -364,14 +371,18 @@ bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t heig
     allocate_info.memoryTypeIndex = type_index;
     result = vk->vkAllocateMemory(device, &allocate_info, nullptr, &target.memory);
     if (result != VK_SUCCESS) {
-        say_refused("vkAllocateMemory could not import it", result,
-                    requirements.memoryTypeBits, handle_properties.memoryTypeBits);
+        target.memory = VK_NULL_HANDLE;
+        *reason = dsx::import_failure(dsx::ImportStep::AllocateMemory, result, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
     result = vk->vkBindImageMemory(device, target.image, target.memory, 0);
     if (result != VK_SUCCESS) {
-        say_refused("vkBindImageMemory could not bind it", result, 0, 0);
+        *reason = dsx::import_failure(dsx::ImportStep::BindMemory, result, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
@@ -554,7 +565,8 @@ Copied present(Presenter& presenter, uint32_t display_id, const PendingFrame& fr
         return Copied::Done;
     }
     if (target.image == VK_NULL_HANDLE) {
-        if (!import_target(*emu, handle, width, height, &target)) {
+        std::string reason;
+        if (!import_target(*emu, handle, width, height, &target, &reason)) {
             presenter.targets.erase(display_id);
             if (!presenter.fallback.refused()) {
                 return Copied::ReadBack;
@@ -565,9 +577,9 @@ Copied present(Presenter& presenter, uint32_t display_id, const PendingFrame& fr
                 destroy_target(*emu, imported);
             }
             presenter.targets.clear();
-            log_once("the driver refused a task window's texture: task windows show their "
-                     "frames read back to memory from now on, written into their textures by "
-                     "the CPU");
+            WARN("%s. Task windows show their frames read back to memory from now on, "
+                 "written into their textures by the CPU.",
+                 reason.c_str());
             return Copied::ReadBack;
         }
         /* Once per texture: a resize that remakes the guest's buffers remakes it, so the log
@@ -734,6 +746,7 @@ Copied present(Presenter& presenter, uint32_t display_id, const PendingFrame& fr
      * embedder shows the frame. */
     hold.release();
     report_buffers(presenter, display_id, color_buffer, width, height, target);
+    presenter.delivered++;
     presenter.frame_cb(presenter.context, display_id, content_width, content_height);
     return Copied::Done;
 }
@@ -756,13 +769,14 @@ void present_read_back(Presenter& presenter, uint32_t display_id, const PendingF
         return;
     }
     dsx::FrameSize shown;
-    if (!dsx::display::read_frame(frame.color_buffer, frame.width, frame.height,
-                                  presenter.read_buffer, &shown)) {
+    if (!read_frame(frame.color_buffer, frame.width, frame.height, presenter.read_buffer,
+                    &shown)) {
         return;
     }
     /* The frame is in memory: the guest may compose into the color buffer again. */
     hold.release();
     presenter.read_displays.insert(display_id);
+    presenter.delivered++;
     pixels(context, display_id, shown.width, shown.height, presenter.read_buffer.data());
 }
 
@@ -793,6 +807,7 @@ void run(Presenter* presenter) {
                         presenter->targets.erase(it);
                     }
                     presenter->buffers.erase(display_id);
+                    presenter->undelivered.erase(display_id);
                 }
             }
             for (uint32_t display_id : forget) {
@@ -807,9 +822,22 @@ void run(Presenter* presenter) {
         }
         for (const auto& [display_id, frame] : frames) {
             CopyHold hold(frame.color_buffer);
+            dsx::FrameDamage damage = frame.damage;
+            auto missed = presenter->undelivered.find(display_id);
+            if (missed != presenter->undelivered.end()) {
+                damage.unite(missed->second);
+                presenter->undelivered.erase(missed);
+            }
+            const uint64_t before = presenter->delivered;
+            {
+                dsx::FrameDamageScope scope(damage);
             if (presenter->fallback.reading_back() ||
                 present(*presenter, display_id, frame, hold) == Copied::ReadBack) {
                 present_read_back(*presenter, display_id, frame, hold);
+            }
+            }
+            if (presenter->delivered == before) {
+                presenter->undelivered[display_id] = damage;
             }
         }
     }

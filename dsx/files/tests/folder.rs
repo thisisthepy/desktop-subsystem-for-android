@@ -1,5 +1,5 @@
 //! A host folder as the guest's kernel reads it.
-#![cfg(any(windows, target_os = "linux"))]
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 
 use dsx_files::file_share::ninep::errno;
 use dsx_files::folder::{Folders, DIRECT, END, FILE, FOLDER, READ, WRITE};
@@ -231,6 +231,17 @@ fn fr29_what_the_guest_writes_is_the_hosts_file() {
     assert_eq!(folders.write(open, END, b" and guest"), Ok(10));
     assert_eq!(folders.write(open, 0, b"H"), Ok(1));
     assert_eq!(std::fs::read(&there).unwrap(), b"Host and guest");
+
+    // The name is another file's now: the bytes still go to the one that is open.
+    folders.remove(0, b"/new.txt", FILE).unwrap();
+    folders.make(0, b"/new.txt", FILE).unwrap();
+    assert_eq!(folders.write(open, END, b"!"), Ok(1));
+    assert_eq!(folders.about(open).unwrap().size, 15);
+    assert_eq!(std::fs::read(&there).unwrap(), b"");
+    folders.close(open);
+    folders.remove(0, b"/new.txt", FILE).unwrap();
+    std::fs::write(&there, b"Host and guest").unwrap();
+    let (open, _) = folders.open(0, b"/new.txt", WRITE).unwrap();
 
     // Past the end: what is between reads as zeros.
     folders.resize(open, 4).unwrap();

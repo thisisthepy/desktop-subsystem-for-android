@@ -245,6 +245,7 @@ fn fr44_a_process_writes_to_a_page_of_its_own_and_the_kernel_has_it_brought() {
         guest: DATA_AT,
         pages: 1,
         at: data,
+        own: data,
         access: Access::READ_WRITE,
     }));
     channel.reply(Reply::Resume);
@@ -258,6 +259,7 @@ fn fr44_a_process_writes_to_a_page_of_its_own_and_the_kernel_has_it_brought() {
         guest: DATA_AT,
         pages: 1,
         at: data,
+        own: data,
     }));
     assert!(guest.settle());
     pool.read(data, &mut there).unwrap();

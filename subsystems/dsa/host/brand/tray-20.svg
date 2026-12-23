@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="20" height="20" viewBox="0 0 20 20">
+  <!-- The notification area glyph on the 20 px grid (125 %), drawn again rather than scaled
+       so the line stays 1 px and on pixel centres (the antennae rise
+       steeply, one pixel across in three, so each row keeps a solid pixel); it is also the 40 px image. Its badges
+       are those of tray-16.svg on this grid. -->
+  <defs>
+    <clipPath id="cut">
+      <path clip-rule="evenodd" d="M0 0h20v20H0zM15.5 10a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11z"/>
+    </clipPath>
+  </defs>
+  <g id="glyph" clip-path="url(#cut)" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M6 5.5 4.5 1M14 5.5 15.5 1"/>
+    <rect x="0.5" y="5.5" width="19" height="14" rx="2.5"/>
+    <path d="M0.5 10.5h19"/>
+  </g>
+  <g id="badge-stopped">
+    <path fill="#000000" fill-rule="evenodd" d="M15.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM14 14h3v3h-3z"/>
+  </g>
+  <g id="badge-attention">
+    <path fill="#000000" fill-rule="evenodd" d="M15.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM15 12h1v3h-1zM15 16h1v1h-1z"/>
+  </g>
+</svg>

@@ -383,7 +383,15 @@ fn show_frames(
         if let Some(presenter) = presenter {
             let started = std::time::Instant::now();
             // A failure (a GPU reset among them) is logged and the window stays.
-            if let Err(why) = presenter.present(frame.texture_id, (frame.width, frame.height)) {
+            let damage = frame.has_damage.then_some([
+                frame.damage_left,
+                frame.damage_top,
+                frame.damage_right,
+                frame.damage_bottom,
+            ]);
+            if let Err(why) =
+                presenter.present_damaged(frame.texture_id, (frame.width, frame.height), damage)
+            {
                 note(log.as_deref(), &why);
             }
             if input_trace_on() {

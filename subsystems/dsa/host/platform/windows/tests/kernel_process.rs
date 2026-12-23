@@ -46,6 +46,7 @@ fn nfr5_a_kernel_that_ends_is_told_with_what_it_printed() {
                     writable: true,
                 }],
                 bootconfig: String::new(),
+                properties: None,
             })
         }),
         Box::new(|_| String::new()),

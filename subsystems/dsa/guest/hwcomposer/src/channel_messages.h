@@ -41,9 +41,16 @@ struct DisplayGrowth {
     int64_t height = 0;
 };
 
+// Where the host's screen is in its refresh (DisplayVsync): it last refreshed
+// `sinceVblankNanos` before the host sent this, every `periodNanos` (0: not known).
+struct HostVsync {
+    int64_t sinceVblankNanos = 0;
+    int64_t periodNanos = 0;
+};
+
 // What a frame from the channel means to the hwcomposer. std::monostate for frames it has
 // no use for (the host's other messages, its own TaskFrames) and frames it cannot decode.
-using ChannelEvent = std::variant<std::monostate, TaskUpdate, TaskEnd, FrameRequest, DisplayGrowth>;
+using ChannelEvent = std::variant<std::monostate, TaskUpdate, TaskEnd, FrameRequest, DisplayGrowth, HostVsync>;
 
 ChannelEvent decodeChannelFrame(const uint8_t* data, size_t size);
 

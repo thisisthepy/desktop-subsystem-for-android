@@ -75,3 +75,18 @@ fn fr48_a_guest_program_option_without_a_path_is_not_the_programs() {
     assert!(line.starts_with("usage: sub-kernel "), "{line}");
     assert!(line.contains("[--guest-program <path>]"), "{line}");
 }
+
+#[test]
+fn fr21_the_kernel_is_given_the_guests_sockets_that_host_programs_reach() {
+    let command = Command::parse(given(&[
+        "--reach",
+        "place=/dev/socket/logdr,drops,service",
+        "vmlinux",
+    ]))
+    .expect("the options are the program's");
+    let reaches: Vec<String> = command.reaches.iter().map(|r| r.argument()).collect();
+    assert_eq!(reaches, ["place=/dev/socket/logdr,drops,service"]);
+    // No path from the guest's root, and no place at all.
+    assert!(Command::parse(given(&["--reach", "place=logdr", "vmlinux"])).is_none());
+    assert!(Command::parse(given(&["--reach", "vmlinux"])).is_none());
+}
