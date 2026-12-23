@@ -56,7 +56,8 @@ bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height,
 bool copyNv12(const uint8_t* nv12, size_t size, uint32_t width, uint32_t height, uint32_t stride,
               const YuvPlanes& planes, uint32_t bufferWidth, uint32_t bufferHeight) {
     const size_t needed = nv12ByteSize(width, height, stride);
-    if (nv12 == nullptr || needed == 0 || size < needed || bufferWidth < width || bufferHeight < height) {
+    if (nv12 == nullptr || planes.y.data == nullptr || planes.u.data == nullptr || planes.v.data == nullptr ||
+        needed == 0 || size < needed || bufferWidth < width || bufferHeight < height) {
         return false;
     }
     const size_t chromaRows = static_cast<size_t>((uint64_t{height} + 1) / 2);
