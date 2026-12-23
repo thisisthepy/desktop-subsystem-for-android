@@ -110,9 +110,7 @@ copies only `setup.exe` itself, because the package is embedded in it.)
   `C:\Program Files\DSA\NOTICE.txt`.
 - Keeps the image in `image.cab` beside the MSI, because an MSI holds at most 2 GB.
   `setup.exe` carries both.
-- Lets Hyper-V's virtual machines (`S-1-5-83-0`) read the kernel and the images, which a VM
-  needs to boot from them. `C:\ProgramData\DSA` is otherwise for SYSTEM and Administrators
-  only.
+- Keeps `C:\ProgramData\DSA` for SYSTEM and Administrators only.
 - Replaces every program file on every installation, upgrade and repair, even one whose
   version is higher or that was changed after it was installed. Before that it ends every
   DSA program still running from them in every session (the window manager, the app
@@ -123,13 +121,12 @@ copies only `setup.exe` itself, because the package is embedded in it.)
   product to Windows Installer, so it replaces the one before it rather than repairing it.
   `msiexec /i dsa-<version>.msi REINSTALL=ALL REINSTALLMODE=vamus` does the same for a newer
   build, and repairs the build that is installed when it is the same package.
-- Registers nothing for the VMs' Hyper-V sockets under
-  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`.
-  The service writes who may use each port into each VM's own document instead, for that
-  VM's user alone. Earlier versions registered their ports there for every user of the
-  computer, so every installation, upgrade, repair and uninstall removes those keys. It
-  removes only DSA's service IDs whose `ElementName` is still the one DSA wrote, so another
-  program's key for the same port stays; a key already gone is not an error.
+- Removes the Hyper-V socket registrations of versions that ran Android in a VM, under
+  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`,
+  on every installation, upgrade, repair and uninstall. Those versions registered their ports
+  there for every user of the computer; DSA registers nothing there now. It removes only DSA's
+  service IDs whose `ElementName` is still the one DSA wrote, so another program's key for the
+  same port stays; a key already gone is not an error.
 - Removes the images, the settings and each user's files only on a real uninstall. A repair
   (`msiexec /fa`, or Repair in Installed apps), a reinstall, a change and an upgrade keep
   them.

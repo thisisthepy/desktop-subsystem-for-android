@@ -9,7 +9,7 @@
 //!
 //! The changes:
 //!
-//! - Virtual Machine Platform: `DismEnableFeature` on the running Windows, with the features it
+//! - Windows Hypervisor Platform: `DismEnableFeature` on the running Windows, with the features it
 //!   needs (`EnableAll`), the way `Enable-WindowsOptionalFeature` does it. The DISM API never
 //!   restarts the computer itself; it only says a restart is needed.
 //! - `hypervisorlaunchtype`: the BCD WMI provider sets element `0x250000f0` of the boot entry
@@ -55,7 +55,7 @@ impl FixStep {
         match cause {
             VirtualizationCause::FirmwareOff => None,
             VirtualizationCause::PlatformFeatureOff => Some(FixStep::EnableFeature {
-                // Virtual Machine Platform, which DSA asks for, not Hyper-V's own hypervisor.
+                // Windows Hypervisor Platform, which DSA asks for, not Hyper-V's own hypervisor.
                 name: HYPERVISOR_FEATURES[0],
                 enable_all: true,
             }),

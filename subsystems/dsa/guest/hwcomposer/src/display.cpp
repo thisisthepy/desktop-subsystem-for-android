@@ -161,6 +161,8 @@ std::vector<CpuLayer> Display::cpuWrittenLayers(bool changedOnly) {
         out.id = id;
         out.buffer = layer.buffer;
         out.fresh = fresh;
+        out.damage = layer.damage;
+        out.damageKnown = layer.damageKnown;
         out.acquireFence.reset(layer.acquireFence.ok() ? dup(layer.acquireFence.get()) : -1);
         layers.push_back(std::move(out));
     }
@@ -175,6 +177,7 @@ Layer* Display::layer(int64_t id) {
 bool Display::applyLayerCommand(Layer& layer, const composer3::LayerCommand& c) {
     if (c.buffer) {
         layer.buffer = layer.slots.apply(*c.buffer);
+        layer.newPicture = true;
         layer.acquireFence.reset(c.buffer->fence.get() >= 0 ? dup(c.buffer->fence.get()) : -1);
     }
     if (c.bufferSlotsToClear) {
@@ -222,6 +225,22 @@ bool Display::applyLayerCommand(Layer& layer, const composer3::LayerCommand& c) 
     }
     if (c.z) {
         layer.z = c.z->z;
+    }
+    if (c.damage) {
+        layer.damage = dsx::RowBand{};
+        // No rectangles, or SurfaceFlinger's "invalid region" ({0, 0, -1, -1}), says the
+        // picture may differ anywhere; empty rectangles say it does not differ at all.
+        layer.damageKnown = !c.damage->empty();
+        for (const auto& rect : *c.damage) {
+            if (!rect || rect->right < rect->left || rect->bottom < rect->top || rect->top < 0) {
+                layer.damageKnown = false;
+                break;
+            }
+            if (rect->right > rect->left && rect->bottom > rect->top) {
+                layer.damage.add(dsx::RowBand{static_cast<uint32_t>(rect->top),
+                                              static_cast<uint32_t>(rect->bottom)});
+            }
+        }
     }
     if (c.luts) {
         layer.hasLuts = c.luts->pfd.get() >= 0;
@@ -324,6 +343,10 @@ Frame Display::takeFrame() {
             }
         }
         out.transform = layer.transform;
+        out.newPicture = layer.newPicture;
+        out.damage = layer.damage;
+        out.damageKnown = layer.damageKnown;
+        layer.newPicture = false;
         frame.layers.push_back(std::move(out));
     }
     mClientSlots.collect(&frame.clientBuffers);

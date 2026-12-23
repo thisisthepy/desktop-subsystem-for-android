@@ -1,35 +1,20 @@
 package io.github.thisisthepy.dsa.agent.memory
 
-/**
- * The guest's side of trimming the apps the user cannot see. A trim is carried out by a script
- * init runs as the shell when a request property changes, which answers in a property of its
- * own: the agent, a platform app, may not ask the activity manager for it itself. The answer
- * reaches the agent from the control daemon, which waits on it ([HiddenApps.trimAnswered]).
- */
-interface AppMemoryPort {
-    /** Sets the trim request, "<number> <HIDDEN|BACKGROUND> <compact: 0 or 1> <process>". */
-    fun requestTrim(value: String)
+/** The memory trims the framework sends an app that goes to the background. */
+enum class TrimLevel {
+    /** TRIM_MEMORY_UI_HIDDEN: the app's UI is not seen. */
+    HIDDEN,
 
-    /**
-     * Whether the framework sends a memory trim to an app the host hides although Android
-     * shows its task (the activity manager's dsa-hidden-trim, which DSA's framework adds).
-     * A framework without that change answers false.
-     */
-    fun hiddenTrimSupported(): Boolean = false
+    /** TRIM_MEMORY_BACKGROUND: the app has been in the background for a while. */
+    BACKGROUND,
+}
 
-    /**
-     * Tells the framework which apps the host hides, replacing those it was told before, so
-     * that it sends them their trims. Returns whether it took them.
-     */
-    fun setHiddenApps(packages: Set<String>): Boolean = false
-
-    /** Makes sure the activity manager compacts a process when asked. */
-    fun start() = Unit
+/** Sends an app a memory trim although Android shows its task ([HiddenApps]). */
+fun interface AppMemoryPort {
+    /** Sends the main process of [packageName] the trim [level]. Throws with the reason when it is not sent. */
+    fun trim(packageName: String, level: TrimLevel)
 
     companion object {
-        /** Nothing to trim with: requests go nowhere. */
-        val NONE = object : AppMemoryPort {
-            override fun requestTrim(value: String) = Unit
-        }
+        val NONE = AppMemoryPort { _, _ -> }
     }
 }

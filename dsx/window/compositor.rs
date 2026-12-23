@@ -61,6 +61,7 @@
 //! the picture-in-picture windows through XWayland where the desktop has no layer shell.
 //! [`clip_formats`] says which of a desktop's clipboard formats carry text and images.
 
+pub mod aspect;
 #[cfg(windows)]
 #[path = "compositor/background.mingw.rs"]
 pub mod background;
@@ -85,6 +86,9 @@ pub mod drawn_title_bar;
 pub mod drawn_widget_menu;
 pub mod drawn_window_menu;
 pub mod early_frames;
+#[cfg(target_os = "linux")]
+#[path = "compositor/file_chooser.linux.rs"]
+pub mod file_chooser;
 #[cfg(windows)]
 #[path = "compositor/fluent.mingw.rs"]
 pub mod fluent;
@@ -95,9 +99,11 @@ pub mod fluent_dialog;
 #[path = "compositor/fluent_menu.mingw.rs"]
 pub mod fluent_menu;
 pub mod frame_buffers;
+pub mod frame_damage;
 pub mod frame_follow;
 pub mod frame_gate;
 pub mod frame_requests;
+pub mod frame_ring;
 #[cfg(windows)]
 #[path = "compositor/frame_section.mingw.rs"]
 pub mod frame_section;
@@ -110,6 +116,7 @@ pub mod frames;
 pub mod gpu;
 pub mod gpu_reset;
 pub mod grown_window;
+pub mod host_vsync;
 #[cfg(windows)]
 #[path = "compositor/hosts.mingw.rs"]
 pub mod hosts;
@@ -142,6 +149,9 @@ pub mod png;
 #[path = "compositor/present.mingw.rs"]
 pub mod present;
 pub mod present_watch;
+#[cfg(windows)]
+#[path = "compositor/presentation.mingw.rs"]
+pub mod presentation;
 pub mod program_exit;
 pub mod read_back_frames;
 pub mod resize_latency;
@@ -153,6 +163,9 @@ pub mod sizing;
 pub mod splash;
 // The frame surfaces a window manager shares with its window hosts, and how they are handed
 // over, on the hosts that share them this way.
+#[cfg(target_os = "macos")]
+#[path = "compositor/presented.macos.rs"]
+pub mod presented;
 #[cfg(windows)]
 #[path = "compositor/shutdown.mingw.rs"]
 pub mod shutdown;
@@ -166,6 +179,9 @@ pub mod surface_port;
 #[cfg(windows)]
 #[path = "compositor/surfaces.mingw.rs"]
 pub mod surfaces;
+#[cfg(target_os = "linux")]
+#[path = "compositor/symbolic_icons.linux.rs"]
+pub mod symbolic_icons;
 pub mod task_frames;
 pub mod task_windows;
 #[cfg(target_os = "linux")]

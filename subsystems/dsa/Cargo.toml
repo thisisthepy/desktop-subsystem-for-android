@@ -19,7 +19,6 @@ members = [
     "host/cli",
     # What only the VM structure needs, kept with the rest of it in dsa/.
     "../../dsa/host/vm",
-    "../../dsa/host/vm/windows",
     "../../dsa/host/vm/linux",
     "../../dsa/host/vm/macos",
 ]
@@ -49,7 +48,6 @@ dsa-protocol = { path = "../../dsx/protocol", package = "dsx-protocol" }
 dsa-ext4 = { path = "guest/ext4" }
 dsa-host-core = { path = "host/core" }
 dsa-host-vm = { path = "../../dsa/host/vm" }
-dsa-host-vm-windows = { path = "../../dsa/host/vm/windows" }
 dsa-host-vm-linux = { path = "../../dsa/host/vm/linux" }
 dsa-host-vm-macos = { path = "../../dsa/host/vm/macos" }
 dsa-host-windows-base = { path = "host/platform/windows/base" }

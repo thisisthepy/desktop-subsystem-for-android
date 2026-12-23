@@ -44,6 +44,24 @@ unsigned long hosted_user_end;
 pgd_t swapper_pg_dir[PTRS_PER_PGD] __page_aligned_bss;
 unsigned long empty_zero_page[PAGE_SIZE / sizeof(unsigned long)] __page_aligned_bss;
 
+/*
+ * What the address of the kernel's memory has to be a multiple of, for the host to read from the
+ * image before it chooses one: the largest block of pages the page allocator hands out. The
+ * kernel takes a page's place in its block from the page's address alone, as bh_offset() does for
+ * a block of a disk, so a block of pages has to begin at a multiple of its size in addresses as it
+ * does in page numbers. Otherwise what is written to a disk lands in other places on it.
+ */
+#define HOSTED_BLOCK	(PAGE_SIZE << MAX_PAGE_ORDER)
+
+/* An ELF note: the sizes of the name and of what it says, its kind, the name, what it says. */
+static const struct {
+	u32 name_size, said_size, kind;
+	char name[4];
+	u64 block;
+} hosted_note __used __section(".hosted.note") = {
+	.name_size = 4, .said_size = 8, .kind = 1, .name = "DSX", .block = HOSTED_BLOCK,
+};
+
 void hosted_not_yet(const char *what)
 {
 	static const char before[] = "hosted: not written yet: ";
@@ -211,6 +229,8 @@ asmlinkage __visible void __init hosted_begin(const struct hosted_host *host)
 {
 	static const char here[] = "hosted: the kernel is in the host process\n";
 	static const char cut[] = "hosted: the command line is too long, and its end is lost\n";
+	static const char astray[] =
+		"hosted: the kernel's memory does not begin at a multiple of its largest block\n";
 
 	hosted_host = host;
 	hosted_memory_base = host->memory_base;
@@ -227,6 +247,12 @@ asmlinkage __visible void __init hosted_begin(const struct hosted_host *host)
 
 	/* The first sign of life, before anything of the kernel proper has run. */
 	host->print(here, sizeof(here) - 1);
+
+	/* A host that does not read the note must not get as far as a disk. */
+	if (!IS_ALIGNED(host->memory_base, HOSTED_BLOCK)) {
+		host->print(astray, sizeof(astray) - 1);
+		host->halt(1);
+	}
 
 	host->fault_continue((unsigned long)hosted_try_begin, (unsigned long)hosted_try_end,
 			     (unsigned long)hosted_try_failed);

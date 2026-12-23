@@ -1,11 +1,15 @@
 #!/usr/bin/env bash
-# Usage: ./.github/scripts/release/publish-kernel-source.sh --version <v> --arch arm64 <file>
+# Usage: ./.github/scripts/release/publish-kernel-source.sh [--hosted] --version <v> --arch arm64 <file>
 #
 # Adds the source of the arm64 guest kernel to the release v<v> as kernel-source-arm64.tar.gz,
 # with its line in SHA256SUMS.txt and one line in the notes, because the release ships that
 # kernel (in the ARM64 Windows installers, the macOS packages and the ARM64 Linux packages) and
 # the kernel's source goes with it. The x86_64 kernel's source, kernel-source.tar.gz, is the
 # Windows installer job's.
+#
+# --hosted adds the source of the kernel the ARM64 Windows installers carry instead, the one
+# dsa-kernel.exe runs, as hosted-kernel-source-arm64.tar.gz. The x64 installer job publishes the
+# x86_64 one's, hosted-kernel-source.tar.gz, with the release itself.
 #
 # Each job that ships the arm64 kernel calls it with the source of the kernel it ships, so the
 # release carries the source whichever of them succeeds. A release that already carries the
@@ -23,8 +27,10 @@ die() {
 version=""
 arch=""
 file=""
+hosted=""
 while [[ $# -gt 0 ]]; do
     case "$1" in
+        --hosted) hosted=1; shift ;;
         --version) version="$2"; shift 2 ;;
         --arch) arch="$2"; shift 2 ;;
         -*) die "unknown argument $1" ;;
@@ -36,8 +42,18 @@ done
 [[ -s "$file" ]] || die "the kernel source $file is missing or empty"
 
 asset="kernel-source-$arch.tar.gz"
-tag="v$version"
 marker="<!-- dsa-kernel-source-$arch -->"
+line_for() {
+    echo "The $arch guest kernel the $arch files of this release carry is built from **$asset** (SHA-256 \`$1\`), and the x86_64 kernel from **kernel-source.tar.gz**."
+}
+if [[ -n "$hosted" ]]; then
+    asset="hosted-kernel-source-$arch.tar.gz"
+    marker="<!-- dsa-hosted-kernel-source-$arch -->"
+    line_for() {
+        echo "The kernel the ARM64 setup files install, which runs Android as a program of the computer, is built from **$asset** (SHA-256 \`$1\`)."
+    }
+fi
+tag="v$version"
 work="$(mktemp -d)"
 trap 'rm -rf "$work"' EXIT
 
@@ -68,7 +84,7 @@ fi
 
 gh release view "$tag" --json body --jq .body > "$work/body.md"
 if ! grep -qxF "$marker" "$work/body.md"; then
-    line="The $arch guest kernel the $arch files of this release carry is built from **$asset** (SHA-256 \`$hash\`), and the x86_64 kernel from **kernel-source.tar.gz**."
+    line="$(line_for "$hash")"
     awk -v marker="$marker" -v line="$line" '
         { sub(/\r$/, "") }
         !placed && $0 == "Android is a trademark of Google LLC." { print marker; print line; print ""; placed = 1 }

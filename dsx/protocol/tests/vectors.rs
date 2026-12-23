@@ -9,6 +9,7 @@ use std::collections::BTreeMap;
 use std::path::PathBuf;
 
 use dsx_protocol::control::DisplaySize;
+use dsx_protocol::control::DisplayVsync;
 use dsx_protocol::control::{
     envelope::Body, AccessibilityAction, AccessibilityActionResult, AccessibilityAnnouncement,
     AccessibilityListening, AccessibilityNode, AccessibilityTree, AccessibilityWatch,
@@ -442,6 +443,13 @@ fn cases() -> BTreeMap<&'static str, Envelope> {
             wrap(Body::DisplaySize(DisplaySize {
                 width: 4096,
                 height: 4096,
+            })),
+        ),
+        (
+            "display_vsync",
+            wrap(Body::DisplayVsync(DisplayVsync {
+                since_vblank_ns: 1_000_000,
+                period_ns: 16_666_667,
             })),
         ),
         (

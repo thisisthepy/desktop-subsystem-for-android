@@ -21,7 +21,7 @@ use std::sync::{Arc, Mutex, OnceLock, Weak};
 use std::time::Instant;
 
 use crate::video::{
-    Codec, CodecSupport, DecoderReport, Packet, Picture, VideoDecoder, VideoDecoders,
+    Codec, CodecSupport, DecoderReport, Packet, PacketTimes, Picture, VideoDecoder, VideoDecoders,
 };
 use crate::video_layout::{
     chroma_start_row, mapped_chroma_row, picture_from_surface_area, picture_into, picture_stride,
@@ -68,6 +68,9 @@ use windows::Win32::System::Variant::{
 /// The calls of COM's `CoFreeUnusedLibrariesEx` a free-threaded library needs to go: one makes
 /// it a candidate, the next, with an unload delay of 0, frees it.
 pub const UNLOAD_CALLS: usize = 2;
+
+/// The id of a picture whose time is no packet's: no packet has it.
+const NO_PACKET: u64 = u64::MAX;
 
 /// Calls `free` (COM's `CoFreeUnusedLibrariesEx` with no unload delay) as often as a library
 /// needs to go, one call right after the other: nothing is waited for between them.
@@ -634,6 +637,8 @@ struct MediaFoundationDecoder {
     /// gave (VP9, AV1), by packet, for decoders that report no display area.
     opened: Size,
     stream: StreamSizes,
+    /// The packets in the decoder, by the time each was given with.
+    times: PacketTimes,
     provides_samples: bool,
     sample_size: u32,
     /// The texture pictures are read back through, once one was needed.
@@ -710,6 +715,7 @@ impl MediaFoundationDecoder {
             output,
             opened: (width, height),
             stream: StreamSizes::default(),
+            times: PacketTimes::default(),
             provides_samples: info.dwFlags & MFT_OUTPUT_STREAM_PROVIDES_SAMPLES.0 as u32 != 0,
             sample_size: info.cbSize,
             staging: None,
@@ -756,7 +762,7 @@ impl MediaFoundationDecoder {
         picture_from_surface_area(id, bytes, format, pitch, chroma, area)
     }
 
-    fn input_sample(&self, packet: &Packet) -> Result<IMFSample, String> {
+    fn input_sample(&self, packet: &Packet, time: i64) -> Result<IMFSample, String> {
         // SAFETY: a new sample and buffer, written within their length.
         unsafe {
             let sample = MFCreateSample().map_err(|e| e.to_string())?;
@@ -772,11 +778,7 @@ impl MediaFoundationDecoder {
                 .SetCurrentLength(packet.data.len() as u32)
                 .map_err(|e| e.to_string())?;
             sample.AddBuffer(&buffer).map_err(|e| e.to_string())?;
-            // The packet's id rides through the decoder as the sample's time, which comes
-            // out on the picture it becomes, in presentation order.
-            sample
-                .SetSampleTime(packet.id as i64)
-                .map_err(|e| e.to_string())?;
+            sample.SetSampleTime(time).map_err(|e| e.to_string())?;
             Ok(sample)
         }
     }
@@ -1007,7 +1009,9 @@ impl MediaFoundationDecoder {
     fn read_unclocked(&mut self, sample: &IMFSample) -> Result<Option<Picture>, String> {
         let format = self.output.format;
         // SAFETY: a plain Media Foundation call.
-        let id = unsafe { sample.GetSampleTime() }.map_err(|e| e.to_string())? as u64;
+        let time = unsafe { sample.GetSampleTime() }.map_err(|e| e.to_string())?;
+        // The core drops a picture of no packet it waits for, and counts it.
+        let id = self.times.take(time).unwrap_or(NO_PACKET);
         let area = self.shown(id);
         if let Some(picture) = self.read_staged(sample, id, area) {
             return Ok(Some(picture));
@@ -1080,7 +1084,8 @@ impl VideoDecoder for MediaFoundationDecoder {
             return Ok(Vec::new());
         }
         let decoder = self.mft()?;
-        let sample = self.input_sample(&packet)?;
+        let time = self.times.add(packet.id, packet.timestamp_us);
+        let sample = self.input_sample(&packet, time)?;
         let mut out = Vec::new();
         loop {
             // SAFETY: a sample for the decoder's one input stream.
@@ -1123,6 +1128,7 @@ impl VideoDecoder for MediaFoundationDecoder {
     }
 
     fn flush(&mut self) {
+        self.times.clear();
         if let Ok(decoder) = self.mft() {
             // SAFETY: a plain Media Foundation call.
             unsafe {

@@ -2,9 +2,9 @@
 //!
 //! Runs in the user session. The graphics renderer runs in a process of its own
 //! (`dsa-gfx.exe`, see `crate::renderer`), which the window manager starts and starts again
-//! when it ends: it takes the guest's graphics streams (ports 5566 and 5567) on the VM's Hyper-V
-//! sockets, which the window manager tells it of. A compositor can also serve the streams
-//! itself through a [`GraphicsRenderer`], as the tests do.
+//! when it ends: the window manager takes the guest's graphics streams on the guest kernel's
+//! pipes and hands each to it. A compositor can also serve the streams itself through a
+//! [`GraphicsRenderer`], as the tests do.
 //!
 //! It owns no window. Each guest app task is shown in a native window of the app's own window
 //! host, a small program named and drawn as the app (see `crate::app_window`). The window
@@ -45,7 +45,9 @@ pub use dsx_window::compositor::gpu;
 pub mod gpu_counters;
 pub mod graphics_notice;
 pub mod hosts;
+mod kernel_graphics;
 pub mod language;
+mod lent_graphics;
 pub mod links;
 pub mod location;
 pub mod log;
@@ -101,9 +103,9 @@ use dsx_window::compositor::manager_start::{
 /// The named mutex in the session namespace that keeps one DSA window manager per session.
 pub const DEFAULT_MUTEX_NAME: &str = r"Local\DSA_Compositor_SingleInstance";
 use crate::guest_address::{self, GuestAddress};
+use crate::guest_listener::{BindFn, GuestBoundListener, GuestSlot};
 use crate::pipe::{current_user_only_sddl, NamedPipeConnector, NamedPipeListener};
 use crate::start_menu::StartMenuSetup;
-use crate::vm_listener::{BindFn, VmBoundListener, VmIdSlot};
 use dsa_host_core::tasks::{AppInfo, TaskEvent};
 use dsa_host_core::vsock_ports::device;
 
@@ -116,9 +118,9 @@ const SETTINGS_ANSWER: Duration = Duration::from_secs(5);
 pub struct CompositorConfig {
     /// Local API named pipe name.
     pub pipe_name: String,
-    /// vsock port for the command stream (5566).
+    /// The command stream's number the renderer's start names (5566).
     pub command_port: u32,
-    /// vsock port for the process pipe (5567).
+    /// The process pipe's number the renderer's start names (5567).
     pub process_pipe_port: u32,
     /// Named mutex for single-instance per session enforcement.
     pub mutex_name: String,
@@ -142,7 +144,7 @@ impl Default for CompositorConfig {
 pub struct Compositor {
     renderer: Arc<dyn GraphicsRenderer>,
     tracker: Arc<StreamTracker>,
-    vm_id_slot: VmIdSlot,
+    vm_id_slot: GuestSlot,
     local_api_connector: Box<dyn Fn() -> Box<dyn Connector> + Send>,
     bind_command: Option<BindFn>,
     bind_process_pipe: Option<BindFn>,
@@ -283,11 +285,9 @@ fn session_host_listener() -> HostListenerFn {
 }
 
 impl Compositor {
-    /// Creates a compositor with standard Windows Hyper-V socket binding functions.
+    /// Creates a compositor that listens for the guest's graphics streams on its kernel's pipes.
     pub fn new(config: CompositorConfig, renderer: Arc<dyn GraphicsRenderer>) -> Compositor {
         let pipe_name = config.pipe_name.clone();
-        let cmd_port = config.command_port;
-        let proc_port = config.process_pipe_port;
 
         let local_api_connector: Box<dyn Fn() -> Box<dyn Connector> + Send> = Box::new(move || {
             Box::new(NamedPipeConnector {
@@ -296,27 +296,17 @@ impl Compositor {
         });
 
         let bind_command: BindFn = Box::new(move |guest| {
-            guest_address::listen(
-                guest,
-                cmd_port,
-                device::GRAPHICS,
-                guest_address::Form::Bytes,
-            )
+            guest_address::listen(guest, device::GRAPHICS, guest_address::Form::Bytes)
         });
 
         let bind_process_pipe: BindFn = Box::new(move |guest| {
-            guest_address::listen(
-                guest,
-                proc_port,
-                device::GRAPHICS_PROCESS,
-                guest_address::Form::Bytes,
-            )
+            guest_address::listen(guest, device::GRAPHICS_PROCESS, guest_address::Form::Bytes)
         });
 
         Compositor {
             renderer,
             tracker: Arc::new(StreamTracker::new()),
-            vm_id_slot: VmIdSlot::default(),
+            vm_id_slot: GuestSlot::default(),
             trim_let_go: Arc::new(AtomicBool::new(false)),
             trim_wake: Arc::new(dsa_host_core::queue::Bells::default()),
             local_api_connector,
@@ -362,7 +352,7 @@ impl Compositor {
         Compositor {
             renderer,
             tracker: Arc::new(StreamTracker::new()),
-            vm_id_slot: VmIdSlot::default(),
+            vm_id_slot: GuestSlot::default(),
             trim_let_go: Arc::new(AtomicBool::new(false)),
             trim_wake: Arc::new(dsa_host_core::queue::Bells::default()),
             local_api_connector,
@@ -395,10 +385,10 @@ impl Compositor {
         }
     }
 
-    /// Leaves the guest's graphics streams to the renderer process (`dsa-gfx.exe`), which
-    /// binds the VM's graphics ports itself: this process then never listens on them. The
-    /// compositor still follows the VM's ID ([`Compositor::vm_id_slot`]), which the renderer is
-    /// told of.
+    /// Leaves the guest's graphics streams to the renderer process (`dsa-gfx.exe`): the
+    /// renderer's client takes them and hands them over, so the compositor itself never listens
+    /// for them. The compositor still follows the guest ([`Compositor::vm_id_slot`]), which the
+    /// renderer is told of.
     pub fn without_graphics_streams(mut self) -> Compositor {
         self.bind_command = None;
         self.bind_process_pipe = None;
@@ -520,8 +510,8 @@ impl Compositor {
         Arc::clone(&self.tracker)
     }
 
-    /// The shared slot holding the current VM ID.
-    pub fn vm_id_slot(&self) -> VmIdSlot {
+    /// The shared slot holding the current kernel's address.
+    pub fn vm_id_slot(&self) -> GuestSlot {
         self.vm_id_slot.clone()
     }
 
@@ -538,11 +528,11 @@ impl Compositor {
         let cmd_listener = self
             .bind_command
             .take()
-            .map(|bind| VmBoundListener::new(self.vm_id_slot.clone(), bind));
+            .map(|bind| GuestBoundListener::new(self.vm_id_slot.clone(), bind));
         let proc_listener = self
             .bind_process_pipe
             .take()
-            .map(|bind| VmBoundListener::new(self.vm_id_slot.clone(), bind));
+            .map(|bind| GuestBoundListener::new(self.vm_id_slot.clone(), bind));
 
         // 0. The app window hosts, the watch of the guest's tasks, and the requests to end
         // them.
@@ -563,7 +553,7 @@ impl Compositor {
         let gamepads_thread = self.start_gamepads(&stop);
 
         // 1. The thread that follows the service's watch of the status: whether Android runs,
-        // the VM the graphics ports bind to, and the settings the window manager follows (the
+        // the kernel the graphics ports bind to, and the settings the window manager follows (the
         // input trace, the app window settings), which it reads as each watch begins and again
         // each time the service says settings were saved. It sleeps while none of that
         // changes. The monitors are not read here: the system settings' hidden window records
@@ -664,7 +654,7 @@ impl Compositor {
                             });
                             if changed {
                                 log(&format!(
-                                    "VM state changed: {:?}, ID: {:?}",
+                                    "Android's state changed: {:?}, kernel: {:?}",
                                     now.state, new_id
                                 ));
                             }
@@ -677,7 +667,7 @@ impl Compositor {
                     },
                     |why| {
                         fresh.set(true);
-                        // No answer is no word about the VM: it stays as it was.
+                        // No answer is no word about the kernel: it stays as it was.
                         monitor_slot
                             .update(|slot| dsa_host_core::renderer::vm_after_asking(slot, None));
                         observe(None);
@@ -703,7 +693,7 @@ impl Compositor {
                 let Some(mut cmd_listener) = cmd_listener else {
                     return;
                 };
-                // After a failure the port sleeps until the VM changes, one of its streams
+                // After a failure the port sleeps until the kernel changes, one of its streams
                 // ends, or the stop, whichever comes first; never on a timer.
                 let ended = accept_until_stopped(
                     &mut cmd_listener,
@@ -1176,11 +1166,12 @@ impl Compositor {
         let stop = stop.clone();
         let logger = self.logger.clone();
         let failed = self.logger.clone();
+        let vm = self.vm_id_slot.clone();
         thread::Builder::new()
             .name("dsa-wm-print-jobs".into())
             .spawn(move || {
                 let printer = Arc::new(print::WindowsPrinter::new(dsa_host_core::IDENTITY.guest));
-                print::serve(connector, printer, stop, logger);
+                print::serve(connector, printer, vm, stop, logger);
             })
             .map_err(|e| {
                 note(
@@ -1626,7 +1617,7 @@ impl TaskWindowThreads {
 
 /// Whether the guest may draw in `state`, so the renderer's listeners stay bound: it renders
 /// (surfaceflinger, the boot animation) while it boots, before the agent connects, and while it
-/// shuts down. The service names the VM until it has ended.
+/// shuts down. The service names the kernel until it has ended.
 fn guest_may_draw(state: SessionState) -> bool {
     state != SessionState::Stopped
 }

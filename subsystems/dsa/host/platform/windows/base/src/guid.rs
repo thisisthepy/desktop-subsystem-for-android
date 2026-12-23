@@ -1,7 +1,6 @@
-//! GUIDs as Hyper-V sockets use them: VM IDs and service IDs.
+//! GUIDs, which name each start of a guest's kernel and so the pipes of its devices.
 //!
-//! This module has no Windows dependency, so the parsing and the vsock mapping are tested
-//! on every platform.
+//! This module has no Windows dependency, so the parsing is tested on every platform.
 
 use std::fmt;
 use std::str::FromStr;
@@ -24,53 +23,6 @@ impl Guid {
             data3,
             data4,
         }
-    }
-
-    /// Any partition. A listener bound to it accepts from every VM it is allowed to.
-    pub const WILDCARD: Guid = Guid::new(0, 0, 0, [0; 8]);
-
-    /// The host itself, for connections from the host to the host.
-    pub const LOOPBACK: Guid = Guid::new(
-        0xe0e1_6197,
-        0xdd56,
-        0x4a10,
-        [0x91, 0x95, 0x5e, 0xe7, 0xa1, 0x55, 0xa8, 0x38],
-    );
-
-    /// Every child partition of this host.
-    pub const CHILDREN: Guid = Guid::new(
-        0x90db_8b89,
-        0x0d35,
-        0x4f79,
-        [0x8c, 0xe9, 0x49, 0xea, 0x0a, 0xc8, 0xb7, 0xcd],
-    );
-
-    /// The parent partition, as seen from a VM.
-    pub const PARENT: Guid = Guid::new(
-        0xa42e_7cda,
-        0xd03f,
-        0x480c,
-        [0x9c, 0xc2, 0xa4, 0xde, 0x20, 0xab, 0xb8, 0x78],
-    );
-
-    /// The Hyper-V service ID that a Linux guest reaches as vsock port `port`.
-    ///
-    /// Hyper-V maps vsock ports onto service IDs of the form
-    /// `<port>-facb-11e6-bd58-64006a7986d3`, so a guest that connects to vsock port 5000
-    /// reaches the host service `00001388-facb-11e6-bd58-64006a7986d3`.
-    pub const fn vsock_service(port: u32) -> Guid {
-        Guid::new(
-            port,
-            0xfacb,
-            0x11e6,
-            [0xbd, 0x58, 0x64, 0x00, 0x6a, 0x79, 0x86, 0xd3],
-        )
-    }
-
-    /// The vsock port this service ID stands for, if it is one of the vsock mapped IDs.
-    pub fn vsock_port(&self) -> Option<u32> {
-        let template = Guid::vsock_service(self.data1);
-        (*self == template).then_some(self.data1)
     }
 }
 

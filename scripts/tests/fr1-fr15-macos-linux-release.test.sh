@@ -118,10 +118,13 @@ grep -Fq -- '--kernel-source .scratch/kernel-source/kernel-source-arm64.tar.gz' 
     || fail "the macOS packages are built without their kernel's source"
 grep -Fq -- '--kernel-source .scratch/kernel-source/kernel-source-arm64.tar.gz' <<<"$(job linux-packages)" \
     || fail "the arm64 Linux packages are built without their kernel's source"
+# The ARM64 installers carry the kernel dsa-kernel.exe runs, built for arm64, and the release
+# carries its source under its own name.
 installer_arm64="$(job installer-arm64)"
-grep -Fq 'publish-kernel-source.sh --version $version --arch arm64' <<<"$installer_arm64" \
-    || fail "the ARM64 installer ships the arm64 kernel without its source"
-grep -Fq 'kernel-source.tar.gz' <<<"$installer_arm64" || fail "the ARM64 installer does not take the source of its kernel"
+grep -Fq 'publish-kernel-source.sh --hosted --version $version --arch arm64' <<<"$installer_arm64" \
+    || fail "the ARM64 installer ships its kernel without its source"
+grep -Fq 'hosted-kernel-source-arm64.tar.gz' <<<"$installer_arm64" || fail "the ARM64 installer does not take the source of its kernel"
+grep -Fq 'name: hosted-kernel-arm64' <<<"$installer_arm64" || fail "the ARM64 installer does not carry the arm64 kernel this run built"
 grep -Fq 'publish-kernel-source.sh' "$publish" || fail "the macOS and Linux files are published without the arm64 kernel's source"
 for text in 'SHA256SUMS.txt' 'gh release edit "$tag" --notes-file' 'kernel-source-$arch.tar.gz' 'cmp -s'; do
     grep -Fq "$text" "$release/publish-kernel-source.sh" || fail "publish-kernel-source.sh does not use $text"

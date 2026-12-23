@@ -31,11 +31,15 @@ mod host;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "guests.linux.rs"]
 mod host;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "guests.macos.rs"]
+mod host;
 pub use host::*;
 
 use crate::registers::{self, from_frame, to_frame};
 use dsx_kernel::owners::{Owner, Owners};
 use dsx_kernel::spaces::{self, Left, Registers, Spaces, DEBUG_WORDS, KEY_WORDS, NARROWED_WORDS};
+use dsx_memory::slots::Places;
 use dsx_memory::{Access, Change, Changes, Pool, PAGE, VIEW};
 use dsx_syscall::channel::Socket;
 use dsx_syscall::{Channel, Frame, Reply, Request};
@@ -65,6 +69,13 @@ pub trait Host: Send + Sync + 'static {
     /// (Linux), says `false`: the kernel's process writes such a page into its own memory and has
     /// the process move it into its own ([`Change::Home`]), then lets its copy go.
     const OWN_UNPLACED: bool = true;
+
+    /// Whether a process keeps its own pages side by side in its own memory, each where the
+    /// kernel's process chose ([`dsx_memory::slots::Places`]), rather than at the place their
+    /// page of the pool names. A host whose page holds several of the guest's (a Mac's 16 KiB)
+    /// says `true`: one page of the guest's among many of the pool's would hold a whole page of
+    /// the host's.
+    const OWN_SLOTS: bool = false;
 
     /// Starts the host process of a guest process over `pool`. Its queue of changes is in
     /// `queue_pages` committed, zeroed pages of the pool from `queue_at`. `host_at` is where the
@@ -247,6 +258,12 @@ pub trait Process: Send + Sync + 'static {
         Err(std::io::ErrorKind::Unsupported.into())
     }
 
+    /// The host's number of the process, and where the process says it shows the kernel's
+    /// memory and host files (`dsx_memory::views`), asked now.
+    fn views(&self) -> (u32, std::io::Result<Vec<dsx_memory::views::View>>) {
+        (0, Err(std::io::ErrorKind::Unsupported.into()))
+    }
+
     /// A handle of the kernel's process to what the process has as `handle`.
     fn fetch(&self, _handle: usize) -> std::io::Result<usize> {
         Err(std::io::ErrorKind::Unsupported.into())
@@ -410,6 +427,9 @@ struct Space<H: Host> {
     copied: BTreeSet<u64>,
     /// Where the host's own pages of the process are ([`Spaces::place_host`]).
     host_at: Option<u64>,
+    /// Where every process keeps its own pages, on a host whose processes keep them side by side
+    /// ([`Host::OWN_SLOTS`]).
+    places: Option<Arc<Mutex<Places>>>,
 }
 
 struct Thread<P> {
@@ -648,6 +668,9 @@ pub struct Guests<H: Host = ThisHost> {
     own_pieces: Mutex<BTreeMap<u64, u64>>,
     /// The threads that were let go, on a host whose threads run free ([`Host::runs_free`]).
     aways: Arc<Aways<H::Process>>,
+    /// Where every process keeps its own pages, on a host whose processes keep them side by side
+    /// ([`Host::OWN_SLOTS`]).
+    places: OnceLock<Arc<Mutex<Places>>>,
 }
 
 impl<H: Host> Guests<H> {
@@ -662,7 +685,25 @@ impl<H: Host> Guests<H> {
             moving: Mutex::default(),
             own_pieces: Mutex::default(),
             aways: Arc::new(Aways::new()),
+            places: OnceLock::new(),
         }
+    }
+
+    /// Where the bytes at `at` of the pool are in the process of `space`, whose own page holds
+    /// them: at `at` itself, or in the slot the page is in. A page whose slot is in a change the
+    /// queue had no room for yet has it once the process applied what waits. `None` when the
+    /// page is in no slot of the process even then. The caller holds `moving`.
+    fn own_place(&self, space: u64, at: u64) -> Option<u64> {
+        let Some(places) = self.places.get() else {
+            return Some(at);
+        };
+        let page = at - at % PAGE;
+        let slot = locked(places).slot(page);
+        let slot = slot.or_else(|| {
+            self.applied(space);
+            locked(places).slot(page)
+        })?;
+        Some(slot * PAGE + at % PAGE)
     }
 
     /// What starts the guest processes.
@@ -702,6 +743,26 @@ impl<H: Host> Guests<H> {
             }
         }
         held
+    }
+
+    /// Each guest process's host number and where it shows the kernel's memory and host files
+    /// now, as it says when asked (`dsx_memory::views`), or why it could not say (it is
+    /// ending).
+    pub fn views(&self) -> Vec<(u32, std::io::Result<Vec<dsx_memory::views::View>>)> {
+        let spaces: Vec<Arc<Mutex<Space<H>>>> = self.held().spaces.values().cloned().collect();
+        let mut asked = std::collections::BTreeSet::new();
+        // Each is asked outside every lock: its answer comes from another process.
+        let mut answers = Vec::new();
+        for space in spaces {
+            let Some(guest) = locked(&space).guest.clone() else {
+                continue;
+            };
+            // Threads of one process share its space, and spaces may share a process.
+            if asked.insert(Arc::as_ptr(&guest) as *const () as usize) {
+                answers.push(guest.views());
+            }
+        }
+        answers
     }
 
     fn held(&self) -> MutexGuard<'_, Held<H>> {
@@ -867,7 +928,12 @@ impl<H: Host> Guests<H> {
                 }
             }
             for (at, guest, pages) in runs {
-                its.change(Change::Home { guest, pages, at });
+                its.change(Change::Home {
+                    guest,
+                    pages,
+                    at,
+                    own: at,
+                });
             }
             return moved.into_keys().collect();
         }
@@ -898,6 +964,7 @@ impl<H: Host> Guests<H> {
                         guest,
                         pages,
                         at,
+                        own: at,
                         access,
                     },
                     false => Change::Map {
@@ -969,7 +1036,12 @@ impl<H: Host> Guests<H> {
         }
         for (space, guest, pages, at) in runs {
             if let Some(space) = self.space(space) {
-                locked(&space).change(Change::Bring { guest, pages, at });
+                locked(&space).change(Change::Bring {
+                    guest,
+                    pages,
+                    at,
+                    own: at,
+                });
             }
         }
         let asked: BTreeSet<u64> = coming.iter().map(|&(_, space)| space).collect();
@@ -1067,9 +1139,8 @@ impl<H: Host> Guests<H> {
             Owner::Space {
                 space: whose,
                 guest: placed,
-            } => self
-                .reachable(whose)
-                .is_some_and(|its| its.own_read(from, placed, &mut page).is_ok()),
+            } => (self.reachable(whose).zip(self.own_place(whose, from)))
+                .is_some_and(|(its, from)| its.own_read(from, placed, &mut page).is_ok()),
         };
         if !read {
             return false;
@@ -1084,6 +1155,7 @@ impl<H: Host> Guests<H> {
                 guest: 0,
                 pages: 1,
                 at: to,
+                own: to,
             });
             if !self.applied(space) {
                 return false;
@@ -1133,10 +1205,142 @@ impl<H: Host> Guests<H> {
     }
 }
 
+/// What [`slotted`] did with a change.
+struct Slotted {
+    /// The whole change went into the queue.
+    all: bool,
+    /// How many changes the queue had after the last one that gave back pages of the process's
+    /// own, if one did.
+    dropped: Option<u64>,
+}
+
+/// Puts `change` into `queue`, the queue at `queue_at` of the pool, as the changes of the runs
+/// of slots its pages are in, on a host whose processes keep their own pages in slots
+/// ([`Host::OWN_SLOTS`]). A page that comes into the process's own memory takes the lowest free
+/// slot, and one that leaves it lets go of its slot. As many runs go in as the queue has room
+/// for; what is left of the change stays in `change`. `None` for a change of no page of the
+/// process's own, which goes in as it is.
+fn slotted(
+    queue: &Changes,
+    queue_at: u64,
+    places: &Mutex<Places>,
+    change: &mut Change,
+) -> Option<Slotted> {
+    let (guest, pages, at, comes) = match *change {
+        Change::MapOwn {
+            guest, pages, at, ..
+        }
+        | Change::Home {
+            guest, pages, at, ..
+        } => (guest, pages, at, true),
+        Change::Bring {
+            guest, pages, at, ..
+        } => (guest, pages, at, false),
+        Change::Drop { pages, at, .. } => (0, pages, at, false),
+        _ => return None,
+    };
+    let room = queue.room();
+    if room == 0 {
+        return Some(Slotted {
+            all: false,
+            dropped: None,
+        });
+    }
+    let counts = (queue.written(), queue.applied());
+    let runs = match comes {
+        true => locked(places).place(queue_at, counts, (at, pages), room),
+        false => locked(places).let_go(queue_at, counts, (at, pages), room),
+    };
+    let mut dropped = None;
+    for run in &runs {
+        let own = run.slot * PAGE;
+        // Where the run's first page is at the guest's addresses: 0 stays "not said".
+        let guest = match guest {
+            0 => 0,
+            guest => guest + (run.at - at),
+        };
+        let (at, pages) = (run.at, run.pages);
+        let one = match *change {
+            Change::MapOwn { access, .. } => Change::MapOwn {
+                guest,
+                pages,
+                at,
+                own,
+                access,
+            },
+            Change::Home { .. } => Change::Home {
+                guest,
+                pages,
+                at,
+                own,
+            },
+            Change::Bring { .. } => Change::Bring {
+                guest,
+                pages,
+                at,
+                own,
+            },
+            _ => Change::Drop { pages, at, own },
+        };
+        let pushed = queue.push(one);
+        debug_assert!(pushed, "the queue had room for every run");
+        if matches!(one, Change::Drop { .. }) {
+            dropped = Some(queue.written());
+        }
+    }
+    let end = at + pages * PAGE;
+    let reached = (runs.last()).map_or(end, |run| run.at + run.pages * PAGE);
+    if runs.len() as u64 == room && reached < end {
+        let left = (end - reached) / PAGE;
+        let guest = match guest {
+            0 => 0,
+            guest => guest + (reached - at),
+        };
+        // Its slots are chosen when it goes in: until then `own` says nothing more than `at`.
+        match change {
+            Change::MapOwn {
+                guest: g,
+                pages: p,
+                at: a,
+                own: o,
+                ..
+            }
+            | Change::Home {
+                guest: g,
+                pages: p,
+                at: a,
+                own: o,
+            }
+            | Change::Bring {
+                guest: g,
+                pages: p,
+                at: a,
+                own: o,
+            } => (*g, *p, *a, *o) = (guest, left, reached, reached),
+            Change::Drop {
+                pages: p,
+                at: a,
+                own: o,
+            } => (*p, *a, *o) = (left, reached, reached),
+            _ => {}
+        }
+        return Some(Slotted {
+            all: false,
+            dropped,
+        });
+    }
+    Some(Slotted { all: true, dropped })
+}
+
 impl<H: Host> Space<H> {
     /// An empty space whose queue of changes will be in `queue_pages` pages of `memory` from
     /// `queue_at`, with no process yet.
-    fn new(memory: Arc<Pool>, queue_at: u64, queue_pages: u64) -> Self {
+    fn new(
+        memory: Arc<Pool>,
+        queue_at: u64,
+        queue_pages: u64,
+        places: Option<Arc<Mutex<Places>>>,
+    ) -> Self {
         Self {
             memory,
             queue_at,
@@ -1149,6 +1353,7 @@ impl<H: Host> Space<H> {
             guest: None,
             files: BTreeMap::new(),
             host_at: None,
+            places,
         }
     }
 
@@ -1167,30 +1372,34 @@ impl<H: Host> Space<H> {
         }
         // Much is freed page by page, and one call to the host frees what lies together.
         if let (
-            Some(Change::Drop { pages, at }),
+            Some(Change::Drop { pages, at, own }),
             Change::Drop {
                 pages: more,
                 at: next,
+                own: next_own,
             },
         ) = (self.late.back_mut(), change)
         {
-            if *at + *pages * PAGE == next {
+            if *at + *pages * PAGE == next && *own + *pages * PAGE == next_own {
                 *pages += more;
                 return;
             }
         }
-        if !self.late.is_empty() || !self.queue(change) {
+        let mut change = change;
+        if !self.late.is_empty() || !self.queue(&mut change) {
             self.late.push_back(change);
         }
     }
 
-    /// Puts a change into the queue. `false` when that has no room or is not there yet.
-    fn queue(&mut self, change: Change) -> bool {
+    /// Puts a change into the queue. `false` when that has no room or is not there yet. A change
+    /// of which only a part went in, as the runs of slots it is in did not all fit, is left as
+    /// the part that did not.
+    fn queue(&mut self, wanted: &mut Change) -> bool {
         if self.queue.is_none() {
             return false;
         }
         // A page that shows nothing any more was taken away by a change behind this one.
-        let Some(change) = self.for_process(change) else {
+        let Some(change) = self.for_process(*wanted) else {
             return true;
         };
         if !self.give_for(change) {
@@ -1203,6 +1412,14 @@ impl<H: Host> Space<H> {
         let Some(queue) = &self.queue else {
             return false;
         };
+        if let Some(places) = &self.places {
+            if let Some(done) = slotted(queue, self.queue_at, places, wanted) {
+                if let Some(written) = done.dropped {
+                    self.last_drop = Some(written);
+                }
+                return done.all;
+            }
+        }
         if !queue.push(change) {
             return false;
         }
@@ -1323,7 +1540,11 @@ impl<H: Host> Space<H> {
     /// Moves late changes into the queue while it has room. `true` when none is left.
     fn queue_late(&mut self) -> bool {
         while let Some(&change) = self.late.front() {
-            if !self.queue(change) {
+            let mut change = change;
+            if !self.queue(&mut change) {
+                if let Some(front) = self.late.front_mut() {
+                    *front = change;
+                }
                 return false;
             }
             self.late.pop_front();
@@ -1352,6 +1573,15 @@ impl<H: Host> Spaces for Guests<H> {
     fn begin(&self, memory: &Arc<Pool>) {
         let _ = self.memory.set(memory.clone());
         let _ = self.owners.set(Owners::new(memory.len()));
+        // A page that is to go into a slot is put there by its process: the kernel's process has
+        // nowhere to write it beforehand.
+        assert!(
+            !(H::OWN_SLOTS && H::OWN_UNPLACED),
+            "a host whose processes keep their own pages in slots has the process put them there"
+        );
+        if H::OWN_SLOTS {
+            let _ = (self.places).set(Arc::new(Mutex::new(Places::new(memory.len()))));
+        }
     }
 
     fn addresses(&self) -> (u64, u64) {
@@ -1360,15 +1590,14 @@ impl<H: Host> Spaces for Guests<H> {
 
     fn open(&self, queue_at: u64, queue_pages: u64) -> Option<u64> {
         let memory = self.memory.get()?.clone();
+        let places = self.places.get().cloned();
         let mut held = self.held();
         held.made += 1;
         let space = held.made;
         // The process starts with the space's first thread: a space the kernel makes and
         // never runs costs no host process.
-        held.spaces.insert(
-            space,
-            Arc::new(Mutex::new(Space::new(memory, queue_at, queue_pages))),
-        );
+        let made = Space::new(memory, queue_at, queue_pages, places);
+        held.spaces.insert(space, Arc::new(Mutex::new(made)));
         Some(space)
     }
 
@@ -1444,6 +1673,9 @@ impl<H: Host> Spaces for Guests<H> {
         let Some(guest) = self.reachable(space) else {
             return false;
         };
+        let Some(at) = self.own_place(space, at) else {
+            return false;
+        };
         let len = len as usize;
         if write {
             // SAFETY: the caller's contract.
@@ -1498,6 +1730,7 @@ impl<H: Host> Spaces for Guests<H> {
             guest,
             pages: 1,
             at,
+            own: at,
         });
         // The process copies the page while the kernel holds it still, and has it from its own
         // memory after.
@@ -1586,7 +1819,11 @@ impl<H: Host> Spaces for Guests<H> {
                 if let Some(space) = self.space(space) {
                     let mut space = locked(&space);
                     if space.guest.is_some() {
-                        space.change(Change::Drop { pages: 1, at });
+                        space.change(Change::Drop {
+                            pages: 1,
+                            at,
+                            own: at,
+                        });
                     }
                 }
             }
@@ -1678,6 +1915,7 @@ impl<H: Host> Spaces for Guests<H> {
                         guest,
                         pages,
                         at: from,
+                        own: from,
                         access,
                     }
                 } else {
@@ -2404,7 +2642,7 @@ mod tests {
     fn space(queue: bool) -> Space<NoHost> {
         let pool = Arc::new(Pool::create(4 * VIEW).unwrap());
         pool.commit(0, VIEW).unwrap();
-        let mut space = Space::new(pool.clone(), 0, 1);
+        let mut space = Space::new(pool.clone(), 0, 1, None);
         if queue {
             space.queue = Some(Changes::new(pool, 0, 1));
         }
@@ -2434,6 +2672,26 @@ mod tests {
         }
     }
 
+    /// A space with its queue, on a host whose processes keep their own pages in slots.
+    fn slotted_space() -> Space<NoHost> {
+        let pool = Arc::new(Pool::create(4 * VIEW).unwrap());
+        pool.commit(0, VIEW).unwrap();
+        let places = Arc::new(Mutex::new(Places::new(pool.len())));
+        let mut space = Space::new(pool.clone(), 0, 1, Some(places));
+        space.queue = Some(Changes::new(pool, 0, 1));
+        space
+    }
+
+    fn own(guest: u64, pages: u64, at: u64) -> Change {
+        Change::MapOwn {
+            guest,
+            pages,
+            at,
+            own: at,
+            access: Access::READ_WRITE,
+        }
+    }
+
     #[test]
     fn fr48_pages_move_while_a_host_process_starts() {
         let guests: &'static Guests<ProbeHost> =
@@ -2454,38 +2712,192 @@ mod tests {
     }
 
     #[test]
+    fn fr48_own_pages_far_apart_in_the_pool_lie_side_by_side_in_the_process() {
+        let mut space = slotted_space();
+        space.change(own(0x10000, 1, 5 * PAGE));
+        space.change(own(0x20000, 2, 40 * PAGE));
+        space.change(Change::Drop {
+            pages: 1,
+            at: 5 * PAGE,
+            own: 5 * PAGE,
+        });
+        // The slot let go of is not free before the process applied the change that let go.
+        space.change(own(0x30000, 1, 9 * PAGE));
+        let queue = space.queue.as_ref().unwrap();
+        let sent = queue.take();
+        assert_eq!(
+            sent,
+            [
+                Change::MapOwn {
+                    guest: 0x10000,
+                    pages: 1,
+                    at: 5 * PAGE,
+                    own: 0,
+                    access: Access::READ_WRITE,
+                },
+                Change::MapOwn {
+                    guest: 0x20000,
+                    pages: 2,
+                    at: 40 * PAGE,
+                    own: PAGE,
+                    access: Access::READ_WRITE,
+                },
+                Change::Drop {
+                    pages: 1,
+                    at: 5 * PAGE,
+                    own: 0,
+                },
+                Change::MapOwn {
+                    guest: 0x30000,
+                    pages: 1,
+                    at: 9 * PAGE,
+                    own: 3 * PAGE,
+                    access: Access::READ_WRITE,
+                },
+            ]
+        );
+        // Applied now: the lowest slot is free again, and the next page takes it.
+        space.change(own(0x40000, 1, 50 * PAGE));
+        assert_eq!(
+            space.queue.as_ref().unwrap().take(),
+            [Change::MapOwn {
+                guest: 0x40000,
+                pages: 1,
+                at: 50 * PAGE,
+                own: 0,
+                access: Access::READ_WRITE,
+            }]
+        );
+    }
+
+    #[test]
+    fn fr48_own_pages_that_do_not_lie_together_in_slots_go_as_several_changes() {
+        let mut space = slotted_space();
+        // A page is brought from a process that is there: a change that reaches the kernel's
+        // memory waits for the process to have the pieces it needs ([`Space::give_for`]).
+        space.guest = Some(Arc::new(NoProcess));
+        space.change(own(0x10000, 1, 6 * PAGE));
+        space.change(own(0x20000, 1, 8 * PAGE));
+        space.queue.as_ref().unwrap().take();
+        // Pages 6 to 8 of the pool: 6 and 8 have slots 0 and 1, 7 takes slot 2.
+        space.change(Change::Bring {
+            guest: 0x50000,
+            pages: 3,
+            at: 6 * PAGE,
+            own: 6 * PAGE,
+        });
+        let sent = space.queue.as_ref().unwrap().take();
+        assert_eq!(
+            sent,
+            [
+                Change::Bring {
+                    guest: 0x50000,
+                    pages: 1,
+                    at: 6 * PAGE,
+                    own: 0,
+                },
+                Change::Bring {
+                    guest: 0x50000 + 2 * PAGE,
+                    pages: 1,
+                    at: 8 * PAGE,
+                    own: PAGE,
+                },
+            ],
+            "a page in no slot is not the process's to bring"
+        );
+    }
+
+    #[test]
+    fn fr48_a_change_whose_runs_do_not_fit_waits_with_what_is_left_of_it() {
+        let mut space = slotted_space();
+        space.change(own(0x10000, 1, 21 * PAGE));
+        space.queue.as_ref().unwrap().take();
+        // Room for one change alone.
+        while space.queue.as_ref().unwrap().room() > 1 {
+            space.change(Change::Unmap {
+                guest: 0x90000,
+                pages: 1,
+            });
+        }
+        // Pages 20 to 22: 21 keeps slot 0, 20 and 22 take slots 1 and 2, so three runs.
+        space.change(own(0x20000, 3, 20 * PAGE));
+        assert_eq!(
+            space.late.iter().copied().collect::<Vec<_>>(),
+            [own(0x20000 + PAGE, 2, 21 * PAGE)],
+            "what did not fit waits"
+        );
+        let sent = space.queue.as_ref().unwrap().take();
+        assert_eq!(
+            sent.last(),
+            Some(&Change::MapOwn {
+                guest: 0x20000,
+                pages: 1,
+                at: 20 * PAGE,
+                own: PAGE,
+                access: Access::READ_WRITE,
+            })
+        );
+        assert!(space.queue_late());
+        let rest = space.queue.as_ref().unwrap().take();
+        let slots: Vec<u64> = (rest.iter())
+            .map(|change| match change {
+                Change::MapOwn { at, own, .. } => (at / PAGE) * 100 + own / PAGE,
+                _ => u64::MAX,
+            })
+            .collect();
+        assert_eq!(slots, [2100, 2202]);
+    }
+
+    #[test]
     fn fr48_pages_freed_side_by_side_go_to_the_process_as_one_change() {
         let mut space = space(false);
-        space.change(Change::Drop { pages: 1, at: 0 });
-        space.change(Change::Drop { pages: 2, at: PAGE });
+        space.change(Change::Drop {
+            pages: 1,
+            at: 0,
+            own: 0,
+        });
+        space.change(Change::Drop {
+            pages: 2,
+            at: PAGE,
+            own: PAGE,
+        });
         space.change(Change::Drop {
             pages: 1,
             at: 3 * PAGE,
+            own: 3 * PAGE,
         });
         // Not beside the run before it.
         space.change(Change::Drop {
             pages: 1,
             at: 8 * PAGE,
+            own: 8 * PAGE,
         });
         space.change(Change::Unmap { guest: 0, pages: 1 });
         // A change between them keeps them apart.
         space.change(Change::Drop {
             pages: 1,
             at: 9 * PAGE,
+            own: 9 * PAGE,
         });
         let late: Vec<Change> = space.late.iter().copied().collect();
         assert_eq!(
             late,
             [
-                Change::Drop { pages: 4, at: 0 },
+                Change::Drop {
+                    pages: 4,
+                    at: 0,
+                    own: 0
+                },
                 Change::Drop {
                     pages: 1,
-                    at: 8 * PAGE
+                    at: 8 * PAGE,
+                    own: 8 * PAGE,
                 },
                 Change::Unmap { guest: 0, pages: 1 },
                 Change::Drop {
                     pages: 1,
-                    at: 9 * PAGE
+                    at: 9 * PAGE,
+                    own: 9 * PAGE,
                 },
             ]
         );
@@ -2496,7 +2908,11 @@ mod tests {
         let mut space = space(true);
         assert!(space.own_reachable(), "nothing was given back");
 
-        space.change(Change::Drop { pages: 1, at: VIEW });
+        space.change(Change::Drop {
+            pages: 1,
+            at: VIEW,
+            own: VIEW,
+        });
         assert!(space.late.is_empty(), "the drop went into the queue");
         assert!(!space.own_reachable(), "the drop is not applied");
 
@@ -2509,7 +2925,11 @@ mod tests {
 
         // A drop that waits to go into the queue is not applied either.
         space.last_drop = None;
-        space.late.push_back(Change::Drop { pages: 1, at: VIEW });
+        space.late.push_back(Change::Drop {
+            pages: 1,
+            at: VIEW,
+            own: VIEW,
+        });
         assert!(!space.own_reachable());
 
         // With no queue, the process has applied nothing.

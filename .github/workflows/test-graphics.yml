@@ -117,7 +117,7 @@ jobs:
 
       - name: Install ccache
         run: |
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           sudo apt-get install -y --no-install-recommends ccache
 
       - name: Restore the Image test's compiler cache
@@ -192,7 +192,7 @@ jobs:
 
       - name: Install the build tools and software Vulkan
         run: |
-          sudo apt-get update
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
           sudo apt-get install -y ninja-build cmake libvulkan-dev mesa-vulkan-drivers \
             libdrm-dev libx11-dev libxext-dev ccache
 

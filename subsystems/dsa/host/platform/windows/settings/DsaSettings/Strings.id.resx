@@ -47,7 +47,7 @@
     <value>Status</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ menjalankan Android di VM ringan tersendiri dan menampilkan setiap aplikasi di jendelanya sendiri.</value>
+    <value>Desktop Subsystem for Android™ menjalankan kernel Android sebagai program di komputer ini dan menampilkan setiap aplikasi di jendelanya sendiri.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Mulai</value>
@@ -79,7 +79,7 @@ Jendela aplikasinya ditutup. Buka aplikasi lagi setelah Android selesai dimulai.
     <value>Komputer ini tidak dapat menjalankan Android karena virtualisasi mati. Versi Android yang digunakan tetap dipertahankan. Periksa tiga hal ini, lalu mulai ulang komputer:
 1. Aktifkan virtualisasi (Intel VT-x atau AMD-V) di pengaturan UEFI/BIOS komputer.
 Jika sudah aktif, Pengelola Tugas menampilkan "Virtualisasi: Diaktifkan" di Kinerja, CPU.
-2. Aktifkan fitur Windows "Platform Mesin Virtual" (Aktifkan atau nonaktifkan fitur Windows).
+2. Aktifkan fitur Windows "Platform Hypervisor Windows" (Aktifkan atau nonaktifkan fitur Windows).
 3. Hypervisor tidak boleh dimatikan di konfigurasi boot.
 Jika bcdedit menampilkan "hypervisorlaunchtype Off", jalankan "bcdedit /set hypervisorlaunchtype auto" sebagai administrator.</value>
   </data>
@@ -95,13 +95,13 @@ Jika bcdedit menampilkan "hypervisorlaunchtype Off", jalankan "bcdedit /set hype
     <value>Virtualisasi (Intel VT-x atau AMD-V) mati di pengaturan UEFI/BIOS komputer: aktifkan di sana. Jika sudah aktif, Pengelola Tugas menampilkan "Virtualisasi: Diaktifkan" di Kinerja, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Fitur Windows "Platform Mesin Virtual" mati. Aktifkan (Aktifkan atau nonaktifkan fitur Windows).</value>
+    <value>Fitur Windows "Platform Hypervisor Windows" mati. Aktifkan (Aktifkan atau nonaktifkan fitur Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>Konfigurasi boot mencegah hypervisor berjalan ("hypervisorlaunchtype Off"). Jalankan "bcdedit /set hypervisorlaunchtype auto" sebagai administrator.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows menolak pengaturan untuk mesin virtual Android. Perbarui atau instal ulang DSA.</value>
+    <value>Pengaturan yang dipakai Android untuk mulai tidak valid. Perbarui atau instal ulang DSA.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Memori tidak cukup untuk memulai Android. Tutup aplikasi lain, lalu coba lagi.</value>
@@ -257,7 +257,7 @@ Jika bcdedit menampilkan "hypervisorlaunchtype Off", jalankan "bcdedit /set hype
     <value>Digunakan di PC ini</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>RAM yang saat ini dipakai mesin virtual, pengelola jendela, perender grafis, jendela aplikasi, dan layanan.</value>
+    <value>RAM yang sedang dipakai kernel Android dan prosesnya, pengelola jendela, perender grafis, jendela aplikasi, dan layanan.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android tidak berjalan, jadi tidak memakai memori di PC ini.</value>
@@ -281,7 +281,7 @@ Jika bcdedit menampilkan "hypervisorlaunchtype Off", jalankan "bcdedit /set hype
     <value>Proses terbesar</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Mesin virtual (vmmem)</value>
+    <value>Kernel dan proses (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Pengelola jendela</value>
@@ -1935,60 +1935,6 @@ Untuk aplikasi yang tidak menyatakan menangani ini, Android membuat ulang layarn
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Jaringan</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Jaringan Android</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Refresh</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Terhubung melalui PC ini (NAT). Aplikasi Android melihatnya sebagai Wi-Fi, tanpa biaya data.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Terhubung ke jaringan PC ini sebagai perangkat tersendiri (jaringan lanjutan).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android tidak berjalan, jadi belum memiliki jaringan.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>Layanan DSA tidak melaporkan jaringan. Perbarui DSA untuk melihatnya.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>Tidak ada</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Dijawab oleh resolver PC ini, jadi file hosts, VPN, dan filter DNS-nya berlaku untuk aplikasi Android.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>Resolver PC ini tidak menjawab, jadi Android bertanya ke server DNS jaringan: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Alamat</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Gateway</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>Jaringan lanjutan tidak digunakan</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Lanjutan</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Jaringan lanjutan</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android masuk ke jaringan PC ini sebagai perangkat sendiri: perangkat lain dan aplikasi Android saling menjangkau. Nonaktif secara bawaan. Program di PC ini selalu dapat menjangkau server di Android pada alamat di atas.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Mulai ulang Android untuk menerapkan</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>Perubahan berlaku saat Android dimulai berikutnya. Hentikan Android di halaman Umum, lalu buka aplikasi.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Sertifikat tepercaya</value>
   </data>
@@ -3021,5 +2967,56 @@ Pemicu {5}, {6}</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>SHA-256 sertifikat terdiri dari 64 digit heksadesimal (0 sampai 9 dan A sampai F), dengan atau tanpa titik dua.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Desain pemetaan tombol</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Desain bawaan</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Game tanpa desain sendiri memakai desain ini.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Tampilkan petunjuk</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Efek saat ditekan</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Desain aplikasi ini</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (bawaan)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Taktis</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantasi</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Santai</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Arkade</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>Nyatakan sebagai PC</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>Bawaan: mengikuti komputer ini</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Diubah</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>Aplikasi yang mendukung PC menawarkan tata letak mouse dan keyboard, efek arahkan kursor, dan menu klik kanan.</value>
   </data>
 </root>

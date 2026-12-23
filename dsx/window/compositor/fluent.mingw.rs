@@ -527,6 +527,14 @@ pub fn accent_from_dwm(value: u32) -> u32 {
     0xff00_0000 | (red << 16) | (green << 8) | blue
 }
 
+/// The user's accent color now, as `0xAARRGGBB`; 0 when Windows keeps none.
+#[cfg(windows)]
+pub fn accent_color() -> u32 {
+    registry::user_dword(r"Software\Microsoft\Windows\DWM", "AccentColor")
+        .map(accent_from_dwm)
+        .unwrap_or(0)
+}
+
 /// Reads the user's theme now.
 #[cfg(windows)]
 pub fn read_theme() -> Theme {

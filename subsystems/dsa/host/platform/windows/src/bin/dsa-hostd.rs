@@ -1,20 +1,10 @@
-//! dsa-hostd: runs the Android VMs and their control channels.
+//! dsa-hostd: runs each user's Android, its kernel a program of this host, and its control
+//! channel.
 //!
 //! ```text
-//! dsa-hostd <config.json>          one VM, driven from standard input
-//! dsa-hostd serve <config.json>    the local API in the foreground, one VM per user
+//! dsa-hostd <config.json>          this user's Android, driven from standard input
+//! dsa-hostd serve <config.json>    the local API in the foreground, one Android per user
 //! dsa-hostd service <config.json>  the same, as a Windows service
-//! dsa-hostd disk-check <android.vhdx> [--release | --compact]
-//!                                  what the disk file of a stopped Android takes and would
-//!                                  after its free space is given back, and digests of what is
-//!                                  in use in it, without changing the file; with --release,
-//!                                  gives the free space back and checks nothing
-//!                                  else changed, which does not check that what it takes
-//!                                  for free is; with --compact, for a copy of a disk only,
-//!                                  compacts it first, saying what it takes after each
-//! dsa-hostd disk-check <copy.vhdx> --export <new file>
-//!                                  writes /data of a copy of a disk to a sparse raw image,
-//!                                  for e2fsck, dumpe2fs and e2image to check on their own
 //! dsa-hostd remove-images <folder> removes the downloaded images (the uninstaller runs it)
 //! dsa-hostd remove-updates <folder> removes the downloaded setup files (the same)
 //! dsa-hostd remove-machine-data <folder> removes the settings, logs and tmp folder (the same)
@@ -35,6 +25,9 @@
 //!                                  from the old files, and starts the service and the window
 //!                                  managers again (the service runs it to restart into files
 //!                                  setup replaced under it)
+//! dsa-hostd remove-hvsocket-registrations
+//!                                  removes the Hyper-V socket registrations of versions that
+//!                                  ran Android in a VM (the installer runs it every time)
 //! dsa-hostd install-image <folder> [<config.json>]
 //!                                  installs the Android image in <folder> (a signed
 //!                                  images.json and its files) through the update checks, for
@@ -47,18 +40,15 @@
 //!                                  install script runs it before setup)
 //! ```
 //!
-//! Without a mode it starts one VM, waits for the guest's channel daemon to connect and
-//! pass the protocol handshake, and prints every state change. Commands on standard input:
-//! `start`, `stop`, `freeze`, `status`, `quit`. End of input also quits; quitting stops the
-//! VM first.
+//! Without a mode it starts the Android of the user who runs it, waits for the guest's channel
+//! daemon to connect and pass the protocol handshake, and prints every state change. Commands
+//! on standard input: `start`, `stop`, `freeze`, `status`, `quit`. End of input also quits;
+//! quitting stops Android first.
 //!
 //! `serve` and `service` answer the local API on a named pipe and run each caller's own
-//! VM. `serve` stops on Ctrl+C. `service` is what the installer registers; it writes its
-//! messages to `log_file`, since a service has no console. Both stop every VM before they
+//! Android. `serve` stops on Ctrl+C. `service` is what the installer registers; it writes its
+//! messages to `log_file`, since a service has no console. Both stop every Android before they
 //! exit.
-//!
-//! Creating a VM needs administrator rights, so run it from an elevated prompt or as the
-//! service (which runs as SYSTEM).
 
 #[cfg(not(windows))]
 fn main() -> std::process::ExitCode {
@@ -80,7 +70,6 @@ fn main() -> std::process::ExitCode {
 #[cfg(windows)]
 mod windows_host {
     use std::io::BufRead;
-    use std::sync::atomic::AtomicBool;
     use std::sync::{Arc, OnceLock};
     use std::thread;
     use std::time::Duration;
@@ -91,26 +80,14 @@ mod windows_host {
         SetConsoleCtrlHandler, SetStdHandle, STD_ERROR_HANDLE,
     };
 
-    use dsa_host_core::guest_display::{
-        display_or_smallest, with_display_density, with_display_size,
-    };
-    use dsa_host_core::handshake::ControlHandshake;
-    use dsa_host_core::host_config::HostConfigFile;
     use dsa_host_core::power::PowerHub;
-    use dsa_host_core::session::{Session, SessionState};
-    use dsa_host_core::vsock_ports::device;
+    use dsa_host_core::queue::Bell;
+    use dsa_host_core::session::SessionState;
     use dsa_host_windows::account::current_user_sid;
-    use dsa_host_windows::android_vm::AndroidVmLauncher;
-    use dsa_host_windows::disk_return::DiskCheck;
-    use dsa_host_windows::guest_address;
     use dsa_host_windows::host_config::{expand_locations, HostConfig};
-
-    use dsa_host_windows::vm_listener::VmBoundListener;
     use dsa_host_windows::{scm, service};
 
     const USAGE: &str = "usage: dsa-hostd [serve | service] <config.json> | \
-                         dsa-hostd disk-check <android.vhdx> [--release | --compact] | \
-                         dsa-hostd disk-check <copy.vhdx> --export <new file> | \
                          dsa-hostd remove-images <folder> | dsa-hostd remove-updates <folder> | \
                          dsa-hostd remove-machine-data <folder> | dsa-hostd remove-user-data | \
                          dsa-hostd stop-programs <folder> | dsa-hostd start-window-managers | \
@@ -173,20 +150,6 @@ mod windows_host {
         match args.as_slice() {
             [mode, path] if mode == "serve" => serve_in_foreground(read_config(path)?),
             [mode, path] if mode == "service" => run_service(path.clone()),
-            [mode, path] if mode == "disk-check" => disk_check(path, DiskCheck::Look),
-            [mode, path, what] if mode == "disk-check" && what == "--release" => {
-                disk_check(path, DiskCheck::Release)
-            }
-            [mode, path, what] if mode == "disk-check" && what == "--compact" => {
-                disk_check(path, DiskCheck::Compact)
-            }
-            [mode, path, what, to] if mode == "disk-check" && what == "--export" => {
-                dsa_host_windows::disk_return::export_disk(
-                    std::path::Path::new(path),
-                    std::path::Path::new(to),
-                    &mut |line| println!("{line}"),
-                )
-            }
             [mode, path] if mode == "remove-images" => {
                 use dsa_host_windows::uninstall::{installer_folder, remove_downloaded_images};
                 remove_downloaded_images(&installer_folder(path))
@@ -216,28 +179,6 @@ mod windows_host {
                 }
                 Ok(())
             }
-            // Earlier versions registered their Hyper-V socket ports for the whole machine;
-            // each VM's own document says who may use them now.
-            [mode] if mode == "remove-hvsocket-registrations" => {
-                use dsa_host_windows::hvsocket_registration::{
-                    remove_earlier_registrations, Removal,
-                };
-                let (done, failed) = remove_earlier_registrations();
-                for removal in done {
-                    match removal {
-                        Removal::Removed(guid) => eprintln!("removed the registration of {guid}"),
-                        Removal::NotOurs(guid, name) => eprintln!(
-                            "left the registration of {guid}: another program's ({})",
-                            name.as_deref().unwrap_or("no name")
-                        ),
-                        Removal::Absent(_) => {}
-                    }
-                }
-                for why in failed {
-                    eprintln!("{why}");
-                }
-                Ok(())
-            }
             [mode] if mode == "start-window-managers" => {
                 let exe = std::env::current_exe().map_err(|e| e.to_string())?;
                 // The window manager and DSA's notification area icon, as signing in starts both.
@@ -256,21 +197,37 @@ mod windows_host {
                 release_service(true)
             }
             [mode] if mode == "restart-service" => restart_service(),
+            // Versions that ran Android in a VM registered its Hyper-V socket ports for the
+            // whole machine.
+            [mode] if mode == "remove-hvsocket-registrations" => {
+                use dsa_host_windows::earlier_registrations::{
+                    remove_earlier_registrations, Removal,
+                };
+                let (done, failed) = remove_earlier_registrations();
+                for removal in done {
+                    match removal {
+                        Removal::Removed(guid) => eprintln!("removed the registration of {guid}"),
+                        Removal::NotOurs(guid, name) => eprintln!(
+                            "left the registration of {guid}: another program's ({})",
+                            name.as_deref().unwrap_or("no name")
+                        ),
+                        Removal::Absent(_) => {}
+                    }
+                }
+                for why in failed {
+                    eprintln!("{why}");
+                }
+                Ok(())
+            }
             [mode, folder] if mode == "check-setup" => check_setup(folder, None),
             [mode, folder, config] if mode == "check-setup" => check_setup(folder, Some(config)),
             [mode, folder] if mode == "install-image" => install_image(folder, None),
             [mode, folder, config] if mode == "install-image" => {
                 install_image(folder, Some(config))
             }
-            [path] if path != "serve" && path != "service" => one_vm(read_config(path)?),
+            [path] if path != "serve" && path != "service" => one_android(read_config(path)?),
             _ => Err(USAGE.into()),
         }
-    }
-
-    fn disk_check(disk: &str, what: DiskCheck) -> Result<(), String> {
-        dsa_host_windows::disk_return::check_disk(std::path::Path::new(disk), what, &mut |line| {
-            println!("{line}")
-        })
     }
 
     /// The installed configuration: `dsa-hostd.json` in the data folder the installer
@@ -465,6 +422,8 @@ mod windows_host {
             for why in dsa_host_windows::installed_apps::remove_for_user(&sid, &profile) {
                 eprintln!("{why}");
             }
+            // Android's kernel is let out of the folders the user shared with it.
+            dsa_host_windows::kernel_process::KernelShares::new(&sid).let_go();
         }
     }
 
@@ -547,92 +506,29 @@ mod windows_host {
         Ok(())
     }
 
-    fn one_vm(config: HostConfig) -> Result<(), String> {
-        // First, before anything uses COM: the VM worker process calls the graphics memory
-        // device's host in this process over COM.
-        match dsa_host_windows::com_security::admit_vm_workers() {
-            Ok(set) => eprintln!("device host access: {set}"),
-            Err(why) => eprintln!(
-                "device host access: the VM worker process may not reach this program ({why}); \
-                 Android's graphics memory device may be refused"
-            ),
-        }
-        let fallback_sid = if config.user_sid.is_none() {
-            Some(current_user_sid()?)
-        } else {
-            None
-        };
-        let mut vm = config
-            .vm_config(fallback_sid.as_deref())
-            .map_err(|e| e.to_string())?;
-        // Run by hand, this process is in the user's session and sees their monitors.
-        let monitors = dsa_host_windows::monitors::current();
-        let size = display_or_smallest(Some(&monitors));
-        vm.kernel_cmdline = with_display_size(&vm.kernel_cmdline, size);
-        let density = dsa_host_windows::monitors::system_density();
-        vm.kernel_cmdline = with_display_density(&vm.kernel_cmdline, density);
-        let user = config.user_sid.clone().or(fallback_sid).unwrap_or_default();
-        let console_log = config.console_log_path(&user, &vm.data_disk);
-        println!("the Android console is kept in {}", console_log.display());
-        let traces_input =
-            dsa_host_core::input_trace::guest_traces_input(&vm.full_kernel_cmdline());
-        let launcher = AndroidVmLauncher::new(&config.vm_name, vm)
-            .with_console_log(console_log)
-            .with_host_virtualization(dsa_host_windows::host_virtualization::read);
-        let control_port = config.control_port;
-        let listener = VmBoundListener::new(
-            launcher.vm_id_slot(),
-            Box::new(move |guest| {
-                guest_address::listen(
-                    guest,
-                    control_port,
-                    device::CONTROL,
-                    guest_address::Form::Messages,
-                )
-            }),
-        );
-        let log_port = config.log_port;
-        let log_listener = VmBoundListener::new(
-            launcher.vm_id_slot(),
-            Box::new(move |guest| {
-                guest_address::listen(guest, log_port, device::LOG, guest_address::Form::Messages)
-            }),
-        );
-        let session_config = config.session_config();
+    /// The Android of the user who runs this, as the service runs it, driven from standard input.
+    fn one_android(config: HostConfig) -> Result<(), String> {
+        let sid = current_user_sid()?;
         let build = build();
-        let handshake = ControlHandshake::new(&build, session_config.connect_timeout);
-        let session = Arc::new(Session::new(
-            launcher,
-            Box::new(listener),
-            handshake,
-            session_config,
-        ));
-        // Android's log, read with `dsa logcat` through the local API when the service runs it;
-        // here the port is served so the guest's daemon finds the host there.
-        session.serve_log_port(Box::new(log_listener), &build);
-        session.set_clock_trace(Some(dsa_host_core::clock_trace::ClockTrace::new(
-            Arc::new(AtomicBool::new(traces_input)),
-            Arc::new(dsa_host_windows::compositor::log::PerformanceCounterClock),
-            Arc::new(|line: &str| eprintln!("{line}")),
-        )));
-        // Each time a task's window opens, the guest's display grows when the monitors this
-        // process sees then need more of it.
-        session.set_monitor_source(Arc::new(|| Some(dsa_host_windows::monitors::current())));
         // The guest's battery follows the computer's power.
         let power = Arc::new(PowerHub::new(dsa_host_core::IDENTITY.guest));
-        power.attach(&session);
-        // The guest's display refreshes as fast as the fastest monitor, which this process sees
-        // itself; energy saver, which comes with the power, caps it at 60 Hz.
-        {
-            let watched = Arc::downgrade(&session);
-            thread::spawn(move || {
-                dsa_host_core::guest_refresh::follow_monitors(
-                    watched,
-                    dsa_host_windows::monitors::current_refresh,
-                    dsa_host_core::guest_refresh::MONITOR_POLL,
-                )
-            });
-        }
+        let disks = dsa_host_windows::hosted_disks::start(
+            &config.machine_root().kernel_disks(),
+            dsa_host_core::direct_mapped_disk::worker::current_image(
+                None,
+                config.system_image.clone(),
+            ),
+            Arc::new(|line: &str| eprintln!("{line}")),
+        );
+        let android = service::create_user_android(
+            &config,
+            &build,
+            &sid,
+            None,
+            Some(&power),
+            Some(&disks),
+            None,
+        )?;
         let power_stop = dsa_transport::Stop::new();
         {
             let (power, stop) = (Arc::clone(&power), power_stop.clone());
@@ -642,34 +538,42 @@ mod windows_host {
         let _sleep_watch = dsa_host_windows::power::watch_sleep(Arc::clone(&power))
             .map_err(|why| eprintln!("Android will not hear when the computer sleeps: {why}"))
             .ok();
-
-        let events = session.events();
-        thread::spawn(move || {
-            for event in events {
-                match event.reason {
-                    Some(reason) => println!("state: {} ({reason})", event.state),
-                    None => println!("state: {}", event.state),
+        // Each change of the state is printed, as the session rings for it.
+        let changed = Bell::new();
+        android.ring_on_status_change(&changed);
+        {
+            let (android, changed) = (Arc::clone(&android), changed.clone());
+            thread::spawn(move || {
+                let (mut seen, mut last) = (0, None);
+                while changed.wait(&mut seen) {
+                    let now = (android.state(), android.last_reason());
+                    if last.as_ref() != Some(&now) {
+                        match &now.1 {
+                            Some(reason) => println!("state: {} ({reason})", now.0),
+                            None => println!("state: {}", now.0),
+                        }
+                        last = Some(now);
+                    }
                 }
-            }
-        });
+            });
+        }
 
         println!(
-            "{build}: starting the Android VM {:?}; commands: start, stop, freeze, status, quit",
-            config.vm_name
+            "{build}: starting the Android of {sid}; commands: start, stop, freeze, status, quit"
         );
-        session.start();
+        android.start();
         for line in std::io::stdin().lock().lines() {
             match line.map_err(|e| e.to_string())?.trim() {
-                "start" => session.start(),
-                "stop" => session.stop(),
+                "start" => android.start(),
+                "stop" => android.stop(),
                 "freeze" => {
-                    if let Err(why) = session.freeze() {
+                    if let Err(why) = android.freeze() {
                         println!("not frozen: {why}");
                     }
                 }
-                "status" => match session.last_reason() {
-                    Some(reason) => println!("status: {} (last: {reason})", session.state()),
-                    None => println!("status: {}", session.state()),
+                "status" => match android.last_reason() {
+                    Some(reason) => println!("status: {} (last: {reason})", android.state()),
+                    None => println!("status: {}", android.state()),
                 },
                 "quit" => break,
                 "" => {}
@@ -680,17 +584,21 @@ mod windows_host {
         }
 
         power_stop.stop();
-        session.stop();
-        let grace = Duration::from_secs(config.stop_timeout_secs + 15);
-        if !session.wait_for(SessionState::Stopped, grace) {
-            return Err(format!(
-                "the Android VM did not stop: {}",
-                session
-                    .last_reason()
-                    .map(|r| r.to_string())
-                    .unwrap_or_default()
-            ));
+        android.stop();
+        let deadline =
+            std::time::Instant::now() + Duration::from_secs(config.stop_timeout_secs + 15);
+        let mut seen = 0;
+        while android.state() != SessionState::Stopped {
+            if !changed.wait_until(&mut seen, Some(deadline))
+                || std::time::Instant::now() >= deadline
+            {
+                return Err(format!(
+                    "Android did not stop: {}",
+                    android.last_reason().unwrap_or_default()
+                ));
+            }
         }
+        changed.close();
         Ok(())
     }
 }

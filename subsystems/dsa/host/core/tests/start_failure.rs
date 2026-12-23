@@ -249,7 +249,7 @@ fn fr14_every_language_says_virtualization_is_off_with_its_three_fixes() {
         "UEFI/BIOS",
         "Task Manager",
         "\"Virtualization: Enabled\"",
-        "\"Virtual Machine Platform\"",
+        "\"Windows Hypervisor Platform\"",
         "`hypervisorlaunchtype Off`",
         "`bcdedit /set hypervisorlaunchtype auto`",
         "The Android version in use is kept",
@@ -390,7 +390,10 @@ mod found {
             assert!(!text.contains("UEFI/BIOS"), "{lang:?}: {text}");
             assert!(!text.contains("VT-x"), "{lang:?}: {text}");
         }
-        assert!(!english.contains("Virtual Machine Platform"), "{english}");
+        assert!(
+            !english.contains("Windows Hypervisor Platform"),
+            "{english}"
+        );
     }
 
     #[test]
@@ -417,7 +420,7 @@ mod found {
         }
         let english = virtualization_text(UiLanguage::English, &refused(&off));
         assert!(
-            english.contains("\"Virtual Machine Platform\""),
+            english.contains("\"Windows Hypervisor Platform\""),
             "{english}"
         );
     }

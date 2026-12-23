@@ -47,7 +47,7 @@
     <value>状態</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ は Android を専用の軽量な仮想マシンで実行し、アプリをそれぞれ専用のウィンドウに表示します。</value>
+    <value>Desktop Subsystem for Android™ は Android のカーネルをこのコンピューターのプログラムとして実行し、各アプリを独自のウィンドウに表示します。</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>開始</value>
@@ -79,7 +79,7 @@
     <value>仮想化がオフになっているため、このコンピューターで Android を実行できません。使用中の Android のバージョンはそのまま保たれます。次の 3 つを確認してから、コンピューターを再起動してください。
 1. コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) をオンにします。
 オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。
-2. Windows の機能「仮想マシン プラットフォーム」をオンにします ([Windows の機能の有効化または無効化])。
+2. Windows の機能「Windows ハイパーバイザー プラットフォーム」をオンにします ([Windows の機能の有効化または無効化])。
 3. ブート構成でハイパーバイザーがオフになっていてはいけません。
 bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者として「bcdedit /set hypervisorlaunchtype auto」を実行します。</value>
   </data>
@@ -95,13 +95,13 @@ bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者
     <value>コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) がオフになっています。そこでオンにしてください。オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Windows の機能「仮想マシン プラットフォーム」がオフになっています。[Windows の機能の有効化または無効化] でオンにしてください。</value>
+    <value>Windows の機能「Windows ハイパーバイザー プラットフォーム」がオフになっています。[Windows の機能の有効化または無効化] でオンにしてください。</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>ブート構成でハイパーバイザーが起動しないようになっています (「hypervisorlaunchtype Off」)。管理者として「bcdedit /set hypervisorlaunchtype auto」を実行してください。</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows が Android の仮想マシンの設定を拒否しました。DSA を更新するか、再インストールしてください。</value>
+    <value>Android の起動設定が正しくありません。DSA を更新するか再インストールしてください。</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Android を開始するためのメモリが足りません。ほかのアプリを閉じてから、もう一度お試しください。</value>
@@ -257,7 +257,7 @@ bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者
     <value>この PC での使用量</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>仮想マシン、ウィンドウ マネージャー、グラフィックス レンダラー、アプリ ウィンドウ、サービスが現在使用している RAM です。</value>
+    <value>Android のカーネルとそのプロセス、ウィンドウ マネージャー、グラフィックス レンダラー、アプリ ウィンドウ、サービスが現在使っている RAM です。</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android は実行されていないため、この PC のメモリを使用していません。</value>
@@ -281,7 +281,7 @@ bcdedit に「hypervisorlaunchtype Off」と表示される場合は、管理者
     <value>メモリ使用量の多いプロセス</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>仮想マシン (vmmem)</value>
+    <value>カーネルとプロセス (dsa-kernel、dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>ウィンドウ マネージャー</value>
@@ -1935,60 +1935,6 @@ Android の次回起動時から適用されます。</value>
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>ネットワーク</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Android のネットワーク</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>最新の情報に更新</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>この PC 経由で接続しています (NAT)。Android アプリからは、データ料金のかからない Wi-Fi として見えます。</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>独立したデバイスとして、この PC のネットワークに接続しています (高度なネットワーク)。</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android が実行されていないため、まだネットワークはありません。</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>DSA サービスはネットワークを報告していません。表示するには DSA を更新してください。</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>なし</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>この PC のリゾルバーが応答するため、この PC の hosts ファイル、VPN、DNS フィルターが Android アプリにも適用されます。</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>この PC のリゾルバーが応答しないため、Android はネットワークの DNS サーバーに問い合わせます: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>アドレス</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>ゲートウェイ</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>高度なネットワークは使われていません</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>詳細設定</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>高度なネットワーク</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android は独立したデバイスとしてこの PC のネットワークに参加し、ほかのデバイスと Android アプリが通信し合えます。既定でオフです。この PC のプログラムは、常に上のアドレスで Android 内のサーバーに接続できます。</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>適用するには Android を再起動してください</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>変更は次に Android が開始したときに適用されます。[全般] ページで Android を停止してから、アプリを開いてください。</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>信頼された証明書</value>
   </data>
@@ -3021,5 +2967,56 @@ DSA は Widevine を同梱も再配布もしません。</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>証明書の SHA-256 は 16 進数 (0 から 9、A から F) 64 桁です。コロンはあってもなくてもかまいません。</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>キー割り当てのデザイン</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>既定のデザイン</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>独自のデザインがないゲームはこのデザインを使います。</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>ヒントを表示</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>押したときの効果</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>このアプリのデザイン</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0}(既定)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>タクティカル</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>ファンタジー</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>ネオン</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>カジュアル</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>アーケード</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>PC として宣言</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>既定: このコンピューターに従う</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>変更済み</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>PC に対応したアプリは、マウスとキーボード向けのレイアウト、ホバー、右クリックメニューを提供します。</value>
   </data>
 </root>

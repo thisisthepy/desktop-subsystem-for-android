@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Desktop Subsystem for Android (DSA)
+     Declares the device a PC, so apps that ask PackageManager for android.hardware.type.pc pick
+     their mouse and keyboard layouts, hover and right-click menus. SystemConfig reads this
+     folder only when the boot sets ro.boot.product.vendor.sku=pc, which the host does when the
+     user's device identity says the device is a PC. -->
+<permissions>
+    <feature name="android.hardware.type.pc" />
+</permissions>

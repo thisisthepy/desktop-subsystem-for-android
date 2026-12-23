@@ -24,6 +24,11 @@ const MACHINE_AARCH64: u16 = 183;
 
 const SEGMENT_LOAD: u32 = 1;
 const SEGMENT_DYNAMIC: u32 = 2;
+const SEGMENT_NOTE: u32 = 4;
+
+/// The note in which the kernel says what the start of its memory is a multiple of.
+const NOTE_NAME: &[u8] = b"DSX\0";
+const NOTE_BLOCK: u32 = 1;
 
 const DYNAMIC_END: u64 = 0;
 const DYNAMIC_RELOCATIONS: u64 = 7;
@@ -83,6 +88,8 @@ pub enum ImageError {
     Relocation(u32),
     /// The image is code of another processor than the host's.
     Processor(Machine),
+    /// The image does not say what its memory must begin at a multiple of ([`Image::block`]).
+    NoBlock,
     /// The memory given to [`Image::place`] is smaller than [`Image::span`].
     TooSmall { needed: usize, given: usize },
 }
@@ -107,6 +114,11 @@ impl fmt::Display for ImageError {
             ImageError::Processor(machine) => write!(
                 f,
                 "the kernel image is {machine} code, which this host's processor does not run"
+            ),
+            ImageError::NoBlock => f.write_str(
+                "this kernel image does not say what its memory must begin at a multiple of: it \
+                 was built before the kernel said so, and in memory that begins elsewhere it \
+                 writes to wrong places of its disks. Build the kernel again",
             ),
             ImageError::TooSmall { needed, given } => write!(
                 f,
@@ -149,6 +161,7 @@ pub struct Image<'a> {
     entry: u64,
     span: u64,
     dynamic: Option<(u64, u64)>,
+    block: Option<u64>,
 }
 
 /// The image as it sits in memory after [`Image::place`].
@@ -192,6 +205,7 @@ impl<'a> Image<'a> {
 
         let mut segments = Vec::new();
         let mut dynamic = None;
+        let mut block = None;
         let mut span = 0u64;
         for index in 0..count {
             let start = usize::try_from(table)
@@ -238,6 +252,21 @@ impl<'a> Image<'a> {
                     });
                 }
                 SEGMENT_DYNAMIC => dynamic = Some((address, size)),
+                SEGMENT_NOTE => {
+                    let notes = usize::try_from(file_offset)
+                        .ok()
+                        .zip(usize::try_from(file_size).ok())
+                        .and_then(|(from, len)| file.get(from..from.checked_add(len)?))
+                        .ok_or(ImageError::Truncated("notes"))?;
+                    if let Some(said) = block_in(notes) {
+                        if !said.is_power_of_two() {
+                            return Err(ImageError::NotAnImage(
+                                "its largest block of pages is no power of two",
+                            ));
+                        }
+                        block = Some(said);
+                    }
+                }
                 _ => {}
             }
         }
@@ -263,6 +292,7 @@ impl<'a> Image<'a> {
             entry,
             span,
             dynamic,
+            block,
         })
     }
 
@@ -274,6 +304,13 @@ impl<'a> Image<'a> {
     /// How much memory the image takes, in whole pages.
     pub fn span(&self) -> usize {
         self.span as usize
+    }
+
+    /// What the address of the kernel's memory, whose start the image is placed at, has to be a
+    /// multiple of: the largest block of pages the kernel hands out, which the image says itself.
+    /// `None` for an image that says nothing, which must not be started.
+    pub fn block(&self) -> Option<u64> {
+        self.block
     }
 
     /// The parts of the image, in the file's order.
@@ -449,6 +486,24 @@ impl<'a> Image<'a> {
         }
         Ok(Some((table as usize, size as usize)))
     }
+}
+
+/// What the note about the largest block says, if it is among `notes`. A note is the sizes of its
+/// name and of what it says, its kind, the name, and what it says, each in whole words of 4 bytes.
+fn block_in(mut notes: &[u8]) -> Option<u64> {
+    while let Some(head) = notes.get(..12) {
+        let name_len = u32_at(head, 0) as usize;
+        let said_at = 12usize.checked_add(name_len.checked_next_multiple_of(4)?)?;
+        let said_len = u32_at(head, 4) as usize;
+        let said_end = said_at.checked_add(said_len)?;
+        let name = notes.get(12..12usize.checked_add(name_len)?)?;
+        let said = notes.get(said_at..said_end)?;
+        if name == NOTE_NAME && u32_at(head, 8) == NOTE_BLOCK && said.len() == 8 {
+            return Some(u64_at(said, 0));
+        }
+        notes = notes.get(said_end.checked_next_multiple_of(4)?..)?;
+    }
+    None
 }
 
 fn u16_at(bytes: &[u8], at: usize) -> u16 {

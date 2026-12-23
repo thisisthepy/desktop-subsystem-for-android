@@ -25,35 +25,13 @@ const CALM: bool = false;
 const STALLED: bool = true;
 
 /// Nothing given back.
-const NOTHING: GivenBack = GivenBack {
-    reclaim_kb: 0,
-    app_exit_kb: 0,
-    pageout_kb: 0,
-    writeback_kb: 0,
-};
+const NOTHING: GivenBack = ended(0);
 
-/// What a reclaim gave back.
-const RECLAIM: GivenBack = reclaimed(40 * MIB);
+/// What an app's end gave back.
+const APP_EXIT: GivenBack = ended(40 * MIB);
 
-const fn reclaimed(kb: u64) -> GivenBack {
-    GivenBack {
-        reclaim_kb: kb,
-        ..NOTHING
-    }
-}
-
-const fn paged_out(kb: u64) -> GivenBack {
-    GivenBack {
-        pageout_kb: kb,
-        ..NOTHING
-    }
-}
-
-const fn written_back(kb: u64) -> GivenBack {
-    GivenBack {
-        writeback_kb: kb,
-        ..NOTHING
-    }
+const fn ended(app_exit_kb: u64) -> GivenBack {
+    GivenBack { app_exit_kb }
 }
 
 /// A VM whose memory the test sets, and that records every time its working set is emptied.
@@ -376,11 +354,11 @@ fn nfr1_each_settling_event_runs_the_idle_vm_trim_once() {
     tick_seconds(&mut trims, &*androids, &vm, start, 11, 100);
     assert_eq!(vm.trims(), 1);
 
-    // The control daemon gave memory back (a reclaim, a pageout after a wake, a writeback).
-    android.gave_back(RECLAIM);
+    // The control daemon gave memory back (apps that ended).
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 101, 200);
     assert_eq!(vm.trims(), 2);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 201, 300);
     assert_eq!(vm.trims(), 3);
 
@@ -394,7 +372,7 @@ fn nfr1_each_settling_event_runs_the_idle_vm_trim_once() {
     // A maintenance window: what is reported during it waits for its end, which is one trim.
     android.maintenance();
     tick_seconds(&mut trims, &*androids, &vm, start, 401, 410);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 411, 420);
     assert_eq!(vm.trims(), 3);
     android.deep_idle();
@@ -402,8 +380,8 @@ fn nfr1_each_settling_event_runs_the_idle_vm_trim_once() {
     assert_eq!(vm.trims(), 4);
 
     // Words that arrive together, before the thread wakes, make one trim.
-    android.gave_back(RECLAIM);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 501, 600);
     assert_eq!(vm.trims(), 5);
 
@@ -453,7 +431,7 @@ fn nfr1_a_wake_that_ends_in_doze_runs_the_idle_vm_trim_once() {
     android.wake_ended();
     tick_seconds(&mut trims, &*androids, &vm, start, 3601, 3700);
     assert_eq!(vm.trims(), 4);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     android.wake_ended();
     tick_seconds(&mut trims, &*androids, &vm, start, 3701, 3800);
     assert_eq!(vm.trims(), 5);
@@ -567,11 +545,11 @@ fn nfr1_the_idle_vm_trim_waits_for_the_guest_to_settle_after_the_last_window_clo
     let mut trims = IdleVmTrims::new();
     tick_seconds(&mut trims, &*androids, &vm, start, 0, 100);
 
-    // The last window closes. The guest ends the app's processes and reclaims, and reports
+    // The last window closes. The guest ends the app's processes, and reports
     // it, before it dozes: that report is not a trim, since the guest is still giving back.
     android.close_window(1);
     tick_seconds(&mut trims, &*androids, &vm, start, 101, 105);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 106, 130);
     assert_eq!(vm.trims(), 0);
 
@@ -584,7 +562,7 @@ fn nfr1_the_idle_vm_trim_waits_for_the_guest_to_settle_after_the_last_window_clo
     // A window opens minimized while the guest dozes: nothing while it is open.
     android.open_window(2);
     tick_seconds(&mut trims, &*androids, &vm, start, 140, 141);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 142, 200);
     assert_eq!(vm.trims(), 1);
 
@@ -593,7 +571,7 @@ fn nfr1_the_idle_vm_trim_waits_for_the_guest_to_settle_after_the_last_window_clo
     android.close_window(2);
     tick_seconds(&mut trims, &*androids, &vm, start, 201, 300);
     assert_eq!(vm.trims(), 1);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 301, 301);
     assert_eq!(vm.trims(), 2);
 }
@@ -623,7 +601,7 @@ fn nfr1_the_idle_vm_trim_stops_at_once_when_a_window_opens() {
     );
 
     // Whatever the guest says while the window is open, shown or minimized: never.
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     android.maintenance();
     android.deep_idle();
     android.set_state(SessionState::Frozen);
@@ -650,7 +628,7 @@ fn nfr1_the_idle_vm_trim_waits_while_android_is_not_ready() {
     let androids = androids_of_one("alice", &android);
     let vm = FakeVm::new(400, 150);
     let mut trims = IdleVmTrims::new();
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 0, 300);
     assert_eq!(vm.trims(), 0);
 
@@ -662,7 +640,7 @@ fn nfr1_the_idle_vm_trim_waits_while_android_is_not_ready() {
 
     // A guest whose agent is unreachable is not trimmed, whatever it reports.
     android.set_state(SessionState::Stalled);
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 362, 600);
     assert_eq!(vm.trims(), 1);
 }
@@ -691,7 +669,7 @@ fn nfr1_each_idle_vm_trim_logs_its_working_set_and_page_file_writes() {
     vm.set(262, 1180);
     trim.guest(GuestIdleEvent::MemoryReported {
         stalled: CALM,
-        given_back: RECLAIM,
+        given_back: APP_EXIT,
     });
     let lines = trim.tick(at(start, 120), "vm", &vm);
     assert_eq!(
@@ -706,7 +684,7 @@ fn nfr1_each_idle_vm_trim_logs_its_working_set_and_page_file_writes() {
     assert_eq!(vm.trims(), 2);
     assert_eq!(
         trim.last_trim().unwrap().cause,
-        TrimCause::GaveBack(RECLAIM)
+        TrimCause::GaveBack(APP_EXIT)
     );
 
     // A window opens: the last trim's line, then the sum of the stretch.
@@ -716,7 +694,7 @@ fn nfr1_each_idle_vm_trim_logs_its_working_set_and_page_file_writes() {
     assert_eq!(
         lines,
         [
-            "idle VM trim: after the guest gave memory back (reclaim 40 MiB), emptying the VM's \
+            "idle VM trim: after the guest gave memory back (ended apps 40 MiB), emptying the VM's \
              working set took its memory in RAM from 262 to 154 MiB; in the 30 s until an app window opened, it \
              came back to 300 MiB and the host wrote 20 MiB to its page file (counted for all of \
              the host's processes)",
@@ -751,8 +729,8 @@ fn nfr1_a_host_that_cannot_empty_a_working_set_says_so_once() {
     alice.deep_idle();
     bob.deep_idle();
     let mut lines = tick_seconds(&mut trims, &*androids, &vm, start, 11, 600);
-    alice.gave_back(RECLAIM);
-    bob.gave_back(RECLAIM);
+    alice.gave_back(APP_EXIT);
+    bob.gave_back(APP_EXIT);
     lines.extend(tick_seconds(&mut trims, &*androids, &vm, start, 601, 1200));
     let said: Vec<&String> = lines
         .iter()
@@ -790,7 +768,7 @@ fn nfr1_a_failed_idle_vm_trim_is_logged_once_and_tried_again_the_next_time_the_g
     // The guest settles again: tried, and it fails quietly this time.
     trim.guest(GuestIdleEvent::MemoryReported {
         stalled: CALM,
-        given_back: RECLAIM,
+        given_back: APP_EXIT,
     });
     assert!(trim.tick(at(start, 200), "vm", &vm).is_empty());
     assert_eq!(vm.tries(), 2);
@@ -803,7 +781,7 @@ fn nfr1_a_failed_idle_vm_trim_is_logged_once_and_tried_again_the_next_time_the_g
     assert_eq!(vm.trims(), 0);
     trim.guest(GuestIdleEvent::MemoryReported {
         stalled: CALM,
-        given_back: RECLAIM,
+        given_back: APP_EXIT,
     });
     trim.tick(at(start, 401), "vm", &vm);
     assert_eq!(vm.trims(), 1);
@@ -828,7 +806,7 @@ fn nfr1_a_vm_that_stops_gets_the_line_of_its_last_trim() {
             .any(|line| line.contains("until Android left its idle state")),
         "{lines:?}"
     );
-    android.gave_back(RECLAIM);
+    android.gave_back(APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 71, 400);
     assert_eq!(vm.trims(), 1);
 }
@@ -847,35 +825,36 @@ enum Word {
 /// what the guest said before each trim, the seconds until the next one, and what the VM held
 /// by then, in MiB. The service's log gives the times and the sizes; what gave memory back, and
 /// how much, is from the guest's own log of the same stretch. At six of the trims that log has
-/// nothing that gave any back.
+/// nothing that gave any back. The guest of then also reclaimed and paged out; the amounts are
+/// given here as the one thing that gives memory back now.
 const RECORDED: [(Word, u64, u64); 27] = [
     (Word::Doze, 26, 1253),
     (Word::Nothing, 0, 194),
-    (Word::Gave(paged_out(9 * MIB)), 26, 1111),
+    (Word::Gave(ended(9 * MIB)), 26, 1111),
     (Word::Nothing, 17, 367),
-    (Word::Gave(paged_out(2 * MIB)), 4, 150),
-    (Word::Gave(paged_out(13 * MIB)), 1, 255),
-    (Word::Gave(paged_out(7 * MIB)), 1, 158),
-    (Word::Gave(reclaimed(634 * MIB)), 7, 183),
-    (Word::Gave(paged_out(MIB)), 2, 179),
-    (Word::Gave(paged_out(3 * MIB)), 24, 191),
-    (Word::Gave(paged_out(6 * MIB)), 6, 259),
+    (Word::Gave(ended(2 * MIB)), 4, 150),
+    (Word::Gave(ended(13 * MIB)), 1, 255),
+    (Word::Gave(ended(7 * MIB)), 1, 158),
+    (Word::Gave(ended(634 * MIB)), 7, 183),
+    (Word::Gave(ended(MIB)), 2, 179),
+    (Word::Gave(ended(3 * MIB)), 24, 191),
+    (Word::Gave(ended(6 * MIB)), 6, 259),
     (Word::Nothing, 8, 279),
-    (Word::Gave(paged_out(3 * MIB)), 10, 249),
+    (Word::Gave(ended(3 * MIB)), 10, 249),
     (Word::Nothing, 0, 65),
     (Word::Nothing, 1, 361),
-    (Word::Gave(reclaimed(411 * MIB)), 22, 430),
+    (Word::Gave(ended(411 * MIB)), 22, 430),
     (Word::Nothing, 39, 409),
-    (Word::Gave(reclaimed(292 * MIB)), 5, 108),
+    (Word::Gave(ended(292 * MIB)), 5, 108),
     (Word::WakeEnded, 6, 180),
-    (Word::Gave(written_back(14 * MIB)), 30, 168),
-    (Word::Gave(written_back(11 * MIB)), 28, 265),
-    (Word::Gave(written_back(11 * MIB)), 28, 215),
-    (Word::Gave(written_back(8)), 21, 870),
-    (Word::Gave(reclaimed(462 * MIB)), 59, 1357),
-    (Word::Gave(reclaimed(464 * MIB)), 65, 639),
+    (Word::Gave(ended(14 * MIB)), 30, 168),
+    (Word::Gave(ended(11 * MIB)), 28, 265),
+    (Word::Gave(ended(11 * MIB)), 28, 215),
+    (Word::Gave(ended(8)), 21, 870),
+    (Word::Gave(ended(462 * MIB)), 59, 1357),
+    (Word::Gave(ended(464 * MIB)), 65, 639),
     (Word::WakeEnded, 14, 638),
-    (Word::Gave(paged_out(47 * MIB)), 9, 41),
+    (Word::Gave(ended(47 * MIB)), 9, 41),
 ];
 
 /// Plays `words` as the recorded stretch went, and says at which of them the VM was emptied, and
@@ -926,14 +905,17 @@ fn nfr1_the_recorded_idle_stretch_trims_only_after_memory_was_given_back() {
     assert_eq!(trimmed_at.len(), 21);
     // Each line says what gave memory back and how much.
     assert_eq!(
-        trims_of(&lines, "after the guest gave memory back (reclaim 634 MiB)"),
+        trims_of(
+            &lines,
+            "after the guest gave memory back (ended apps 634 MiB)"
+        ),
         1,
         "{lines:?}"
     );
     assert_eq!(
         trims_of(
             &lines,
-            "after the guest gave memory back (zram writeback 8 KiB)"
+            "after the guest gave memory back (ended apps 8 KiB)"
         ),
         1,
         "{lines:?}"
@@ -1007,9 +989,9 @@ fn nfr1_memory_given_back_while_tasks_wait_on_memory_is_trimmed_for_once_they_do
     tick_seconds(&mut trims, &*androids, &vm, start, 1, 1);
     assert_eq!(vm.trims(), 1);
 
-    // An app ends and a reclaim runs while tasks wait on memory: not yet.
-    android.report_of(STALLED, RECLAIM);
-    android.report_of(STALLED, paged_out(5 * MIB));
+    // An app ends while tasks wait on memory: not yet.
+    android.report_of(STALLED, APP_EXIT);
+    android.report_of(STALLED, ended(5 * MIB));
     android.report(STALLED);
     tick_seconds(&mut trims, &*androids, &vm, start, 2, 60);
     assert_eq!(vm.trims(), 1);
@@ -1026,7 +1008,7 @@ fn nfr1_memory_given_back_while_tasks_wait_on_memory_is_trimmed_for_once_they_do
     assert_eq!(
         trims_of(
             &lines,
-            "after the guest gave memory back (reclaim 40 MiB, pageout 5 MiB)"
+            "after the guest gave memory back (ended apps 45 MiB)"
         ),
         1,
         "{lines:?}"
@@ -1036,7 +1018,7 @@ fn nfr1_memory_given_back_while_tasks_wait_on_memory_is_trimmed_for_once_they_do
     // nothing to trim for after it.
     android.close_window(1);
     tick_seconds(&mut trims, &*androids, &vm, start, 202, 202);
-    android.report_of(STALLED, RECLAIM);
+    android.report_of(STALLED, APP_EXIT);
     tick_seconds(&mut trims, &*androids, &vm, start, 203, 203);
     android.maintenance();
     android.deep_idle();

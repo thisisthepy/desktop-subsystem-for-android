@@ -9,6 +9,7 @@ pub use dsx_window::compositor::background::*;
 
 use dsa_host_core::background::BackgroundEvent;
 use dsa_host_core::host_api::{BackgroundStream, ClientError, HostApiClient, UNTIL_CLOSED};
+use dsa_host_core::stack_tray::TrayBadge;
 use dsa_transport::Connector;
 
 /// What the window manager calls itself to the service.
@@ -25,40 +26,28 @@ pub const DSA_TRAY_LOOKS: TrayLooks = TrayLooks {
     app_id: crate::start_menu::app_user_model_id,
 };
 
-/// DSA's own notification area icon, in one colour: dark for a light taskbar, white for a dark
-/// one. An app whose icon cannot be read shows it.
-const TRAY_FOR_LIGHT_TASKBAR: &[u8] = include_bytes!("../../resources/icons/tray-light.ico");
-const TRAY_FOR_DARK_TASKBAR: &[u8] = include_bytes!("../../resources/icons/tray-dark.ico");
-
-/// The PNG image of DSA's own notification area icon for a light or dark taskbar: the
-/// smallest of its sizes that is at least `size` pixels, else its largest.
+/// The PNG image of DSA's own notification area icon, with no badge, for a light or dark
+/// taskbar at `size` pixels. An app whose icon cannot be read shows it.
 fn dsa_tray_png(size: u32, light: bool) -> Option<Vec<u8>> {
-    let file = if light {
-        TRAY_FOR_LIGHT_TASKBAR
-    } else {
-        TRAY_FOR_DARK_TASKBAR
-    };
-    let images = dsa_exe_resources::parse_ico(file).ok()?;
-    let side = |image: &dsa_exe_resources::IconImage| match image.width {
-        0 => 256,
-        width => u32::from(width),
-    };
-    images
-        .iter()
-        .filter(|image| side(image) >= size)
-        .min_by_key(|image| side(image))
-        .or_else(|| images.iter().max_by_key(|image| side(image)))
-        .map(|image| image.data.clone())
+    crate::tray_icon::png_for(taskbar_theme(light), TrayBadge::None, size)
 }
 
-/// DSA's own notification area icon at the size of the notification area for `window`,
-/// drawn for the taskbar's current theme; the default application icon when it cannot be
-/// read. The caller destroys it unless it is the default one, which the flag says.
+/// The taskbar's theme from whether it is light.
+fn taskbar_theme(light: bool) -> crate::tray_icon::TaskbarTheme {
+    crate::tray_icon::TaskbarTheme::from_system_uses_light_theme(Some(u32::from(light)))
+}
+
+/// DSA's own notification area icon with `badge` at the size of the notification area for
+/// `window`, drawn for the taskbar's current theme; the default application icon when it
+/// cannot be read. The caller destroys it unless it is the default one, which the flag says.
 #[cfg(windows)]
 pub fn dsa_icon(
     window: windows_sys::Win32::Foundation::HWND,
+    badge: TrayBadge,
 ) -> (windows_sys::Win32::UI::WindowsAndMessaging::HICON, bool) {
-    win::own_icon(window, dsa_tray_png)
+    win::own_icon(window, &|size, light| {
+        crate::tray_icon::png_for(taskbar_theme(light), badge, size)
+    })
 }
 
 /// The apps that run in the background, through DSA's local API.

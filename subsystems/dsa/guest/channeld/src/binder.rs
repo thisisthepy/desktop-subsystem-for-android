@@ -14,11 +14,11 @@
 //! if so watches for its death ([`Router::bluetooth_hal_running`]): a daemon that has just
 //! started again does not know what Android's stack holds through that HAL until it says.
 
-use std::collections::VecDeque;
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use crate::aidl;
+use crate::held_calls::{HeldCalls, Way};
 use crate::router::{
     agent_caller, bluetooth_hal_caller, Delivery, Listener, ListenerId, Peer, Router, SendError,
 };
@@ -574,7 +574,7 @@ unsafe fn transact(
             let peer = Peer((ndk.AIBinder_getCallingPid)());
             let listener = Arc::new(BinderListener {
                 binder,
-                held: Mutex::new(VecDeque::new()),
+                held: HeldCalls::default(),
             });
             {
                 let mut listeners = service.listeners.lock().unwrap();
@@ -671,64 +671,17 @@ fn take_held(service: &Service, peer: Peer) {
         .filter_map(|(_, weak)| weak.upgrade())
         .collect();
     for listener in listeners {
-        listener.take_held();
+        listener
+            .held
+            .take_held(|way, frame| listener.frame(way, frame));
     }
 }
 
-/// One call to a listener.
-#[derive(Clone, Copy)]
-enum Call<'a> {
-    Frame(&'a [u8]),
-    Property(&'a str, &'a str),
-}
-
-/// The most a one-way call can carry: half of a process's binder buffer (1 MiB less two
-/// pages), which one-way calls to it share. A larger call never goes through, however long
-/// it waits, so it is not held.
-const LARGEST_ONE_WAY: usize = (1024 * 1024 - 2 * 4096) / 2;
-
-/// A call a listener has not taken yet.
-enum Held {
-    Frame(Vec<u8>),
-    Property(String, String),
-}
-
-impl Held {
-    fn call(&self) -> Call<'_> {
-        match self {
-            Held::Frame(frame) => Call::Frame(frame),
-            Held::Property(name, value) => Call::Property(name, value),
-        }
-    }
-}
-
-impl Call<'_> {
-    /// The bytes the call carries.
-    fn len(self) -> usize {
-        match self {
-            Call::Frame(frame) => frame.len(),
-            Call::Property(name, value) => name.len() + value.len(),
-        }
-    }
-
-    fn hold(self) -> Held {
-        match self {
-            Call::Frame(frame) => Held::Frame(frame.to_vec()),
-            Call::Property(name, value) => Held::Property(name.to_string(), value.to_string()),
-        }
-    }
-}
-
-/// A client's `IChannelListener`, called one way.
-///
-/// A one-way call fails when the client's binder buffer for one-way calls is full, as it is
-/// while the client is slow to take them (a long garbage collection, say). The call is then
-/// kept, with every later one, in their order, and handed over when the client next calls
-/// the daemon or the next call to it goes through. Dropping it instead lost a piece of an
-/// APK in the middle of an install.
+/// A client's `IChannelListener`, called one way, or waiting for the call to return.
+/// What it cannot take yet is held ([`crate::held_calls`]).
 struct BinderListener {
     binder: *mut AIBinder,
-    held: Mutex<VecDeque<Held>>,
+    held: HeldCalls,
 }
 
 // SAFETY: an AIBinder may be used and released from any thread.
@@ -736,83 +689,27 @@ unsafe impl Send for BinderListener {}
 unsafe impl Sync for BinderListener {}
 
 impl BinderListener {
-    /// Makes `call`, after every call held before it; holds it if it does not go through.
-    fn hand(&self, call: Call<'_>) -> Delivery {
-        if call.len() >= LARGEST_ONE_WAY {
-            eprintln!(
-                "a call of {} bytes is larger than a client's binder buffer takes one way",
-                call.len()
-            );
-            return Delivery::Failed;
-        }
-        let mut held = self.held.lock().unwrap();
-        if let Some(delivery) = self.send_held(&mut held) {
-            return delivery;
-        }
-        if !held.is_empty() {
-            held.push_back(call.hold());
-            return Delivery::Delivered;
-        }
-        match self.send(call) {
-            Delivery::Failed => {
-                eprintln!("a client is not taking calls now; keeping them until it does");
-                held.push_back(call.hold());
-                Delivery::Delivered
+    /// The client's stub answers nothing to a method declared one way, so of a call that waits only
+    /// its own status comes back. The kernel takes no one-way quota for it.
+    fn frame(&self, way: Way, frame: &[u8]) -> Delivery {
+        let flags = match way {
+            Way::OneWay => FLAG_ONEWAY,
+            Way::Waiting => 0,
+        };
+        self.call(aidl::ON_FRAME, flags, |ndk, input| {
+            // SAFETY: a parcel prepareTransaction made, and a slice that outlives the call.
+            unsafe {
+                (ndk.AParcel_writeByteArray)(input, frame.as_ptr().cast(), frame.len() as i32)
             }
-            delivery => delivery,
-        }
+        })
     }
 
-    /// Hands over the calls held, in order, up to the first that does not go through.
-    fn take_held(&self) {
-        let mut held = self.held.lock().unwrap();
-        if let Some(Delivery::Gone) = self.send_held(&mut held) {
-            held.clear();
-        }
-    }
-
-    /// Sends `held` from its front; `None` once it is empty or a call fails, or what became
-    /// of a client that is gone.
-    fn send_held(&self, held: &mut VecDeque<Held>) -> Option<Delivery> {
-        while let Some(call) = held.front() {
-            match self.send(call.call()) {
-                Delivery::Delivered => {
-                    held.pop_front();
-                }
-                Delivery::Gone => return Some(Delivery::Gone),
-                Delivery::Failed => return None,
-            }
-        }
-        None
-    }
-
-    fn send(&self, call: Call<'_>) -> Delivery {
-        match call {
-            Call::Frame(frame) => self.call(aidl::ON_FRAME, |ndk, input| {
-                // SAFETY: a parcel prepareTransaction made, and a slice that outlives the call.
-                unsafe {
-                    (ndk.AParcel_writeByteArray)(input, frame.as_ptr().cast(), frame.len() as i32)
-                }
-            }),
-            Call::Property(name, value) => self.call(aidl::ON_PROPERTY, |ndk, input| {
-                // SAFETY: a parcel prepareTransaction made; each string is UTF-8 of the length
-                // given, which libbinder_ndk writes as the String the Java client reads.
-                unsafe {
-                    let status =
-                        (ndk.AParcel_writeString)(input, name.as_ptr().cast(), name.len() as i32);
-                    if status != STATUS_OK {
-                        return status;
-                    }
-                    (ndk.AParcel_writeString)(input, value.as_ptr().cast(), value.len() as i32)
-                }
-            }),
-        }
-    }
-
-    /// Makes the one-way call `code`, whose arguments `write` puts in the parcel.
+    /// Makes the call `code`, whose arguments `write` puts in the parcel: one way, or with
+    /// `flags` 0 returning once the client has taken it.
     fn call(
         &self,
         code: u32,
+        flags: u32,
         write: impl FnOnce(&Ndk, *mut AParcel) -> binder_status_t,
     ) -> Delivery {
         let Some(service) = SERVICE.get() else {
@@ -833,7 +730,7 @@ impl BinderListener {
                         code,
                         &mut input,
                         &mut output,
-                        FLAG_ONEWAY | FLAG_PRIVATE_VENDOR,
+                        flags | FLAG_PRIVATE_VENDOR,
                     );
                     if !output.is_null() {
                         (ndk.AParcel_delete)(output);
@@ -855,11 +752,12 @@ impl BinderListener {
 
 impl Listener for BinderListener {
     fn deliver(&self, frame: &[u8]) -> Delivery {
-        self.hand(Call::Frame(frame))
+        self.held.hand(frame, |way, frame| self.frame(way, frame))
     }
 
-    fn property(&self, name: &str, value: &str) -> Delivery {
-        self.hand(Call::Property(name, value))
+    fn deliver_waiting(&self, frame: &[u8]) -> Delivery {
+        self.held
+            .hand_waiting(frame, |way, frame| self.frame(way, frame))
     }
 }
 

@@ -43,6 +43,9 @@ class ComposerClient : public composer3::BnComposerClient {
     // takes as a reconnection of the same display with new configurations: it reads them
     // again, and the display manager and the window manager follow the new size.
     void growDisplay(int64_t width, int64_t height);
+    // The host's screen last refreshed `sinceVblankNanos` ago, every `periodNanos` (0: not
+    // known): the vsync clock's next ticks fall on that grid.
+    void alignVsync(int64_t sinceVblankNanos, int64_t periodNanos);
 
     using common_Dataspace = aidl::android::hardware::graphics::common::Dataspace;
     using common_PixelFormat = aidl::android::hardware::graphics::common::PixelFormat;

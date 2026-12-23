@@ -10,16 +10,16 @@
 
 use std::ffi::c_void;
 use std::sync::mpsc::{self, SyncSender};
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 
 use windows_sys::Win32::Foundation::{CloseHandle, ERROR_SUCCESS, HANDLE, INVALID_HANDLE_VALUE};
 use windows_sys::Win32::Networking::WinSock::{
     bind, closesocket, listen, setsockopt, WSAAccept, WSAEnumNetworkEvents, WSAEventSelect,
-    WSAGetLastError, WSASocketW, AF_INET, FD_ACCEPT, INVALID_SOCKET, IN_ADDR, IN_ADDR_0,
-    IPPROTO_TCP, QOS, SOCKADDR, SOCKADDR_IN, SOCKET, SOCKET_ERROR, SOCK_STREAM, SOL_SOCKET,
-    SO_CONDITIONAL_ACCEPT, WSABUF, WSAECONNREFUSED, WSAEVENT, WSANETWORKEVENTS,
-    WSA_FLAG_NO_HANDLE_INHERIT,
+    WSAGetLastError, WSASocketW, WSAStartup, AF_INET, FD_ACCEPT, INVALID_SOCKET, IN_ADDR,
+    IN_ADDR_0, IPPROTO_TCP, QOS, SOCKADDR, SOCKADDR_IN, SOCKET, SOCKET_ERROR, SOCK_STREAM,
+    SOL_SOCKET, SO_CONDITIONAL_ACCEPT, WSABUF, WSADATA, WSAECONNREFUSED, WSAEVENT,
+    WSANETWORKEVENTS, WSA_FLAG_NO_HANDLE_INHERIT,
 };
 use windows_sys::Win32::System::Registry::{
     RegGetValueW, HKEY, HKEY_LOCAL_MACHINE, HKEY_USERS, RRF_NOEXPAND, RRF_RT_REG_EXPAND_SZ,
@@ -38,6 +38,23 @@ use dsa_host_core::queue::Bell;
 
 /// The machine's environment, which every user's programs start with.
 const MACHINE_ENVIRONMENT: &str = r"SYSTEM\CurrentControlSet\Control\Session Manager\Environment";
+
+/// Has Winsock ready in this process, once: the reference it takes is never let go of, as a
+/// process that keeps sockets until it ends wants.
+fn winsock_startup() -> std::io::Result<()> {
+    static RESULT: OnceLock<i32> = OnceLock::new();
+    let result = *RESULT.get_or_init(|| {
+        // SAFETY: WSADATA is plain data that WSAStartup fills in.
+        let mut data: WSADATA = unsafe { std::mem::zeroed() };
+        // SAFETY: no preconditions.
+        unsafe { WSAStartup(0x0202, &mut data) }
+    });
+    if result == 0 {
+        Ok(())
+    } else {
+        Err(std::io::Error::from_raw_os_error(result))
+    }
+}
 
 /// How long the DNS client service may take to say a registration is done.
 const REGISTER_WAIT: Duration = Duration::from_secs(5);
@@ -170,7 +187,7 @@ unsafe impl Send for StartProbe {}
 
 impl StartProbe {
     fn open(port: u16, bell: Bell) -> std::io::Result<StartProbe> {
-        crate::hvsocket::winsock_startup()?;
+        winsock_startup()?;
         let last = || std::io::Error::from_raw_os_error(unsafe { WSAGetLastError() });
         // SAFETY: plain socket creation.
         let socket = unsafe {

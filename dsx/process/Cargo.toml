@@ -76,6 +76,12 @@ dsx-hal.workspace = true
 # The container's own scope in the user's service manager, made over the session bus.
 zbus = { version = "5", default-features = false, features = ["blocking-api", "async-io"] }
 
+[target.'cfg(target_os = "macos")'.dependencies]
+# Descriptors handed over Unix sockets, the watch of the kernel's process, and the sandbox.
+libc = "0.2"
+# The guest's devices that the kernel's process uses itself: sound, video, cameras, sensors.
+dsx-hal.workspace = true
+
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The test of the container tries what is refused inside.
 libc = "0.2"

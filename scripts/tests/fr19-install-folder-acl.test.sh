@@ -13,7 +13,7 @@ fail() {
     exit 1
 }
 
-protected='D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;S-1-5-83-0)'
+protected='D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)'
 
 # fr19_install_folder_carries_a_protected_acl
 # The ACL sits on the component that installs dsa-hostd.exe into INSTALLFOLDER, so every
@@ -35,6 +35,13 @@ grep -qF "<PermissionEx Sddl=\"$protected\" />" <<<"$component" \
 # service's own DACL is not a folder ACL and does not start with D:PAI.)
 if grep -E '<PermissionEx Sddl="D:PAI' "$wxs" | grep -E ';;;(BU|AU|WD|IU)\)' | grep -vE '\(A;OICI;GRGX;;;(BU|AU|WD|IU)\)' >/dev/null; then
     fail "a folder ACL grants users more than read and run"
+fi
+
+# fr19_install_folders_grant_nothing_to_virtual_machines
+# No VM opens DSA's images, disks or folders, so no folder ACL lets Hyper-V's virtual machines
+# (NT VIRTUAL MACHINE\Virtual Machines) in.
+if grep -E '<PermissionEx Sddl="D:PAI' "$wxs" | grep -q 'S-1-5-83-0'; then
+    fail "a folder ACL still lets Hyper-V's virtual machines read DSA's files"
 fi
 
 echo "fr19 install folder acl: ok"

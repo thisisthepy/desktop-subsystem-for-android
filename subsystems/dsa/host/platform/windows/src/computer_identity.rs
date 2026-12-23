@@ -47,6 +47,7 @@ fn from_registry() -> ComputerInfo {
         computer_name: computer_name(),
         cpu_vendor: registry_text(cpu, "VendorIdentifier"),
         cpu_name: registry_text(cpu, "ProcessorNameString"),
+        host_kind: dsa_host_core::computer_identity::HostKind::Desktop,
     }
 }
 

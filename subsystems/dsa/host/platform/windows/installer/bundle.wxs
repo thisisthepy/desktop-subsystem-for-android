@@ -56,7 +56,7 @@
         <Variable Name="PortableFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
         <Variable Name="AppShortcutsFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
         <Variable Name="ImagesFolder" Type="string" Value="" Persisted="yes" bal:Overridable="yes" />
-        <!-- Whether to turn virtualization on (Virtual Machine Platform, hypervisorlaunchtype
+        <!-- Whether to turn virtualization on (Windows Hypervisor Platform, hypervisorlaunchtype
              Auto) where it reads as off. The setup screens set it when the user agrees, to the
              causes they approved. An unattended installation changes nothing unless the command
              line says DSA_ENABLE_VIRTUALIZATION=1. Not persisted: a later repair asks again. -->

@@ -14,7 +14,7 @@ use std::ops::Range;
 use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
 
 #[cfg_attr(windows, path = "fault.mingw.rs")]
-#[cfg_attr(target_os = "linux", path = "fault.linux.rs")]
+#[cfg_attr(unix, path = "fault.posix.rs")]
 mod host;
 
 /// What the kernel's code did that the processor or the host refused.

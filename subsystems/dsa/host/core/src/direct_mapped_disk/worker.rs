@@ -179,7 +179,7 @@ impl DirectMappedImages {
 
     /// Makes the copy of the image `version` in `dir` again, now, for a boot whose check found
     /// the copy does not pass while the image's own disk does
-    /// (`dsa_host_vm::verified_boot::Verifier::verify_remaking`). It runs on the caller's thread,
+    /// (`dsa_host_core::verified_boot::Verifier::verify_remaking`). It runs on the caller's thread,
     /// as part of that start, after whatever the background thread is doing with the store.
     /// A copy that cannot be made is not tried again until the service restarts, so that start
     /// and later ones boot the image's own disk.
@@ -338,7 +338,7 @@ impl DirectMappedImages {
 
     /// Gives up the copy of the image `version` for this run of the service: a start found it
     /// does not pass and could not make it sound again
-    /// (`dsa_host_vm::verified_boot::CheckedBoot::OwnDisk`), and boots the image's own disk. Later
+    /// (`dsa_host_core::verified_boot::CheckedBoot::OwnDisk`), and boots the image's own disk. Later
     /// starts do the same at once, without making the copy again, until the service restarts.
     /// `why` goes to the log.
     pub fn give_up(&self, version: &str, why: &str) {
@@ -550,4 +550,20 @@ impl DirectMappedImages {
                 .0;
         }
     }
+}
+
+/// The image the next boot starts from, for the disk maker: the update store's current one,
+/// else the one the configuration names.
+pub fn current_image(
+    store: Option<Arc<crate::update::store::ImageStore>>,
+    configured: Option<std::path::PathBuf>,
+) -> CurrentImage {
+    Box::new(move || {
+        let current = crate::update::current::current_image(
+            store.as_deref(),
+            configured.as_deref().and_then(std::path::Path::parent),
+        )
+        .ok()?;
+        Some((image_version(&current.dir)?, current.dir))
+    })
 }

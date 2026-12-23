@@ -3275,6 +3275,16 @@ impl<U: ?Sized + UserGuest + 'static> ApiService<U> {
                     task_ids: shown.task_ids,
                 },
             ),
+            Some(request::Body::SetDisplayVsync(vsync)) => self.request(
+                peer,
+                TaskRequest::DisplayVsync {
+                    since_vblank: std::time::Duration::from_nanos(
+                        vsync.since_vblank_ns.max(0) as u64
+                    ),
+                    period: (vsync.period_ns > 0)
+                        .then(|| std::time::Duration::from_nanos(vsync.period_ns as u64)),
+                },
+            ),
             Some(request::Body::ReportTouchGestures(report)) => {
                 self.report_touch_gestures(peer, report)
             }

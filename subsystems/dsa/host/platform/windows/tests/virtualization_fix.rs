@@ -29,7 +29,7 @@ fn raw(
 fn fr1_only_a_cause_that_was_read_as_off_is_changed() {
     // #1065: the features on, the boot entry Off.
     let issue = interpret(&raw(
-        Ok(vec![("VirtualMachinePlatform".into(), FEATURE_ENABLED)]),
+        Ok(vec![("HypervisorPlatform".into(), FEATURE_ENABLED)]),
         Ok(Some(0)),
     ));
     assert_eq!(fixable_causes(&issue), [LAUNCH]);
@@ -52,10 +52,26 @@ fn fr1_only_a_cause_that_was_read_as_off_is_changed() {
         }]
     );
 
+    // Virtual Machine Platform and Hyper-V on, Windows Hypervisor Platform off: the hypervisor
+    // runs, but dsa-kernel.exe cannot use it, so Windows Hypervisor Platform is turned on.
+    let platform_off = interpret(&raw(
+        Ok(vec![
+            ("HypervisorPlatform".into(), FEATURE_DISABLED),
+            ("VirtualMachinePlatform".into(), FEATURE_ENABLED),
+            ("Microsoft-Hyper-V-Hypervisor".into(), FEATURE_ENABLED),
+        ]),
+        Ok(Some(1)),
+    ));
+    assert_eq!(fixable_causes(&platform_off), [FEATURE]);
+    assert_eq!(
+        decide(&[FEATURE, LAUNCH], &platform_off),
+        [(FEATURE, Decision::Change), (LAUNCH, Decision::AlreadyOn)]
+    );
+
     // The boot configuration not read (WMI refused, or it did not answer in time) and the
     // feature off: only the feature is changed.
     let unread = interpret(&raw(
-        Ok(vec![("VirtualMachinePlatform".into(), FEATURE_DISABLED)]),
+        Ok(vec![("HypervisorPlatform".into(), FEATURE_DISABLED)]),
         Err("BcdStore.OpenStore: access denied".into()),
     ));
     assert_eq!(
@@ -65,7 +81,7 @@ fn fr1_only_a_cause_that_was_read_as_off_is_changed() {
 
     // A boot entry that does not set the value lets the hypervisor start: nothing to change.
     let not_set = interpret(&raw(
-        Ok(vec![("VirtualMachinePlatform".into(), FEATURE_ENABLED)]),
+        Ok(vec![("HypervisorPlatform".into(), FEATURE_ENABLED)]),
         Ok(None),
     ));
     assert_eq!(decide(&[LAUNCH], &not_set), [(LAUNCH, Decision::AlreadyOn)]);
@@ -73,11 +89,11 @@ fn fr1_only_a_cause_that_was_read_as_off_is_changed() {
 
 #[test]
 fn fr1_each_change_is_the_one_windows_documents() {
-    // Virtual Machine Platform, with the features it needs, through the DISM API.
+    // Windows Hypervisor Platform, with the features it needs, through the DISM API.
     assert_eq!(
         FixStep::for_cause(FEATURE),
         Some(FixStep::EnableFeature {
-            name: "VirtualMachinePlatform",
+            name: "HypervisorPlatform",
             enable_all: true,
         })
     );

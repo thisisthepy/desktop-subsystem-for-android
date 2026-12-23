@@ -62,6 +62,10 @@ pub struct ImageSupport {
     /// The logical partitions the copy keeps as they are, which the mode's mount table still
     /// verifies with dm-verity (names without their slot suffix).
     pub verified_partitions: Vec<String>,
+    /// The mount table a boot whose kernel is a program of the host names,
+    /// `fstab.<hosted_fstab_suffix>`: the same partitions as the mode's, with no swap, since that
+    /// guest's memory is the host's. `None` for an image from before the table.
+    pub hosted_fstab_suffix: Option<String>,
 }
 
 /// Whether `suffix` can name a mount table on the kernel command line, or a partition.
@@ -100,11 +104,24 @@ impl ImageSupport {
                 })
                 .collect::<Option<Vec<_>>>()?,
         };
+        let hosted_fstab_suffix = match entry.get("hosted_fstab_suffix") {
+            None => None,
+            Some(name) => Some(name.as_str().filter(|n| is_plain_suffix(n))?.to_string()),
+        };
         Some(ImageSupport {
             fstab_suffix: fstab_suffix.to_string(),
             system_disk,
             verified_partitions,
+            hosted_fstab_suffix,
         })
+    }
+
+    /// The mount table a boot on the kernel process names: the image's own table for it, or,
+    /// for an image from before that table, the direct-mapped mode's.
+    pub fn hosted_fstab(&self) -> &str {
+        self.hosted_fstab_suffix
+            .as_deref()
+            .unwrap_or(&self.fstab_suffix)
     }
 
     /// The support of the image in the folder `dir`, from its `image.json`.
@@ -383,6 +400,7 @@ mod tests {
             fstab_suffix: "dsa_dax".into(),
             system_disk: disk(),
             verified_partitions: vec!["odm".into()],
+            hosted_fstab_suffix: None,
         }
     }
 
@@ -415,6 +433,27 @@ mod tests {
         let newer = serde_json::json!({"direct_mapped": {"fstab_suffix": "dsa_dax",
             "system_disk": serde_json::to_value(newer).unwrap()}});
         assert_eq!(ImageSupport::from_manifest(&newer), None);
+    }
+
+    #[test]
+    fn fr51_an_image_names_the_table_a_boot_on_the_kernel_process_mounts_with() {
+        let manifest = serde_json::json!({
+            "direct_mapped": {
+                "fstab_suffix": "dsa_dax",
+                "verified_partitions": ["odm"],
+                "hosted_fstab_suffix": "dsa_hosted",
+                "system_disk": serde_json::to_value(disk()).unwrap(),
+            },
+        });
+        let parsed = ImageSupport::from_manifest(&manifest).unwrap();
+        assert_eq!(parsed.hosted_fstab_suffix.as_deref(), Some("dsa_hosted"));
+        assert_eq!(parsed.hosted_fstab(), "dsa_hosted");
+        // An image from before the table boots with the direct-mapped mode's.
+        assert_eq!(support().hosted_fstab(), "dsa_dax");
+        // A name the command line cannot carry is not an image this host boots.
+        let odd = serde_json::json!({"direct_mapped": {"fstab_suffix": "dsa_dax",
+            "hosted_fstab_suffix": "dsa hosted", "system_disk": serde_json::to_value(disk()).unwrap()}});
+        assert_eq!(ImageSupport::from_manifest(&odd), None);
     }
 
     #[test]

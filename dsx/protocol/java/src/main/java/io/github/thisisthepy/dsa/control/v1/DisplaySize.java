@@ -4,16 +4,6 @@
 package io.github.thisisthepy.dsa.control.v1;
 
 /**
- * <pre>
- * Host to guest, to the hwcomposer: the size in pixels the guest's display grows to, without
- * restarting Android. The host sends it when a task's window opens and the monitors connected
- * then need a larger display than the one the guest reports with its tasks. The hwcomposer
- * only ever grows the display, each side to at most 16384, and keeps its density; a size not
- * larger than the display's on either side changes nothing on that side. SurfaceFlinger takes
- * the new size as a reconnection of the same display, and the agent reports every task again
- * with the new size as its largest. A hwcomposer that subscribes later is told the last size.
- * </pre>
- *
  * Protobuf type {@code dsa.control.v1.DisplaySize}
  */
 public  final class DisplaySize extends
@@ -157,16 +147,6 @@ public  final class DisplaySize extends
   }
 
   /**
-   * <pre>
-   * Host to guest, to the hwcomposer: the size in pixels the guest's display grows to, without
-   * restarting Android. The host sends it when a task's window opens and the monitors connected
-   * then need a larger display than the one the guest reports with its tasks. The hwcomposer
-   * only ever grows the display, each side to at most 16384, and keeps its density; a size not
-   * larger than the display's on either side changes nothing on that side. SurfaceFlinger takes
-   * the new size as a reconnection of the same display, and the agent reports every task again
-   * with the new size as its largest. A hwcomposer that subscribes later is told the last size.
-   * </pre>
-   *
    * Protobuf type {@code dsa.control.v1.DisplaySize}
    */
   public static final class Builder extends

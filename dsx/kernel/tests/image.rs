@@ -363,3 +363,47 @@ fn nfr1_an_image_placed_on_new_memory_leaves_its_zero_pages_untouched() {
         "the room after the file's bytes is not written"
     );
 }
+
+/// An image that says in a note what its memory has to begin at a multiple of.
+fn with_block(name: &[u8; 4], block: u64) -> Vec<u8> {
+    // No dynamic table: that segment becomes the notes, which are at the end of the file.
+    let mut bytes = Sample::new().bytes;
+    let (notes, at) = (HEADER + SEGMENT, bytes.len());
+    // Another's note first, whose name and words are no whole four bytes.
+    for (name, kind, said) in [
+        (&b"GNU"[..], 3u32, &[1u8, 2, 3, 4, 5][..]),
+        (&name[..], 1, &block.to_le_bytes()[..]),
+    ] {
+        bytes.extend((name.len() as u32).to_le_bytes());
+        bytes.extend((said.len() as u32).to_le_bytes());
+        bytes.extend(kind.to_le_bytes());
+        for part in [name, said] {
+            bytes.extend(part);
+            bytes.resize(at + (bytes.len() - at).next_multiple_of(4), 0);
+        }
+    }
+    let size = (bytes.len() - at) as u64;
+    put32(&mut bytes, notes, 4);
+    put64(&mut bytes, notes + 8, at as u64);
+    put64(&mut bytes, notes + 32, size);
+    put64(&mut bytes, notes + 40, size);
+    bytes
+}
+
+#[test]
+fn fr51_an_image_says_what_its_memory_begins_at_a_multiple_of() {
+    let block = |bytes: &[u8]| Image::parse(bytes).map(|image| image.block());
+    assert_eq!(block(&with_block(b"DSX\0", 32 << 20)), Ok(Some(32 << 20)));
+    assert_eq!(block(&Sample::new().bytes), Ok(None));
+    assert_eq!(block(&with_block(b"XSD\0", 32 << 20)), Ok(None));
+    for wrong in [0, 3 << 20] {
+        assert!(matches!(
+            block(&with_block(b"DSX\0", wrong)),
+            Err(ImageError::NotAnImage(_))
+        ));
+    }
+    // Notes that end before the file says they do are refused, not read past.
+    let mut cut = with_block(b"DSX\0", 32 << 20);
+    cut.pop();
+    assert_eq!(block(&cut), Err(ImageError::Truncated("notes")));
+}

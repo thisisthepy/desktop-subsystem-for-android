@@ -1,0 +1,78 @@
+diff --git a/drivers/gpu/drm/drm_gem_shmem_helper.c b/drivers/gpu/drm/drm_gem_shmem_helper.c
+index 5c6da91bb..704c97ef5 100644
+--- a/drivers/gpu/drm/drm_gem_shmem_helper.c
++++ b/drivers/gpu/drm/drm_gem_shmem_helper.c
+@@ -58,7 +58,12 @@ __drm_gem_shmem_create(struct drm_device *dev, size_t size, bool private,
+ 	struct drm_gem_object *obj;
+ 	int ret = 0;
+ 
+-	size = PAGE_ALIGN(size);
++	/*
++	 * The kernel maps memory (vmap) only in whole blocks of VMAP_MIN_PAGES pages, physically
++	 * contiguous and aligned. An object is a whole number of blocks, and its file gives it
++	 * folios of a block at the least, so its pages can always be mapped.
++	 */
++	size = ALIGN(size, VMAP_MIN_SIZE);
+ 
+ 	if (dev->driver->gem_create_object) {
+ 		obj = dev->driver->gem_create_object(dev, size);
+@@ -102,6 +107,7 @@ __drm_gem_shmem_create(struct drm_device *dev, size_t size, bool private,
+ 		 */
+ 		mapping_set_gfp_mask(obj->filp->f_mapping, GFP_HIGHUSER |
+ 				     __GFP_RETRY_MAYFAIL | __GFP_NOWARN);
++		mapping_set_folio_min_order(obj->filp->f_mapping, VMAP_MIN_ORDER);
+ 	}
+ 
+ 	return shmem;
+diff --git a/mm/shmem.c b/mm/shmem.c
+index c83f7f79f..4e03ca0af 100644
+--- a/mm/shmem.c
++++ b/mm/shmem.c
+@@ -1955,6 +1955,19 @@ static struct folio *shmem_alloc_and_add_folio(struct vm_fault *vmf,
+ 			count_mthp_stat(order, MTHP_STAT_SHMEM_FALLBACK);
+ 			order = next_order(&suitable_orders, order);
+ 		}
++		/*
++		 * A file with a smallest folio order has no smaller folio to
++		 * fall back to. When its range is taken, the folio there is
++		 * looked up again.
++		 */
++		if (!folio && mapping_min_folio_order(mapping)) {
++			pgoff_t first = round_down(index, mapping_min_folio_nrpages(mapping));
++
++			if (xa_find(&mapping->i_pages, &first,
++				    first + mapping_min_folio_nrpages(mapping) - 1,
++				    XA_PRESENT))
++				return ERR_PTR(-EEXIST);
++		}
+ 	} else {
+ 		pages = 1;
+ 		folio = shmem_alloc_folio(gfp, 0, info, index);
+@@ -2504,6 +2517,7 @@ static int shmem_get_folio_gfp(struct inode *inode, pgoff_t index,
+ 	int error;
+ 	bool alloced;
+ 	unsigned long orders = 0;
++	unsigned int min_order = mapping_min_folio_order(inode->i_mapping);
+ 
+ 	if (WARN_ON_ONCE(!shmem_mapping(inode->i_mapping)))
+ 		return -EINVAL;
+@@ -2578,6 +2592,9 @@ static int shmem_get_folio_gfp(struct inode *inode, pgoff_t index,
+ 	/* Find hugepage orders that are allowed for anonymous shmem and tmpfs. */
+ 	orders = shmem_allowable_huge_orders(inode, vma, index, write_end, false);
+ 	trace_android_rvh_shmem_allowable_huge_orders(inode, index, vma, &orders);
++	/* A file with a smallest folio order gets no smaller folio. */
++	if (min_order)
++		orders &= ~(BIT(min_order) - 1);
+ 	/*
+ 	 * With the above hook `order` is not always 0 anymore and the following
+ 	 * if block does not get compiled out. With CONFIG_TRANSPARENT_HUGEPAGE=n
+@@ -2602,7 +2619,8 @@ static int shmem_get_folio_gfp(struct inode *inode, pgoff_t index,
+ 	}
+ #endif
+ 
+-	folio = shmem_alloc_and_add_folio(vmf, gfp, inode, index, fault_mm, 0);
++	folio = shmem_alloc_and_add_folio(vmf, gfp, inode, index, fault_mm,
++					  min_order ? BIT(min_order) : 0);
+ 	if (IS_ERR(folio)) {
+ 		error = PTR_ERR(folio);
+ 		if (error == -EEXIST)

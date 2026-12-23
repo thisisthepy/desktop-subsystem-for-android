@@ -304,59 +304,59 @@ fn virtualization_words(lang: UiLanguage) -> (&'static str, &'static str) {
     match lang {
         UiLanguage::English => (
             "This computer cannot run Android because virtualization is off",
-            "The Android version in use is kept. Check these three, then restart the computer: 1. Turn on virtualization (Intel VT-x or AMD-V) in the computer's UEFI/BIOS settings; when it is on, Task Manager shows \"Virtualization: Enabled\" under Performance, CPU. 2. Turn on the Windows feature \"Virtual Machine Platform\" (Turn Windows features on or off). 3. The hypervisor must not be turned off in the boot configuration: if `bcdedit` shows `hypervisorlaunchtype Off`, run `bcdedit /set hypervisorlaunchtype auto` as an administrator.",
+            "The Android version in use is kept. Check these three, then restart the computer: 1. Turn on virtualization (Intel VT-x or AMD-V) in the computer's UEFI/BIOS settings; when it is on, Task Manager shows \"Virtualization: Enabled\" under Performance, CPU. 2. Turn on the Windows feature \"Windows Hypervisor Platform\" (Turn Windows features on or off). 3. The hypervisor must not be turned off in the boot configuration: if `bcdedit` shows `hypervisorlaunchtype Off`, run `bcdedit /set hypervisorlaunchtype auto` as an administrator.",
         ),
         UiLanguage::Korean => (
             "가상화가 꺼져 있어 이 컴퓨터에서 Android를 실행할 수 없습니다",
-            "쓰던 Android 버전은 그대로 유지됩니다. 다음 세 가지를 확인한 뒤 컴퓨터를 다시 시작하십시오. 1. 컴퓨터의 UEFI/BIOS 설정에서 가상화(Intel VT-x 또는 AMD-V)를 켭니다. 켜져 있으면 작업 관리자의 성능, CPU에 \"가상화: 사용\"이라고 표시됩니다. 2. Windows 기능 \"가상 머신 플랫폼\"을 켭니다(Windows 기능 켜기/끄기). 3. 부팅 구성에서 하이퍼바이저가 꺼져 있으면 안 됩니다. `bcdedit`에 `hypervisorlaunchtype Off`가 보이면 관리자 권한으로 `bcdedit /set hypervisorlaunchtype auto`를 실행합니다.",
+            "쓰던 Android 버전은 그대로 유지됩니다. 다음 세 가지를 확인한 뒤 컴퓨터를 다시 시작하십시오. 1. 컴퓨터의 UEFI/BIOS 설정에서 가상화(Intel VT-x 또는 AMD-V)를 켭니다. 켜져 있으면 작업 관리자의 성능, CPU에 \"가상화: 사용\"이라고 표시됩니다. 2. Windows 기능 \"Windows 하이퍼바이저 플랫폼\"을 켭니다(Windows 기능 켜기/끄기). 3. 부팅 구성에서 하이퍼바이저가 꺼져 있으면 안 됩니다. `bcdedit`에 `hypervisorlaunchtype Off`가 보이면 관리자 권한으로 `bcdedit /set hypervisorlaunchtype auto`를 실행합니다.",
         ),
         UiLanguage::Japanese => (
             "仮想化がオフになっているため、このコンピューターで Android を実行できません",
-            "使用中の Android のバージョンはそのまま保たれます。次の 3 つを確認してから、コンピューターを再起動してください。1. コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) をオンにします。オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。2. Windows の機能「仮想マシン プラットフォーム」をオンにします ([Windows の機能の有効化または無効化])。3. ブート構成でハイパーバイザーがオフになっていてはいけません。`bcdedit` に `hypervisorlaunchtype Off` と表示される場合は、管理者として `bcdedit /set hypervisorlaunchtype auto` を実行します。",
+            "使用中の Android のバージョンはそのまま保たれます。次の 3 つを確認してから、コンピューターを再起動してください。1. コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) をオンにします。オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。2. Windows の機能「Windows ハイパーバイザー プラットフォーム」をオンにします ([Windows の機能の有効化または無効化])。3. ブート構成でハイパーバイザーがオフになっていてはいけません。`bcdedit` に `hypervisorlaunchtype Off` と表示される場合は、管理者として `bcdedit /set hypervisorlaunchtype auto` を実行します。",
         ),
         UiLanguage::ChineseSimplified => (
             "此电脑的虚拟化已关闭，因此无法运行 Android",
-            "正在使用的 Android 版本会保留。请检查以下三项，然后重新启动电脑：1. 在电脑的 UEFI/BIOS 设置中开启虚拟化（Intel VT-x 或 AMD-V）。开启后，任务管理器的“性能”>“CPU”中会显示“虚拟化: 已启用”。2. 开启 Windows 功能“虚拟机平台”（启用或关闭 Windows 功能）。3. 启动配置中不能关闭虚拟机监控程序：如果 `bcdedit` 显示 `hypervisorlaunchtype Off`，请以管理员身份运行 `bcdedit /set hypervisorlaunchtype auto`。",
+            "正在使用的 Android 版本会保留。请检查以下三项，然后重新启动电脑：1. 在电脑的 UEFI/BIOS 设置中开启虚拟化（Intel VT-x 或 AMD-V）。开启后，任务管理器的“性能”>“CPU”中会显示“虚拟化: 已启用”。2. 开启 Windows 功能“Windows 虚拟机监控程序平台”（启用或关闭 Windows 功能）。3. 启动配置中不能关闭虚拟机监控程序：如果 `bcdedit` 显示 `hypervisorlaunchtype Off`，请以管理员身份运行 `bcdedit /set hypervisorlaunchtype auto`。",
         ),
         UiLanguage::ChineseTraditional => (
             "這台電腦的虛擬化已關閉，因此無法執行 Android",
-            "正在使用的 Android 版本會保留。請檢查以下三項，然後重新啟動電腦：1. 在電腦的 UEFI/BIOS 設定中開啟虛擬化（Intel VT-x 或 AMD-V）。開啟後，工作管理員的「效能」>「CPU」中會顯示「虛擬化: 已啟用」。2. 開啟 Windows 功能「虛擬機器平台」（開啟或關閉 Windows 功能）。3. 開機設定中不能關閉 Hypervisor：如果 `bcdedit` 顯示 `hypervisorlaunchtype Off`，請以系統管理員身分執行 `bcdedit /set hypervisorlaunchtype auto`。",
+            "正在使用的 Android 版本會保留。請檢查以下三項，然後重新啟動電腦：1. 在電腦的 UEFI/BIOS 設定中開啟虛擬化（Intel VT-x 或 AMD-V）。開啟後，工作管理員的「效能」>「CPU」中會顯示「虛擬化: 已啟用」。2. 開啟 Windows 功能「Windows Hypervisor 平台」（開啟或關閉 Windows 功能）。3. 開機設定中不能關閉 Hypervisor：如果 `bcdedit` 顯示 `hypervisorlaunchtype Off`，請以系統管理員身分執行 `bcdedit /set hypervisorlaunchtype auto`。",
         ),
         UiLanguage::Spanish => (
             "Este equipo no puede ejecutar Android porque la virtualización está desactivada",
-            "Se conserva la versión de Android en uso. Comprueba estos tres puntos y reinicia el equipo: 1. Activa la virtualización (Intel VT-x o AMD-V) en la configuración UEFI/BIOS del equipo; cuando está activada, el Administrador de tareas muestra \"Virtualización: Habilitado\" en Rendimiento, CPU. 2. Activa la característica de Windows \"Plataforma de máquina virtual\" (Activar o desactivar las características de Windows). 3. El hipervisor no debe estar desactivado en la configuración de arranque: si `bcdedit` muestra `hypervisorlaunchtype Off`, ejecuta `bcdedit /set hypervisorlaunchtype auto` como administrador.",
+            "Se conserva la versión de Android en uso. Comprueba estos tres puntos y reinicia el equipo: 1. Activa la virtualización (Intel VT-x o AMD-V) en la configuración UEFI/BIOS del equipo; cuando está activada, el Administrador de tareas muestra \"Virtualización: Habilitado\" en Rendimiento, CPU. 2. Activa la característica de Windows \"Plataforma del hipervisor de Windows\" (Activar o desactivar las características de Windows). 3. El hipervisor no debe estar desactivado en la configuración de arranque: si `bcdedit` muestra `hypervisorlaunchtype Off`, ejecuta `bcdedit /set hypervisorlaunchtype auto` como administrador.",
         ),
         UiLanguage::French => (
             "Cet ordinateur ne peut pas exécuter Android, car la virtualisation est désactivée",
-            "La version d'Android utilisée est conservée. Vérifiez ces trois points, puis redémarrez l'ordinateur : 1. Activez la virtualisation (Intel VT-x ou AMD-V) dans les paramètres UEFI/BIOS de l'ordinateur ; lorsqu'elle est activée, le Gestionnaire des tâches affiche « Virtualisation : Activé » dans Performance, Processeur. 2. Activez la fonctionnalité Windows « Plateforme de machine virtuelle » (Activer ou désactiver des fonctionnalités Windows). 3. L'hyperviseur ne doit pas être désactivé dans la configuration de démarrage : si `bcdedit` affiche `hypervisorlaunchtype Off`, exécutez `bcdedit /set hypervisorlaunchtype auto` en tant qu'administrateur.",
+            "La version d'Android utilisée est conservée. Vérifiez ces trois points, puis redémarrez l'ordinateur : 1. Activez la virtualisation (Intel VT-x ou AMD-V) dans les paramètres UEFI/BIOS de l'ordinateur ; lorsqu'elle est activée, le Gestionnaire des tâches affiche « Virtualisation : Activé » dans Performance, Processeur. 2. Activez la fonctionnalité Windows « Plateforme de l'hyperviseur Windows » (Activer ou désactiver des fonctionnalités Windows). 3. L'hyperviseur ne doit pas être désactivé dans la configuration de démarrage : si `bcdedit` affiche `hypervisorlaunchtype Off`, exécutez `bcdedit /set hypervisorlaunchtype auto` en tant qu'administrateur.",
         ),
         UiLanguage::German => (
             "Dieser Computer kann Android nicht ausführen, weil die Virtualisierung ausgeschaltet ist",
-            "Die verwendete Android-Version bleibt erhalten. Prüfen Sie diese drei Punkte und starten Sie den Computer dann neu: 1. Schalten Sie die Virtualisierung (Intel VT-x oder AMD-V) in den UEFI/BIOS-Einstellungen des Computers ein; ist sie an, zeigt der Task-Manager unter Leistung, CPU „Virtualisierung: Aktiviert“. 2. Schalten Sie das Windows-Feature „VM-Plattform“ ein (Windows-Features aktivieren oder deaktivieren). 3. Der Hypervisor darf in der Startkonfiguration nicht ausgeschaltet sein: Zeigt `bcdedit` `hypervisorlaunchtype Off`, führen Sie `bcdedit /set hypervisorlaunchtype auto` als Administrator aus.",
+            "Die verwendete Android-Version bleibt erhalten. Prüfen Sie diese drei Punkte und starten Sie den Computer dann neu: 1. Schalten Sie die Virtualisierung (Intel VT-x oder AMD-V) in den UEFI/BIOS-Einstellungen des Computers ein; ist sie an, zeigt der Task-Manager unter Leistung, CPU „Virtualisierung: Aktiviert“. 2. Schalten Sie das Windows-Feature „Windows-Hypervisorplattform“ ein (Windows-Features aktivieren oder deaktivieren). 3. Der Hypervisor darf in der Startkonfiguration nicht ausgeschaltet sein: Zeigt `bcdedit` `hypervisorlaunchtype Off`, führen Sie `bcdedit /set hypervisorlaunchtype auto` als Administrator aus.",
         ),
         UiLanguage::PortugueseBrazil => (
             "Este computador não pode executar o Android porque a virtualização está desativada",
-            "A versão do Android em uso é mantida. Verifique estes três itens e reinicie o computador: 1. Ative a virtualização (Intel VT-x ou AMD-V) nas configurações UEFI/BIOS do computador; quando ativada, o Gerenciador de Tarefas mostra \"Virtualização: Habilitado\" em Desempenho, CPU. 2. Ative o recurso do Windows \"Plataforma de Máquina Virtual\" (Ativar ou desativar recursos do Windows). 3. O hipervisor não pode estar desativado na configuração de inicialização: se `bcdedit` mostrar `hypervisorlaunchtype Off`, execute `bcdedit /set hypervisorlaunchtype auto` como administrador.",
+            "A versão do Android em uso é mantida. Verifique estes três itens e reinicie o computador: 1. Ative a virtualização (Intel VT-x ou AMD-V) nas configurações UEFI/BIOS do computador; quando ativada, o Gerenciador de Tarefas mostra \"Virtualização: Habilitado\" em Desempenho, CPU. 2. Ative o recurso do Windows \"Plataforma do Hipervisor do Windows\" (Ativar ou desativar recursos do Windows). 3. O hipervisor não pode estar desativado na configuração de inicialização: se `bcdedit` mostrar `hypervisorlaunchtype Off`, execute `bcdedit /set hypervisorlaunchtype auto` como administrador.",
         ),
         UiLanguage::Russian => (
             "Этот компьютер не может запустить Android, потому что виртуализация выключена",
-            "Используемая версия Android сохраняется. Проверьте три пункта и перезагрузите компьютер: 1. Включите виртуализацию (Intel VT-x или AMD-V) в настройках UEFI/BIOS компьютера; когда она включена, диспетчер задач показывает «Виртуализация: Включено» в разделе «Производительность», «ЦП». 2. Включите компонент Windows «Платформа виртуальной машины» (Включение или отключение компонентов Windows). 3. Гипервизор не должен быть отключён в конфигурации загрузки: если `bcdedit` показывает `hypervisorlaunchtype Off`, выполните `bcdedit /set hypervisorlaunchtype auto` от имени администратора.",
+            "Используемая версия Android сохраняется. Проверьте три пункта и перезагрузите компьютер: 1. Включите виртуализацию (Intel VT-x или AMD-V) в настройках UEFI/BIOS компьютера; когда она включена, диспетчер задач показывает «Виртуализация: Включено» в разделе «Производительность», «ЦП». 2. Включите компонент Windows «Платформа низкоуровневой оболочки Windows» (Включение или отключение компонентов Windows). 3. Гипервизор не должен быть отключён в конфигурации загрузки: если `bcdedit` показывает `hypervisorlaunchtype Off`, выполните `bcdedit /set hypervisorlaunchtype auto` от имени администратора.",
         ),
         UiLanguage::Italian => (
             "Questo computer non può eseguire Android perché la virtualizzazione è disattivata",
-            "La versione di Android in uso viene mantenuta. Controlla questi tre punti, poi riavvia il computer: 1. Attiva la virtualizzazione (Intel VT-x o AMD-V) nelle impostazioni UEFI/BIOS del computer; quando è attiva, Gestione attività mostra \"Virtualizzazione: Abilitato\" in Prestazioni, CPU. 2. Attiva la funzionalità di Windows \"Piattaforma macchina virtuale\" (Attiva o disattiva funzionalità Windows). 3. L'hypervisor non deve essere disattivato nella configurazione di avvio: se `bcdedit` mostra `hypervisorlaunchtype Off`, esegui `bcdedit /set hypervisorlaunchtype auto` come amministratore.",
+            "La versione di Android in uso viene mantenuta. Controlla questi tre punti, poi riavvia il computer: 1. Attiva la virtualizzazione (Intel VT-x o AMD-V) nelle impostazioni UEFI/BIOS del computer; quando è attiva, Gestione attività mostra \"Virtualizzazione: Abilitato\" in Prestazioni, CPU. 2. Attiva la funzionalità di Windows \"Piattaforma hypervisor Windows\" (Attiva o disattiva funzionalità Windows). 3. L'hypervisor non deve essere disattivato nella configurazione di avvio: se `bcdedit` mostra `hypervisorlaunchtype Off`, esegui `bcdedit /set hypervisorlaunchtype auto` come amministratore.",
         ),
         UiLanguage::Vietnamese => (
             "Máy tính này không chạy được Android vì ảo hóa đang tắt",
-            "Phiên bản Android đang dùng được giữ nguyên. Hãy kiểm tra ba điều sau rồi khởi động lại máy tính: 1. Bật ảo hóa (Intel VT-x hoặc AMD-V) trong cài đặt UEFI/BIOS của máy tính; khi đã bật, Trình quản lý Tác vụ hiển thị \"Ảo hóa: Đã bật\" trong Hiệu suất, CPU. 2. Bật tính năng Windows \"Nền tảng Máy ảo\" (Bật hoặc tắt tính năng Windows). 3. Hypervisor không được tắt trong cấu hình khởi động: nếu `bcdedit` hiển thị `hypervisorlaunchtype Off`, hãy chạy `bcdedit /set hypervisorlaunchtype auto` với quyền quản trị.",
+            "Phiên bản Android đang dùng được giữ nguyên. Hãy kiểm tra ba điều sau rồi khởi động lại máy tính: 1. Bật ảo hóa (Intel VT-x hoặc AMD-V) trong cài đặt UEFI/BIOS của máy tính; khi đã bật, Trình quản lý Tác vụ hiển thị \"Ảo hóa: Đã bật\" trong Hiệu suất, CPU. 2. Bật tính năng Windows \"Nền tảng Trình ảo hóa Windows\" (Bật hoặc tắt tính năng Windows). 3. Hypervisor không được tắt trong cấu hình khởi động: nếu `bcdedit` hiển thị `hypervisorlaunchtype Off`, hãy chạy `bcdedit /set hypervisorlaunchtype auto` với quyền quản trị.",
         ),
         UiLanguage::Indonesian => (
             "Komputer ini tidak dapat menjalankan Android karena virtualisasi mati",
-            "Versi Android yang digunakan tetap dipertahankan. Periksa tiga hal ini, lalu mulai ulang komputer: 1. Aktifkan virtualisasi (Intel VT-x atau AMD-V) di pengaturan UEFI/BIOS komputer; jika sudah aktif, Pengelola Tugas menampilkan \"Virtualisasi: Diaktifkan\" di Kinerja, CPU. 2. Aktifkan fitur Windows \"Platform Mesin Virtual\" (Aktifkan atau nonaktifkan fitur Windows). 3. Hypervisor tidak boleh dimatikan di konfigurasi boot: jika `bcdedit` menampilkan `hypervisorlaunchtype Off`, jalankan `bcdedit /set hypervisorlaunchtype auto` sebagai administrator.",
+            "Versi Android yang digunakan tetap dipertahankan. Periksa tiga hal ini, lalu mulai ulang komputer: 1. Aktifkan virtualisasi (Intel VT-x atau AMD-V) di pengaturan UEFI/BIOS komputer; jika sudah aktif, Pengelola Tugas menampilkan \"Virtualisasi: Diaktifkan\" di Kinerja, CPU. 2. Aktifkan fitur Windows \"Platform Hypervisor Windows\" (Aktifkan atau nonaktifkan fitur Windows). 3. Hypervisor tidak boleh dimatikan di konfigurasi boot: jika `bcdedit` menampilkan `hypervisorlaunchtype Off`, jalankan `bcdedit /set hypervisorlaunchtype auto` sebagai administrator.",
         ),
         UiLanguage::Turkish => (
             "Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor",
-            "Kullanılan Android sürümü korunur. Şu üç noktayı denetleyin, ardından bilgisayarı yeniden başlatın: 1. Bilgisayarın UEFI/BIOS ayarlarında sanallaştırmayı (Intel VT-x veya AMD-V) açın; açıkken Görev Yöneticisi Performans, CPU altında \"Sanallaştırma: Etkin\" gösterir. 2. \"Sanal Makine Platformu\" Windows özelliğini açın (Windows özelliklerini aç veya kapat). 3. Hipervizör önyükleme yapılandırmasında kapatılmamış olmalıdır: `bcdedit` `hypervisorlaunchtype Off` gösteriyorsa `bcdedit /set hypervisorlaunchtype auto` komutunu yönetici olarak çalıştırın.",
+            "Kullanılan Android sürümü korunur. Şu üç noktayı denetleyin, ardından bilgisayarı yeniden başlatın: 1. Bilgisayarın UEFI/BIOS ayarlarında sanallaştırmayı (Intel VT-x veya AMD-V) açın; açıkken Görev Yöneticisi Performans, CPU altında \"Sanallaştırma: Etkin\" gösterir. 2. \"Windows Hiper Yönetici Platformu\" Windows özelliğini açın (Windows özelliklerini aç veya kapat). 3. Hipervizör önyükleme yapılandırmasında kapatılmamış olmalıdır: `bcdedit` `hypervisorlaunchtype Off` gösteriyorsa `bcdedit /set hypervisorlaunchtype auto` komutunu yönetici olarak çalıştırın.",
         ),
     }
 }
@@ -384,7 +384,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::English => FoundWords {
             kept: "The Android version in use is kept.",
             firmware: "Virtualization (Intel VT-x or AMD-V) is off in the computer's UEFI/BIOS settings: turn it on there; when it is on, Task Manager shows \"Virtualization: Enabled\" under Performance, CPU.",
-            feature: "The Windows feature \"Virtual Machine Platform\" is off: turn it on (Turn Windows features on or off).",
+            feature: "The Windows feature \"Windows Hypervisor Platform\" is off: turn it on (Turn Windows features on or off).",
             launch_off: "The boot configuration keeps the hypervisor from starting (`hypervisorlaunchtype Off`): run `bcdedit /set hypervisorlaunchtype auto` as an administrator.",
             restart: "Then restart the computer.",
             fix_these: "Fix these, then restart the computer:",
@@ -392,7 +392,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Korean => FoundWords {
             kept: "쓰던 Android 버전은 그대로 유지됩니다.",
             firmware: "컴퓨터의 UEFI/BIOS 설정에서 가상화(Intel VT-x 또는 AMD-V)가 꺼져 있습니다. 그곳에서 켜십시오. 켜져 있으면 작업 관리자의 성능, CPU에 \"가상화: 사용\"이라고 표시됩니다.",
-            feature: "Windows 기능 \"가상 머신 플랫폼\"이 꺼져 있습니다. Windows 기능 켜기/끄기에서 켜십시오.",
+            feature: "Windows 기능 \"Windows 하이퍼바이저 플랫폼\"이 꺼져 있습니다. Windows 기능 켜기/끄기에서 켜십시오.",
             launch_off: "부팅 구성이 하이퍼바이저가 시작되지 않게 막고 있습니다(`hypervisorlaunchtype Off`). 관리자 권한으로 `bcdedit /set hypervisorlaunchtype auto`를 실행하십시오.",
             restart: "그런 다음 컴퓨터를 다시 시작하십시오.",
             fix_these: "다음을 고친 뒤 컴퓨터를 다시 시작하십시오.",
@@ -400,7 +400,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Japanese => FoundWords {
             kept: "使用中の Android のバージョンはそのまま保たれます。",
             firmware: "コンピューターの UEFI/BIOS 設定で仮想化 (Intel VT-x または AMD-V) がオフになっています。そこでオンにしてください。オンのときは、タスク マネージャーの [パフォーマンス] の CPU に「仮想化: 有効」と表示されます。",
-            feature: "Windows の機能「仮想マシン プラットフォーム」がオフになっています。[Windows の機能の有効化または無効化] でオンにしてください。",
+            feature: "Windows の機能「Windows ハイパーバイザー プラットフォーム」がオフになっています。[Windows の機能の有効化または無効化] でオンにしてください。",
             launch_off: "ブート構成でハイパーバイザーが起動しないようになっています (`hypervisorlaunchtype Off`)。管理者として `bcdedit /set hypervisorlaunchtype auto` を実行してください。",
             restart: "その後、コンピューターを再起動してください。",
             fix_these: "次の点を直してから、コンピューターを再起動してください。",
@@ -408,7 +408,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::ChineseSimplified => FoundWords {
             kept: "正在使用的 Android 版本会保留。",
             firmware: "电脑的 UEFI/BIOS 设置中关闭了虚拟化（Intel VT-x 或 AMD-V）：请在那里开启。开启后，任务管理器的“性能”>“CPU”中会显示“虚拟化: 已启用”。",
-            feature: "Windows 功能“虚拟机平台”已关闭：请开启它（启用或关闭 Windows 功能）。",
+            feature: "Windows 功能“Windows 虚拟机监控程序平台”已关闭：请开启它（启用或关闭 Windows 功能）。",
             launch_off: "启动配置阻止了虚拟机监控程序启动（`hypervisorlaunchtype Off`）：请以管理员身份运行 `bcdedit /set hypervisorlaunchtype auto`。",
             restart: "然后重新启动电脑。",
             fix_these: "请修复以下各项，然后重新启动电脑：",
@@ -416,7 +416,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::ChineseTraditional => FoundWords {
             kept: "正在使用的 Android 版本會保留。",
             firmware: "電腦的 UEFI/BIOS 設定中關閉了虛擬化（Intel VT-x 或 AMD-V）：請在那裡開啟。開啟後，工作管理員的「效能」>「CPU」中會顯示「虛擬化: 已啟用」。",
-            feature: "Windows 功能「虛擬機器平台」已關閉：請開啟它（開啟或關閉 Windows 功能）。",
+            feature: "Windows 功能「Windows Hypervisor 平台」已關閉：請開啟它（開啟或關閉 Windows 功能）。",
             launch_off: "開機設定阻止了 Hypervisor 啟動（`hypervisorlaunchtype Off`）：請以系統管理員身分執行 `bcdedit /set hypervisorlaunchtype auto`。",
             restart: "然後重新啟動電腦。",
             fix_these: "請修正以下各項，然後重新啟動電腦：",
@@ -424,7 +424,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Spanish => FoundWords {
             kept: "Se conserva la versión de Android en uso.",
             firmware: "La virtualización (Intel VT-x o AMD-V) está desactivada en la configuración UEFI/BIOS del equipo: actívala allí; cuando está activada, el Administrador de tareas muestra \"Virtualización: Habilitado\" en Rendimiento, CPU.",
-            feature: "La característica de Windows \"Plataforma de máquina virtual\" está desactivada: actívala (Activar o desactivar las características de Windows).",
+            feature: "La característica de Windows \"Plataforma del hipervisor de Windows\" está desactivada: actívala (Activar o desactivar las características de Windows).",
             launch_off: "La configuración de arranque impide que se inicie el hipervisor (`hypervisorlaunchtype Off`): ejecuta `bcdedit /set hypervisorlaunchtype auto` como administrador.",
             restart: "Después, reinicia el equipo.",
             fix_these: "Corrige estos puntos y reinicia el equipo:",
@@ -432,7 +432,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::French => FoundWords {
             kept: "La version d'Android utilisée est conservée.",
             firmware: "La virtualisation (Intel VT-x ou AMD-V) est désactivée dans les paramètres UEFI/BIOS de l'ordinateur : activez-la à cet endroit ; lorsqu'elle est activée, le Gestionnaire des tâches affiche « Virtualisation : Activé » dans Performance, Processeur.",
-            feature: "La fonctionnalité Windows « Plateforme de machine virtuelle » est désactivée : activez-la (Activer ou désactiver des fonctionnalités Windows).",
+            feature: "La fonctionnalité Windows « Plateforme de l'hyperviseur Windows » est désactivée : activez-la (Activer ou désactiver des fonctionnalités Windows).",
             launch_off: "La configuration de démarrage empêche l'hyperviseur de démarrer (`hypervisorlaunchtype Off`) : exécutez `bcdedit /set hypervisorlaunchtype auto` en tant qu'administrateur.",
             restart: "Redémarrez ensuite l'ordinateur.",
             fix_these: "Corrigez ces points, puis redémarrez l'ordinateur :",
@@ -440,7 +440,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::German => FoundWords {
             kept: "Die verwendete Android-Version bleibt erhalten.",
             firmware: "Die Virtualisierung (Intel VT-x oder AMD-V) ist in den UEFI/BIOS-Einstellungen des Computers ausgeschaltet: Schalten Sie sie dort ein; ist sie an, zeigt der Task-Manager unter Leistung, CPU „Virtualisierung: Aktiviert“.",
-            feature: "Das Windows-Feature „VM-Plattform“ ist ausgeschaltet: Schalten Sie es ein (Windows-Features aktivieren oder deaktivieren).",
+            feature: "Das Windows-Feature „Windows-Hypervisorplattform“ ist ausgeschaltet: Schalten Sie es ein (Windows-Features aktivieren oder deaktivieren).",
             launch_off: "Die Startkonfiguration verhindert, dass der Hypervisor startet (`hypervisorlaunchtype Off`): Führen Sie `bcdedit /set hypervisorlaunchtype auto` als Administrator aus.",
             restart: "Starten Sie den Computer danach neu.",
             fix_these: "Beheben Sie diese Punkte und starten Sie den Computer dann neu:",
@@ -448,7 +448,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::PortugueseBrazil => FoundWords {
             kept: "A versão do Android em uso é mantida.",
             firmware: "A virtualização (Intel VT-x ou AMD-V) está desativada nas configurações UEFI/BIOS do computador: ative-a ali; quando ativada, o Gerenciador de Tarefas mostra \"Virtualização: Habilitado\" em Desempenho, CPU.",
-            feature: "O recurso do Windows \"Plataforma de Máquina Virtual\" está desativado: ative-o (Ativar ou desativar recursos do Windows).",
+            feature: "O recurso do Windows \"Plataforma do Hipervisor do Windows\" está desativado: ative-o (Ativar ou desativar recursos do Windows).",
             launch_off: "A configuração de inicialização impede que o hipervisor inicie (`hypervisorlaunchtype Off`): execute `bcdedit /set hypervisorlaunchtype auto` como administrador.",
             restart: "Depois, reinicie o computador.",
             fix_these: "Corrija estes itens e reinicie o computador:",
@@ -456,7 +456,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Russian => FoundWords {
             kept: "Используемая версия Android сохраняется.",
             firmware: "Виртуализация (Intel VT-x или AMD-V) выключена в настройках UEFI/BIOS компьютера: включите её там; когда она включена, диспетчер задач показывает «Виртуализация: Включено» в разделе «Производительность», «ЦП».",
-            feature: "Компонент Windows «Платформа виртуальной машины» выключен: включите его (Включение или отключение компонентов Windows).",
+            feature: "Компонент Windows «Платформа низкоуровневой оболочки Windows» выключен: включите его (Включение или отключение компонентов Windows).",
             launch_off: "Конфигурация загрузки не даёт запуститься гипервизору (`hypervisorlaunchtype Off`): выполните `bcdedit /set hypervisorlaunchtype auto` от имени администратора.",
             restart: "Затем перезагрузите компьютер.",
             fix_these: "Исправьте эти пункты и перезагрузите компьютер:",
@@ -464,7 +464,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Italian => FoundWords {
             kept: "La versione di Android in uso viene mantenuta.",
             firmware: "La virtualizzazione (Intel VT-x o AMD-V) è disattivata nelle impostazioni UEFI/BIOS del computer: attivala lì; quando è attiva, Gestione attività mostra \"Virtualizzazione: Abilitato\" in Prestazioni, CPU.",
-            feature: "La funzionalità di Windows \"Piattaforma macchina virtuale\" è disattivata: attivala (Attiva o disattiva funzionalità Windows).",
+            feature: "La funzionalità di Windows \"Piattaforma hypervisor Windows\" è disattivata: attivala (Attiva o disattiva funzionalità Windows).",
             launch_off: "La configurazione di avvio impedisce l'avvio dell'hypervisor (`hypervisorlaunchtype Off`): esegui `bcdedit /set hypervisorlaunchtype auto` come amministratore.",
             restart: "Poi riavvia il computer.",
             fix_these: "Correggi questi punti, poi riavvia il computer:",
@@ -472,7 +472,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Vietnamese => FoundWords {
             kept: "Phiên bản Android đang dùng được giữ nguyên.",
             firmware: "Ảo hóa (Intel VT-x hoặc AMD-V) đang tắt trong cài đặt UEFI/BIOS của máy tính: hãy bật nó ở đó; khi đã bật, Trình quản lý Tác vụ hiển thị \"Ảo hóa: Đã bật\" trong Hiệu suất, CPU.",
-            feature: "Tính năng Windows \"Nền tảng Máy ảo\" đang tắt: hãy bật nó (Bật hoặc tắt tính năng Windows).",
+            feature: "Tính năng Windows \"Nền tảng Trình ảo hóa Windows\" đang tắt: hãy bật nó (Bật hoặc tắt tính năng Windows).",
             launch_off: "Cấu hình khởi động đang ngăn hypervisor khởi chạy (`hypervisorlaunchtype Off`): hãy chạy `bcdedit /set hypervisorlaunchtype auto` với quyền quản trị.",
             restart: "Sau đó khởi động lại máy tính.",
             fix_these: "Hãy sửa các điểm sau rồi khởi động lại máy tính:",
@@ -480,7 +480,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Indonesian => FoundWords {
             kept: "Versi Android yang digunakan tetap dipertahankan.",
             firmware: "Virtualisasi (Intel VT-x atau AMD-V) mati di pengaturan UEFI/BIOS komputer: aktifkan di sana; jika sudah aktif, Pengelola Tugas menampilkan \"Virtualisasi: Diaktifkan\" di Kinerja, CPU.",
-            feature: "Fitur Windows \"Platform Mesin Virtual\" mati: aktifkan (Aktifkan atau nonaktifkan fitur Windows).",
+            feature: "Fitur Windows \"Platform Hypervisor Windows\" mati: aktifkan (Aktifkan atau nonaktifkan fitur Windows).",
             launch_off: "Konfigurasi boot mencegah hypervisor berjalan (`hypervisorlaunchtype Off`): jalankan `bcdedit /set hypervisorlaunchtype auto` sebagai administrator.",
             restart: "Lalu mulai ulang komputer.",
             fix_these: "Perbaiki hal-hal ini, lalu mulai ulang komputer:",
@@ -488,7 +488,7 @@ fn found_words(lang: UiLanguage) -> FoundWords {
         UiLanguage::Turkish => FoundWords {
             kept: "Kullanılan Android sürümü korunur.",
             firmware: "Sanallaştırma (Intel VT-x veya AMD-V) bilgisayarın UEFI/BIOS ayarlarında kapalı: orada açın; açıkken Görev Yöneticisi Performans, CPU altında \"Sanallaştırma: Etkin\" gösterir.",
-            feature: "\"Sanal Makine Platformu\" Windows özelliği kapalı: açın (Windows özelliklerini aç veya kapat).",
+            feature: "\"Windows Hiper Yönetici Platformu\" Windows özelliği kapalı: açın (Windows özelliklerini aç veya kapat).",
             launch_off: "Önyükleme yapılandırması hipervizörün başlamasını engelliyor (`hypervisorlaunchtype Off`): `bcdedit /set hypervisorlaunchtype auto` komutunu yönetici olarak çalıştırın.",
             restart: "Ardından bilgisayarı yeniden başlatın.",
             fix_these: "Şu noktaları düzeltin, ardından bilgisayarı yeniden başlatın:",

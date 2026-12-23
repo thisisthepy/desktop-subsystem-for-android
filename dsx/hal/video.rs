@@ -153,6 +153,55 @@ pub struct Packet {
     pub timestamp_us: i64,
 }
 
+/// The packets a decoder holds, by the time each was given with.
+///
+/// Media Foundation's sample time is when the picture is presented, and a decoder that puts
+/// pictures in presentation order may put the times in order by themselves: Windows' HEVC
+/// decoder does. Given anything else, such as a number that counts the packets, it hands out
+/// the right pictures with each other's numbers. So a packet goes in with its presentation
+/// time, and the time on a picture says which packet it came from.
+#[derive(Debug, Default)]
+pub struct PacketTimes {
+    packets: std::collections::BTreeMap<i64, u64>,
+}
+
+impl PacketTimes {
+    /// The sample time for packet `id`, presented at `timestamp_us`: that time in Media
+    /// Foundation's 100 ns units, or the next one free when another packet in the decoder has
+    /// it (codec configuration, or an app that gives its packets no times).
+    pub fn add(&mut self, id: u64, timestamp_us: i64) -> i64 {
+        // A packet that gave no picture leaves its time behind; the oldest has had its chance.
+        if self.packets.len() >= MAX_PENDING {
+            if let Some(time) = self
+                .packets
+                .iter()
+                .min_by_key(|(_, &id)| id)
+                .map(|(&time, _)| time)
+            {
+                self.packets.remove(&time);
+            }
+        }
+        let mut time = timestamp_us
+            .saturating_mul(10)
+            .min(i64::MAX - MAX_PENDING as i64);
+        while self.packets.contains_key(&time) {
+            time += 1;
+        }
+        self.packets.insert(time, id);
+        time
+    }
+
+    /// The packet of the picture that came out with `time`, which has then been answered.
+    pub fn take(&mut self, time: i64) -> Option<u64> {
+        self.packets.remove(&time)
+    }
+
+    /// Forgets every packet: the decoder was flushed.
+    pub fn clear(&mut self) {
+        self.packets.clear();
+    }
+}
+
 /// One decoded picture, NV12: `stride * height` bytes of luma, then `stride * ceil(height/2)`
 /// of interleaved chroma.
 #[derive(Debug, Clone, PartialEq, Eq)]

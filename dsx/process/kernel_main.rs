@@ -1,7 +1,8 @@
 //! The kernel's process: enters the kernel in a file and runs the guest's processes.
 //!
 //! `<kernel program> [--inside <container>] [--guest-program <path>] [--folder <name>=<path>]...
-//! [--link <name>=<place>]... [--service-link <name>=<place>]... [--memory <MiB>] [--power-button]
+//! [--link <name>=<place>]... [--service-link <name>=<place>]...
+//! [--link-memory <name>=<read|write>]... [--memory <MiB>] [--power-button]
 //! [--first-files <archive>] [<the devices' names>]... [--disk-key <disk>]...
 //! <kernel image> [command line]`. The process ends with the code the kernel halted with, or
 //! with 3 when its code faulted, after saying where. Each subsystem ships this program under its
@@ -23,6 +24,10 @@
 //! queue full waits for room, as one waits for a busy pipe on Windows: on Linux the program keeps
 //! what `listening_again` gives while it listens and says over it when it has room again
 //! (`Listening::has_room`).
+//!
+//! `--link-memory` says that the program given by that name (with `--link` or `--service-link`)
+//! takes the memory a program of the guest makes for its connection, for reading alone or for
+//! writing too: it is given those pieces of memory and nothing else (`dsx_kernel::links::lent`).
 //!
 //! `--memory` says how much memory the kernel has, 64 MiB when it is not given. The host computer
 //! gives a page when it is first used. `--first-files` names an archive of the guest's first
@@ -57,6 +62,7 @@
 
 #[cfg_attr(windows, path = "kernel_main.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "kernel_main.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "kernel_main.macos.rs")]
 mod host;
 
 use crate::devices::{self, Names};
@@ -96,6 +102,7 @@ impl Command {
     /// are not the program's options; the usage line ([`usage`]) says what they are.
     pub fn parse(given: impl IntoIterator<Item = OsString>) -> Option<Command> {
         let mut arguments = given.into_iter();
+        let mut lent = Vec::new();
         let mut command = Command {
             inside: None,
             guest_program: None,
@@ -151,7 +158,17 @@ impl Command {
                                 "--service-link" => Keeper::Service,
                                 _ => Keeper::User,
                             },
+                            memory: None,
                         })
+                    }),
+                Some("--link-memory") => arguments
+                    .next()
+                    .as_deref()
+                    .and_then(|given| given.to_str()?.split_once('='))
+                    .and_then(|(name, access)| {
+                        let access = dsx_kernel::links::lent::Access::parse(access)?;
+                        lent.push((name.to_owned(), access));
+                        Some(())
                     }),
                 Some("--folder") => arguments
                     .next()
@@ -170,6 +187,14 @@ impl Command {
             known?;
         };
         command.rest = arguments.collect();
+        // Each program that takes memory is one the host gives.
+        for (name, access) in lent {
+            let program = command
+                .links
+                .iter_mut()
+                .find(|program| program.name == name)?;
+            program.memory = Some(access);
+        }
         Some(command)
     }
 
@@ -188,7 +213,8 @@ pub fn usage(name: &str) -> String {
     format!(
         "usage: {name} [--inside <container>] [--guest-program <path>] \
          [--folder <name>=<path>]... [--link <name>=<place>]... \
-         [--service-link <name>=<place>]... [--memory <MiB>] [--power-button] \
+         [--service-link <name>=<place>]... [--link-memory <name>=<read|write>]... \
+         [--memory <MiB>] [--power-button] \
          [--first-files <archive>] {} [--disk-key <disk>]... <kernel image> [command line]",
         host::NAME_USAGE
     )
@@ -202,6 +228,8 @@ struct Reads<'a> {
     first_files: Option<&'a Path>,
     /// What the devices read of the host's ([`host::read_by_devices`]).
     devices: Option<&'a Path>,
+    /// Where the host's program that says which app each output plays answers.
+    app_audio: Option<&'a str>,
 }
 
 fn inside(
@@ -217,6 +245,7 @@ fn inside(
         guest_program,
         first_files,
         devices,
+        app_audio,
     } = reads;
     use crate::contain::Container;
 
@@ -256,6 +285,10 @@ fn inside(
             Keeper::Service => "--service-link".to_owned(),
         });
         arguments.push(format!("{}={}", program.name, program.place));
+        if let Some(access) = program.memory {
+            arguments.push("--link-memory".to_owned());
+            arguments.push(format!("{}={}", program.name, access.name()));
+        }
     }
     if let Some(files) = &first_files {
         arguments.push("--first-files".to_owned());
@@ -273,6 +306,7 @@ fn inside(
                 .clone()
                 .try_for_each(|folder| container.admit_writing(folder))
         })
+        .and_then(|()| host::let_connect(&container, links, app_audio))
         .and_then(|()| {
             host::while_inside(&container, || container.start(&own, &arguments)?.wait())
         });
@@ -286,6 +320,25 @@ fn inside(
     dismissed?;
     removed?;
     Ok(ended)
+}
+
+/// Where this process and each guest process show memory they share, for the host's count of
+/// each such page once: this process says its own, and each guest process its own when asked.
+fn memory_views(guests: &crate::guests::Guests) -> dsx_protocol::host_api::types::MemoryViews {
+    use crate::memory_views::said;
+    use dsx_protocol::host_api::types::{MemoryViews, ProcessMemoryViews};
+    let mut processes = vec![said(std::process::id(), dsx_kernel::start::memory_views())];
+    for (pid, answer) in guests.views() {
+        processes.push(match answer {
+            Ok(views) => said(pid, dsx_memory::views::joined(views)),
+            Err(why) => ProcessMemoryViews {
+                pid,
+                views: Vec::new(),
+                unanswered: why.to_string(),
+            },
+        });
+    }
+    MemoryViews { processes }
 }
 
 /// The whole life of the kernel's process that `program` names.
@@ -349,6 +402,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
                 guest_program: &guest_program,
                 first_files: first_files.as_deref().map(Path::new),
                 devices: host::read_by_devices(&names),
+                app_audio: names.app_audio.as_deref(),
             },
             path.as_ref(),
             &rest,
@@ -401,6 +455,7 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
         folders,
         links,
         served: devices.served(),
+        own_addresses: host::own_addresses(),
         first_files,
         // Its other processors may wait for ever for the one that is gone.
         on_fault: Some(|fault| {
@@ -430,9 +485,12 @@ pub fn run(program: &Kernel<'_>) -> ExitCode {
             }
         })
         .ok();
-    devices.serve(&format!("{} {}", program.name, program.version), names);
+    let build = format!("{} {}", program.name, program.version);
+    let views_place = host::memory_views_place(&names);
+    devices.serve(&build, names);
     // The guests live as long as the process, as does what tells of their memory.
     let guests: &'static Guests = Box::leak(Box::new(Guests::new(guest_program)));
+    host::answer_memory_views(views_place, build, Box::new(move || memory_views(guests)));
     host::tell_memory_when_asked(Box::new(move || {
         let held = guests.memory();
         eprintln!(

@@ -31,6 +31,12 @@ pub mod device {
     pub const SENSORS: &str = "sensors";
     /// Android's whole file tree, which the guest serves to the host's file view.
     pub const FILES: &str = "files";
+    /// The memory of each document an app prints, which the agent makes on a connection of its
+    /// own and the window manager takes (`crate::print_link`).
+    pub const PRINT: &str = "print";
+    /// The graphics memory the guest's kernel makes for the renderer and lends it, piece by
+    /// piece (`crate::graphics_link`).
+    pub const GRAPHICS_MEMORY: &str = "graphics-memory";
 }
 
 /// Who uses one end of a port.

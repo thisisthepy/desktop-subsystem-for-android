@@ -15,10 +15,10 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 #[cfg(windows)]
 #[path = "listens.mingw.rs"]
 mod host;
-#[cfg(target_os = "linux")]
-#[path = "listens.linux.rs"]
+#[cfg(unix)]
+#[path = "listens.posix.rs"]
 mod host;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, unix)))]
 mod host {
     //! No guest process runs on these hosts yet, so there is no socket of one.
     use super::{Place, SocketAddr};
@@ -61,7 +61,7 @@ mod host {
 
 /// The kernel's error number for a network that cannot be reached (`ENETUNREACH`).
 #[cfg_attr(
-    any(windows, target_os = "linux"),
+    any(windows, unix),
     expect(dead_code, reason = "the host says why itself")
 )]
 const UNREACHABLE: i32 = 101;
@@ -95,7 +95,7 @@ struct Place {
 }
 
 #[cfg_attr(
-    not(any(windows, target_os = "linux")),
+    not(any(windows, unix)),
     expect(dead_code, reason = "only a host with sockets says who came")
 )]
 impl Place {

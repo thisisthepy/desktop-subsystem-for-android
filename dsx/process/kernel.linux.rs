@@ -506,6 +506,20 @@ impl Guest {
         Ok(ours)
     }
 
+    /// Has the process write where it shows the kernel's memory and host files
+    /// (`dsx_memory::views`), and returns the kernel's end of the pipe it writes them to. The
+    /// process closes its end once written.
+    pub fn views(&self) -> Result<OwnedFd> {
+        let (ours, theirs) = crate::names::pair()?;
+        if !self.hand(
+            crate::names::value(&theirs) as RawFd,
+            Reply::Views(OWN_DESCRIPTOR as usize),
+        ) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(ours)
+    }
+
     /// Has the process apply what is queued for it and returns when it did.
     pub fn settle(&self) -> bool {
         self.control.settle()
@@ -658,6 +672,12 @@ impl crate::guests::Process for Guest {
 
     fn proxy(&self) -> Result<usize> {
         Ok(Guest::proxy(self)?.into_raw_fd() as usize)
+    }
+
+    fn views(&self) -> (u32, Result<Vec<dsx_memory::views::View>>) {
+        let views = Guest::views(self)
+            .and_then(|pipe| dsx_memory::views::decode(&mut std::fs::File::from(pipe)));
+        (self.pid as u32, views)
     }
 
     fn fetch(&self, handle: usize) -> Result<usize> {

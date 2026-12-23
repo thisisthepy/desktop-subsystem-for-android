@@ -6,18 +6,25 @@ to show.
 
 .DESCRIPTION
 Run it from a PowerShell 7 prompt as the user whose Android is measured. Some numbers need
-an elevated prompt: the VM's own process belongs to Hyper-V, and only an administrator may
-read its CPU time and the service's memory. What cannot be read is printed as such, never
-guessed.
+an elevated prompt: only an administrator may read the service's memory. What cannot be read
+is printed as such, never guessed.
+
+Memory is counted as `dsa memory` reports it: every page of the user's Android once. A page
+only one process has counts for it; a page several of them share (memory the kernel lends,
+program and library files) counts once, not in every working set that holds it. Each figure
+is split into anonymous memory and file pages, which the host can drop and read again.
 
 Each part prints its numbers and the environment they were taken in (RAM, CPU, Windows
 build), so they can be recorded as they are. -Json prints the same as one JSON object.
 
   -Part memory   Waits until Android is Dozing and has run -SettleMinutes (10) since it
-                 started, then reads `dsa memory`: the guest's total PSS, the VM's working
-                 set, the window processes and the service. The sum is compared with 800 MB.
-  -Part cpu      Samples the CPU time of the VM and of the DSA processes for -CpuMinutes
-                 (10) while Android is Dozing, as a percentage of one logical core.
+                 started, then reads `dsa memory`: the guest's total PSS, the memory of
+                 Android's kernel and processes, the window processes and the service. The
+                 total real RAM is compared with the idle limit: under 100 MiB with no app
+                 open.
+  -Part cpu      Samples the CPU time of Android's kernel and processes and of the DSA
+                 processes for -CpuMinutes (10) while Android is Dozing, as a percentage of
+                 one logical core.
   -Part window   For each -Package, with Android Dozing: the time from the launch request
                  to the app's new window presenting its first frame and to that frame being
                  shown on the screen, as `dsa launch --wait-first-frame` reads them from the
@@ -32,15 +39,18 @@ build), so they can be recorded as they are. -Json prints the same as one JSON o
                  (`dsa settings set input-trace on` as an administrator, then reopen the
                  app). With -Relaunch the app is stopped and opened again before each press,
                  so a press that opens another screen is measured from the same screen.
-  -Part return   Opens each -Package, stops Android, and measures how long the VM's memory
-                 takes to go back to the host, and how much came back.
-  -Part open     Opens the first -Package, leaves it untouched for a minute, then reads each
-                 DSA process's private working set and `dsa memory` (with the guest kernel's
-                 breakdown). The sum is compared with the near-term 400 MiB target.
-  -Part close    Opens the first -Package, closes its window, and reads the VM's working set
-                 every second for 30 seconds: how much went back to the host, and how fast.
+  -Part return   Opens each -Package, stops Android, and measures how long its kernel and
+                 every one of its processes take to end, which gives their memory back to
+                 the host, and how much came back.
+  -Part open     Opens the first -Package, leaves it untouched for a minute, then reads
+                 `dsa memory` (with the guest kernel's breakdown) and each DSA process's
+                 private working set. The total, each page once, is recorded; with an app
+                 open there is no fixed limit.
+  -Part close    Opens the first -Package, closes its window, and reads the memory of
+                 Android's kernel and processes every second for 30 seconds: how much went
+                 back to the host, and how fast.
   -Part grow     Reads the service log's "memory:" lines and the guest's total memory while
-                 each -Package is opened in turn, then closed: whether the VM grew when the
+                 each -Package is opened in turn, then closed: whether Android's memory grew when the
                  guest ran short and shrank back once it was calm. Needs an elevated prompt
                  to read the service log.
   -Part all      memory, cpu, window and return, in that order (the default).
@@ -77,8 +87,10 @@ param(
 Set-StrictMode -Version Latest
 $ErrorActionPreference = 'Stop'
 
-# The memory target for a dozing Android, guest VM and companion processes together, in MB.
-$IdleMemoryTargetMb = 800
+# The idle memory requirement: with no app open, every DSA process together (the service, the
+# kernel's process, Android's processes, the window manager, the renderer and the app windows)
+# holds less than this much real RAM, each page once, in MiB.
+$IdleRealRamLimitMib = 100
 
 function ConvertTo-Mib([double]$Kb) { [math]::Round($Kb / 1024, 1) }
 
@@ -88,36 +100,69 @@ function Get-CorePercent([double]$CpuSecondsBefore, [double]$CpuSecondsAfter, [d
     [math]::Round(($CpuSecondsAfter - $CpuSecondsBefore) / $WallSeconds * 100, 3)
 }
 
-# Sums what `dsa memory --json` reports and the service's working set into the idle memory
-# figures. `$ServiceKb` is $null when the service could not be read.
-function Get-IdleMemorySummary($Memory, $ServiceKb) {
-    $roles = @{}
-    $mappedKb = 0
-    foreach ($p in @($Memory.host)) {
-        if (-not $roles.ContainsKey($p.role)) { $roles[$p.role] = 0 }
-        $roles[$p.role] += [double]$p.working_set_kb
-        # Pages of the disk files the VM maps directly, part of its working set; absent from a
-        # service that does not count them.
-        $mapped = $p.PSObject.Properties['mapped_kb']
-        if ($null -ne $mapped -and $null -ne $mapped.Value) { $mappedKb += [double]$mapped.Value }
+# A process's figure in KiB from `dsa memory --json`, 0 when an older service does not give it.
+function Get-HostKb($Process, [string]$Name) {
+    $field = $Process.PSObject.Properties[$Name]
+    if ($null -ne $field -and $null -ne $field.Value) { [double]$field.Value } else { 0.0 }
+}
+
+# What `dsa memory --json` reports, each page once: for the guest (its kernel and its
+# processes) and for every process of the user's Android, the anonymous memory (each process's
+# working set without the file pages it counts and without what another process counts) and
+# the file pages.
+function Get-SharedOnce($Memory) {
+    $summary = [ordered]@{
+        guest_anon_kb = 0.0; guest_file_kb = 0.0; anon_kb = 0.0; file_kb = 0.0
+        guest_found = $false; service_listed = $false; guest_pids = @()
     }
-    $vmKb = if ($roles.ContainsKey('vm')) { $roles['vm'] } else { $null }
-    $windowsKb = 0
-    foreach ($role in $roles.Keys) { if ($role -ne 'vm') { $windowsKb += $roles[$role] } }
-    $totalKb = [double]$Memory.host_total_kb
-    if ($null -ne $ServiceKb) { $totalKb += $ServiceKb }
+    foreach ($p in @($Memory.host)) {
+        $file = Get-HostKb $p 'mapped_kb'
+        $anon = [math]::Max(0.0, [double]$p.working_set_kb - $file - (Get-HostKb $p 'section_kb'))
+        $summary.anon_kb += $anon
+        $summary.file_kb += $file
+        if ($p.role -eq 'vm') {
+            $summary.guest_found = $true
+            $summary.guest_anon_kb += $anon
+            $summary.guest_file_kb += $file
+            $summary.guest_pids += [int]$p.pid
+        }
+        if ($p.role -eq 'service') { $summary.service_listed = $true }
+    }
+    $summary
+}
+
+# The idle memory figures from what `dsa memory --json` reports: every DSA process's memory,
+# each page once, as anonymous memory and file pages, against the idle limit. The figure is
+# complete only when the report lists both Android's processes and the service.
+function Get-IdleMemorySummary($Memory) {
+    $once = Get-SharedOnce $Memory
+    $totalKb = $once.anon_kb + $once.file_kb
     $guestPssKb = if ($Memory.guest) { [double]$Memory.guest.total_pss_kb } else { $null }
     [ordered]@{
         guest_total_pss_mib = if ($null -ne $guestPssKb) { ConvertTo-Mib $guestPssKb } else { $null }
-        vm_working_set_mib = if ($null -ne $vmKb) { ConvertTo-Mib $vmKb } else { $null }
-        vm_mapped_disk_pages_mib = ConvertTo-Mib $mappedKb
-        window_processes_mib = ConvertTo-Mib $windowsKb
-        service_working_set_mib = if ($null -ne $ServiceKb) { ConvertTo-Mib $ServiceKb } else { $null }
-        total_mb = [math]::Round($totalKb * 1024 / 1e6, 1)
-        target_mb = $IdleMemoryTargetMb
-        complete = ($null -ne $vmKb) -and ($null -ne $ServiceKb)
-        within_target = ($totalKb * 1024 / 1e6) -le $IdleMemoryTargetMb
+        guest_anon_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_anon_kb } else { $null }
+        guest_file_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_file_kb } else { $null }
+        companions_anon_mib = ConvertTo-Mib ($once.anon_kb - $once.guest_anon_kb)
+        anon_mib = ConvertTo-Mib $once.anon_kb
+        file_mib = ConvertTo-Mib $once.file_kb
+        real_ram_mib = ConvertTo-Mib $totalKb
+        real_ram_limit_mib = $IdleRealRamLimitMib
+        complete = $once.guest_found -and $once.service_listed
+        under_limit = (ConvertTo-Mib $totalKb) -lt $IdleRealRamLimitMib
     }
+}
+
+# The CPU seconds Android's kernel and processes used between two readings (process ID to its
+# CPU seconds so far): each process's time since the first reading, all of it for one that
+# started since. A process that ended in between is in neither total, so it is counted apart.
+function Get-GuestCpuDelta([hashtable]$Before, [hashtable]$After) {
+    $seconds = 0.0
+    foreach ($id in $After.Keys) {
+        $from = if ($Before.ContainsKey($id)) { $Before[$id] } else { 0.0 }
+        $seconds += [math]::Max(0.0, $After[$id] - $from)
+    }
+    $ended = @($Before.Keys | Where-Object { -not $After.ContainsKey($_) }).Count
+    [ordered]@{ seconds = $seconds; ended = $ended }
 }
 
 # The middle of a list of numbers.
@@ -227,16 +272,38 @@ function Get-ServiceProcess {
     try { Get-Process -Name 'dsa-hostd' | Select-Object -First 1 } catch { $null }
 }
 
-# The CPU seconds used so far by the VM and by the DSA processes on the host.
-function Get-CpuSeconds($VmPid) {
-    $vm = $null
-    if ($VmPid) {
-        $p = Get-ProcessSafe $VmPid
-        if ($p -and $null -ne $p.TotalProcessorTime) { $vm = $p.TotalProcessorTime.TotalSeconds }
+# Android's kernel and processes: the processes named as they are installed in the session of
+# the kernel `$KernelPid`, which `dsa memory` named. Listing them asks nothing of the service.
+function Get-GuestProcesses([int]$KernelPid) {
+    $kernel = Get-ProcessSafe $KernelPid
+    if (-not $kernel) { return @() }
+    @(Get-Process -Name 'dsa-kernel', 'dsa-process' -ErrorAction SilentlyContinue |
+        Where-Object { $_.SessionId -eq $kernel.SessionId })
+}
+
+# The kernel's process among the guest's processes `dsa memory` listed.
+function Get-KernelPid($Memory) {
+    foreach ($id in (Get-SharedOnce $Memory).guest_pids) {
+        $p = Get-ProcessSafe $id
+        if ($p -and $p.ProcessName -eq 'dsa-kernel') { return $id }
+    }
+    $null
+}
+
+# The CPU seconds used so far by each of Android's kernel and processes (process ID to seconds),
+# with whether every one of them could be read, and by the DSA processes on the host.
+function Get-CpuSeconds($KernelPid) {
+    $guest = @{}
+    $guestReadable = $null -ne $KernelPid
+    if ($KernelPid) {
+        foreach ($p in Get-GuestProcesses $KernelPid) {
+            if ($null -eq $p.TotalProcessorTime) { $guestReadable = $false; continue }
+            $guest[$p.Id] = $p.TotalProcessorTime.TotalSeconds
+        }
     }
     $hostSeconds = 0.0
     $readable = $true
-    $companions = @(Get-AppWindowProcesses) + @(Get-Process -Name 'dsa-wm', 'dsa-app-window' -ErrorAction SilentlyContinue)
+    $companions = @(Get-AppWindowProcesses) + @(Get-Process -Name 'dsa-wm', 'dsa-gfx', 'dsa-app-window' -ErrorAction SilentlyContinue)
     $service = Get-ServiceProcess
     if ($service) { $companions += $service }
     foreach ($p in $companions) {
@@ -244,18 +311,18 @@ function Get-CpuSeconds($VmPid) {
         $hostSeconds += $p.TotalProcessorTime.TotalSeconds
     }
     if (-not $service -or $null -eq $service.TotalProcessorTime) { $readable = $false }
-    [ordered]@{ vm = $vm; companions = $hostSeconds; companions_complete = $readable }
+    [ordered]@{ guest = $guest; guest_complete = $guestReadable; companions = $hostSeconds; companions_complete = $readable }
 }
 
 function Measure-IdleMemory {
     Wait-Dozing
     # The memory is read once Android has run long enough to settle.
-    # The VM's process started with Android; when its start time cannot be read, the whole
+    # The kernel's process started with Android; when its start time cannot be read, the whole
     # settling time is waited.
     $waitSeconds = $SettleMinutes * 60
-    $vm = @((Get-DsaJson memory).host) | Where-Object { $_.role -eq 'vm' } | Select-Object -First 1
-    $vmProcess = if ($vm) { Get-ProcessSafe $vm.pid } else { $null }
-    $startTime = if ($vmProcess) { try { $vmProcess.StartTime } catch { $null } } else { $null }
+    $kernelPid = Get-KernelPid (Get-DsaJson memory)
+    $kernel = if ($kernelPid) { Get-ProcessSafe $kernelPid } else { $null }
+    $startTime = if ($kernel) { try { $kernel.StartTime } catch { $null } } else { $null }
     if ($startTime) { $waitSeconds = [math]::Max(0, $SettleMinutes * 60 - ((Get-Date) - $startTime).TotalSeconds) }
     if ($waitSeconds -gt 0) {
         Write-Host "waiting $([math]::Round($waitSeconds / 60, 1)) minutes for Android to settle"
@@ -263,18 +330,15 @@ function Measure-IdleMemory {
     }
     $state = Get-State
     $memory = Get-DsaJson memory
-    $service = Get-ServiceProcess
-    $serviceKb = if ($service -and $service.WorkingSet64) { $service.WorkingSet64 / 1KB } else { $null }
-    $summary = Get-IdleMemorySummary $memory $serviceKb
+    $summary = Get-IdleMemorySummary $memory
     $summary['state'] = $state
     $summary
 }
 
 function Measure-IdleCpu {
     Wait-Dozing
-    $memory = Get-DsaJson memory
-    $vmPid = (@($memory.host) | Where-Object { $_.role -eq 'vm' } | Select-Object -First 1).pid
-    $before = Get-CpuSeconds $vmPid
+    $kernelPid = Get-KernelPid (Get-DsaJson memory)
+    $before = Get-CpuSeconds $kernelPid
     $clock = [Diagnostics.Stopwatch]::StartNew()
     $notDozing = 0
     $samples = 0
@@ -284,16 +348,19 @@ function Measure-IdleCpu {
         $samples++
         if ((Get-State) -ne 'Dozing') { $notDozing++ }
     }
-    $after = Get-CpuSeconds $vmPid
+    $after = Get-CpuSeconds $kernelPid
     $wall = $clock.Elapsed.TotalSeconds
-    $vmPercent = if ($null -ne $before.vm -and $null -ne $after.vm) { Get-CorePercent $before.vm $after.vm $wall } else { $null }
+    $guest = Get-GuestCpuDelta $before.guest $after.guest
+    $guestComplete = $before.guest_complete -and $after.guest_complete -and $guest.ended -eq 0
+    $guestPercent = if ($before.guest_complete -and $after.guest_complete) { Get-CorePercent 0 $guest.seconds $wall } else { $null }
     $hostPercent = Get-CorePercent $before.companions $after.companions $wall
     [ordered]@{
         minutes = [math]::Round($wall / 60, 1)
-        vm_percent_of_one_core = $vmPercent
+        guest_percent_of_one_core = $guestPercent
+        guest_processes_ended = $guest.ended
         companions_percent_of_one_core = $hostPercent
-        total_percent_of_one_core = if ($null -ne $vmPercent) { $vmPercent + $hostPercent } else { $null }
-        complete = ($null -ne $vmPercent) -and $after.companions_complete
+        total_percent_of_one_core = if ($null -ne $guestPercent) { $guestPercent + $hostPercent } else { $null }
+        complete = $guestComplete -and $after.companions_complete
         samples_not_dozing = "$notDozing of $samples"
     }
 }
@@ -349,22 +416,30 @@ function Measure-MemoryReturn {
         Start-Sleep -Seconds 5
     }
     $memory = Get-DsaJson memory
-    $vm = @($memory.host) | Where-Object { $_.role -eq 'vm' } | Select-Object -First 1
+    $once = Get-SharedOnce $memory
+    $kernelPid = Get-KernelPid $memory
+    $guest = if ($kernelPid) { @(Get-GuestProcesses $kernelPid) } else { @() }
     $availableBefore = Get-AvailableMib
     $clock = [Diagnostics.Stopwatch]::StartNew()
     Invoke-Dsa stop --wait | Out-Null
     $stopped = $clock.Elapsed.TotalMilliseconds
+    # Waits for the kernel and every one of its processes to end, as Windows says each ends.
     $gone = $null
-    while ($clock.Elapsed.TotalSeconds -lt $ReturnTimeoutSeconds) {
-        if (-not $vm -or -not (Get-ProcessSafe $vm.pid)) { $gone = $clock.Elapsed.TotalMilliseconds; break }
-        Start-Sleep -Milliseconds 250
+    if ($guest.Count) {
+        $left = [math]::Max(0, $ReturnTimeoutSeconds - $clock.Elapsed.TotalSeconds)
+        try {
+            Wait-Process -InputObject $guest -Timeout ([int][math]::Ceiling($left)) -ErrorAction Stop
+            $gone = $clock.Elapsed.TotalMilliseconds
+        } catch { }
     }
     Start-Sleep -Seconds 2
     [ordered]@{
         apps_opened = $Package.Count
-        vm_working_set_before_mib = if ($vm) { ConvertTo-Mib $vm.working_set_kb } else { $null }
+        guest_processes_before = $guest.Count
+        guest_anon_before_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_anon_kb } else { $null }
+        guest_file_before_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_file_kb } else { $null }
         stop_ms = [math]::Round($stopped)
-        vm_process_gone_ms = if ($null -ne $gone) { [math]::Round($gone) } else { $null }
+        guest_processes_gone_ms = if ($null -ne $gone) { [math]::Round($gone) } else { $null }
         host_available_before_mib = $availableBefore
         host_available_after_mib = Get-AvailableMib
         returned = $null -ne $gone
@@ -400,13 +475,15 @@ function Measure-OpenApp {
         if (-not $role) { $role = 'service' }
         $processes += [ordered]@{ role = $role; pid = $id; private_working_set_mib = if ($null -ne $kb) { ConvertTo-Mib $kb } else { $null } }
     }
+    $once = Get-SharedOnce $memory
     [ordered]@{
         package = $name
         state = Get-State
         processes = $processes
-        total_private_working_set_mib = ConvertTo-Mib $totalKb
-        near_term_target_mib = 400
-        final_target_mib = 250
+        sum_of_private_working_sets_mib = ConvertTo-Mib $totalKb
+        anon_mib = ConvertTo-Mib $once.anon_kb
+        file_mib = ConvertTo-Mib $once.file_kb
+        total_mib = ConvertTo-Mib ($once.anon_kb + $once.file_kb)
         complete = $complete
         guest_kernel = if ($memory.guest) { $memory.guest.kernel } else { $null }
     }
@@ -417,8 +494,8 @@ function Measure-CloseApp {
     $name = $Package[0]
     Invoke-Dsa launch $name | Out-Null
     Start-Sleep -Seconds 20
-    $vm = @((Get-DsaJson memory).host) | Where-Object { $_.role -eq 'vm' } | Select-Object -First 1
-    $read = { $p = if ($vm) { Get-ProcessSafe $vm.pid } else { $null }; if ($p) { ConvertTo-Mib ($p.WorkingSet64 / 1KB) } else { $null } }
+    # The guest's anonymous memory, each page once, as `dsa memory` reports it.
+    $read = { $once = Get-SharedOnce (Get-DsaJson memory); if ($once.guest_found) { ConvertTo-Mib $once.guest_anon_kb } else { $null } }
     $before = & $read
     foreach ($process in Get-AppWindowProcesses $name) { $null = $process.CloseMainWindow() }
     $samples = @()
@@ -428,8 +505,8 @@ function Measure-CloseApp {
     }
     [ordered]@{
         package = $name
-        vm_working_set_before_mib = $before
-        vm_working_set_each_second_mib = $samples
+        guest_anon_before_mib = $before
+        guest_anon_each_second_mib = $samples
         returned_mib = if ($null -ne $before -and $samples.Count) { [math]::Round($before - ($samples | Measure-Object -Minimum).Minimum, 1) } else { $null }
     }
 }
@@ -486,12 +563,13 @@ function Measure-Growth {
     $sample = {
         param($Step)
         $memory = Get-DsaJson memory
-        $vm = @($memory.host) | Where-Object { $_.role -eq 'vm' } | Select-Object -First 1
+        $once = Get-SharedOnce $memory
         [ordered]@{
             step = $Step
             guest_total_mib = if ($memory.guest) { ConvertTo-Mib $memory.guest.mem_total_kb } else { $null }
             guest_available_mib = if ($memory.guest) { ConvertTo-Mib $memory.guest.mem_available_kb } else { $null }
-            vm_working_set_mib = if ($vm) { ConvertTo-Mib $vm.working_set_kb } else { $null }
+            guest_anon_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_anon_kb } else { $null }
+            guest_file_mib = if ($once.guest_found) { ConvertTo-Mib $once.guest_file_kb } else { $null }
         }
     }
     $samples += & $sample 'start'

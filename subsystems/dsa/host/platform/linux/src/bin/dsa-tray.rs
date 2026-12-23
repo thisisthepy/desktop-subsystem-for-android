@@ -121,6 +121,10 @@ mod linux {
             stack_tray::tooltip(self.board.get(), &self.words)
         }
 
+        fn badge(&self) -> stack_tray::TrayBadge {
+            stack_tray::badge(self.board.get())
+        }
+
         fn menu(&self) -> Vec<TrayMenuItem> {
             stack_tray::menu(
                 MenuFacts {

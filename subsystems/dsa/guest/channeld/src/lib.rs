@@ -10,17 +10,14 @@
 //! The connection half and the routing ([`router`]) are independent of how the guest's
 //! users reach the daemon, so they run and are tested on any Linux, over the in-memory
 //! transport and over vsock. The binder service (`binder`, Android only) is the thin layer
-//! that lets those users in; [`aidl`] holds the values it shares with their generated code.
+//! that lets those users in, [`held_calls`] keeps the order of what they cannot take yet, and
+//! [`aidl`] holds the values it shares with their generated code.
 //! [`arm_translation`] says where the ARM translation package stands, and [`gapps`]
 //! the Google apps; [`image_store`] reads and removes the image of either that an older host
 //! left on the user's disk, which the host moves onto its add-on disk.
 //! [`gamepad`] makes the host's game controllers gamepad devices of the guest.
-//! [`reclaim`] decides when the guest drops its caches so the host gets the memory back,
-//! [`pageout`] pages an idle app out to zram again soon after something woke it, and
-//! [`writeback`] decides when what stays cold in zram goes on to zram's backing device, and
-//! [`zram_backing`] sets that device up (the host's disk for it, encrypted for the boot) and runs
-//! each writeback.
-//! [`pressure`] tells the host how much memory the guest has, so the VM grows and shrinks.
+//! [`pressure`] tells the host how much memory the guest has and when it runs short, and
+//! [`app_cgroups`] when an app's processes exit.
 //! [`host_memory`] names the apps that see the computer's memory as the device's (Google Play).
 //! [`data_disk`] hands `/data`'s ext4 the host volume's size and the room it has, as the host
 //! says, and [`data_template`] lays a small ext4 on a new `/data`, which the kernel grows as it
@@ -41,7 +38,6 @@
 
 #[cfg(any(target_os = "linux", target_os = "android"))]
 pub mod adb_link;
-pub mod agent_properties;
 pub mod aidl;
 pub mod app_cgroups;
 pub mod arm_translation;
@@ -49,6 +45,7 @@ pub mod arm_translation;
 pub mod binder;
 pub mod cacerts;
 pub mod data_disk;
+pub mod data_fill;
 pub mod data_template;
 pub mod device_ports;
 pub mod dns_redirect;
@@ -61,6 +58,7 @@ pub mod google_id_reader;
 pub mod guest_files;
 pub mod guest_keyboard;
 pub mod guest_mouse;
+pub mod held_calls;
 pub mod host_memory;
 pub mod image_store;
 pub mod key_map_touch;
@@ -70,9 +68,7 @@ pub mod logd;
 pub mod loop_devices;
 pub mod memory_report;
 pub mod page_cache_files;
-pub mod pageout;
 pub mod pressure;
-pub mod reclaim;
 pub mod router;
 pub mod share_mount;
 pub mod shared_memory;
@@ -87,9 +83,6 @@ pub mod su_process;
 pub mod su_relay;
 pub mod su_wire;
 pub mod to_host;
-pub mod writeback;
-pub mod zram_backing;
-pub mod zram_grow;
 
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::Sender;

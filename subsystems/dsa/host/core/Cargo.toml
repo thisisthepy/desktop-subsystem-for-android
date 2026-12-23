@@ -10,7 +10,8 @@ publish.workspace = true
 [features]
 # The local API test suite, for the crates that implement a local API transport.
 conformance = []
-# VHDX files for tests (`vhdx::test_image`); no host ships them.
+# Signed images for tests of verified boot (`verified_boot::test_image`) and VHDX files
+# (`vhdx::test_image`); no host ships them.
 test-images = []
 
 [dependencies]
@@ -38,7 +39,7 @@ sha2 = "0.11"
 png = "0.17"
 
 [dev-dependencies]
-dsa-host-core = { path = ".", features = ["conformance"] }
-# The session's and the update service's tests drive them with the VM structure's own rules
-# (its memory growth, its verified boot). Only the tests: the host core never depends on it.
+dsa-host-core = { path = ".", features = ["conformance", "test-images"] }
+# The session's tests drive it with the VM structure's own memory growth. Only the tests: the
+# host core never depends on it.
 dsa-host-vm = { workspace = true, features = ["test-images"] }

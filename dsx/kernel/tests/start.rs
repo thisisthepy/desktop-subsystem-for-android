@@ -37,7 +37,7 @@ static HEAP: Counted = Counted;
 
 const HEADER: usize = 64;
 const SEGMENT: usize = 56;
-const CODE_AT: usize = HEADER + SEGMENT;
+const CODE_AT: usize = HEADER + 2 * SEGMENT;
 const MESSAGE: &[u8] = b"the kernel is in\n";
 
 /// An image whose code prints [`MESSAGE`], prints the first five bytes of its command line,
@@ -61,7 +61,8 @@ fn sample() -> Vec<u8> {
     image_of(&code)
 }
 
-/// An image that is `code` and nothing else, entered at its first byte.
+/// An image that is `code`, entered at its first byte, and the note every kernel has: what its
+/// memory must begin at a multiple of, here 1 MiB.
 fn image_of(code: &[u8]) -> Vec<u8> {
     let mut bytes = vec![0u8; CODE_AT];
     bytes[..4].copy_from_slice(&[0x7f, b'E', b'L', b'F']);
@@ -73,17 +74,32 @@ fn image_of(code: &[u8]) -> Vec<u8> {
     bytes[24..32].copy_from_slice(&(CODE_AT as u64).to_le_bytes());
     bytes[32..40].copy_from_slice(&(HEADER as u64).to_le_bytes());
     bytes[54..56].copy_from_slice(&(SEGMENT as u16).to_le_bytes());
-    bytes[56..58].copy_from_slice(&1u16.to_le_bytes());
+    bytes[56..58].copy_from_slice(&2u16.to_le_bytes());
     let size = (CODE_AT + code.len()) as u64;
     bytes[HEADER..HEADER + 4].copy_from_slice(&1u32.to_le_bytes());
     bytes[HEADER + 4..HEADER + 8].copy_from_slice(&5u32.to_le_bytes());
     bytes[HEADER + 32..HEADER + 40].copy_from_slice(&size.to_le_bytes());
     bytes[HEADER + 40..HEADER + 48].copy_from_slice(&size.to_le_bytes());
+    let note = [
+        &4u32.to_le_bytes()[..],
+        &8u32.to_le_bytes(),
+        &1u32.to_le_bytes(),
+        b"DSX\0",
+        &(1u64 << 20).to_le_bytes(),
+    ]
+    .concat();
+    // The note is read from the file, after the part that is loaded.
+    bytes[NOTE..NOTE + 4].copy_from_slice(&4u32.to_le_bytes());
+    bytes[NOTE + 8..NOTE + 16].copy_from_slice(&size.to_le_bytes());
+    bytes[NOTE + 32..NOTE + 40].copy_from_slice(&(note.len() as u64).to_le_bytes());
     bytes.extend(code);
+    bytes.extend(note);
     bytes
 }
 
 const CODE: u64 = CODE_AT as u64;
+/// Where the header of the note is.
+const NOTE: usize = HEADER + SEGMENT;
 
 /// One kernel runs in a process, and the tests of this file share theirs.
 static ONE_KERNEL: std::sync::Mutex<()> = std::sync::Mutex::new(());
@@ -103,6 +119,7 @@ fn options() -> Options {
         first_files: Vec::new(),
         links: Vec::new(),
         served: Vec::new(),
+        own_addresses: None,
         on_fault: None,
     }
 }
@@ -953,6 +970,36 @@ fn nfr5_a_kernel_that_cannot_be_started_is_an_error_with_the_reason() {
         run(&image[..40], &options(), &mut nothing),
         Err(StartError::Image(ImageError::Truncated("header")))
     ));
+
+    // One that does not say where its memory must begin, as a kernel built before it said so.
+    let mut silent = image.clone();
+    silent[NOTE..NOTE + 4].copy_from_slice(&0u32.to_le_bytes());
+    assert!(matches!(
+        run(&silent, &options(), &mut nothing),
+        Err(StartError::Image(ImageError::NoBlock))
+    ));
+}
+
+#[test]
+fn fr51_a_kernels_memory_begins_at_a_multiple_of_what_its_image_says() {
+    let _alone = alone();
+    // Prints the table's first word, where the kernel's memory begins, and halts with 7.
+    let code = [
+        0x53, // push rbx
+        0x48, 0x89, 0xfb, // mov rbx, rdi
+        0xbe, 0x08, 0x00, 0x00, 0x00, // mov esi, 8
+        0xff, 0x53, 0x28, // call [rbx + 40]: print
+        0xbf, 0x07, 0x00, 0x00, 0x00, // mov edi, 7
+        0xff, 0x53, 0x30, // call [rbx + 48]: halt
+        0x0f, 0x0b, // ud2
+    ];
+    let mut printed = Vec::new();
+    let ended = run(&image_of(&code), &options(), &mut |text| {
+        printed.extend_from_slice(text)
+    });
+    assert_eq!(ended.unwrap(), Ended::Halted(7));
+    let base = u64::from_le_bytes(printed.try_into().unwrap());
+    assert_eq!(base % (1 << 20), 0, "the memory begins at {base:#x}");
 }
 
 #[test]

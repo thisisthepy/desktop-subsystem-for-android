@@ -24,7 +24,8 @@
 //! - [`geocode`]: address lookups of the guest's apps, answered from the administrative
 //!   boundaries the host keeps ([`boundaries`]).
 //! - [`graphics_memory`]: the graphics memory the host shares with the guest, and the rule by
-//!   which it grows and shrinks; [`graphics_state`]: what the user's renderer runs on;
+//!   which it grows and shrinks, and [`graphics_link`] that memory where the guest's kernel is a
+//!   program of the host; [`graphics_state`]: what the user's renderer runs on;
 //!   [`renderer_memory`]: what the renderer holds, as it counts it.
 //! - [`host_certificates`]: the root certificates a user or an administrator added to the host,
 //!   which the guest trusts beside its own.
@@ -35,7 +36,8 @@
 //!   the hub that hands them to every guest's session.
 //! - [`print`]: the documents apps in the guest print, which the host prints, and
 //!   [`print_region`], the memory the host shares with the guest for them.
-//!   [`print_job`] is one job's line between the host's print dialog and the guest.
+//!   [`print_job`] is one job's line between the host's print dialog and the guest, and
+//!   [`print_link`] the memory of each document where the guest's kernel is a program of the host.
 //! - [`render_gpu`]: which GPU the user wants the host renderer on, and the request for it.
 //! - [`sensors`]: the host's motion, light and environment sensors, read by the guest's sensors
 //!   HAL.
@@ -59,6 +61,7 @@ pub mod display_refresh;
 pub mod dns;
 pub mod gamepads;
 pub mod geocode;
+pub mod graphics_link;
 pub mod graphics_memory;
 pub mod graphics_state;
 pub mod host_certificates;
@@ -67,6 +70,7 @@ pub mod location;
 pub mod power;
 pub mod print;
 pub mod print_job;
+pub mod print_link;
 pub mod print_region;
 pub mod render_gpu;
 pub mod renderer_memory;

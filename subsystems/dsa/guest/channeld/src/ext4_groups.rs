@@ -192,6 +192,12 @@ pub trait BlockDevice {
     fn discard(&mut self, offset: u64, len: u64) -> io::Result<()>;
     /// Puts what was written on the disk.
     fn flush(&mut self) -> io::Result<()>;
+    /// Makes `len` bytes at `offset` read as zeros without writing them, as the device's own
+    /// zero-range operation (fallocate's PUNCH_HOLE on a block device, which never falls back
+    /// to writing zeros). Unsupported where the device has no such operation.
+    fn zero(&mut self, _offset: u64, _len: u64) -> io::Result<()> {
+        Err(io::Error::from(io::ErrorKind::Unsupported))
+    }
     /// The device's size in bytes (BLKGETSIZE64).
     fn size(&mut self) -> io::Result<u64> {
         Err(io::Error::from(io::ErrorKind::Unsupported))
@@ -210,6 +216,9 @@ impl<T: BlockDevice + ?Sized> BlockDevice for &mut T {
     }
     fn flush(&mut self) -> io::Result<()> {
         (**self).flush()
+    }
+    fn zero(&mut self, offset: u64, len: u64) -> io::Result<()> {
+        (**self).zero(offset, len)
     }
     fn size(&mut self) -> io::Result<u64> {
         (**self).size()
@@ -402,6 +411,24 @@ pub mod system {
 
         fn flush(&mut self) -> io::Result<()> {
             self.0.sync_all()
+        }
+
+        fn zero(&mut self, offset: u64, len: u64) -> io::Result<()> {
+            // On a block device this is blkdev_issue_zeroout without its fallback: the
+            // device's write-zeroes operation or EOPNOTSUPP, never zeros written page by page.
+            // SAFETY: an open block device; fallocate takes no pointers.
+            let done = unsafe {
+                libc::fallocate(
+                    self.0.as_raw_fd(),
+                    libc::FALLOC_FL_PUNCH_HOLE | libc::FALLOC_FL_KEEP_SIZE,
+                    offset as libc::off_t,
+                    len as libc::off_t,
+                )
+            };
+            if done != 0 {
+                return Err(io::Error::last_os_error());
+            }
+            Ok(())
         }
 
         fn size(&mut self) -> io::Result<u64> {

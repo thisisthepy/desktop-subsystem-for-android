@@ -28,6 +28,8 @@ mod menu;
 pub mod pip;
 #[path = "wayland/pointer_lock.linux.rs"]
 mod pointer_lock;
+#[path = "wayland/presented.linux.rs"]
+mod presented;
 #[path = "wayland/screenshot_folder.linux.rs"]
 pub mod screenshot_folder;
 #[path = "wayland/seat.linux.rs"]
@@ -228,6 +230,12 @@ pub struct State {
     pub(crate) dmabuf: Option<ZwpLinuxDmabufV1>,
     pub(crate) viewporter: Option<WpViewporter>,
     pub(crate) subcompositor: Option<WlSubcompositor>,
+    /// The desktop's presentation-time protocol, which says when a frame reached the screen,
+    /// and the clock its times are on (`wp_presentation`).
+    pub(crate) presentation: Option<
+        wayland_protocols::wp::presentation_time::client::wp_presentation::WpPresentation,
+    >,
+    pub(crate) presentation_clock: Option<u32>,
     /// Each display's GPU images, as the desktop's buffers, by display and slot.
     pub(crate) gpu_buffers: HashMap<(u32, u32), gpu::GpuBuffer>,
     /// What reads GPU frames back in a layout the CPU cannot read, made the first time one
@@ -316,6 +324,7 @@ impl Desktop {
         let dmabuf = globals.bind(&qh, 3..=4, ()).ok();
         let viewporter = globals.bind(&qh, 1..=1, ()).ok();
         let subcompositor = globals.bind(&qh, 1..=1, ()).ok();
+        let presentation = globals.bind(&qh, 1..=1, ()).ok();
         let layer_shell: Option<ZwlrLayerShellV1> = globals.bind(&qh, 1..=4, ()).ok();
         let x11 = if layer_shell.is_none() {
             crate::compositor::x11_pip::X11Pip::connect(events.clone())
@@ -360,6 +369,8 @@ impl Desktop {
             dmabuf,
             viewporter,
             subcompositor,
+            presentation,
+            presentation_clock: None,
             gpu_buffers: HashMap::new(),
             dmabuf_reader: gpu::Reader::default(),
             layer_shell,

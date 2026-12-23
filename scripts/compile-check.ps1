@@ -46,6 +46,20 @@ $scratch = Join-Path (Split-Path $common) '.scratch'
 New-Item -ItemType Directory -Force -Path $scratch | Out-Null
 $lockPath = Join-Path $scratch 'compile-check.lock'
 
+# Those that wait take turns in the order they came: Windows hands a mutex to the one that has
+# waited longest, at once. The file below alone gave it to whoever looked first after it was let
+# go, so a check could wait an hour while later ones went by. It stays for checks started from a
+# checkout that has no turns yet. A check that was stopped leaves its turn to the next one.
+$turn = [System.Threading.Mutex]::new($false, 'Local\dsa-compile-check-' + ($lockPath.ToLowerInvariant() -replace '[^a-z0-9]', '-'))
+try {
+    if (-not $turn.WaitOne(0)) {
+        Write-Host 'Another compile check is running; waiting for its turn.'
+        [void]$turn.WaitOne()
+    }
+} catch [System.Threading.AbandonedMutexException] {
+    # The one before was stopped: the turn is this check's now.
+}
+
 $lock = $null
 $waited = $false
 while (-not $lock) {

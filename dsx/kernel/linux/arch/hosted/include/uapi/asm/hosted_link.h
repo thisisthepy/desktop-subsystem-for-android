@@ -13,14 +13,18 @@
  * Who waits for the program to come back opens the device again and waits for POLLIN, which
  * comes when the program says it listens again: nobody needs to try on a timer.
  *
- * Where the program of the host runs inside the kernel's own process, the connection also has
- * memory that both sides map, for what is too large to send: the program of the guest maps the
- * socket once, from offset 0, shared, for reading and writing, as long as it wants it to be, up
- * to HOSTED_LINK_SHARED_MOST bytes. It reads as zeros at first. What goes there and how the two
- * sides tell each other about it is theirs to agree on. ENODEV: the program of the host is
- * elsewhere and maps nothing; EBUSY: the socket has its memory already. The memory stays as
- * long as the mapping does, also after the socket is closed, and the program of the host lets
- * go of it once the connection has ended.
+ * Where the program of the host takes memory (one inside the kernel's own process, or one the
+ * host names as taking it), the connection also has memory that both sides map, for what is too
+ * large to send: the program of the guest maps the socket once, from offset 0, shared, for
+ * reading and writing, as long as it wants it to be, up to HOSTED_LINK_SHARED_MOST bytes. It
+ * reads as zeros at first, and costs memory only where it is written. What goes there and how
+ * the two sides tell each other about it is theirs to agree on. A program in another process
+ * hears of the memory before anything else on the connection, so the socket is mapped before
+ * anything goes either way on it. ENODEV: the program of the host takes no memory; EBUSY: the
+ * socket has its memory already, or has sent or heard something. The memory stays as long as
+ * the mapping does, also after the socket is closed. The program of the host keeps what it was
+ * given for as long as it wants; the memory is never the guest's again once both sides let go
+ * of it.
  */
 #ifndef _UAPI_ASM_HOSTED_LINK_H
 #define _UAPI_ASM_HOSTED_LINK_H

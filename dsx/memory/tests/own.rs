@@ -96,6 +96,7 @@ fn own(guest: u64, pages: u64, at: u64, access: Access) -> Change {
         guest,
         pages,
         at: at * PAGE,
+        own: at * PAGE,
         access,
     }
 }
@@ -143,6 +144,7 @@ fn fr44_a_page_brought_into_the_pool_keeps_its_bytes_where_the_code_has_it() {
             guest: AT + PAGE,
             pages: 3,
             at: 6 * PAGE,
+            own: 6 * PAGE,
         },
     ];
     space.apply(&code, changes).unwrap();
@@ -176,6 +178,7 @@ fn fr44_a_dropped_page_is_the_hosts_again_and_comes_back_as_zeros() {
             Change::Drop {
                 pages: 1,
                 at: 5 * PAGE,
+                own: 5 * PAGE,
             },
         ]
         .as_slice(),
@@ -205,6 +208,7 @@ fn fr44_a_process_that_has_no_pages_of_its_own_brings_none() {
         guest: AT,
         pages: 1,
         at: 5 * PAGE,
+        own: 5 * PAGE,
     };
     assert!(space.apply(&code, [bring]).is_err());
     let mut there = [0];
@@ -219,6 +223,7 @@ fn fr48_a_page_is_there_again_only_once_no_thread_knows_the_one_before() {
     let drop = |pages| Change::Drop {
         pages,
         at: 5 * PAGE,
+        own: 5 * PAGE,
     };
     space
         .apply(&code, [own(AT, 8, 5, Access::READ_WRITE)])
@@ -258,6 +263,7 @@ fn fr44_a_page_the_kernel_is_done_with_goes_home_with_its_bytes() {
         guest: AT + PAGE,
         pages: 1,
         at: 6 * PAGE,
+        own: 6 * PAGE,
     };
     space.apply(&code, [home]).unwrap();
     assert!(code.is_pool(&pool, AT), "its neighbour stays in the pool");
@@ -277,8 +283,87 @@ fn fr44_a_page_the_kernel_is_done_with_goes_home_with_its_bytes() {
         guest: AT + PAGE,
         pages: 1,
         at: 6 * PAGE,
+        own: 6 * PAGE,
     };
     space.apply(&code, [bring]).unwrap();
     pool.read(6 * PAGE + 3, &mut there).unwrap();
     assert_eq!(there, [43]);
+}
+
+/// An address space whose own pages the kernel's process reaches, and where they are.
+fn reached() -> (Arc<Pool>, AddressSpace, Pages, *mut u8) {
+    use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_RESERVE, PAGE_READWRITE};
+    let pool = Arc::new(Pool::create(PAGES * PAGE).unwrap());
+    pool.commit(0, pool.len()).unwrap();
+    let len = pool.len() as usize;
+    // SAFETY: a new range anywhere the system chooses.
+    let base = unsafe { VirtualAlloc(std::ptr::null(), len, MEM_RESERVE, PAGE_READWRITE) };
+    assert!(!base.is_null());
+    let space = AddressSpace::with_own(pool.clone(), Some(base as u64));
+    (pool, space, Pages::default(), base.cast())
+}
+
+/// The kernel's process puts a page of `byte` at the place of the page `at`, as it does with a
+/// copy for the process, which it says nothing of until it maps it.
+fn put_there(base: *mut u8, at: u64, byte: u8) {
+    use windows_sys::Win32::System::Memory::{VirtualAlloc, MEM_COMMIT, PAGE_READWRITE};
+    // SAFETY: the page is inside the range `reached` reserved.
+    unsafe {
+        let place = base.add((at * PAGE) as usize);
+        let there = VirtualAlloc(place.cast(), PAGE as usize, MEM_COMMIT, PAGE_READWRITE);
+        assert!(!there.is_null());
+        place.write_bytes(byte, PAGE as usize);
+    }
+}
+
+/// The kernel made a copy for a process and did not map it after all. The process has had no
+/// page of its own yet when it hears that the page is free. The next page there is zeros.
+#[test]
+fn fr44_a_page_the_kernel_put_there_and_dropped_is_gone_before_the_process_had_any() {
+    let (_pool, mut space, code, base) = reached();
+    put_there(base, 5, 7);
+    let drop = Change::Drop {
+        pages: 1,
+        at: 5 * PAGE,
+        own: 5 * PAGE,
+    };
+    space.apply(&code, [drop]).unwrap();
+    space
+        .apply(&code, [own(AT, 1, 5, Access::READ_WRITE)])
+        .unwrap();
+    assert_eq!(code.read(AT), 0, "what a page held before it was dropped");
+}
+
+/// As above, but the process goes on with another program instead, more than once.
+#[test]
+fn fr44_a_page_the_kernel_put_there_is_not_the_next_programs() {
+    let (_pool, mut space, code, base) = reached();
+    for _ in 0..2 {
+        put_there(base, 5, 7);
+        space.clear(&code).unwrap();
+        space
+            .apply(&code, [own(AT, 1, 5, Access::READ_WRITE)])
+            .unwrap();
+        assert_eq!(code.read(AT), 0, "what the program before had");
+        assert_eq!(code.byte(AT), base.wrapping_add(5 * PAGE as usize));
+        space.clear(&code).unwrap();
+    }
+}
+
+/// The kernel may touch the copy it made before it maps it: the process brings it, though it
+/// has had no page of its own.
+#[test]
+fn fr44_a_page_the_kernel_put_there_is_brought_before_the_process_had_any() {
+    let (pool, mut space, code, base) = reached();
+    put_there(base, 5, 7);
+    let bring = Change::Bring {
+        guest: 0,
+        pages: 1,
+        at: 5 * PAGE,
+        own: 5 * PAGE,
+    };
+    space.apply(&code, [bring]).unwrap();
+    let mut there = [0];
+    pool.read(5 * PAGE, &mut there).unwrap();
+    assert_eq!(there, [7]);
 }

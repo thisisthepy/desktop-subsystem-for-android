@@ -93,7 +93,7 @@ public class StopReasonTextTests
     public static IEnumerable<object[]> Causes() => new[]
     {
         new object[] { "firmware_virtualization_off", StopReasonText.VirtualizationFirmware },
-        new object[] { "vm_platform_feature_off", StopReasonText.VirtualizationFeature },
+        new object[] { "hypervisor_platform_feature_off", StopReasonText.VirtualizationFeature },
         new object[] { "hypervisor_launch_off", StopReasonText.VirtualizationLaunchOff },
     };
 
@@ -117,7 +117,7 @@ public class StopReasonTextTests
         {
             null,
             Array.Empty<string>(),
-            new[] { "firmware_virtualization_off", "vm_platform_feature_off", "hypervisor_launch_off" },
+            new[] { "firmware_virtualization_off", "hypervisor_platform_feature_off", "hypervisor_launch_off" },
             new[] { "a_cause_from_a_newer_service" },
         })
         {
@@ -151,7 +151,7 @@ public class StopReasonTextTests
         var firmwareOff = StopReasonText.VirtualizationText(text, new[] { "firmware_virtualization_off" });
         Assert.Contains("UEFI/BIOS", firmwareOff, StringComparison.Ordinal);
         Assert.DoesNotContain("bcdedit", firmwareOff, StringComparison.Ordinal);
-        var featureOff = StopReasonText.VirtualizationText(text, new[] { "vm_platform_feature_off" });
+        var featureOff = StopReasonText.VirtualizationText(text, new[] { "hypervisor_platform_feature_off" });
         Assert.DoesNotContain("UEFI/BIOS", featureOff, StringComparison.Ordinal);
         Assert.DoesNotContain("bcdedit", featureOff, StringComparison.Ordinal);
         // Two causes, numbered, in the order given.

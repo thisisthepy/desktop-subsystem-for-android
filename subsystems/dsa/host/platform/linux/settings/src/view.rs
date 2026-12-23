@@ -688,6 +688,23 @@ pub fn key_map_detail(map: &KeyMapEntry) -> String {
     )
 }
 
+/// A key map design's name in the session's language.
+pub fn key_map_design_name(id: dsa_host_core::key_map_theme::ThemeId) -> &'static str {
+    dsa_host_core::ui_text::key_map_theme::theme_text(session_language()).name(id)
+}
+
+/// A game's design choices: following `default` first ("SF (default)"), then the six designs.
+pub fn key_map_design_names(default: dsa_host_core::key_map_theme::ThemeId) -> Vec<String> {
+    let words = dsa_host_core::ui_text::key_map_theme::theme_text(session_language());
+    std::iter::once(words.follows(default))
+        .chain(
+            dsa_host_core::key_map_theme::ThemeId::ALL
+                .iter()
+                .map(|id| words.name(*id).to_string()),
+        )
+        .collect()
+}
+
 /// What the page says after an import that left out `left_out` controls with no key or mouse
 /// button; nothing when it left out none.
 pub fn key_map_left_out(left_out: u64) -> Option<String> {
@@ -1724,6 +1741,27 @@ pub fn fingerprint_preview(value: impl Fn(&str) -> String) -> String {
     )
 }
 
+/// The device identity key of whether Android declares the device a PC.
+pub const PC_KEY: &str = "pc";
+
+/// What the PC switch says under its title: what the choice does, and where its value came
+/// from (`chosen` is the user's choice, empty when there is none).
+pub fn pc_subtitle(chosen: &str, origin: &str) -> String {
+    let source = if chosen.is_empty() {
+        if origin == "computer" {
+            tr("Default: follows this computer")
+        } else {
+            tr("Default: DSA's value")
+        }
+    } else {
+        tr("Changed")
+    };
+    format!(
+        "{}\n{source}",
+        tr("Apps that support PCs offer mouse and keyboard layouts, hover and right-click menus.")
+    )
+}
+
 /// The label of a device identity value.
 pub fn identity_label(key: &str) -> String {
     tr(match key {
@@ -1733,6 +1771,7 @@ pub fn identity_label(key: &str) -> String {
         "device" => "Device",
         "name" => "Product name",
         "characteristics" => "Form factor",
+        "pc" => "Declare as a PC",
         "fingerprint.release" => "Release",
         "fingerprint.id" => "Build ID",
         "fingerprint.incremental" => "Incremental version",

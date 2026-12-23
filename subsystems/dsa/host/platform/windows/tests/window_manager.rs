@@ -15,12 +15,12 @@ use dsa_host_core::host_api::{PerUser, UserAndroid, UserGuest};
 use dsa_host_core::queue::Bell;
 use dsa_host_core::session::SessionState;
 use dsa_host_windows::compositor::adapter::{DisplayPresenter, DisplaySink, GfxstreamAdapter};
+use dsa_host_windows::compositor::current_session;
 use dsa_host_windows::compositor::log::CompositorLogger;
 use dsa_host_windows::compositor::single_instance::SingleInstanceMutex;
 use dsa_host_windows::compositor::{Compositor, CompositorConfig};
-use dsa_host_windows::guest_address::GuestAddress;
+use dsa_host_windows::guest_address::{listen, pipe_name, Form, GuestAddress};
 use dsa_host_windows::guid::Guid;
-use dsa_host_windows::hvsocket::{HvSocketConnector, HvSocketListener};
 use dsa_transport::local::{self, MemoryLocalConnector, Peer};
 use dsa_transport::memory;
 use dsa_transport::{Connection, Connector, Listener};
@@ -172,8 +172,11 @@ fn fr3_compositor_accepts_guest_graphics_while_the_vm_starts() {
 }
 
 fn accepts_graphics_streams_while(state: SessionState) {
-    let vm_guid = Guid::new(0x12345678, 0xabcd, 0xef01, [1, 2, 3, 4, 5, 6, 7, 8]);
-    let android = Arc::new(MockAndroid::new(state, Some(vm_guid.to_string())));
+    let guest = GuestAddress::Kernel(
+        Guid::new(0x12345678, 0xabcd, 0xef01, [1, 2, 3, 4, 5, 6, 7, 8]),
+        1,
+    );
+    let android = Arc::new(MockAndroid::new(state, Some(guest.to_string())));
 
     // Local API service on in-memory transport.
     let (api_listener, api_connector) = local::pair();
@@ -272,9 +275,10 @@ fn accepts_graphics_streams_while(state: SessionState) {
 }
 
 #[test]
-fn fr3_compositor_reconnects_when_vm_restarts() {
-    let vm1_guid = GuestAddress::Vm(Guid::new(0x11111111, 0xaaaa, 0xbbbb, [1; 8]));
-    let vm2_guid = GuestAddress::Vm(Guid::new(0x22222222, 0xcccc, 0xdddd, [2; 8]));
+fn fr3_compositor_reconnects_when_the_kernel_starts_again() {
+    // Each start of the guest's kernel has an ID of its own.
+    let vm1_guid = GuestAddress::Kernel(Guid::new(0x11111111, 0xaaaa, 0xbbbb, [1; 8]), 1);
+    let vm2_guid = GuestAddress::Kernel(Guid::new(0x22222222, 0xcccc, 0xdddd, [2; 8]), 1);
 
     let android = Arc::new(MockAndroid::new(SessionState::Stopped, None));
 
@@ -409,35 +413,53 @@ fn fr3_compositor_reconnects_when_vm_restarts() {
     let _ = comp_thread.join();
 }
 
+/// The guest's graphics stream comes on the kernel's pipe of the graphics device, opened by
+/// the kernel process for the guest's driver, and reaches the renderer as it was written.
 #[test]
-fn pr1_compositor_accepts_stream_over_hvsocket_loopback() {
-    let service_id = Guid::new(std::process::id(), unique_id() as u16, 0x5566, *b"dsa-comp");
-
-    let listener = HvSocketListener::bind(Guid::LOOPBACK, service_id)
-        .expect("bind loopback hvsocket listener");
-    let mut connector = HvSocketConnector {
-        vm_id: Guid::LOOPBACK,
-        service_id,
-    };
+fn pr1_compositor_accepts_stream_over_the_kernels_pipe() {
+    use std::io::Write;
+    let kernel = Guid::new(std::process::id(), unique_id() as u16, 0x5566, *b"dsa-comp");
+    let guest = GuestAddress::Kernel(kernel, current_session());
+    let mut listener = listen(
+        guest,
+        dsa_host_core::vsock_ports::device::GRAPHICS,
+        Form::Bytes,
+    )
+    .expect("listen on the kernel's graphics pipe");
 
     let renderer = Arc::new(FakeRenderer::new());
     let r_clone = Arc::clone(&renderer);
-
+    let (accepted, was_accepted) = std::sync::mpsc::channel();
     let server_thread = thread::spawn(move || {
-        let mut listener = listener;
         let conn = listener
             .accept(Some(WAIT))
-            .expect("accept loopback hvsocket");
+            .expect("accept the kernel's stream");
+        let _ = accepted.send(());
         r_clone
             .serve_stream(GraphicsStreamKind::Command, conn)
             .expect("serve stream");
     });
 
-    let mut client = connector.connect(WAIT).expect("connect loopback hvsocket");
-    client
-        .send(b"hvsocket-loopback-data")
-        .expect("send loopback data");
-    client.close();
+    // The kernel's process is this test's own: a process of the same user outside the
+    // kernel's container may open the pipe, as the kernel's own tests do.
+    let mut kernel_end = std::fs::OpenOptions::new()
+        .read(true)
+        .write(true)
+        .open(format!(
+            r"\\.\pipe\{}",
+            pipe_name(kernel, dsa_host_core::vsock_ports::device::GRAPHICS)
+        ))
+        .expect("open the kernel's end of the graphics pipe");
+    kernel_end
+        .write_all(b"kernel-pipe-data")
+        .expect("write on the kernel's pipe");
+    // The kernel keeps its end open while the guest's driver streams, so the stream is taken
+    // before it ends. An end closed before the listener takes it is a client that went away,
+    // which the listener lets go of.
+    was_accepted
+        .recv_timeout(WAIT)
+        .expect("the kernel's stream is accepted");
+    drop(kernel_end);
 
     server_thread.join().expect("join server thread");
     assert_eq!(renderer.command_stream_count(), 1);

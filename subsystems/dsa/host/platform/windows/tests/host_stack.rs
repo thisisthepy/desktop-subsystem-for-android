@@ -8,8 +8,8 @@ use std::time::Duration;
 use dsa_host_core::handshake::ControlHandshake;
 use dsa_host_core::session::{GuestLauncher, Session, SessionConfig, SessionState};
 use dsa_host_windows::guest_address::GuestAddress;
+use dsa_host_windows::guest_listener::{GuestBoundListener, GuestSlot};
 use dsa_host_windows::guid::Guid;
-use dsa_host_windows::vm_listener::{VmBoundListener, VmIdSlot};
 use dsa_protocol::auth::BootSecret;
 use dsa_protocol::control::Role;
 use dsa_protocol::handshake::{guest_connect, local_hello};
@@ -18,14 +18,14 @@ use dsa_transport::{Connection, Connector, Listener};
 
 const WAIT: Duration = Duration::from_secs(10);
 
-/// Where the VM of start `start` is.
+/// Where the guest of start `start` is: each start of its kernel has an ID of its own.
 fn address(start: u32) -> GuestAddress {
-    GuestAddress::Vm(Guid::new(start, 0, 0, [0; 8]))
+    GuestAddress::Kernel(Guid::new(start, 0, 0, [0; 8]), 1)
 }
 
 /// A VM that gets a fresh ID each time it starts.
 struct FakeVm {
-    slot: VmIdSlot,
+    slot: GuestSlot,
     starts: u32,
     /// The running boot's secret, as the guest's daemon would read it.
     secret: Arc<Mutex<Option<BootSecret>>>,
@@ -54,11 +54,11 @@ struct Bindings {
     bound: dsa_host_core::queue::Bell,
 }
 
-fn host() -> (Session, VmIdSlot, Bindings) {
-    let slot = VmIdSlot::default();
+fn host() -> (Session, GuestSlot, Bindings) {
+    let slot = GuestSlot::default();
     let bindings = Bindings::default();
     let (record, bound) = (Arc::clone(&bindings.connectors), bindings.bound.clone());
-    let listener = VmBoundListener::new(
+    let listener = GuestBoundListener::new(
         slot.clone(),
         Box::new(move |vm_id| {
             let (listener, connector) = memory::pair();

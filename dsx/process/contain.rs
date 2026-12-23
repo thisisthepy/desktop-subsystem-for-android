@@ -9,6 +9,7 @@
 
 #[cfg_attr(windows, path = "contain.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "contain.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "contain.macos.rs")]
 pub(crate) mod host;
 
 use std::fs::File;
@@ -32,6 +33,14 @@ impl Container {
         host::Container::open_for(name, user).map(Self)
     }
 
+    /// The container `name` as far as letting it into folders goes, and nothing else: no
+    /// program is started in it, and the host is not asked to make it. Where it is not made yet,
+    /// what is let in is the container's once it is.
+    #[cfg(windows)]
+    pub fn named(name: &str) -> Result<Self> {
+        host::Container::named(name).map(Self)
+    }
+
     /// Has the host forget the container `name`. Programs still running inside go on.
     pub fn remove(name: &str) -> Result<()> {
         host::Container::remove(name)
@@ -53,6 +62,14 @@ impl Container {
     /// the folder itself.
     pub fn admit_writing(&self, folder: &Path) -> Result<()> {
         self.0.admit(folder, host::Right::Write)
+    }
+
+    /// Lets programs inside connect to the Unix sockets of the host's programs at `place` or below
+    /// it, and to no others but the host's resolver's. To be let into a folder is not to be let
+    /// connect there.
+    #[cfg(target_os = "macos")]
+    pub fn admit_connecting(&self, place: &Path) -> Result<()> {
+        self.0.admit_connecting(place)
     }
 
     /// Takes back what [`Container::admit`] or [`Container::admit_writing`] gave for `folder`.
@@ -114,6 +131,20 @@ impl Container {
             .start(program, arguments, Some((input, output)))
             .map(Contained)
     }
+}
+
+/// Ends this process when the program that started it in a container ends, on a host that ends
+/// no program with another by itself (macOS). A program not started in a container goes on.
+#[cfg(target_os = "macos")]
+pub fn follow_starter() -> Result<()> {
+    host::follow_starter()
+}
+
+/// Whether this process runs in a container, on a host where its programs themselves keep the
+/// guest from the host's own services (macOS, whose sandbox cannot name the host's addresses).
+#[cfg(target_os = "macos")]
+pub fn contained() -> bool {
+    host::contained()
 }
 
 /// Programs of the host reach programs inside a container over the host's own addresses while

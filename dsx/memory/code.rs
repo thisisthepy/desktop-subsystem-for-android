@@ -13,20 +13,32 @@ use std::io::Result;
 use std::path::Path;
 
 #[cfg_attr(windows, path = "code.mingw.rs")]
-#[cfg_attr(target_os = "linux", path = "code.linux.rs")]
+#[cfg_attr(unix, path = "code.posix.rs")]
 pub(crate) mod host;
 
 /// A kernel image file, open for as long as its pages are shown. Nobody may write the file
 /// meanwhile: the host refuses it.
 pub struct CodeFile {
     pub(crate) host: host::Code,
+    // That the view shows the file from its first byte, for a count of the host's memory
+    // ([`crate::views`]).
+    _shows: crate::views::Registration,
 }
 
 impl CodeFile {
     /// Opens the file at `path` and maps all of it to be read.
     pub fn open(path: &Path) -> Result<Self> {
+        let host = host::Code::open(path)?;
+        let bytes = host.bytes();
+        let shows = crate::views::register(
+            bytes.as_ptr() as u64,
+            (0..(bytes.len() as u64).div_ceil(crate::VIEW))
+                .map(|piece| crate::views::Key::File(piece * crate::VIEW))
+                .collect(),
+        );
         Ok(Self {
-            host: host::Code::open(path)?,
+            host,
+            _shows: shows,
         })
     }
 

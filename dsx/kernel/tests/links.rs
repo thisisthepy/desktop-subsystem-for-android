@@ -33,6 +33,7 @@ impl Guest {
             name: name.to_owned(),
             place: place.to_owned(),
             keeper,
+            memory: None,
         };
         let links = Links::new(&[program], move || {
             let _ = raise.lock().unwrap().send(());

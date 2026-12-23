@@ -34,6 +34,34 @@ class AndroidKernelConfigTests(unittest.TestCase):
                        "VIRT_WIFI", "VIRTIO_NET", "HYPERV_NET"]:
             self.assertNotIn(f"CONFIG_{device}=y", options)
 
+    def test_nfr1_the_kernel_that_is_a_host_process_keeps_no_second_copy_of_memory_in_zram(self):
+        # Its memory is the host's, which the host compresses and pages out; the image's mount
+        # table for this kernel has no swap either (fstab.dsa_hosted).
+        options = fragment_lines(HOSTED_CONFIG)
+        for option in ["SWAP", "ZRAM", "ZSMALLOC", "ZSWAP"]:
+            self.assertNotIn(f"CONFIG_{option}=y", options)
+
+    def test_fr14_the_kernel_that_is_a_host_process_keeps_data_as_it_was_until_an_update_boots(self):
+        # /data's entry says checkpoint=block: fs_mgr lays dm-bow over the partition while an
+        # update is on trial, and leaves /data unmounted when the target is missing.
+        options = fragment_lines(HOSTED_CONFIG)
+        for option in ["CONFIG_BLK_DEV_DM=y", "CONFIG_DM_BOW=y"]:
+            self.assertIn(option, options)
+
+    def test_fr35_the_kernel_that_is_a_host_process_checks_the_verified_partitions(self):
+        # odm keeps dm-verity in the table this kernel boots with, so first stage init checks the
+        # verified boot data the host passed (vbmeta and its chain) and sets up its hashtree.
+        options = fragment_lines(HOSTED_CONFIG)
+        for option in ["CONFIG_BLK_DEV_DM=y", "CONFIG_DM_VERITY=y", "CONFIG_DM_VERITY_FEC=y",
+                       "CONFIG_CRYPTO_SHA256=y"]:
+            self.assertIn(option, options)
+
+    def test_fr54_the_kernel_that_is_a_host_process_has_the_cpusets_android_mounts(self):
+        # cgroups.json mounts cpuset in the old form at /dev/cpuset; the groups list the
+        # kernel's processors, each a thread of the host that runs on the host's processors.
+        options = fragment_lines(HOSTED_CONFIG)
+        self.assertIn("CONFIG_CPUSETS_V1=y", options)
+
     def test_nfr5_the_debug_fragment_has_the_memory_checks_and_only_an_opt_in_merges_it(self):
         debug = fragment_lines(DEBUG_CONFIG)
         for option in ["CONFIG_DEBUG_VM=y", "CONFIG_KFENCE=y", "CONFIG_PAGE_OWNER=y", "CONFIG_DEBUG_LIST=y",

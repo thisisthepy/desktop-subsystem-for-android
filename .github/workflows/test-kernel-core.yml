@@ -11,6 +11,8 @@
 #   build-tests (the kernel that tests itself) -> windows-tests
 #   build-android (the kernel with Android's options) -> windows-binder
 #   build-arm64 (the kernel for ARM64 hosts) -> linux-arm64, windows-arm64-kernel
+#   build-macos (the ARM64 kernel for macOS, 16 KiB blocks for its own mappings): its image is
+#   for the Mac's package and for the test on a Mac with the hypervisor, which no runner has.
 #   windows-arm64 needs no kernel and starts at once.
 
 name: Core kernel test
@@ -53,7 +55,9 @@ jobs:
     env:
       DSX_KERNEL_OUT: ${{ github.workspace }}/.scratch/kernel-core/out
       DSX_KERNEL_KEEP_GOING: ${{ inputs.keep_going && '1' || '' }}
-      # The kernel under test carries one program, tests/init.S, as its /init.
+      # The kernel under test carries one program, tests/init.S, as its /init, and the device
+      # that an app's VPN needs, which the program makes.
+      DSX_KERNEL_CONFIG: ${{ github.workspace }}/dsx/kernel/linux/tests/init.config
       DSX_KERNEL_TEST_INIT: "1"
       CCACHE_DIR: ${{ github.workspace }}/.scratch/kernel-core/ccache
       CCACHE_BASEDIR: ${{ github.workspace }}
@@ -72,7 +76,7 @@ jobs:
 
       - name: Install the build tools
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache erofs-utils cpio e2fsprogs
 
       - name: Take the kernel's source from the cache
@@ -195,7 +199,7 @@ jobs:
 
       - name: Install the tools that read the kernel
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q llvm
 
       - name: Download the kernel
@@ -264,6 +268,7 @@ jobs:
             echo "the kernel did not start with the two processors it was told to have" >&2
             exit 1
           fi
+          bash ../.github/scripts/kernel/astray.sh "timeout 120" target/debug/examples/enter "$DSX_KERNEL_OUT/vmlinux"
 
       # The same kernel with nothing said starts its own /init. The example runs no guest
       # process, so what is required is that the kernel gets to starting it; the rest is shown,
@@ -350,7 +355,7 @@ jobs:
 
       - name: Install the build tools
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache erofs-utils cpio e2fsprogs
 
       - name: Take the kernel's source from the cache
@@ -432,6 +437,130 @@ jobs:
           path: .scratch/kernel-core/ccache
           key: ${{ steps.ccache.outputs.cache-primary-key }}
 
+  # The kernel for macOS on Apple silicon: the ARM64 kernel with the patches in
+  # dsx/kernel/linux/macos/ (the kernel's own mappings in whole 16 KiB blocks, the Mac's page)
+  # and macos.config. The guest's pages stay 4 KiB. It is built on Linux, as the others are: a
+  # Mac's runner has no hypervisor to run it with, and a kernel's build needs no Mac.
+  build-macos:
+    name: Build the core's kernel for macOS (arm64)
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 45
+    env:
+      DSX_KERNEL_ARCH: arm64
+      DSX_KERNEL_HOST: macos
+      DSX_KERNEL_OUT: ${{ github.workspace }}/.scratch/kernel-core/out-arm64-macos
+      DSX_KERNEL_KEEP_GOING: ${{ inputs.keep_going && '1' || '' }}
+      DSX_KERNEL_CONFIG: ${{ github.workspace }}/dsa/kernel/hosted.config
+      DSX_KERNEL_TEST_INIT: "1"
+      CCACHE_DIR: ${{ github.workspace }}/.scratch/kernel-core/ccache
+      CCACHE_BASEDIR: ${{ github.workspace }}
+      CCACHE_NOHASHDIR: "1"
+      CCACHE_COMPILERCHECK: content
+      CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+      CCACHE_COMPRESS: "1"
+      CCACHE_MAXSIZE: 400M
+      KBUILD_BUILD_TIMESTAMP: "2000-01-01 00:00:00 UTC"
+      KBUILD_BUILD_USER: dsx
+      KBUILD_BUILD_HOST: ci
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install the build tools
+        run: |
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
+          sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache erofs-utils cpio e2fsprogs
+
+      # Restored only: the patches below change this checkout, which the other jobs' cache of
+      # the plain source must never take in.
+      - name: Take the kernel's source from the cache
+        uses: actions/cache/restore@v4
+        with:
+          path: .scratch/kernel-core/src
+          key: core-kernel-source-${{ hashFiles('dsx/kernel/linux/revision') }}
+
+      - name: Take the compiler's cache
+        id: ccache
+        uses: actions/cache/restore@v4
+        with:
+          path: .scratch/kernel-core/ccache
+          key: core-kernel-ccache-build-macos-${{ hashFiles('dsx/kernel/linux/revision') }}-${{ hashFiles('dsx/kernel/linux/arch/**', 'dsx/kernel/linux/macos/**', 'dsx/kernel/linux/tests/**', 'dsx/kernel/linux/build.sh', 'dsa/kernel/**') }}
+          restore-keys: |
+            core-kernel-ccache-build-macos-${{ hashFiles('dsx/kernel/linux/revision') }}-
+            core-kernel-ccache-build-macos-
+
+      - name: Fetch the source if it is not there, and put the compiler cache to use
+        run: bash .github/scripts/kernel/core-build.sh setup
+
+      - name: Configure the kernel
+        run: |
+          dsx/kernel/linux/build.sh config
+          grep -c '=y' "$DSX_KERNEL_OUT/.config"
+          grep -qx 'CONFIG_HOSTED_GRANULE_16K=y' "$DSX_KERNEL_OUT/.config" \
+            || { echo "the macOS kernel does not map in 16 KiB blocks"; exit 1; }
+          grep -qx 'CONFIG_PAGE_SHIFT=12' "$DSX_KERNEL_OUT/.config" \
+            || { echo "the macOS kernel's pages are not 4 KiB"; exit 1; }
+
+      - name: Check every macOS patch is in the source
+        run: |
+          for patch in dsx/kernel/linux/macos/*.patch; do
+            git -C "$DSX_KERNEL_SRC" apply --reverse --check "$PWD/$patch" \
+              || { echo "$patch is not in the source the kernel was built from"; exit 1; }
+          done
+
+      - name: Compile and link the kernel
+        run: bash .github/scripts/kernel/core-build.sh build
+
+      - name: Check what was linked
+        run: |
+          kernel="$DSX_KERNEL_OUT/vmlinux"
+          llvm-readelf -h "$kernel" > "$RUNNER_TEMP/header"
+          llvm-readelf -r "$kernel" > "$RUNNER_TEMP/relocations"
+          llvm-readelf -lW "$kernel" > "$RUNNER_TEMP/segments"
+          need() { grep -qE "$1" "$2" || { echo "the kernel has no $3"; exit 1; }; }
+          need "Type:.*DYN" "$RUNNER_TEMP/header" "position independent image"
+          need "Machine:.*AArch64" "$RUNNER_TEMP/header" "ARM64 code"
+          if llvm-nm -u "$kernel" | grep -q .; then
+            echo "the kernel has undefined symbols:"; llvm-nm -u "$kernel"; exit 1
+          fi
+          if grep -o "R_AARCH64_[A-Z0-9_]*" "$RUNNER_TEMP/relocations" | grep -qv "^R_AARCH64_RELATIVE$"; then
+            echo "the kernel has relocations the host process does not apply" >&2
+            exit 1
+          fi
+          # No part of the image is written and run at once: the Mac never allows it.
+          if awk '$1 == "LOAD" && $7 ~ /W/ && $7 ~ /E/' "$RUNNER_TEMP/segments" | grep -q .; then
+            echo "the kernel has a part that is written and run at once" >&2
+            cat "$RUNNER_TEMP/segments"
+            exit 1
+          fi
+          llvm-size "$kernel"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Make the disk and the first files for the first program
+        run: bash dsx/kernel/linux/tests/disk.sh "$DSX_KERNEL_OUT/test-init/init" "$DSX_KERNEL_OUT/disk.erofs" "$DSX_KERNEL_OUT/first.cpio" "$DSX_KERNEL_OUT/data.img" "$DATA_KEY"
+
+      # What the Mac's package takes (DSA_HOSTED_KERNEL), and what the test on a Mac with the
+      # hypervisor runs.
+      - name: Upload the kernel
+        uses: actions/upload-artifact@v4
+        with:
+          name: core-kernel-macos-image
+          path: |
+            .scratch/kernel-core/out-arm64-macos/vmlinux
+            .scratch/kernel-core/out-arm64-macos/disk.erofs
+            .scratch/kernel-core/out-arm64-macos/first.cpio
+            .scratch/kernel-core/out-arm64-macos/data.img
+          if-no-files-found: error
+          retention-days: 3
+
+      - name: Keep the compiler's cache
+        if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' }}
+        uses: actions/cache/save@v4
+        with:
+          path: .scratch/kernel-core/ccache
+          key: ${{ steps.ccache.outputs.cache-primary-key }}
+
   linux-arm64:
     name: Start the core's kernel in a host process (linux, arm64)
     needs: build-arm64
@@ -457,7 +586,7 @@ jobs:
 
       - name: Install the tools that read the kernel
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q llvm
 
       # The runner image has no Rust for ARM64 Linux of its own.
@@ -578,7 +707,7 @@ jobs:
           # And the disk it mounts, which the kernel finds in that folder.
           cp ../.scratch/kernel-core/out-arm64/disk.erofs "$RUNNER_TEMP/shared/"
           # And one it writes, which is empty.
-          head -c 16384 /dev/zero > "$RUNNER_TEMP/shared/spare.img"
+          head -c 4194304 /dev/zero > "$RUNNER_TEMP/shared/spare.img"
           # And the ext4 of the guest's data, whose files hold their bytes in the folder
           # "contents". The run in the container below finds what this one synced there.
           cp ../.scratch/kernel-core/out-arm64/data.img "$RUNNER_TEMP/shared/"
@@ -664,6 +793,10 @@ jobs:
             echo "the guest's rules did not tell a forbidden way from one that is the host's" >&2
             exit 1
           fi
+          if ! grep -q "init: a VPN app's device carried the app's packets, and its protected socket went to the host" "$RUNNER_TEMP/guest.txt"; then
+            echo "an app's packets did not go through a VPN app's device, or a protected socket did not go to the host" >&2
+            exit 1
+          fi
           if ! grep -q "init: the host's resolver answered a name" "$RUNNER_TEMP/guest.txt"; then
             echo "the host did not answer a name that a guest's program asked for" >&2
             exit 1
@@ -705,6 +838,12 @@ jobs:
             echo "what the program wrote to a disk is not in the host's file" >&2
             exit 1
           fi
+          # So are its large writes, each word where it belongs.
+          if ! grep -q "init: large writes to a disk are where they belong in the host's file" "$RUNNER_TEMP/guest.txt"; then
+            echo "the program's large writes to a disk are not where they belong" >&2
+            exit 1
+          fi
+          bash ../.github/scripts/kernel/disk-words.sh "$RUNNER_TEMP/shared/spare.img" 131072 4194304
           # And one it wrote as memory.
           if [ "$(cat "$RUNNER_TEMP/shared/mapped.txt")" != "From the host" ]; then
             echo "the file the program mapped is not in the host's folder as it wrote it" >&2
@@ -773,7 +912,7 @@ jobs:
 
       - name: Install the build tools
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache
 
       - name: Take the kernel's source from the cache
@@ -852,7 +991,7 @@ jobs:
 
       - name: Install the build tools
         run: |
-          sudo apt-get update -q
+          bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
           sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache
 
       - name: Take the kernel's source from the cache
@@ -1033,6 +1172,7 @@ jobs:
             echo "the kernel did not start with the two processors it was told to have" >&2
             exit 1
           fi
+          bash ../.github/scripts/kernel/astray.sh "../.github/scripts/kernel/timed.sh 120" target/debug/examples/enter.exe ../.scratch/kernel-core/out/vmlinux
 
       # The host's service runs as SYSTEM, and starts the kernel as the user whose guest it is.
       - name: Start a program in the container as another user
@@ -1104,7 +1244,7 @@ jobs:
           # And the disk it mounts, which the kernel finds in that folder.
           cp ../.scratch/kernel-core/out/disk.erofs "$RUNNER_TEMP/shared/"
           # And one it writes, which is empty.
-          head -c 16384 /dev/zero > "$RUNNER_TEMP/shared/spare.img"
+          head -c 4194304 /dev/zero > "$RUNNER_TEMP/shared/spare.img"
           # And the ext4 of the guest's data, whose files hold their bytes in the folder
           # "contents". The run in the container below finds what this one synced there.
           cp ../.scratch/kernel-core/out/data.img "$RUNNER_TEMP/shared/"
@@ -1194,6 +1334,10 @@ jobs:
             echo "the guest's rules did not tell a forbidden way from one that is the host's" >&2
             exit 1
           fi
+          if ! grep -q "init: a VPN app's device carried the app's packets, and its protected socket went to the host" "$RUNNER_TEMP/guest.txt"; then
+            echo "an app's packets did not go through a VPN app's device, or a protected socket did not go to the host" >&2
+            exit 1
+          fi
           if ! grep -q "init: the host's resolver answered a name" "$RUNNER_TEMP/guest.txt"; then
             echo "the host did not answer a name that a guest's program asked for" >&2
             exit 1
@@ -1235,6 +1379,12 @@ jobs:
             echo "what the program wrote to a disk is not in the host's file" >&2
             exit 1
           fi
+          # So are its large writes, each word where it belongs.
+          if ! grep -q "init: large writes to a disk are where they belong in the host's file" "$RUNNER_TEMP/guest.txt"; then
+            echo "the program's large writes to a disk are not where they belong" >&2
+            exit 1
+          fi
+          bash ../.github/scripts/kernel/disk-words.sh "$RUNNER_TEMP/shared/spare.img" 131072 4194304
           # And one it wrote as memory.
           if [ "$(cat "$RUNNER_TEMP/shared/mapped.txt")" != "From the host" ]; then
             echo "the file the program mapped is not in the host's folder as it wrote it" >&2

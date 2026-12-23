@@ -1,12 +1,12 @@
 //! What keeps this computer's hypervisor from running, as the host read it, and the words that
 //! name only those causes.
 //!
-//! A computer runs no hypervisor for one of three reasons: the processor's virtualization is
-//! off in the firmware, the operating system's feature that brings the hypervisor is off, or
-//! the boot configuration keeps the hypervisor from starting. Telling the user all three when
-//! only one is true sends them looking for the other two. In #1065 the user had the firmware
-//! and the feature on already, turned on an unrelated feature, and only the boot configuration
-//! (`hypervisorlaunchtype Off`) was the cause.
+//! A computer runs no hypervisor Android can use for one of three reasons: the processor's
+//! virtualization is off in the firmware, the operating system's feature that lets a program
+//! use the hypervisor is off, or the boot configuration keeps the hypervisor from starting.
+//! Telling the user all three when only one is true sends them looking for the other two. In
+//! #1065 the user had the firmware and the feature on already, turned on an unrelated feature,
+//! and only the boot configuration (`hypervisorlaunchtype Off`) was the cause.
 //!
 //! So the host reads each of them when a start fails because no hypervisor runs
 //! ([`crate::session::GuestLauncher::host_virtualization`]), and the reading travels with the
@@ -55,7 +55,7 @@ pub enum HypervisorLaunch {
 pub struct HostVirtualization {
     /// Whether the processor's virtualization is on in the computer's firmware.
     pub firmware_virtualization: Reading<bool>,
-    /// Whether the operating system's feature that brings the hypervisor is on.
+    /// Whether the operating system's feature that lets a program use the hypervisor is on.
     pub vm_platform_feature: Reading<bool>,
     /// What the boot configuration of the running system says about starting the hypervisor.
     pub hypervisor_launch: Reading<HypervisorLaunch>,
@@ -196,7 +196,8 @@ pub fn with_reading(why: &str, reading: &HostVirtualization) -> String {
 pub enum VirtualizationCause {
     /// The processor's virtualization (Intel VT-x or AMD-V) is off in the firmware.
     FirmwareOff,
-    /// The feature that brings the hypervisor (Virtual Machine Platform) is off.
+    /// The operating system's feature that lets a program use the hypervisor (Windows
+    /// Hypervisor Platform on Windows) is off.
     PlatformFeatureOff,
     /// The boot configuration keeps the hypervisor from starting (`hypervisorlaunchtype Off`).
     HypervisorLaunchOff,
@@ -215,7 +216,7 @@ impl VirtualizationCause {
     pub fn as_str(self) -> &'static str {
         match self {
             VirtualizationCause::FirmwareOff => "firmware_virtualization_off",
-            VirtualizationCause::PlatformFeatureOff => "vm_platform_feature_off",
+            VirtualizationCause::PlatformFeatureOff => "hypervisor_platform_feature_off",
             VirtualizationCause::HypervisorLaunchOff => "hypervisor_launch_off",
         }
     }

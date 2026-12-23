@@ -46,7 +46,7 @@ thread_local! {
     static PLACE_AGAIN: Cell<bool> = const { Cell::new(false) };
 }
 
-pub use super::fluent::accent_from_dwm;
+pub use super::fluent::{accent_color, accent_from_dwm};
 
 /// The key under the current user's registry key that holds the text size.
 const ACCESSIBILITY_KEY: &str = "Software\\Microsoft\\Accessibility";

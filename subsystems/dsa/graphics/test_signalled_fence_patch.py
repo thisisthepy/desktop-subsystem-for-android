@@ -3,10 +3,11 @@
 On the owner's PC (build f68e74a64, Intel Arc, Android 17) Chrome's GPU process logged
 'eglCreateSyncKHR failed to create sync object' and 'Failed to create android native fence sync
 object' 171 times while it played a video, and its task showed frames of one colour (#000000)
-between normal ones. ANGLE makes an EGL native fence by exporting a VkFence as a sync file.
-Without a virtio-gpu device or a goldfish sync device (a Hyper-V VM) the pinned gfxstream left
-the descriptor at -1 and returned VK_SUCCESS, which ANGLE takes as a failed export. Guest Mesa
-patch 0022 returns a sync file from DSA's sync device (/dev/dsa_sync, dsa/kernel/patches/
+between normal ones. Those calls failed because the image turned ANGLE's native fences off
+(make-image.py), and it did so because the driver could not back them: ANGLE makes an EGL native
+fence by exporting a VkFence as a sync file, and without a virtio-gpu device or a goldfish sync
+device (a Hyper-V VM) the pinned gfxstream left the descriptor at -1 and returned VK_SUCCESS. Guest
+Mesa patch 0022 returns a sync file from DSA's sync device (/dev/dsa_sync, dsa/kernel/patches/
 dsa-sync-file.patch) at once, and one thread per process signals it when the host has finished
 the fence. The app's thread never waits for the host."""
 
@@ -74,6 +75,19 @@ class SignalledFenceTests(unittest.TestCase):
         # A failed wait signals the point with an error instead of leaving it pending.
         self.assertIn("signal.error = result == VK_ERROR_DEVICE_LOST ? -ENODEV : -EIO;", run)
         self.assertIn("if (!mThread.joinable()) {", self.code)
+
+    def test_pr3_coherent_memory_holds_the_devices_writes_before_the_sync_file_is_signalled(self):
+        # ANGLE waits on the sync file alone, so no call of its own reads the memory back.
+        run = between(self.code, "void run() {", "std::mutex mMutex;")
+        read_back = run.index("ResourceTracker::get()->readBackAfterFence(enc, job.device, job.fence);")
+        self.assertLess(run.index("enc->vkWaitForFences("), read_back)
+        self.assertLess(read_back, run.index("ioctl(mDevice, DSA_SYNC_SIGNAL, &signal)"))
+
+    def test_pr3_the_fence_thread_connects_again_after_the_renderer_restarts(self):
+        # hostConnectionGetFunc replaces a lost connection; one kept from the start stays lost.
+        run = between(self.code, "void run() {", "std::mutex mMutex;")
+        self.assertLess(run.index("for (;;) {"), run.index("threadingCallbacks.hostConnectionGetFunc()"))
+        self.assertLess(run.index("lock.unlock();"), run.index("threadingCallbacks.hostConnectionGetFunc()"))
 
     def test_pr3_a_fence_or_device_waits_for_its_queued_export_before_the_host_loses_it(self):
         self.assertIn("HostFenceSignaller::get().waitUntilDone(device, fence);", self.code)

@@ -19,61 +19,6 @@
                 <ui:InfoBar Title="{l:Text SettingsErrorBar.Title}" Severity="Error" IsClosable="False"
                             IsOpen="{Binding HasError, Mode=OneWay}" Message="{Binding Error, Mode=OneWay}" />
 
-                <ui:CardControl Icon="{ui:SymbolIcon Globe24}">
-                    <ui:CardControl.Header>
-                        <StackPanel>
-                            <TextBlock Text="{l:Text NetworkStatusCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock l:Words.Text="{Binding NetworkModeText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
-                        </StackPanel>
-                    </ui:CardControl.Header>
-                    <ui:Button Content="{l:Text NetworkRefreshButton.Content}" Icon="{ui:SymbolIcon ArrowClockwise24}"
-                               Click="OnRefresh" />
-                </ui:CardControl>
-                <ui:InfoBar Title="{l:Text NetworkProblemBar.Title}" Severity="Warning" IsClosable="False"
-                            IsOpen="{Binding HasNetworkProblem, Mode=OneWay}" Message="{Binding NetworkProblem, Mode=OneWay}" />
-
-                <ui:CardControl Icon="{ui:SymbolIcon Info24}"
-                                Visibility="{Binding HasNetworkDetails, Converter={StaticResource Visible}}">
-                    <ui:CardControl.Header>
-                        <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="Auto" />
-                                <ColumnDefinition Width="*" />
-                            </Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions>
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                                <RowDefinition Height="Auto" />
-                            </Grid.RowDefinitions>
-                            <TextBlock Grid.Row="0" Grid.Column="0" Text="{l:Text NetworkAddressLabel.Text}" Margin="0,0,16,4" />
-                            <TextBox Style="{StaticResource SelectableText}" Grid.Row="0" Grid.Column="1" Margin="0,0,0,4" Text="{Binding NetworkAddresses, Mode=OneWay}"
-                                     AutomationProperties.Name="{l:Text NetworkAddressLabel.Text}" />
-                            <TextBlock Grid.Row="1" Grid.Column="0" Text="{l:Text NetworkDnsLabel.Text}" Margin="0,0,16,4" />
-                            <TextBox Style="{StaticResource SelectableText}" Grid.Row="1" Grid.Column="1" Margin="0,0,0,4" Text="{Binding NetworkDns, Mode=OneWay}"
-                                     AutomationProperties.Name="{l:Text NetworkDnsLabel.Text}" />
-                            <TextBlock Grid.Row="2" Grid.Column="0" Text="{l:Text NetworkGatewayLabel.Text}" Margin="0,0,16,0" />
-                            <TextBox Style="{StaticResource SelectableText}" Grid.Row="2" Grid.Column="1" Text="{Binding NetworkGateway, Mode=OneWay}"
-                                     AutomationProperties.Name="{l:Text NetworkGatewayLabel.Text}" />
-                        </Grid>
-                    </ui:CardControl.Header>
-                </ui:CardControl>
-
-                <TextBlock Text="{l:Text NetworkAdvancedHeader.Text}" Style="{StaticResource SectionHeader}" />
-                <ui:CardControl Icon="{ui:SymbolIcon PlugConnected24}">
-                    <ui:CardControl.Header>
-                        <StackPanel>
-                            <TextBlock Text="{l:Text AdvancedNetworkingCard.Header}" Style="{StaticResource CardTitle}" />
-                            <TextBlock Text="{l:Text AdvancedNetworkingCard.Description}" Style="{StaticResource CardDescription}" />
-                        </StackPanel>
-                    </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="AdvancedNetworkingSwitch" IsChecked="{Binding AdvancedNetworking, Mode=OneWay}"
-                                     IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnAdvancedNetworkingToggled"
-                                     AutomationProperties.Name="{l:Text AdvancedNetworkingCard.Header}" />
-                </ui:CardControl>
-                <ui:InfoBar Title="{l:Text NetworkRestartBar.Title}" Message="{l:Text NetworkRestartBar.Message}"
-                            Severity="Informational" IsClosable="False"
-                            IsOpen="{Binding NetworkRestartNeeded, Mode=OneWay}" />
-
                 <!-- The root certificates a user or an administrator added to this PC, which
                      Android trusts while the switch is on. The change applies at once. -->
                 <TextBlock Text="{l:Text NetworkCertificatesHeader.Text}" Style="{StaticResource SectionHeader}" />

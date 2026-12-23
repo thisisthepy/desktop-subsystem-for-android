@@ -1,9 +1,8 @@
 //! Where the host finds the running guest.
 //!
-//! A guest in a VM has the VM's runtime ID, and its programs reach the host over Hyper-V
-//! sockets. A guest whose kernel is a program of this host has an ID made for its start, and
-//! its kernel opens a named pipe for each connection of one of its programs. Either is new for
-//! each start of the guest, so whoever follows the address sees a guest that started again.
+//! The guest's kernel is a program of this host. It has an ID made for its start, and it opens a
+//! named pipe for each connection of one of its programs. The ID is new for each start of the
+//! guest, so whoever follows the address sees a guest that started again.
 
 use std::fmt;
 use std::str::FromStr;
@@ -14,8 +13,6 @@ use crate::guid::{Guid, ParseGuidError};
 /// window manager and its renderer.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum GuestAddress {
-    /// In the VM with this runtime ID.
-    Vm(Guid),
     /// Behind a kernel process, started under this ID, in the host's session of that number:
     /// the session of whoever started it. A program that serves the guest reaches the kernel's
     /// own pipes there, to tell it that it listens again.
@@ -36,7 +33,6 @@ pub fn pipe_name(kernel: Guid, device: &str) -> String {
 impl fmt::Display for GuestAddress {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            GuestAddress::Vm(id) => id.fmt(f),
             GuestAddress::Kernel(id, session) => write!(f, "{KERNEL}{session}:{id}"),
         }
     }
@@ -46,9 +42,9 @@ impl FromStr for GuestAddress {
     type Err = ParseGuidError;
 
     fn from_str(text: &str) -> Result<GuestAddress, ParseGuidError> {
-        let Some(kernel) = text.strip_prefix(KERNEL) else {
-            return text.parse().map(GuestAddress::Vm);
-        };
+        let kernel = text
+            .strip_prefix(KERNEL)
+            .ok_or_else(|| ParseGuidError(text.to_owned()))?;
         let (session, id) = kernel
             .split_once(':')
             .ok_or_else(|| ParseGuidError(text.to_owned()))?;
@@ -68,18 +64,18 @@ mod listen {
     use dsx_process::contain::Container;
 
     use super::{pipe_name, GuestAddress, KERNEL_CONTAINER};
+    use crate::guest_listener::GuestSlot;
     use crate::guid::Guid;
     pub use crate::pipe::LinkForm as Form;
     use crate::pipe::{
         current_user_sid, pipe_path, Inside, LinkListener, OwnedHandle, PassingListener,
     };
-    use crate::vm_listener::VmIdSlot;
 
     /// [`listen_kernel`] for what only the service may serve and only the guest itself may ask
     /// for. `slot` is where the guest of the user `user` is published: the kernel process that
     /// started under `kernel`, in the host's session `session`, is told by its process.
     pub fn listen_kernel_as_service(
-        slot: &VmIdSlot,
+        slot: &GuestSlot,
         user: &str,
         kernel: Guid,
         session: u32,
@@ -139,8 +135,7 @@ mod listen {
     }
 
     /// Listens as this process's user for the guest behind the kernel process `kernel`, in the
-    /// host's session `session`, as its device `device` (`/dev/host-<device>`). A guest in a VM
-    /// is listened for over Hyper-V sockets instead, which the VM structure's crate opens.
+    /// host's session `session`, as its device `device` (`/dev/host-<device>`).
     pub fn listen_kernel(
         kernel: Guid,
         session: u32,
@@ -168,14 +163,11 @@ mod tests {
 
     #[test]
     fn pr1_an_address_is_read_back_from_its_text() {
-        for address in [
-            GuestAddress::Vm(ID),
-            GuestAddress::Kernel(ID, 0),
-            GuestAddress::Kernel(ID, 3),
-        ] {
+        for address in [GuestAddress::Kernel(ID, 0), GuestAddress::Kernel(ID, 3)] {
             assert_eq!(address.to_string().parse(), Ok(address));
         }
-        assert_eq!(GuestAddress::Vm(ID).to_string(), ID.to_string());
+        // A VM's runtime ID, which an earlier release's status named, is no guest's address.
+        assert!(ID.to_string().parse::<GuestAddress>().is_err());
         assert!("kernel:".parse::<GuestAddress>().is_err());
         // The session the kernel runs in is part of where it is.
         assert!(format!("kernel:{ID}").parse::<GuestAddress>().is_err());

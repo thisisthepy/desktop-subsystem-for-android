@@ -15,7 +15,7 @@
 //!   users\<SID>\                     the disks the service makes for each user, which only
 //!                                    SYSTEM and Administrators write and the user may read:
 //!     addons.vhd                     the user's add-ons (Google Play, an ARM translator), a
-//!                                    fixed disk the VM attaches read only; addons.vhd.next is
+//!                                    fixed disk Android reads only; addons.vhd.next is
 //!                                    the one the next start puts in its place, and
 //!                                    addons.vhd.sha256 holds its images' digests
 //!     pstore.vhd                     the guest kernel's last log, a fixed 4 MiB disk
@@ -60,6 +60,10 @@ use dsa_host_core::host_paths::HostPaths;
 
 /// The folder below each root that is DSA's.
 pub const DSA: &str = "DSA";
+
+/// The machine's `tmp` folder ([`MachineRoot::tmp`]): SYSTEM and Administrators alone, inherited
+/// by what it holds. Each start of a kernel is let into its own folder there, and nothing else.
+pub const MACHINE_TMP_SDDL: &str = "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)";
 
 /// `base` with `parts` added, written as text with the separator `base` uses, so a Windows path
 /// stays one on every platform the tests run on and a test's own folder stays usable.
@@ -169,13 +173,13 @@ impl MachineRoot {
     pub fn tmp(&self) -> PathBuf {
         join(&self.0, &["tmp"])
     }
-    /// The record of the graphics memory device having ended Hyper-V's VM worker, which leaves
-    /// the device out of every start until a new build is installed
-    /// (`dsa_host_core::device_crash`). One for the machine, since the worker is the machine's.
+    /// The record of the graphics memory device having ended Hyper-V's VM worker, which releases
+    /// that ran Android in a VM kept. The service removes it as it starts.
     pub fn graphics_device_crash(&self) -> PathBuf {
         join(&self.0, &["graphics-device-crash.json"])
     }
-    /// Where the direct-mapped mode's uncompressed copies of the system disk are kept.
+    /// Where the direct-mapped mode of releases that ran Android in a VM kept its uncompressed
+    /// copies of the system disk. The service removes it as it starts, and uninstalling too.
     pub fn direct_mapped(&self) -> PathBuf {
         join(&self.0, &["direct-mapped"])
     }
@@ -194,20 +198,26 @@ impl MachineRoot {
     pub fn old_user_disk(&self, sid: &str) -> PathBuf {
         join(&self.0, &["users", sid, "data.vhdx"])
     }
+    /// The folder of every user's folder below ([`user_dir`](Self::user_dir)).
+    pub fn users(&self) -> PathBuf {
+        join(&self.0, &["users"])
+    }
     /// The folder of the disks the service makes for the user with SID `sid`:
     /// `users\<SID>`, which only SYSTEM and Administrators write.
     pub fn user_dir(&self, sid: &str) -> PathBuf {
         join(&self.0, &["users", sid])
     }
-    /// The user's add-on disk, which the VM attaches read only.
+    /// The user's add-on disk.
     pub fn user_addon_disk(&self, sid: &str) -> PathBuf {
         join(&self.0, &["users", sid, "addons.vhd"])
     }
-    /// The disk the guest kernel of the user's Android keeps its last log on.
+    /// The disk the guest kernel of the user's Android kept its last log on in releases that ran
+    /// it in a VM. The service removes it as it starts.
     pub fn user_pstore_disk(&self, sid: &str) -> PathBuf {
         join(&self.0, &["users", sid, "pstore.vhd"])
     }
-    /// The disk the guest's zram of the user's Android writes its coldest pages to.
+    /// The disk the guest's zram of the user's Android wrote its coldest pages to in releases
+    /// that ran it in a VM. The service removes it as it starts.
     pub fn user_zram_disk(&self, sid: &str) -> PathBuf {
         join(&self.0, &["users", sid, "zram-backing.vhd"])
     }
@@ -358,12 +368,15 @@ impl UserRoot {
         join(&self.0, &["keys"])
     }
 
-    /// Whether uninstalling keeps the entry named `name` in this root: the Android disk and the
-    /// image version and sizes recorded with it, which is the user's data, and the sealed keys, without
-    /// which Android's keys on that disk and the backup folder could not be read again.
+    /// Whether uninstalling keeps the entry named `name` in this root: the user's data, which is
+    /// the folder of the kernel's disk (`kernel-disk`, its `data.img` and the image version
+    /// recorded with it) and the disk of a version that ran Android in a VM with what is recorded
+    /// beside it, and the sealed keys, without which Android's keys on those disks and the backup
+    /// folder could not be read again.
     pub fn kept_on_uninstall(name: &str) -> bool {
         let name = name.to_ascii_lowercase();
-        name == "android.vhdx"
+        name == "kernel-disk"
+            || name == "android.vhdx"
             || name == "android.image-version"
             || name == "android.fitted-size"
             || name == "android.returned-size"
@@ -520,13 +533,13 @@ impl UserDataLocation {
                 }
             }
             UserDataLocation::Shared(dir) => {
-                if !is_sid_text(sid) {
+                if !is_sid(sid) {
                     return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
                 }
                 Ok(UserRoot(join(dir, &["users", sid])))
             }
             UserDataLocation::PerSid(dir) => {
-                if !is_sid_text(sid) {
+                if !is_sid(sid) {
                     return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
                 }
                 Ok(UserRoot(join(dir, &[sid])))
@@ -628,7 +641,7 @@ fn check_full_path(text: &str) -> Result<(), String> {
 
 /// Whether `text` reads as a SID (`S-1-` and then numbers separated by `-`), so it can be a
 /// folder name without leaving the folder it is in.
-fn is_sid_text(text: &str) -> bool {
+pub fn is_sid(text: &str) -> bool {
     text.strip_prefix("S-1-").is_some_and(|rest| {
         !rest.is_empty()
             && rest

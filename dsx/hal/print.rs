@@ -428,6 +428,12 @@ pub struct Assembler {
     slots: Option<DocumentSlots>,
     /// The size of each open job's last document, which its next slot is sized from.
     last_size: HashMap<u32, u64>,
+    /// Whether each document goes through a link of its own ([`crate::print_link`]), as where
+    /// the guest's kernel is a program of the host: no memory is shared beforehand.
+    links: bool,
+    /// The id the layout of each guest job and layout named for its document's link memory.
+    link_ids: HashMap<(u32, u32), u64>,
+    last_link_id: u64,
 }
 
 /// Cuts `text` to at most `max` characters.
@@ -474,6 +480,16 @@ impl Assembler {
             }
             None => None,
         };
+    }
+
+    /// Has each document go through a link of its own from now on, or not
+    /// ([`crate::print_link`]): each layout names a fresh id for its document's memory, which the
+    /// agent makes and the window manager takes. The service holds none of that memory.
+    pub fn set_links(&mut self, on: bool) {
+        self.links = on;
+        if !on {
+            self.link_ids.clear();
+        }
     }
 
     /// The slots of the shared memory, while the guest shares some.
@@ -531,6 +547,18 @@ impl Assembler {
         layout: &PrintLayout,
     ) -> Option<control::PrintLayout> {
         let guest_id = self.open.get(&job_id)?.guest_id;
+        if self.links {
+            // Ids are never 0, and never one a layout of this service named before.
+            self.last_link_id = self.last_link_id.wrapping_add(1).max(1);
+            let id = self.last_link_id;
+            self.link_ids.insert((guest_id, layout_id), id);
+            let slot = crate::print_region::DocumentSlot {
+                region_id: id,
+                offset: crate::print_region::SLOTS_START as u64,
+                len: MAX_PRINT_BYTES,
+            };
+            return Some(layout.to_control(guest_id, layout_id, Some(slot)));
+        }
         let last = self.last_size.get(&job_id).copied();
         let slot = self.slots.as_mut().and_then(|slots| {
             let want = slots.slot_size(last, MAX_PRINT_BYTES);
@@ -565,6 +593,10 @@ impl Assembler {
             }
             return Step::Wait;
         };
+        let link_id = self.link_ids.remove(&(document.job_id, document.layout_id));
+        if document.in_slot && self.links {
+            return self.document_in_link(job_id, link_id, document);
+        }
         if document.in_slot {
             return self.document_in_slot(job_id, document);
         }
@@ -641,6 +673,42 @@ impl Assembler {
             pdf: PrintPdf::InRegion {
                 region_id: slot.region_id,
                 offset: slot.offset,
+                size,
+            },
+        })
+    }
+
+    /// The guest says the document lies in the memory of its own link, which the window manager
+    /// took and reads it in. The service only passes on where it lies.
+    fn document_in_link(
+        &mut self,
+        job_id: u32,
+        link_id: Option<u64>,
+        document: control::PrintDocument,
+    ) -> Step {
+        let Some(link_id) = link_id else {
+            return self.fail_open(
+                job_id,
+                "the app's document lies in memory no layout of the host named".into(),
+            );
+        };
+        let size = document.size;
+        if size == 0 || size > MAX_PRINT_BYTES {
+            return self.fail_open(job_id, format!("the app wrote a document of {size} bytes"));
+        }
+        if let Some(open) = self.open.get_mut(&job_id) {
+            // A document still arriving in pieces for an older layout is replaced.
+            open.incoming = None;
+        }
+        self.last_size.insert(job_id, size);
+        Step::Document(PrintDocument {
+            job_id,
+            layout_id: document.layout_id,
+            page_count: document.page_count,
+            written: ranges_from_control(&document.written),
+            pdf: PrintPdf::InRegion {
+                region_id: link_id,
+                offset: crate::print_region::SLOTS_START as u64,
                 size,
             },
         })
@@ -738,6 +806,7 @@ impl Assembler {
         if let Some(slots) = self.slots.as_mut() {
             slots.returned_job(guest_id);
         }
+        self.link_ids.retain(|(guest, _), _| *guest != guest_id);
         match self.job_of(guest_id) {
             Some(job_id) => {
                 self.open.remove(&job_id);
@@ -755,7 +824,11 @@ impl Assembler {
             slots.release_job(job_id);
         }
         self.last_size.remove(&job_id);
-        self.open.remove(&job_id).map(|open| open.guest_id)
+        let guest_id = self.open.remove(&job_id).map(|open| open.guest_id);
+        if let Some(guest_id) = guest_id {
+            self.link_ids.retain(|(guest, _), _| *guest != guest_id);
+        }
+        guest_id
     }
 
     /// The window manager reads the job's document for the layout no more: its slot is free.
@@ -772,6 +845,7 @@ impl Assembler {
             slots.clear_lent();
         }
         self.last_size.clear();
+        self.link_ids.clear();
         let mut gone: Vec<u32> = self.open.drain().map(|(job, _)| job).collect();
         gone.sort_unstable();
         gone
@@ -863,6 +937,51 @@ mod tests {
     }
 
     const PDF: &[u8] = b"%PDF-1.7 a small document";
+
+    #[test]
+    fn fr26_pr7_a_document_in_its_own_link_memory_is_passed_on_without_a_copy() {
+        let mut assembler = Assembler::new();
+        assembler.set_links(true);
+        let job_id = opened(&mut assembler, 7);
+        let layout = layout_for_paper(612.0, 792.0, false);
+        let first = assembler.lay_out(job_id, 1, &layout).unwrap();
+        let second = assembler.lay_out(job_id, 2, &layout).unwrap();
+        assert_ne!(
+            first.region_id, 0,
+            "each layout names memory for its document"
+        );
+        assert_ne!(
+            first.region_id, second.region_id,
+            "a fresh id for each layout"
+        );
+        assert_eq!(
+            first.slot_offset,
+            crate::print_region::SLOTS_START as u64,
+            "the document follows the header"
+        );
+        assert_eq!(first.slot_length, MAX_PRINT_BYTES);
+        let mut document = announce(7, 2, PDF.len() as u64);
+        document.in_slot = true;
+        let Step::Document(document) = assembler.document(document) else {
+            panic!("the document is passed on");
+        };
+        match document.pdf {
+            PrintPdf::InRegion {
+                region_id,
+                offset,
+                size,
+            } => {
+                assert_eq!(region_id, second.region_id);
+                assert_eq!(offset, crate::print_region::SLOTS_START as u64);
+                assert_eq!(size, PDF.len() as u64);
+            }
+            other => panic!("the document stays where the agent wrote it, not {other:?}"),
+        }
+        // A document for a layout that named no memory is refused.
+        let mut stray = announce(7, 9, PDF.len() as u64);
+        stray.in_slot = true;
+        assert_eq!(failed(assembler.document(stray)), Some((7, Some(job_id))));
+    }
 
     #[test]
     fn fr26_an_app_that_starts_printing_opens_the_host_dialog_at_once() {

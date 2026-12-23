@@ -25,7 +25,8 @@ use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 
 pub mod free_space;
-pub mod gpt;
+// The partition tables are the host core's: a kernel that is a program of the host reads them too.
+pub use dsa_host_core::gpt;
 pub mod left_clean;
 pub mod pstore;
 pub mod raw_copy;

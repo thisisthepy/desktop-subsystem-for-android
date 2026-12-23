@@ -1,8 +1,8 @@
 # host/platform/windows
 
-The Windows host: the Android VM, its control channel over Hyper-V sockets,
-`dsa-hostd`, which runs both, `dsa-wm`, the DSA Window Manager, and `dsa-app-window`, the
-program each Android app's windows belong to.
+The Windows host: `dsa-hostd`, which runs each user's Android with its kernel as a program of
+this host, `dsa-wm`, the DSA Window Manager, and `dsa-app-window`, the program each Android
+app's windows belong to.
 
 ## dsa-hostd
 
@@ -11,47 +11,74 @@ cargo build -p dsa-host-windows --bin dsa-hostd --release
 dsa-hostd dsa-hostd.example.json
 ```
 
-It creates the Android VM through the Host Compute System, waits for the guest's channel
-daemon to connect on vsock port `control_port` and pass the protocol handshake, and prints
-every state change. Type `start`, `stop`, `status` or `quit`; end of input quits, and
-quitting stops the VM first.
+It runs the Android of the user who runs it: it starts Android's kernel, `dsa-kernel.exe`,
+waits for the guest's channel daemon to connect on its `control` link and pass the protocol
+handshake, and prints every state change. Type `start`, `stop`, `freeze`, `status` or `quit`;
+end of input quits, and quitting stops Android first.
 
-- It needs administrator rights, because only administrators may create VMs through
-  HCS. Run it from an elevated prompt. In the installed product the DSA service does this.
-- It needs the Windows feature "Virtual Machine Platform". Without it, starting reports
-  that the Host Compute System is unavailable and names the feature.
-- `kernel` is the guest kernel from `dsa/kernel/` ("Kernel test" uploads it), and
-  `system_image` and `data_disk` are the Android images, which are not built yet.
+- The kernel is the guest's real Linux kernel, run as a program of this host. It runs as the
+  user whose Android it is, in the host's container for it (an AppContainer named
+  `dsa.kernel`). The container is let into the folders of the programs and the kernel, the
+  folders of Android's disks, the boot's first files, the folder of the apps' window programs
+  (read only, for their icons in the volume mixer) and the folders the user shares, and
+  nothing else.
+- The kernel starts `dsa-process.exe`, which is beside it, for each of Android's processes,
+  and runs their code through the Windows Hypervisor Platform API. The kernel and every
+  Android process are in a job of `dsa-hostd`'s that ends them when it ends, however it ends,
+  so no process of Android's is left.
+- It needs the Windows feature "Windows Hypervisor Platform". Hyper-V's own hypervisor and
+  Virtual Machine Platform start the hypervisor but do not let a program use it, so neither
+  stands in for it. When no hypervisor runs, the service says that Android cannot start, and
+  reads which of three keeps it off: virtualization in the computer's firmware, the feature,
+  or the boot configuration's `hypervisorlaunchtype`. `dsa virtualization fix` turns on the
+  feature and sets `hypervisorlaunchtype` to Auto, for the causes the user approved, as an
+  administrator (DSA Settings starts it through the administrator prompt, and setup runs it);
+  neither takes effect before the computer restarts.
+- `kernel` is the guest kernel, `kernel_process.program` is `dsa-kernel.exe` (with
+  `dsa-process.exe` beside it), and `system_image` is the Android image when no update store
+  is used.
 
-The settings are described in `src/host_config.rs`; unknown keys are an error. When
-`user_sid` is absent, the user running `dsa-hostd` is the VM's user.
+The settings are described in `src/host_config.rs`; unknown keys are an error. The keys of a
+configuration for Android in a VM (`memory_mb`, `processors`, `page_reporting_order`,
+`control_port`, `log_port`, `user_sid`, `data_disk`, `direct_mapped_images`, the shared memory
+sizes, `gpu_paravirtualization` and `initrd`) are read and ignored, and the service's log names
+each one. A configuration without `kernel_process` starts the service, which says for each user
+that Android cannot start until DSA is installed again.
 
-### Who may use each Hyper-V socket port
+### The links between Android and the host's programs
 
-Nothing is registered in the machine's registry for the VM's Hyper-V sockets. The VM's HCS
-document carries a service table with an entry for every vsock port DSA uses
-(`dsa_host_core::vsock_ports`), and each entry says who may listen on the port and who may
-dial it:
+Each program of the host that Android's services reach serves a named pipe,
+`\\.\pipe\dsa.<kernel ID>.<device>`, and the guest reaches it as its device
+`/dev/host-<device>`. The kernel ID is new for each start of Android, so each start has pipes
+of its own. The kernel opens the pipe for a program of the guest, and what that program writes
+comes out at the host's program.
 
-| Port | Carries | Listens | Dials |
-|---|---|---|---|
-| `control_port` (5000) | the control channel | the service | the guest |
-| `log_port` (5001) | Android's log | the service | the guest |
-| 5590 | the shared folders' file server | the service | the guest |
-| 5604 | KeyMint's root key | the service | the guest |
-| 5605 | DNS queries | the service | the guest |
-| 5566, 5567 | the graphics streams | the renderer (`dsa-gfx`), or the window manager | the guest |
-| 5568, 5569, 5572, 5580 | audio, video, camera, sensors | the window manager (`dsa-wm`) | the guest |
-| 5555 | adb, in developer mode | the guest | the service |
-| 5591 | Android's shared storage | the guest | the service |
+| Device | Carries | Listens |
+|---|---|---|
+| `control` | the control channel | the service |
+| `log` | Android's log | the service |
+| `keymint` | KeyMint's root key | the service |
+| `adb` | adb, in developer mode | the service |
+| `files` | Android's whole file tree, for `\\dsx\Android` | the service |
+| `graphics`, `graphics-process` | the graphics streams | the window manager (`dsa-wm`), which hands each to the renderer |
+| `graphics-memory` | the graphics memory the kernel lends | the renderer (`dsa-gfx`) |
+| `print` | the memory of each document an app prints | the window manager |
 
-- The service's ports admit SYSTEM only (`D:P(A;;FA;;;SY)`), so no process in a user's
-  session can listen on one before the service does.
-- The window manager's and the renderer's ports admit SYSTEM and the VM's user.
-- A port the table does not name admits SYSTEM only, for listening and for dialing.
-- Run by hand from an elevated prompt, `dsa-hostd` serves the service's ports from the
-  administrator's own account, so the VM it makes admits that account where it admits
-  SYSTEM. The installed service runs as SYSTEM and adds no one.
+- A service's pipe lets in only the kernel's process of the user whose Android it is. A pipe of
+  the user's window manager or renderer lets in only that user, and the kernel's container.
+  The kernel checks that a pipe is the user's before it hands a connection to the guest.
+- Once a program listens, it tells the kernel's process so, and the guest's programs that wait
+  for it connect at once. Nobody tries again on a timer.
+- The kernel lends the memory of the `graphics-memory` and `print` links to the program that
+  serves them (`--link-memory`): the renderer may write the graphics memory, and the window
+  manager only reads the documents. The guest maps the same pages, so nothing is copied.
+- Android's sound, microphone, video codecs, cameras and sensors have no pipe: the kernel's
+  process uses those devices itself, as the user's own program, so Windows' privacy settings
+  and its in-use indicator apply to it. The service tells it on a pipe of its own which app
+  each output of Android's sound plays, so each plays as that app in Windows' volume mixer.
+- Run by hand, `dsa-hostd` runs the Android of the user who starts it, and the kernel runs as
+  that user too. The installed service runs as SYSTEM and starts each user's kernel with that
+  user's rights.
 
 ### Serving users
 
@@ -66,23 +93,25 @@ Service Control Manager; the installer registers it, and it writes its messages 
 `log_file`.
 
 - Each caller is identified by the SID Windows reports for the pipe connection, never by
-  anything the caller sends. The first request of a user creates their data disk at
-  `%LOCALAPPDATA%\DSA\android.vhdx` in their own profile and their VM `<vm_name>-<SID>`;
-  later requests reach the same VM. `data_dir` (`<data_dir>\<SID>\data.vhdx`) is for tests
-  and development only; an installation never sets it.
-- A user's profile admits only them, SYSTEM and Administrators, and a `data_dir` folder
-  only SYSTEM, Administrators and Hyper-V's virtual machines, so other users cannot read
-  someone's Android data.
+  anything the caller sends. The first request of a user creates their Android, which the log
+  calls `<vm_name>-<SID>`; later requests reach the same one. Its first start makes the user's
+  data disk, `%LOCALAPPDATA%\DSA\kernel-disk\data.img` in their own profile. `data_dir`
+  (`<data_dir>\<SID>\kernel-disk\data.img`) is for tests and development only; an
+  installation never sets it.
+- A user's profile admits only them, SYSTEM and Administrators, so other users cannot read
+  someone's Android data. Each 4096-byte page of the data disk is encrypted by the kernel, so
+  Android's data is never on the host's disk unencrypted.
 
 ### Android's log
 
 Android's log stays in memory in the guest and is never written to a file. The guest's
 channel daemon reads it only while someone does (`dsa logcat`, the Android log page of DSA
-Settings) and sends it on vsock port `log_port` (5001), apart from the control channel, so a
-busy log never delays input or windows. The service keeps the last 1 MiB of what came in
+Settings) and sends it on a link of its own, the `log` device, apart from the control channel,
+so a busy log never delays input or windows. The service keeps the last 1 MiB of what came in
 memory, for a reader that joins later, and reads Android's log while it boots, to explain a
-boot that stalls. A connection on the log port passes the same handshake as the control
-channel, so only the guest's daemon gets in.
+boot that stalls. The service's pipe for the log lets in only the kernel's process, and a
+connection on it passes the same handshake as the control channel, so only the guest's daemon
+gets in.
 
 ```
 dsa logcat                        # follow the log; Ctrl+C ends it
@@ -95,8 +124,8 @@ pstore, a summary of the system services' state, the console of the user's Andro
 logs of the processes in their session, and the service's log without the lines about other
 users. `summary.txt` in the archive says what could not be gathered.
 
-The serial console carries only the kernel's early boot and a panic, and the service writes
-at most 2 MiB of it a boot to `android-<SID>.log`.
+What the kernel prints is its console: its process's output, which the service reads and
+writes to `android-<SID>.log`, at most 2 MiB a boot.
 
 ### Where files go
 
@@ -109,19 +138,22 @@ that builds their paths. The settings app and the installer follow the same layo
 | `images\` | the Android image store |
 | `updates\` | downloaded setup files and the update state |
 | `settings\` | the settings users change in DSA Settings, and widget placements |
-| `logs\` | `dsa-hostd.log` and each user's Android console, `android-<SID>.log` (the kernel's early boot and a panic, at most 2 MiB a boot) |
-| `tmp\` | each boot's initrd while the VM starts; SYSTEM and Administrators only |
+| `logs\` | `dsa-hostd.log`, each user's Android console, `android-<SID>.log` (what the kernel prints, at most 2 MiB a boot), and `virtualization-fix.log` (what `dsa virtualization fix` changed) |
+| `tmp\` | a folder of its own for each start of a kernel, with the boot's first files, which hold the boot's secret; it goes once the kernel has read them. SYSTEM and Administrators only, and each start's kernel is let into its own folder alone |
+| `kernel-disks\` | the uncompressed copy of the current image's system disk, `<version>.img`, which the kernel boots from (see "The system disk" below); SYSTEM writes, users read |
+| `users\<SID>\` | what the service writes for each user: `addons.vhd`, the add-ons the user installed (the Google apps, an ARM translation package), with a change waiting in `addons.vhd.next` for the next start of Android, and `verified-boot.json`, the hashes of the image files it checked. SYSTEM and Administrators write, the user reads |
 
 | Each user (`%LOCALAPPDATA%\DSA`) | |
 |---|---|
-| `android.vhdx`, `android.image-version`, `android.fitted-size`, `android.returned-size` | the user's Android disk, the image it holds, the size its partition table was grown to and what giving its space back after a stop came to. Before each start the disk grows to the size of the volume it is on, so Android sees the volume's size, and its free space follows the volume's: the service watches the volume's files while Android runs (`ReadDirectoryChangesW`) and tells Android when the free space has moved, with no timer. On Windows 11 the file is sparse and gives back what Android deletes at once, in whole 16 MiB blocks; after Android stops, the rest of what the file holds and Android does not use is given back too, down to 64 KiB, when Android's file system proves what that is: cleanly unmounted, with bitmaps that agree with every file. Before the first time the file is compacted once, and never after: that would fill what was given back. Windows keeps a file in only so many pieces, so this stops at 100,000. It is done when there is more to give back than the last time left. `dsa-hostd disk-check <android.vhdx>` says what the file takes and would take after that, with digests of everything else, without changing the file; with `--release` it gives it back and compares the digests, which says that nothing else changed and not that what it gives back is free. `--compact` compacts first, on a copy of a disk, never an installed one, to measure what each comes to. `--export <file>` writes `/data` of a copy to a sparse raw image, for `e2fsck` and other programs to check what is free on their own. Android has to be stopped, and cannot start from that disk until the command ends |
-| `pstore.vhd` | a fixed 4 MiB disk where the guest kernel keeps its last log across a crash; uninstalling removes it |
-| `addons.vhd` | the add-ons the user installed (the Google apps, an ARM translation package), a fixed disk the VM attaches read only so the guest reads each image once; a change waits in `addons.vhd.next` for the next start of Android; uninstalling removes it |
+| `kernel-disk\data.img`, `kernel-disk\data.image-version` | the user's Android data and the image version it is from. The disk holds Android's `misc`, `metadata` and `userdata` partitions one after the other, in a sparse file: only what Android writes takes room on the host's disk, and what it deletes is given back. The kernel encrypts each 4096-byte page with a key made from the user's KeyMint root key, which the service writes at the start of the kernel's input, the only way into that process no other program has. A new disk is `data_disk_size_gb` GiB (64 by default), and a disk keeps the size it was made with. Resetting Android's data replaces it with an empty one |
+| `android.vhdx`, `android.image-version` | the disk of Android in a VM, from versions that ran it there, with the image it holds. This version neither reads nor removes it |
+| `keys\` | the user's backup key and KeyMint root key, each sealed in a file; Android's data disk is encrypted with a key made from the KeyMint root key |
 | `apps\<package>\` | each app's window program |
 | `notifications\` | the icons notifications show |
 | `logs\` | `dsa-wm.log`, `dsa-app-window.log` |
 | `compositor.json` | the render GPU chosen before DSA Settings kept it |
 | `monitors.txt` | the user's monitors, for sizing the guest display |
+| `monitor-refresh.txt` | the fastest monitor's refresh rate, which the guest's display refreshes at |
 | `monitor-density.txt` | the main monitor's DPI, for the density Android starts at |
 | `start-menu.json` | the Start menu shortcuts the window manager made |
 | `tmp\` | temporary files of the user's processes, when one cannot be avoided |
@@ -133,14 +165,28 @@ and each app's AppUserModelID, and each app's entry in the user's list of instal
 
 - No program uses the system's or the user's temporary folder. The service clears what
   earlier runs left in the machine's `tmp` when it starts.
-- A disk the first releases kept in `%ProgramData%\DSA\users\<SID>\data.vhdx` moves into the
-  user's profile when their Android is first set up. A disk already there is never replaced:
-  the old one then stays, and the service log says so, as it does when the move fails.
-- Uninstalling removes everything above, for every user, signed in or not, except each
-  user's Android disk (`dsa-hostd remove-machine-data` and `dsa-hostd remove-user-data`).
+- As it starts, the service also removes what versions that ran Android in a VM left and
+  nothing uses now: the machine's `direct-mapped\` copies of the system disk,
+  `graphics-device-crash.json`, each user's `users\<SID>\pstore.vhd` and
+  `users\<SID>\zram-backing.vhd`, and the same two disks beside a disk kept under `data_dir`.
+  What is not there is not looked for again until the next start.
+- Uninstalling removes the image store, the downloaded setup files, the settings, the logs,
+  the `tmp` folder and the `kernel-disks\` copies of the system disk (`dsa-hostd
+  remove-images`, `remove-updates` and `remove-machine-data`). For every user, signed in or
+  not, it removes everything in their DSA folder except their Android data: `kernel-disk\`,
+  `android.vhdx` with the records kept with it (`android.image-version`,
+  `android.fitted-size`, `android.returned-size`), and the sealed keys in
+  `keys\` that the data disk's key is made from (`dsa-hostd remove-user-data`). It also lets
+  Android's container out of the folders the user shared.
+- The installer removes the Hyper-V socket registrations that versions which ran Android in a
+  VM left under
+  `HKLM\SOFTWARE\Microsoft\Windows NT\CurrentVersion\Virtualization\GuestCommunicationServices`,
+  on every install, upgrade, repair and uninstall (`dsa-hostd remove-hvsocket-registrations`). It
+  deletes a key only when both its service ID and its `ElementName` are ones DSA used, so
+  another program's registration stays.
 - The pipe admits SYSTEM and interactively signed-in users unless `pipe_sddl` says
   otherwise. Remote clients are always refused.
-- Stopping the service stops every user's VM first.
+- Stopping the service stops every user's Android first.
 
 ### Updating the Android image
 
@@ -227,7 +273,7 @@ for the window manager's pipe in the user's sessions. When it is not there the s
 session (`WTSQueryUserToken` and `CreateProcessAsUserW`, which SYSTEM may call). A window manager
 that keeps exiting is retried more and more slowly. Without a session to start it in (the user
 signed out, or only reached the computer over the network), a stopped Android waits without
-starting its VM, so it cannot crash-loop, and `dsa status` says why; a running Android is stopped
+starting its kernel, so it cannot crash-loop, and `dsa status` says why; a running Android is stopped
 after two minutes. `"keep_window_manager": false` turns this off.
 
 - It carries the text clipboard between the user and their Android, since the service runs
@@ -295,10 +341,15 @@ after two minutes. `"keep_window_manager": false` turns this off.
 - The graphics renderer runs in a process of its own, `dsa-gfx.exe`, which Task Manager
   shows as "Graphics renderer for Android" ("Android용 그래픽 렌더러" on a Korean desktop,
   and in the display language in each of DSA's interface languages).
-  `dsa-wm` starts it from beside itself and tells it which VM to take streams from. The
-  renderer accepts the guest's graphics streams on Hyper-V sockets, ports 5566 and 5567, and
-  hands them to gfxstream, which is linked into it: no library is installed beside it, so
-  every file to sign is a program DSA builds. It copies each task's
+  `dsa-wm` starts it from beside itself and tells it which guest its streams come from. The
+  window manager takes the guest's graphics streams on its pipes (the `graphics` and
+  `graphics-process` devices) and hands each connection to the renderer; while no renderer
+  runs, they wait in the window manager. The renderer hands them to gfxstream, which is linked
+  into it: no library is installed beside it, so every file to sign is a program DSA builds.
+  The guest's graphics memory is memory the kernel lends the renderer on its `graphics-memory`
+  link, piece by piece: the guest maps the same pages, so host-visible memory and gralloc
+  buffers are there once and nothing copies them, and a piece the allocator drops goes back to
+  the host at once. The renderer copies each task's
   frames on the GPU into a Direct3D 11 texture the window manager makes and shares with the
   app's window program, which shows it through DirectComposition. The window manager
   duplicates each texture's NT handle into the renderer once; no frame passes through the
@@ -464,8 +515,8 @@ installed beside the window manager:
 - Every copy takes the app's own AppUserModelID, `Thisisthepy.DSA.<package>`, the one its Start menu
   shortcut carries, so the taskbar groups each app's windows on a button of its own with
   the app's icon, and pinning that button pins the shortcut.
-- Uninstalling DSA leaves the copies in the user's profile, like the user's Android disk,
-  but removes the Start menu shortcuts that open them (see below), in every profile.
+- Uninstalling DSA removes the copies with the rest of the user's DSA folder, and the Start
+  menu shortcuts that open them (see below), in every profile.
 - The renderer runs on the GPU that drives the primary monitor, so frames never cross
   from one GPU to another and a laptop's discrete GPU stays asleep. The renderer uses one
   GPU, so a window on a monitor that another GPU drives is still rendered there, and
@@ -611,27 +662,6 @@ driver either (Intel disabled Direct3D 12 on Haswell), Dozen runs on WARP, Windo
 Direct3D 12 device, so the CPU draws everything: apps work and games are slow. That is said
 once, and again only after the renderer ran on a GPU in between.
 
-### Paravirtualized GPU (experimental, off)
-
-`"gpu_paravirtualization": true` in the service's configuration file gives each user's Android
-VM Hyper-V's paravirtualized GPU, the one WSL gives its VM (the guest kernel's `/dev/dxg`).
-It is off by default and no installation turns it on. It is the start of a second graphics
-path, in which drivers inside Android talk to the host GPU directly instead of through the
-renderer; that path is not usable yet, because no open source Direct3D 12 runtime for
-Android exists to put under them.
-
-With the setting on, the service:
-
-- makes the VM's high MMIO window 16 GiB, where the guest maps the host GPU memory it
-  writes with the CPU;
-- puts `androidboot.dsa.gpu=dxg androidboot.dsa.vulkan=dxg` on the kernel command line;
-- asks HCS, once the VM runs, to give it every GPU of the computer (`Mirror`, as WSL does).
-  A display driver without GPU paravirtualization (WDDM 2.9 or later) refuses, the service
-  logs why, and Android runs as before.
-
-An image built without the dxg drivers ignores the boot arguments, so Android keeps rendering
-through `dsa-wm`.
-
 `dsa launch <package>` starts an app in a window of its own, and `dsa tasks` lists the
 tasks that have one.
 
@@ -679,18 +709,19 @@ The user's Documents, Downloads, Pictures, Music, Videos and Desktop folders sho
 shared storage under `Host/<folder>`, all of them unless the user chooses fewer, and none
 while file sharing is off (`dsa settings set file-sharing on|off`,
 `dsa settings set shared-folders Documents,Pictures`, or the Advanced page of DSA Settings).
-The service serves each folder to the guest with a 9P2000.L file server on a Hyper-V socket
-(vsock port 5590); the guest mounts it with the kernel's `9p` file system. Each connection
-starts with a proof of the boot's secret, so no app in the guest reaches the server, and every
-request is served impersonating the signed-in user (`dsx/files/file_share.mingw.rs`), so Windows applies the
-user's own rights. Names that leave a folder (`..`, separators, device names) and links that
-point outside it are refused.
+The folders are the kernel's own: it is given each of them by name at every start
+(`share-<folder>`), and the guest mounts each with the kernel's own file system for the host's
+folders. Windows lets the kernel's container into a folder only while the user shares it, so
+the kernel, which runs as the user, reads and writes the user's files with Windows' own file
+calls and the user's own rights, and no file server is in between. A change to what is shared
+reaches the container's access at once; what is let in stays so between starts, as the setting
+does.
 
 The other way, Android's whole file tree is at `\\dsx\Android`, a path every program opens, as
 WSL's distributions are at `\\wsl$`. The service shows it with WinFsp
 (`dsx/files/guest_view.mingw.rs`): each request goes to the Android of the account that made
 it, so an account sees only its own Android there. Inside Android, a program of the guest serves
-the tree as Android's `media_rw` user, so Android decides what may be done: the system is read
+the tree on the `files` link as Android's `media_rw` user, so Android decides what may be done: the system is read
 only, apps' data does not open, and the shared storage (`sdcard`) is read and written, with
 Android's own owner and modes. Nothing is cached on Windows. The "Android files" button in DSA
 Settings and `dsa files open` start Android when it is stopped and open the path in Explorer.
@@ -846,103 +877,81 @@ on`) freezes it after 30 minutes in Doze, or after `freeze_after_minutes` from
 
 ## Memory
 
-`dsa memory` shows how much memory the user's Android takes. On the host: the VM's `vmmem`
-process (told apart from other VMs by its account, `NT VIRTUAL MACHINE\<VM ID>`), `dsa-wm`
-and each app window, as resident memory (what Task Manager shows) and private memory. Inside
-Android, from the report the agent sends: memory in use, page cache, app memory, zram swap,
-and the processes with the largest proportional set size. The service asks Android for a
-fresh report first, so the command takes a moment.
+`dsa memory` shows how much memory the user's Android takes. On the host: Android's kernel
+(`dsa-kernel.exe`) and each of its processes (`dsa-process.exe`), which hold the guest's
+memory as their own and are listed as `vm`, then `dsa-wm`, the graphics renderer, each app
+window, the settings app while it is open, and the service, each as resident memory (what Task
+Manager shows), private working set and committed memory. Inside Android, from the report the
+agent sends: memory in use, page cache, app memory, swap, and the processes with the largest
+proportional set size. The service asks Android for a fresh report first, so the command takes
+a moment.
 
 ```text
 Host: 820 MiB in all
-  vm              pid 4       600 MiB resident,    300 MiB private
-  window manager  pid 10      120 MiB resident,     60 MiB private
+  vm                pid 4120     450 MiB resident,    300 MiB private working set,    320 MiB committed
+  vm                pid 4188      90 MiB resident,     60 MiB private working set,     70 MiB committed
+  window manager    pid 10       120 MiB resident,     60 MiB private working set,     70 MiB committed
   ...
-Android (0 s ago): 2048 of 4096 MiB in use, 3000 MiB available
+Android (0 s ago): 2048 of 16384 MiB in use, 12000 MiB available
   page cache 900 MiB (shared memory 20), buffers 10, reclaimable kernel caches 80
   ...
 ```
 
 The service also logs one line for each running Android each time the guest reports its
-memory: once boot has settled, when a closed app has ended, when the guest goes into Doze or
-the host runs short of memory, and when asked. Nothing is logged while nothing changes:
+memory: when its memory has changed (an app closed and was reclaimed, Doze began) and when
+asked. Nothing is logged while nothing changes:
 
 ```text
-dsa-hostd 0.1.0: S-1-5-21-...: memory: host 820 MiB (vm 600, window manager 120, 2 app windows 100); guest 2048/4096 MiB used, cache 910, apps 700, swap 100 (zram 30), pss 650 MiB, 42 s ago
+dsa-hostd 1.3.0: S-1-5-21-...: memory: host 820 MiB (vm 540, window manager 120, graphics renderer 60, 2 app windows 100, settings app 0, service 30); guest 2048/16384 MiB used, cache 910, apps 700, ...
 ```
 
 What keeps the number small:
 
-- The VM's memory is backed by the pagefile and committed on first touch, and the pages the
-  guest frees and reports go back to the host (`vm.rs`). On the Windows builds WSL does this
-  on (26100 and later, and earlier ones from a set update revision), the VM has small backing
-  pages and faults 64 KiB at a time, and the guest reports every free 4 KiB page, at once.
-  Elsewhere it reports 2 MiB pieces (`page_reporting_order`, 0 or 9).
-- Inside Android, the control daemon has cold pages moved to compressed memory (zram) and the
-  clean caches dropped on its first look (every 5 seconds) after the last app closes, and
-  page cache beyond the open apps' working set trimmed on the next look that finds it, so
-  that memory is free to report at once. The agent ends cached apps when the guest goes to sleep with no task open.
+- Android's memory is the ordinary memory of its kernel's and its processes' host programs.
+  The guest sees this computer's memory and processors as its own, and the kernel's memory is
+  an address range it takes pages from Windows for only as Android uses them: no memory is
+  set aside for Android beforehand.
+- The kernel reads Android's disks as files of the host, through Windows' file cache, and maps
+  the read-only partitions' files from there, so that cache is the only copy of Android's
+  system files.
+- The graphics memory the kernel lends the renderer goes back to the host as soon as the
+  allocator drops a piece of it.
 - A window host empties its working set when its window is minimized, and the window manager
   does when no window has been shown for 30 seconds.
 - `dsa-wm` empties its working set 30 seconds after the last task window closes, and logs
   how much it held. Memory it touches again comes back by itself.
-- While no app window is open (shown or minimized), the service empties the working set of the
-  VM's `vmmem` process each time the guest settles, and at no other time: when Android goes
-  into Doze or ends a Doze maintenance window, when the guest reports that it gave memory back
-  (a reclaim or trim, an app ending, a woken background app paged out again, a zram writeback;
-  a report that says nothing came free does not count), when a wake that an alarm or a push began in Doze ends there (Android's power
-  manager lets go of its last wake lock, and the agent says so), and when the guest is frozen. It does not empty it the moment the last window
-  closes, so the guest frees what it can by itself first. Android keeps running; what it
-  touches again comes back by itself, and what it does not goes to the page file. A window that
-  opens stops it at once. The log has one `idle VM trim:` line for each trim, with what it
-  followed (for memory given back, by what and how much), the VM's private working set before and after it, what came back by the next trim
-  or the window and how much Windows wrote to its page file meanwhile (the system's
-  `Pages Output` count, for all processes), and a summary when a window opens or the VM stops,
-  with how many trims each event caused and how many memory reports gave nothing back.
+- The service gives back its free heap memory and empties its working set once each time a
+  user's Android settles stopped. What it needs again faults back in.
 
-### Direct-mapped read-only disks
+### The system disk
 
-Off by default, while its saving is measured: `"direct_mapped_images": true` in
-`dsa-hostd.json` (read when the service starts). Each boot then attaches the image's system
-disk and the user's add-on disk as Hyper-V virtual persistent memory instead of SCSI disks.
-The guest mounts the read-only partitions with DAX: it maps each file from the host's mapping
-of the image instead of reading it into a page cache of its own, on top of Windows' file cache
-of the same file. The pages the VM maps are clean file pages, which Windows can drop and read
-again; the guest keeps page structs for the mapped disks, about 1.6% of their size.
+The published images compress their read-only partitions, which keeps each download under
+GitHub's 2 GiB a file, and a compressed file cannot be mapped. So after an image is installed
+or downloaded and checked, the service makes the disk the kernel boots from itself, on the PC:
+a copy of the image's `system.vhdx` with every erofs partition uncompressed, as a raw disk, in
+the machine's `kernel-disks\<version>.img`. It runs in the background at Windows' lowest
+priority, resumes where a stopped run left off, and logs its progress. Copies of images that
+are not the current one are removed.
 
-- It works on x86_64 PCs only (Hyper-V on ARM64 boots with the disks on SCSI), and only for an
-  image whose `image.json` describes the mode's system disk (`direct_mapped.system_disk`); any
-  other boot attaches the disks as before, with a line in the service's log saying why.
-- The published images compress their read-only partitions, which keeps each download under
-  GitHub's 2 GiB a file, and only a file stored whole can be mapped. So after an image is
-  installed or downloaded and checked, the service makes the disk the mode maps itself, on the
-  PC: a copy of `system.vhdx` with every erofs partition uncompressed, as a fixed VHD, in
-  `%ProgramData%\DSA\direct-mapped\<version>.vhd`. It runs in the background at Windows'
-  lowest priority, resumes where a stopped run left off, and logs its progress, its time and
-  its size. Until the copy is made and checked, Android boots with the image's own disk on
-  SCSI, verified by dm-verity as without the mode. The copy of an image that was replaced is
-  removed.
 - The copy is checked, not trusted: the image build makes the same copy and records its
   SHA-256 in `image.json`, which the signed release list covers, and the service compares the
-  copy with it before the first boot uses it, and again each time the service starts. A copy
-  that does not match is removed and made again. Only SYSTEM writes the folder; administrators
-  may read and delete, and the VMs read, so a VM opens it read only.
-- A mapped partition cannot be checked by dm-verity in the guest, so the host's check stands
-  in for it. `odm` stays as the image has it, with dm-verity, so the guest still checks the
-  verified boot data (vbmeta and the boot images) as in a normal boot. The guest marks its
-  persistent memory disks read only.
-- About 2.3 GB more on the disk for an Android 17 image (the copy beside the 1.8 GB
-  `system.vhdx`), and a few tens of seconds to a few minutes to make on a laptop SSD; the log
-  says how long it took.
+  copy with it before a boot uses it. A copy that does not match is made again.
+- The host is the guest's bootloader: before each start it checks the image's first files and
+  the copy it is about to boot, and tells the guest how it was booted. The kernel reads nothing
+  but the copy, so a start waits for the copy to be made, and a copy that does not pass stops
+  the start.
+- Only SYSTEM writes the folder. Users read it, since each user's kernel opens the copy as that
+  user, read only, and administrators may read and delete it.
 
 ## DSA Settings
 
 `settings/` is the settings app, a WPF app in C# with WPF UI (MIT), an open source
 library of Windows 11 style controls: a navigation view with the pages
 General (start, stop and freeze Android, its state and last error), Memory (the memory
-limit, automatic by default; the VM's size and what Android uses of it; the VM, the window
-manager and the app windows on the host; Android's own breakdown and its kernel's), Display
-& GPU (the render GPU), Updates, Advanced (freeze when idle, off by default, opening web
+limit, automatic by default; what Android uses; Android's kernel and
+processes, the window manager and the app windows on the host; Android's own breakdown and its kernel's), Display
+& GPU (the render GPU), Network (the root certificates added to this PC that Android trusts,
+developer mode, the adb command and its port), Updates, Advanced (freeze when idle, off by default, opening web
 links in Android apps instead of the default browser, off by default, developer mode and
 its adb address, the input and resize trace switches, which only an administrator changes,
 and the log folders) and
@@ -985,10 +994,10 @@ adds the Start menu shortcut "DSA Settings".
 
 `tools/measure.ps1` measures the signed-in user's Android on a real PC and prints the
 numbers with the environment they were taken in: the memory of a dozing Android (guest PSS,
-the VM, the window processes and the service, against 800 MB), its idle CPU as a share of
-one logical core, how long an app's new window takes to present its first frame and to have
-it shown from Dozing (and, with `-Cold`, from Stopped), and how long the VM's memory takes to
-go back to the host after a stop. The window times come from the window itself, through
+the processes `dsa memory` lists as `vm`, the window processes and the service, against
+800 MB), its idle CPU as a share of one logical core, how long an app's new window takes to
+present its first frame and to have it shown from Dozing (and, with `-Cold`, from Stopped),
+and how long Android's memory takes to go back to the host after a stop. The window times come from the window itself, through
 `dsa launch <package> --wait-first-frame`.
 
 ```
@@ -1007,6 +1016,6 @@ the app again before each press.
 pwsh -File tools\measure.ps1 -Part click -Package com.android.settings -TapX 300 -TapY 400 -Repeat 10 -Relaunch
 ```
 
-Run it from an elevated prompt: only an administrator may read the VM process's CPU time
-and the service's memory. Without that, those numbers print as `null` and the figure is
+Run it from an elevated prompt: the service runs as SYSTEM, and only an administrator may
+read its CPU time and its memory. Without that, those numbers print as `null` and the figure is
 marked incomplete. `-Json` prints one JSON object.

@@ -9,7 +9,12 @@
 #[cfg(windows)]
 #[path = "tie.mingw.rs"]
 pub(crate) mod host;
+#[cfg(target_os = "macos")]
+#[path = "tie.macos.rs"]
+pub(crate) mod host;
 
+#[cfg(target_os = "macos")]
+pub(crate) use host::follow_parent;
 use std::io::Result;
 use std::process::Child;
 

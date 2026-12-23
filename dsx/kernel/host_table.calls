@@ -616,3 +616,13 @@ call guest_keys(thread: u64, keys: words, enabled: u64) -> u64
 /// The length in bytes of the SVE vector registers a guest thread's code has, for a kernel of
 /// ARM64: one length for every thread. 0 when a guest thread has no SVE, and on x86-64.
 call guest_vector_length() -> u64
+/// The kernel's memory from byte `at`, `length` bytes of whole pieces of HOSTED_SHARE_PIECE,
+/// is not what it was any more: a program of the host that was given it keeps what is there,
+/// and nothing of the kernel's goes there again. The host has new memory there, zeros, once the
+/// kernel touches it again (memory_ready). Its contents are left as they are, for whoever holds
+/// them still. The kernel calls it before the pages go back to its allocator.
+call memory_retire(at: u64, length: u64)
+/// Has the kernel's code in the `len` bytes of its memory from byte `at` be written as the rest of
+/// its memory is: code it frees once it has started, which runs no more. On a host that never lets
+/// memory be written and run at once, whole pages of the host's. 1, or 0 when the host could not.
+call code_free(at: u64, len: u64) -> u64

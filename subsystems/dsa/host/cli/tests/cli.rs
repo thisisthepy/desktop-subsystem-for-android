@@ -428,7 +428,7 @@ fn fr14_dsa_status_says_virtualization_is_off_and_how_to_turn_it_on() {
             "VT-x",
             "AMD-V",
             "Virtualization: Enabled",
-            "Virtual Machine Platform",
+            "Windows Hypervisor Platform",
             "hypervisorlaunchtype",
             "The Android version in use is kept",
         ] {
@@ -450,7 +450,7 @@ fn fr14_dsa_status_names_only_the_causes_of_virtualization_being_off_the_host_fo
         with_reading, HostVirtualization, HypervisorLaunch, Reading,
     };
     use dsa_host_core::start_failure::host_problem;
-    // #1065: the firmware's virtualization and Virtual Machine Platform were on; the boot
+    // #1065: the firmware's virtualization and Windows Hypervisor Platform were on; the boot
     // configuration kept the hypervisor from starting.
     let reading = HostVirtualization {
         firmware_virtualization: Reading::Known(true),
@@ -476,7 +476,7 @@ fn fr14_dsa_status_names_only_the_causes_of_virtualization_being_off_the_host_fo
         first.contains("bcdedit /set hypervisorlaunchtype auto"),
         "{line}"
     );
-    for absent in ["UEFI/BIOS", "VT-x", "Virtual Machine Platform"] {
+    for absent in ["UEFI/BIOS", "VT-x", "Windows Hypervisor Platform"] {
         assert!(!first.contains(absent), "{absent:?} in {line}");
     }
     // The reading is in the details, for whoever reads the raw account.
@@ -497,7 +497,7 @@ fn fr14_dsa_status_names_only_the_causes_of_virtualization_being_off_the_host_fo
         unread["virtualization_causes"],
         serde_json::json!([
             "firmware_virtualization_off",
-            "vm_platform_feature_off",
+            "hypervisor_platform_feature_off",
             "hypervisor_launch_off"
         ])
     );
@@ -588,7 +588,7 @@ fn fr1_dsa_virtualization_plan_shows_what_changes_and_changes_nothing() {
     assert_eq!(json["button"], "고치고 다시 시작");
     let text = json["confirm"]["text"].as_str().unwrap();
     assert!(text.contains("hypervisorlaunchtype"), "{text}");
-    assert!(!text.contains("가상 머신 플랫폼"), "{text}");
+    assert!(!text.contains("Windows 하이퍼바이저 플랫폼"), "{text}");
     let outcomes = json["outcomes"].as_array().unwrap();
     assert_eq!(outcomes.len(), 6);
     let changed = outcomes.iter().find(|o| o["name"] == "changed").unwrap();
@@ -618,7 +618,7 @@ fn fr1_dsa_virtualization_plan_shows_what_changes_and_changes_nothing() {
 fn fr1_dsa_virtualization_fix_takes_only_causes_software_can_change() {
     // What DSA Settings runs, and what setup runs.
     let fix = dsa_cli::parse(&args(
-        "virtualization fix vm_platform_feature_off hypervisor_launch_off",
+        "virtualization fix hypervisor_platform_feature_off hypervisor_launch_off",
     ))
     .unwrap();
     assert_eq!(fix.command, Cmd::VirtualizationFix);
@@ -3698,6 +3698,7 @@ fn fr17_dsa_shows_the_computers_identity_and_where_each_default_came_from() {
             computer_name: "BREW-BOOK".into(),
             cpu_vendor: "GenuineIntel".into(),
             cpu_name: "Intel(R) Core(TM) Ultra 7 155H".into(),
+            host_kind: dsa_host_core::computer_identity::HostKind::Desktop,
         }),
     );
     let shown = json_of(&dsa(&endpoint, "settings device --json"));

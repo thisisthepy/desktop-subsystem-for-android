@@ -1,5 +1,5 @@
 //! A host folder as the guest's kernel reads it.
-#![cfg(any(windows, target_os = "linux"))]
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 
 use dsx_files::file_share::ninep::errno;
 use dsx_files::folder::{Folders, DIRECT, END, FILE, FOLDER, READ, WRITE};
@@ -104,6 +104,25 @@ fn fr29_a_file_is_read_as_the_host_has_it() {
     assert_eq!(folders.look(docs, b"/word.txt"), Err(errno::ENOENT));
     folders.close(open);
     assert_eq!(folders.read(open, 0, &mut bytes), Err(errno::EBADF));
+}
+
+/// The kernel is given every folder the user may share when it starts, and the host lets it into
+/// one only while the user shares it: until then the folder is the guest's by name, and nothing
+/// of it can be had.
+#[test]
+fn fr29_a_folder_the_host_lets_in_after_the_start_is_reached_from_then_on() {
+    let scratch = Scratch::new("later");
+    let later = scratch.0.join("later");
+    let folders = Folders::new(&[("later".into(), later.clone())]).unwrap();
+    let folder = folders.find("later").unwrap();
+    assert_eq!(folders.look(folder, b"/"), Err(errno::ENOENT));
+
+    std::fs::create_dir(&later).unwrap();
+    std::fs::write(later.join("now.txt"), b"here").unwrap();
+    assert_eq!(folders.look(folder, b"/").unwrap().kind, FOLDER);
+    assert_eq!(folders.look(folder, b"/now.txt").unwrap().size, 4);
+    // It stays one folder: a path still does not leave it.
+    assert_ne!(folders.look(folder, b"/../secret.txt").map(|_| ()), Ok(()));
 }
 
 #[test]
@@ -212,6 +231,17 @@ fn fr29_what_the_guest_writes_is_the_hosts_file() {
     assert_eq!(folders.write(open, END, b" and guest"), Ok(10));
     assert_eq!(folders.write(open, 0, b"H"), Ok(1));
     assert_eq!(std::fs::read(&there).unwrap(), b"Host and guest");
+
+    // The name is another file's now: the bytes still go to the one that is open.
+    folders.remove(0, b"/new.txt", FILE).unwrap();
+    folders.make(0, b"/new.txt", FILE).unwrap();
+    assert_eq!(folders.write(open, END, b"!"), Ok(1));
+    assert_eq!(folders.about(open).unwrap().size, 15);
+    assert_eq!(std::fs::read(&there).unwrap(), b"");
+    folders.close(open);
+    folders.remove(0, b"/new.txt", FILE).unwrap();
+    std::fs::write(&there, b"Host and guest").unwrap();
+    let (open, _) = folders.open(0, b"/new.txt", WRITE).unwrap();
 
     // Past the end: what is between reads as zeros.
     folders.resize(open, 4).unwrap();

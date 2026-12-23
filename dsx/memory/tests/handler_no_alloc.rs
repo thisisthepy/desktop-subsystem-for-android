@@ -116,6 +116,7 @@ fn own(guest: u64, pages: u64, at: u64) -> Change {
         guest,
         pages,
         at,
+        own: at,
         access: Access::READ_WRITE,
     }
 }
@@ -168,13 +169,19 @@ fn fr49_the_trap_applies_the_queue_with_nothing_from_the_allocator() {
             guest: at + 16 * PAGE,
             pages: 2,
             at: 8 * PAGE,
+            own: 8 * PAGE,
         },
         Change::Home {
             guest: at,
             pages: 4,
             at: 0,
+            own: 0,
         },
-        Change::Drop { pages: 4, at: 0 },
+        Change::Drop {
+            pages: 4,
+            at: 0,
+            own: 0,
+        },
         // Something mapped over a page of its own sends that page onto the shelf.
         map(at + 11 * PAGE, 1, 20 * PAGE, Access::READ_WRITE),
         Change::Unmap {

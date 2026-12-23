@@ -47,7 +47,7 @@
     <value>Trạng thái</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ chạy Android trong một máy ảo nhẹ riêng và hiển thị mỗi ứng dụng trong cửa sổ riêng.</value>
+    <value>Desktop Subsystem for Android™ chạy nhân Android như một chương trình của máy tính này và hiển thị mỗi ứng dụng trong cửa sổ riêng.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Khởi động</value>
@@ -79,7 +79,7 @@ Các cửa sổ ứng dụng của nó sẽ đóng. Hãy mở lại ứng dụng
     <value>Máy tính này không chạy được Android vì ảo hóa đang tắt. Phiên bản Android đang dùng được giữ nguyên. Hãy kiểm tra ba điều sau rồi khởi động lại máy tính:
 1. Bật ảo hóa (Intel VT-x hoặc AMD-V) trong cài đặt UEFI/BIOS của máy tính.
 Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật" trong Hiệu suất, CPU.
-2. Bật tính năng Windows "Nền tảng Máy ảo" (Bật hoặc tắt tính năng Windows).
+2. Bật tính năng Windows "Nền tảng Trình ảo hóa Windows" (Bật hoặc tắt tính năng Windows).
 3. Hypervisor không được tắt trong cấu hình khởi động.
 Nếu bcdedit hiển thị "hypervisorlaunchtype Off", hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.</value>
   </data>
@@ -95,13 +95,13 @@ Nếu bcdedit hiển thị "hypervisorlaunchtype Off", hãy chạy "bcdedit /set
     <value>Ảo hóa (Intel VT-x hoặc AMD-V) đang tắt trong cài đặt UEFI/BIOS của máy tính: hãy bật nó ở đó. Khi đã bật, Trình quản lý Tác vụ hiển thị "Ảo hóa: Đã bật" trong Hiệu suất, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Tính năng Windows "Nền tảng Máy ảo" đang tắt. Hãy bật nó (Bật hoặc tắt tính năng Windows).</value>
+    <value>Tính năng Windows "Nền tảng Trình ảo hóa Windows" đang tắt. Hãy bật nó (Bật hoặc tắt tính năng Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>Cấu hình khởi động đang ngăn hypervisor khởi chạy ("hypervisorlaunchtype Off"). Hãy chạy "bcdedit /set hypervisorlaunchtype auto" với quyền quản trị.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows đã từ chối cài đặt cho máy ảo của Android. Hãy cập nhật hoặc cài đặt lại DSA.</value>
+    <value>Cài đặt mà Android dùng để khởi động không hợp lệ. Hãy cập nhật hoặc cài đặt lại DSA.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Không đủ bộ nhớ để khởi động Android. Hãy đóng các ứng dụng khác và thử lại.</value>
@@ -257,7 +257,7 @@ Nếu bcdedit hiển thị "hypervisorlaunchtype Off", hãy chạy "bcdedit /set
     <value>Đang dùng trên PC này</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>RAM mà máy ảo, trình quản lý cửa sổ, trình kết xuất đồ họa, các cửa sổ ứng dụng và dịch vụ đang chiếm giữ.</value>
+    <value>RAM mà nhân Android và các tiến trình của nó, trình quản lý cửa sổ, trình kết xuất đồ họa, các cửa sổ ứng dụng và dịch vụ đang giữ.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android không chạy, nên không chiếm bộ nhớ trên PC này.</value>
@@ -281,7 +281,7 @@ Nếu bcdedit hiển thị "hypervisorlaunchtype Off", hãy chạy "bcdedit /set
     <value>Các tiến trình lớn nhất</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Máy ảo (vmmem)</value>
+    <value>Nhân và tiến trình (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Trình quản lý cửa sổ</value>
@@ -1935,60 +1935,6 @@ Với ứng dụng không cho biết tự xử lý việc này, Android tạo l�
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Mạng</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Mạng của Android</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Làm mới</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Kết nối qua PC này (NAT). Ứng dụng Android thấy đây là Wi-Fi, không tính phí dữ liệu.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Kết nối với mạng của PC này như một thiết bị riêng (mạng nâng cao).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android không chạy, nên chưa có mạng.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>Dịch vụ DSA không báo cáo mạng. Hãy cập nhật DSA để xem.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>Không có</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Được trình phân giải của PC này trả lời, nên tệp hosts, VPN và bộ lọc DNS của PC áp dụng cho ứng dụng Android.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>Trình phân giải của PC này không trả lời, nên Android hỏi máy chủ DNS của mạng: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Địa chỉ</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Cổng kết nối</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>Mạng nâng cao không được sử dụng</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Nâng cao</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Mạng nâng cao</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android tham gia mạng của PC này như một thiết bị riêng: thiết bị khác truy cập được ứng dụng Android, và ngược lại. Tắt theo mặc định. Chương trình trên PC này luôn truy cập được máy chủ trong Android qua địa chỉ ở trên.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Khởi động lại Android để áp dụng</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>Thay đổi được áp dụng vào lần khởi động Android tiếp theo. Hãy dừng Android trên trang Chung, rồi mở một ứng dụng.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Chứng chỉ tin cậy</value>
   </data>
@@ -3021,5 +2967,56 @@ Cò {5}, {6}</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>SHA-256 của chứng chỉ gồm 64 chữ số thập lục phân (0 đến 9 và A đến F), có hoặc không có dấu hai chấm.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Thiết kế ánh xạ phím</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Thiết kế mặc định</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Trò chơi không có thiết kế riêng sẽ dùng thiết kế này.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Hiện gợi ý</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Hiệu ứng khi nhấn</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Thiết kế của ứng dụng này</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (mặc định)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Chiến thuật</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Kỳ ảo</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Thư thái</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Arcade</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>Khai báo là PC</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>Mặc định: theo máy tính này</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Đã thay đổi</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>Ứng dụng hỗ trợ PC sẽ có bố cục cho chuột và bàn phím, hiệu ứng di chuột và menu chuột phải.</value>
   </data>
 </root>

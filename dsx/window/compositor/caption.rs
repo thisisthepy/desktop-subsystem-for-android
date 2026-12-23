@@ -44,6 +44,7 @@
 
 use super::display_model::DisplayModel;
 use super::window_sizing::density_for_dpi;
+use crate::key_map_theme::contrast;
 use crate::tasks::{Bounds, StatusBarAppearance};
 
 /// Whether a window's caption glyphs are dark (over a light status bar) or light.
@@ -682,12 +683,12 @@ pub type ClientRect = (i32, i32, u32, u32);
 pub enum KeyMapCell {
     /// Turns the map on or off.
     Switch,
-    /// Shows or hides the key hints.
+    /// Shows or hides the key hints, and the shortcut chips on these buttons.
     Hints,
     /// Opens or closes the editor.
     Edit,
-    /// The current profile: the next becomes current.
-    Profile,
+    /// Shows or hides the help: what each shortcut does.
+    Help,
 }
 
 impl KeyMapCell {
@@ -696,7 +697,7 @@ impl KeyMapCell {
         KeyMapCell::Switch,
         KeyMapCell::Hints,
         KeyMapCell::Edit,
-        KeyMapCell::Profile,
+        KeyMapCell::Help,
     ];
 
     /// The cell's place in [`KeyMapCell::ALL`], which a window message can carry.
@@ -723,8 +724,8 @@ pub enum CaptionKind {
     KeyMapHints,
     /// The key map's editor toggle.
     KeyMapEdit,
-    /// The key map's profile cell, which makes the next profile current.
-    KeyMapProfile,
+    /// The key map's help button, which shows what each shortcut does.
+    KeyMapHelp,
     Minimize,
     /// Maximize, or Restore while the window is maximized or fills its monitor.
     Maximize,
@@ -739,7 +740,7 @@ impl CaptionKind {
         CaptionKind::KeyMapSwitch,
         CaptionKind::KeyMapHints,
         CaptionKind::KeyMapEdit,
-        CaptionKind::KeyMapProfile,
+        CaptionKind::KeyMapHelp,
         CaptionKind::Minimize,
         CaptionKind::Maximize,
         CaptionKind::Close,
@@ -751,7 +752,7 @@ impl CaptionKind {
             CaptionKind::KeyMapSwitch => Some(KeyMapCell::Switch),
             CaptionKind::KeyMapHints => Some(KeyMapCell::Hints),
             CaptionKind::KeyMapEdit => Some(KeyMapCell::Edit),
-            CaptionKind::KeyMapProfile => Some(KeyMapCell::Profile),
+            CaptionKind::KeyMapHelp => Some(KeyMapCell::Help),
             _ => None,
         }
     }
@@ -762,7 +763,7 @@ impl CaptionKind {
             KeyMapCell::Switch => CaptionKind::KeyMapSwitch,
             KeyMapCell::Hints => CaptionKind::KeyMapHints,
             KeyMapCell::Edit => CaptionKind::KeyMapEdit,
-            KeyMapCell::Profile => CaptionKind::KeyMapProfile,
+            KeyMapCell::Help => CaptionKind::KeyMapHelp,
         }
     }
 }
@@ -841,7 +842,7 @@ impl CaptionCells {
             CaptionKind::KeyMapSwitch
             | CaptionKind::KeyMapHints
             | CaptionKind::KeyMapEdit
-            | CaptionKind::KeyMapProfile => kind
+            | CaptionKind::KeyMapHelp => kind
                 .key_map_cell()
                 .and_then(|cell| self.key_map[cell.index()]),
             CaptionKind::Minimize => self.buttons.map(|cells| cells[0]),
@@ -1302,6 +1303,10 @@ pub fn scaled(length: u32, dpi: u32) -> u32 {
     (u64::from(length) * u64::from(dpi) + 48) as u32 / 96
 }
 
+/// The least contrast of an inactive window's buttons with the band's fill, as the key map's
+/// buttons beside them keep.
+const INACTIVE_CONTRAST: f32 = 4.5;
+
 /// The colors the caption buttons are drawn in, each 0xAARRGGBB (not premultiplied).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CaptionPalette {
@@ -1312,8 +1317,11 @@ pub struct CaptionPalette {
     pub glyph: u32,
     /// The glyphs of a button the pointer is over or presses, other than close.
     pub glyph_highlighted: u32,
-    /// The glyphs while the window is not the active one.
+    /// The app's name while the window is not the active one.
     pub glyph_inactive: u32,
+    /// The buttons' glyphs while the window is not the active one: fainter than at rest, as
+    /// Windows draws them, but still plain to see over a game.
+    pub button_inactive: u32,
     /// The background of a button the pointer is over, and of one being pressed.
     pub hover: u32,
     pub pressed: u32,
@@ -1331,6 +1339,7 @@ impl CaptionPalette {
             glyph: 0,
             glyph_highlighted: 0,
             glyph_inactive: 0,
+            button_inactive: 0,
             hover: 0,
             pressed: 0,
             close_hover: 0xFFC4_2B1C,
@@ -1342,6 +1351,7 @@ impl CaptionPalette {
                 glyph: 0xE400_0000,
                 glyph_highlighted: 0xE400_0000,
                 glyph_inactive: 0x5C00_0000,
+                button_inactive: 0xB800_0000,
                 hover: 0x0900_0000,
                 pressed: 0x0600_0000,
                 ..close
@@ -1350,10 +1360,46 @@ impl CaptionPalette {
                 glyph: 0xFFFF_FFFF,
                 glyph_highlighted: 0xFFFF_FFFF,
                 glyph_inactive: 0x5DFF_FFFF,
+                button_inactive: 0xB8FF_FFFF,
                 hover: 0x0FFF_FFFF,
                 pressed: 0x0AFF_FFFF,
                 ..close
             },
+        }
+    }
+
+    /// The palette over a band filled with `fill` (0xAARRGGBB), where there is one: an inactive
+    /// window's buttons keep at least [`INACTIVE_CONTRAST`] to 1 against it, or as much as the
+    /// glyphs at rest have.
+    fn over_fill(&self, fill: Option<u32>) -> CaptionPalette {
+        let Some(fill) = fill.filter(|fill| fill >> 24 != 0) else {
+            return *self;
+        };
+        let channel = |color: u32, shift: u32| (color >> shift & 0xff) as f32 / 255.0;
+        let opaque = |color: u32| {
+            (
+                channel(color, 16),
+                channel(color, 8),
+                channel(color, 0),
+                1.0,
+            )
+        };
+        let bar = opaque(fill);
+        let ink = opaque(self.button_inactive);
+        let most = self.glyph >> 24;
+        let mut alpha = self.button_inactive >> 24;
+        while alpha < most {
+            let a = alpha as f32 / 255.0;
+            let mix = |over: f32, under: f32| over * a + under * (1.0 - a);
+            let drawn = (mix(ink.0, bar.0), mix(ink.1, bar.1), mix(ink.2, bar.2), 1.0);
+            if contrast(drawn, bar) >= INACTIVE_CONTRAST {
+                break;
+            }
+            alpha = (alpha + 4).min(most);
+        }
+        CaptionPalette {
+            button_inactive: alpha << 24 | (self.button_inactive & 0x00ff_ffff),
+            ..*self
         }
     }
 }
@@ -1401,7 +1447,7 @@ pub fn paint_buttons(
             (true, true) => palette.close_glyph,
             (true, false) => palette.glyph_highlighted,
             (false, _) if state.active => palette.glyph,
-            (false, _) => palette.glyph_inactive,
+            (false, _) => palette.button_inactive,
         };
         let center = (
             left as f64 + f64::from(layout.button_width) / 2.0,
@@ -1466,7 +1512,7 @@ pub fn paint_title_bar(
     content: &TitleBarContent,
 ) -> Vec<u8> {
     let mut pixels = paint_band(layout, dpi, palette, state, content);
-    let buttons = paint_buttons(layout, dpi, palette, state);
+    let buttons = paint_buttons(layout, dpi, &palette.over_fill(content.fill), state);
     blend_strip(
         &mut pixels,
         layout.width as usize,
@@ -1546,7 +1592,7 @@ pub fn paint_buttons_on_band(
     for _ in 0..width * height {
         pixels.extend_from_slice(&base);
     }
-    let buttons = paint_buttons(layout, dpi, palette, state);
+    let buttons = paint_buttons(layout, dpi, &palette.over_fill(content.fill), state);
     blend_strip(&mut pixels, width, height, &buttons, width, 0);
     pixels
 }
@@ -1580,7 +1626,8 @@ pub fn paint_band(
         pixels[at..at + 4].copy_from_slice(&over(bottom, top));
     };
     if let (Some(back), Some(cell)) = (content.back, layout.icon_cell()) {
-        paint_back(&mut pixels, layout, dpi, palette, state, back, cell);
+        let palette = palette.over_fill(content.fill);
+        paint_back(&mut pixels, layout, dpi, &palette, state, back, cell);
     } else if let (Some(icon), Some((left, top, side, _))) = (content.icon, layout.icon_rect()) {
         let opacity = if state.active {
             1.0
@@ -1659,7 +1706,7 @@ fn paint_back(
     } else if state.active {
         palette.glyph
     } else {
-        palette.glyph_inactive
+        palette.button_inactive
     };
     let (left, top, cell_width, cell_height) = cell;
     let half = (GLYPH_AT_100 * scale / 2.0).round();
@@ -2828,6 +2875,56 @@ mod tests {
     }
 
     #[test]
+    fn fr22_an_inactive_windows_buttons_are_fainter_but_plain_to_see() {
+        let layout = at_100();
+        for (tone, fills) in [
+            (
+                CaptionTone::DarkGlyphs,
+                [None, Some(0xFFF3_F3F3), Some(0xFF80_8080)],
+            ),
+            (
+                CaptionTone::LightGlyphs,
+                [None, Some(0xFF20_2020), Some(0xFF75_7575)],
+            ),
+        ] {
+            let palette = CaptionPalette::of(tone);
+            for fill in fills {
+                let content = TitleBarContent {
+                    fill,
+                    ..TitleBarContent::default()
+                };
+                let glyph = |active: bool| {
+                    let state = CaptionState {
+                        active,
+                        ..CaptionState::default()
+                    };
+                    let image = paint_buttons_on_band(&layout, 96, &palette, &state, &content);
+                    pixel(&image, &layout, 23, 15)
+                };
+                let (active, inactive) = (glyph(true), glyph(false));
+                let Some(fill) = fill else {
+                    // Over the app itself, about 72% as strong as a solid glyph.
+                    assert_eq!(inactive[3], 0xB8);
+                    assert!(inactive[3] < active[3]);
+                    continue;
+                };
+                let color = |c: [u8; 4]| {
+                    let part = |v: u8| f32::from(v) / 255.0;
+                    (part(c[2]), part(c[1]), part(c[0]), 1.0)
+                };
+                let bar = color([fill as u8, (fill >> 8) as u8, (fill >> 16) as u8, 255]);
+                let reached = contrast(color(inactive), bar);
+                let most = contrast(color(active), bar);
+                assert!(reached <= most, "{reached} over {most}");
+                assert!(
+                    reached >= INACTIVE_CONTRAST.min(most) - 0.05,
+                    "{reached} to 1 on {fill:x}, {most} at rest"
+                );
+            }
+        }
+    }
+
+    #[test]
     fn fr22_an_inactive_window_draws_fainter_glyphs() {
         let layout = at_100();
         let palette = CaptionPalette::of(CaptionTone::DarkGlyphs);
@@ -2847,7 +2944,7 @@ mod tests {
             23,
             15,
         );
-        assert!(i[3] < a[3] / 2, "{i:?} against {a:?}");
+        assert!(i[3] < a[3], "{i:?} against {a:?}");
     }
 
     /// The top of a window `width` pixels wide whose app draws a status bar of `bar` (opaque

@@ -1,7 +1,7 @@
 //! The name a screen reader hears for each button of a task window's title bar, in each of the
 //! languages the subsystem's own interface is shown in: the desktop's words for its caption
 //! buttons ([`dsx_base::ui_text::caption`]) and the key map's for its cells
-//! ([`dsx_base::ui_text::key_map`]).
+//! ([`crate::ui_text::key_map`]).
 
 use dsx_base::ui_language::UiLanguage;
 use dsx_base::ui_text::caption::caption_names;
@@ -15,10 +15,10 @@ pub fn caption_name(kind: CaptionKind, maximized: bool, language: UiLanguage) ->
     match kind {
         CaptionKind::Back => back,
         CaptionKind::SystemMenu => system_menu,
-        CaptionKind::KeyMapSwitch => dsx_base::ui_text::key_map::hud_text(language).switch_name,
-        CaptionKind::KeyMapHints => dsx_base::ui_text::key_map::hud_text(language).hints_name,
-        CaptionKind::KeyMapEdit => dsx_base::ui_text::key_map::hud_text(language).edit_name,
-        CaptionKind::KeyMapProfile => dsx_base::ui_text::key_map::hud_text(language).profile_name,
+        CaptionKind::KeyMapSwitch => crate::ui_text::key_map::hud_text(language).switch_name,
+        CaptionKind::KeyMapHints => crate::ui_text::key_map::hud_text(language).hints_name,
+        CaptionKind::KeyMapEdit => crate::ui_text::key_map::hud_text(language).edit_name,
+        CaptionKind::KeyMapHelp => crate::ui_text::key_map_theme::theme_text(language).help,
         CaptionKind::Minimize => minimize,
         CaptionKind::Maximize if maximized => restore,
         CaptionKind::Maximize => maximize,
@@ -46,12 +46,15 @@ mod tests {
     #[test]
     fn fr44_the_key_map_cells_are_named_as_the_hud_names_them() {
         for language in UiLanguage::ALL {
-            let words = dsx_base::ui_text::key_map::hud_text(language);
+            let words = crate::ui_text::key_map::hud_text(language);
             for (kind, name) in [
                 (CaptionKind::KeyMapSwitch, words.switch_name),
                 (CaptionKind::KeyMapHints, words.hints_name),
                 (CaptionKind::KeyMapEdit, words.edit_name),
-                (CaptionKind::KeyMapProfile, words.profile_name),
+                (
+                    CaptionKind::KeyMapHelp,
+                    crate::ui_text::key_map_theme::theme_text(language).help,
+                ),
             ] {
                 assert_eq!(caption_name(kind, false, language), name);
                 assert_eq!(caption_name(kind, true, language), name);

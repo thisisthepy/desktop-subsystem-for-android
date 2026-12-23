@@ -11,10 +11,12 @@
 //! What every host shares is here: the names the guest gives its devices, one thread for each
 //! device that waits for the guest's connections, and the sound's listener that starts
 //! following which app each output plays when the guest first opens its sound. Each host's file
-//! says which of its devices serves each name (`devices.mingw.rs`, `devices.linux.rs`).
+//! says which of its devices serves each name (`devices.mingw.rs`, `devices.linux.rs`,
+//! `devices.macos.rs`).
 
 #[cfg_attr(windows, path = "devices.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "devices.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "devices.macos.rs")]
 mod host;
 
 pub use host::*;
@@ -100,6 +102,10 @@ pub fn app_name(name: &str) -> bool {
 /// connection to the place it was given, made the host's way.
 pub type ConnectService = fn(&str) -> std::io::Result<Box<dyn Connection>>;
 
+/// What hears of the outputs whose volume the guest changed, on a host with one volume for every
+/// program.
+pub type GuestChanged = Arc<dyn Fn(&[dsx_hal::app_audio::AppStream]) + Send + Sync>;
+
 /// The sound's listener, which starts following the apps' outputs from the service when the
 /// guest opens its sound and nothing follows them.
 pub struct FollowingApps {
@@ -110,9 +116,16 @@ pub struct FollowingApps {
     build: String,
     log: Log,
     connect: ConnectService,
+    changed: Option<GuestChanged>,
 }
 
 impl FollowingApps {
+    /// Tells `changed` of the outputs whose volume the guest changed.
+    pub fn telling(mut self, changed: GuestChanged) -> Self {
+        self.changed = Some(changed);
+        self
+    }
+
     /// The listener of the sound, which follows the service at `place` through `connect`, with
     /// the volumes the guest's outputs play at. Without a place every app plays as one.
     pub fn new(
@@ -131,6 +144,7 @@ impl FollowingApps {
             build,
             log,
             connect,
+            changed: None,
         }
     }
 
@@ -148,12 +162,22 @@ impl FollowingApps {
             Arc::clone(&self.log),
             self.connect,
         );
+        let changed = self.changed.clone();
         let spawned = std::thread::Builder::new()
             .name("app audio".into())
             .spawn(move || {
                 match connect(&place) {
-                    Ok(connection) => dsx_hal::app_audio::follow_service(
-                        connection, &build, &volumes, app_name, &*log,
+                    Ok(connection) => dsx_hal::app_audio::follow_service_telling(
+                        connection,
+                        &build,
+                        &volumes,
+                        app_name,
+                        &*log,
+                        &|moved: &[dsx_hal::app_audio::AppStream]| {
+                            if let Some(changed) = &changed {
+                                changed(moved);
+                            }
+                        },
                     ),
                     Err(why) => log(&format!(
                         "app audio: every app plays as one: the service's channel did not open: \

@@ -14,6 +14,7 @@ use std::io::Result;
 
 #[cfg_attr(windows, path = "file.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "file.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "file.macos.rs")]
 mod host;
 #[cfg(target_os = "linux")]
 pub(crate) use host::{map_at, protection};
@@ -64,10 +65,10 @@ impl FileMemory {
 
 /// A part of a file in this process's memory: [`crate::VIEW`] bytes, or what the file has of
 /// them.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 pub(crate) struct View(host::View);
 
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 impl View {
     /// The view of `file` from byte `at`, a multiple of [`crate::VIEW`].
     pub(crate) fn of(file: u32, at: u64, write: bool) -> Result<Self> {
@@ -83,5 +84,14 @@ impl View {
     /// How many bytes it shows: whole pages, the last of which may go on past the file's end.
     pub(crate) fn len(&self) -> u64 {
         self.0.len().div_ceil(crate::PAGE) * crate::PAGE
+    }
+
+    /// How many bytes of this process's memory it is: whole pages of the host's, which may go on
+    /// past [`View::len`] where the host's page is larger than the guest's.
+    pub(crate) fn span(&self) -> u64 {
+        #[cfg(windows)]
+        return self.len();
+        #[cfg(target_os = "macos")]
+        self.0.span()
     }
 }

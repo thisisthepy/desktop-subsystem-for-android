@@ -7,6 +7,10 @@
 //! ([`Section::give`]), and lets go of each when it is taken back. So nothing maps all of a
 //! guest's memory at once, and what nobody uses is no part of anything.
 //!
+//! A piece lent to a program of the host is made before anything is written there, so its
+//! section has its pages reserved and committed as they are first touched ([`Section::reserve`]):
+//! lending it sets nothing aside either.
+//!
 //! A pool with room for files has its room behind the pieces: the pages of files are cut into
 //! pieces as files are shown there.
 //!
@@ -22,11 +26,13 @@ use windows_sys::Win32::Foundation::{
     CloseHandle, ERROR_INVALID_ADDRESS, HANDLE, INVALID_HANDLE_VALUE,
 };
 use windows_sys::Win32::System::Memory::{
-    CreateFileMappingW, DiscardVirtualMemory, MapViewOfFile3, UnmapViewOfFile2, VirtualAlloc2,
+    CreateFileMappingW, DiscardVirtualMemory, MapViewOfFile3,
+    MemExtendedParameterAddressRequirements, UnmapViewOfFile2, VirtualAlloc, VirtualAlloc2,
     VirtualFree, VirtualProtect, VirtualQuery, VirtualUnlock, MEMORY_BASIC_INFORMATION,
-    MEMORY_MAPPED_VIEW_ADDRESS, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE,
-    MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, PAGE_EXECUTE_READWRITE,
-    PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE,
+    MEMORY_MAPPED_VIEW_ADDRESS, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_EXTENDED_PARAMETER,
+    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
+    MEM_RESERVE_PLACEHOLDER, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
+    PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     QueryWorkingSetEx, PSAPI_WORKING_SET_EX_INFORMATION,
@@ -85,9 +91,20 @@ unsafe impl Send for Section {}
 // SAFETY: as above.
 unsafe impl Sync for Section {}
 
-/// A placeholder of `len` bytes anywhere the system chooses.
-fn reserve(len: usize) -> Result<*mut u8> {
-    // SAFETY: a new range anywhere the system chooses; nothing of this process is touched.
+/// A placeholder of `len` bytes at a multiple of `block` that the system chooses. `block` is a
+/// power of two and at least [`VIEW`], which is what the system aligns to by itself.
+fn reserve(len: usize, block: u64) -> Result<*mut u8> {
+    let mut place = MEM_ADDRESS_REQUIREMENTS {
+        LowestStartingAddress: std::ptr::null_mut(),
+        HighestEndingAddress: std::ptr::null_mut(),
+        Alignment: block as usize,
+    };
+    // SAFETY: the structure is plain data, and zero is a valid value of it.
+    let mut asked: MEM_EXTENDED_PARAMETER = unsafe { std::mem::zeroed() };
+    asked.Anonymous1._bitfield = MemExtendedParameterAddressRequirements as u64;
+    asked.Anonymous2.Pointer = (&raw mut place).cast();
+    // SAFETY: a new range that the system chooses; nothing of this process is touched. The
+    // parameter and what it points to are there until the call is back.
     let base: *mut u8 = unsafe {
         VirtualAlloc2(
             GetCurrentProcess(),
@@ -95,8 +112,8 @@ fn reserve(len: usize) -> Result<*mut u8> {
             len,
             MEM_RESERVE | MEM_RESERVE_PLACEHOLDER,
             PAGE_NOACCESS,
-            std::ptr::null_mut(),
-            0,
+            &raw mut asked,
+            1,
         )
     }
     .cast();
@@ -107,8 +124,8 @@ fn reserve(len: usize) -> Result<*mut u8> {
 }
 
 impl Section {
-    pub(crate) fn create(len: u64, room: u64) -> Result<Self> {
-        let base = reserve((len + room) as usize)?;
+    pub(crate) fn create(len: u64, room: u64, block: u64) -> Result<Self> {
+        let base = reserve((len + room) as usize, block)?;
         let room = match room {
             0 => None,
             room => {
@@ -139,7 +156,7 @@ impl Section {
     /// Addresses for a pool of `len` bytes that another process made, with no piece yet.
     pub(crate) fn open(len: u64) -> Result<Self> {
         Ok(Self {
-            base: reserve(len as usize)?,
+            base: reserve(len as usize, VIEW)?,
             code: false,
             len,
             ready: None,
@@ -389,9 +406,28 @@ impl Section {
         }
         let mut pieces = self.pieces();
         for part in parts.filter(|&part| !is_ready(ready, part)) {
-            // The pages of the image file's views are there already.
-            if pieces.get(&part).is_some_and(|piece| piece.file) {
-                continue;
+            match pieces.get(&part) {
+                // The pages of the image file's views are there already.
+                Some(piece) if piece.file => continue,
+                // A piece made for lending ([`Section::reserve`]): its pages are committed in
+                // its own section, so every process that has a view of it has them too.
+                Some(_) => {
+                    // SAFETY: the part's view of a section made with its pages reserved.
+                    let done = unsafe {
+                        VirtualAlloc(
+                            self.at(part).cast(),
+                            self.part_len(part) as usize,
+                            MEM_COMMIT,
+                            PAGE_READWRITE,
+                        )
+                    };
+                    if done.is_null() {
+                        return Err(Error::last_os_error());
+                    }
+                    ready[(part / 64) as usize].fetch_or(1 << (part % 64), Ordering::Release);
+                    continue;
+                }
+                None => {}
             }
             let piece = make(self.part_len(part))?;
             // The kernel's code is in its memory: the maker's views may be given code later
@@ -410,6 +446,33 @@ impl Section {
             pieces.insert(part, piece);
             ready[(part / 64) as usize].fetch_or(1 << (part % 64), Ordering::Release);
         }
+        Ok(())
+    }
+
+    /// Makes a piece for the part that holds `at`, if it has none, and commits none of it: a
+    /// section whose pages are only reserved, to be lent before anything is written there. Its
+    /// pages are committed a whole part at a time when they are first touched, here
+    /// ([`Section::commit`]) or in another view of it ([`crate::gather::CommittedOnTouch`]), and
+    /// every view has them then. For the maker.
+    pub(crate) fn reserve(&self, at: u64) -> Result<()> {
+        if self.ready.is_none() {
+            return Err(Error::new(
+                ErrorKind::PermissionDenied,
+                "only the process that made the pool makes its pieces",
+            ));
+        }
+        let part = at / PART;
+        let mut pieces = self.pieces();
+        if pieces.contains_key(&part) {
+            return Ok(());
+        }
+        let piece = make_reserved(self.part_len(part))?;
+        if let Err(error) = self.map(part, piece, PAGE_EXECUTE_READWRITE) {
+            // SAFETY: the handle was made above, and nothing else has it.
+            unsafe { CloseHandle(piece.section) };
+            return Err(error);
+        }
+        pieces.insert(part, piece);
         Ok(())
     }
 
@@ -513,6 +576,23 @@ impl Section {
         self.ready
             .as_ref()
             .map_or(std::ptr::null(), |ready| ready.as_ptr().cast())
+    }
+
+    /// Where this process shows pieces of the pool, and how long each is: every piece it has a
+    /// view of, but those of the kernel's image file.
+    pub(crate) fn shown_parts(&self) -> Vec<(u64, u64)> {
+        (self.pieces().iter())
+            .filter(|(_, piece)| piece.shown && !piece.file)
+            .map(|(&part, _)| (part * PART, self.part_len(part)))
+            .collect()
+    }
+
+    /// Each piece of the pool this process has, by its number: where it begins.
+    pub(crate) fn made_places(&self) -> std::collections::HashMap<u64, u64> {
+        (self.pieces().iter())
+            .filter(|(_, piece)| !piece.file)
+            .map(|(&part, piece)| (piece.made, part * PART))
+            .collect()
     }
 
     /// Where each committed piece begins, for the maker.
@@ -664,6 +744,16 @@ impl Section {
 /// process alone, so the host counts it as that process's and trims it with that process's
 /// working set. The guests report it as the kernel's own, apart from the pieces they share.
 fn make(len: u64) -> Result<Piece> {
+    make_section(len, PAGE_EXECUTE_READWRITE)
+}
+
+/// A piece whose pages are only reserved: the host sets nothing aside for one of them before it
+/// is committed in the section.
+fn make_reserved(len: u64) -> Result<Piece> {
+    make_section(len, PAGE_EXECUTE_READWRITE | SEC_RESERVE)
+}
+
+fn make_section(len: u64, protect: u32) -> Result<Piece> {
     // No name that another program could open, and not inherited: a guest process is given a
     // handle of its own.
     // SAFETY: the call takes plain values; no attributes and no name are passed.
@@ -671,7 +761,7 @@ fn make(len: u64) -> Result<Piece> {
         CreateFileMappingW(
             INVALID_HANDLE_VALUE,
             std::ptr::null(),
-            PAGE_EXECUTE_READWRITE,
+            protect,
             0,
             len as u32,
             std::ptr::null(),

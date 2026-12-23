@@ -53,6 +53,7 @@ pub mod host_config;
 pub mod input;
 pub mod keychain;
 pub mod launchd;
+pub mod menu_bar;
 pub mod org_policy;
 #[cfg(target_os = "macos")]
 pub mod power;
@@ -84,6 +85,8 @@ pub mod host_lock;
 pub mod host_memory;
 #[cfg(target_os = "macos")]
 pub mod host_services;
+#[cfg(target_os = "macos")]
+pub mod kernel_process;
 #[cfg(target_os = "macos")]
 pub mod objc;
 #[cfg(target_os = "macos")]

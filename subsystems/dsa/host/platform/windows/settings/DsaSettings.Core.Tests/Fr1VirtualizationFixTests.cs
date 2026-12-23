@@ -70,7 +70,7 @@ public class Fr1VirtualizationFixTests
         Assert.Contains(PlanCall, cli.Calls);
 
         // Nothing read: the three causes are named, and nothing is offered or asked for.
-        var all = new[] { "firmware_virtualization_off", "vm_platform_feature_off", "hypervisor_launch_off" };
+        var all = new[] { "firmware_virtualization_off", "hypervisor_platform_feature_off", "hypervisor_launch_off" };
         foreach (var fixes in new string[]?[] { Array.Empty<string>(), null })
         {
             (vm, cli) = await General(Status(all, fixes), Plan(Arguments));

@@ -4,8 +4,8 @@ using Xunit;
 
 namespace Dsa.Settings.Core.Tests;
 
-/// <summary>The Network page: Android's address, DNS servers and mode, and the advanced
-/// networking switch.</summary>
+/// <summary>The Network page: the root certificates Android trusts, and nothing of a network of
+/// Android's own, which the VM had.</summary>
 public class NetworkViewModelTests
 {
     private const string Nat =
@@ -28,100 +28,38 @@ public class NetworkViewModelTests
         .Fail("gpus --json", "dsa: no GPU list");
 
     [Fact]
-    public async Task Fr28_the_page_shows_the_nat_address_dns_and_gateway_and_advanced_is_off_by_default()
+    public async Task Fr28_the_network_page_asks_nothing_about_a_network_of_androids_own()
     {
-        var vm = new SettingsViewModel(new DsaService(Cli(Settings(false, Nat))), new KeyText());
+        // The settings of a service from the VM era still carry the VM's network: nothing of it
+        // is read, and the page has no NAT, address, gateway or advanced networking to show.
+        var vm = new SettingsViewModel(new DsaService(Cli(Settings(true, Nat))), new KeyText());
         await vm.LoadAsync();
-        Assert.False(vm.AdvancedNetworking);
-        Assert.Equal(NetworkMode.Nat, vm.Network!.Mode);
-        Assert.Equal("Network_ModeNat", vm.NetworkModeText);
-        Assert.True(vm.HasNetworkDetails);
-        Assert.Equal("172.28.16.2, fd5a:d5a:0:1::2", vm.NetworkAddresses);
-        Assert.Equal("172.28.16.1", vm.NetworkDns);
-        Assert.Equal("172.28.16.1", vm.NetworkGateway);
-        Assert.False(vm.HasNetworkProblem);
-        Assert.False(vm.NetworkRestartNeeded);
+        foreach (var gone in new[] { "Network", "AdvancedNetworking", "NetworkModeText", "NetworkAddresses",
+            "NetworkGateway", "NetworkRestartNeeded" })
+        {
+            Assert.Null(typeof(SettingsViewModel).GetProperty(gone));
+        }
+        Assert.Null(typeof(SettingsViewModel).GetMethod("SetAdvancedNetworkingAsync"));
+        Assert.Null(typeof(SettingsViewModel).GetMethod("RefreshNetworkAsync"));
     }
 
-    [Fact]
-    public async Task Fr28_the_page_says_this_pcs_resolver_answers_androids_names_and_when_it_does_not()
+    [Theory]
+    [MemberData(nameof(StringTables.Files), MemberType = typeof(StringTables))]
+    public void Fr28_no_language_names_androids_own_network(string file)
     {
-        var host = Nat.Replace("\"problem\":null", "\"problem\":null,\"dns_resolver\":\"host\"");
-        var fallback = Nat.Replace("\"problem\":null", "\"problem\":null,\"dns_resolver\":\"network\"");
-        var cli = Cli(Settings(false, host)).Answer("network --json", fallback);
-        var vm = new SettingsViewModel(new DsaService(cli), new KeyText());
-        await vm.LoadAsync();
-        Assert.Equal(DnsResolver.Host, vm.Network!.DnsResolver);
-        Assert.Equal("Network_DnsHost", vm.NetworkDns);
-
-        // The guest no longer reaches this PC's resolver: Android asks the network's servers.
-        await vm.RefreshNetworkAsync();
-        Assert.Equal(DnsResolver.Network, vm.Network!.DnsResolver);
-        Assert.Equal("dns fallback: 172.28.16.1", vm.NetworkDns);
-    }
-
-    [Fact]
-    public async Task Fr28_a_service_that_does_not_say_who_answers_names_shows_the_dns_servers()
-    {
-        var vm = new SettingsViewModel(new DsaService(Cli(Settings(false, Nat))), new KeyText());
-        await vm.LoadAsync();
-        Assert.Equal(DnsResolver.Unknown, vm.Network!.DnsResolver);
-        Assert.Equal("172.28.16.1", vm.NetworkDns);
-    }
-
-    [Fact]
-    public async Task Fr28_turning_advanced_networking_on_goes_through_the_service_and_waits_for_a_restart()
-    {
-        var cli = Cli(Settings(false, Nat))
-            .Answer("settings set advanced-networking on --json", Settings(true, Nat));
-        var vm = new SettingsViewModel(new DsaService(cli), new KeyText());
-        await vm.LoadAsync();
-        await vm.SetAdvancedNetworkingAsync(true);
-        Assert.Contains("settings set advanced-networking on --json", cli.Calls);
-        Assert.True(vm.AdvancedNetworking);
-        // Android is still behind NAT until it starts again.
-        Assert.True(vm.NetworkRestartNeeded);
-        // Setting what is already set sends nothing.
-        await vm.SetAdvancedNetworkingAsync(true);
-        Assert.Single(cli.Calls, call => call.Contains("advanced-networking"));
-    }
-
-    [Fact]
-    public async Task Fr28_a_problem_with_advanced_networking_is_shown_instead_of_a_restart_notice()
-    {
-        var fallback = "{\"mode\":\"nat\",\"addresses\":[\"172.28.16.2\"],\"dns_servers\":[]," +
-            "\"gateway\":\"172.28.16.1\",\"problem\":\"a Hyper-V virtual switch already uses the adapter\"}";
-        var vm = new SettingsViewModel(new DsaService(Cli(Settings(true, fallback))), new KeyText());
-        await vm.LoadAsync();
-        Assert.True(vm.HasNetworkProblem);
-        Assert.Contains("virtual switch", vm.NetworkProblem);
-        Assert.False(vm.NetworkRestartNeeded);
-        Assert.Equal("Network_None", vm.NetworkDns);
-    }
-
-    [Fact]
-    public async Task Fr28_a_stopped_android_has_no_network_and_a_refresh_reads_dsa_network()
-    {
-        var cli = Cli(Settings(false, "{\"mode\":\"off\",\"addresses\":[],\"dns_servers\":[],\"gateway\":\"\"}"))
-            .Answer("network --json", Nat);
-        var vm = new SettingsViewModel(new DsaService(cli), new KeyText());
-        await vm.LoadAsync();
-        Assert.Equal("Network_ModeOff", vm.NetworkModeText);
-        Assert.False(vm.HasNetworkDetails);
-        await vm.RefreshNetworkAsync();
-        Assert.Equal("Network_ModeNat", vm.NetworkModeText);
-        Assert.Equal("172.28.16.2, fd5a:d5a:0:1::2", vm.NetworkAddresses);
-    }
-
-    [Fact]
-    public async Task Fr28_a_service_that_does_not_report_the_network_says_so()
-    {
-        var settings = "{\"render_gpu\":\"display\",\"version\":\"0.0.9\"}";
-        var vm = new SettingsViewModel(new DsaService(Cli(settings)), new KeyText());
-        await vm.LoadAsync();
-        Assert.Null(vm.Network);
-        Assert.Equal("Network_ModeUnknown", vm.NetworkModeText);
-        Assert.False(vm.AdvancedNetworking);
+        var names = Strings(file).Descendants("data")
+            .Select(d => (string?)d.Attribute("name"))
+            .ToHashSet();
+        foreach (var key in new[]
+        {
+            "NetworkStatusCard.Header", "Network_ModeNat", "Network_ModeAdvanced", "NetworkGatewayLabel.Text",
+            "NetworkAdvancedHeader.Text", "AdvancedNetworkingCard.Header", "NetworkRestartBar.Title",
+        })
+        {
+            Assert.DoesNotContain(key, names);
+        }
+        // The adb port box stays: adb reaches Android through this PC's loopback address.
+        Assert.Contains("AdbPortLabel.Text", names);
     }
 
     private const string Certificates =
@@ -151,8 +89,6 @@ public class NetworkViewModelTests
         Assert.Contains("settings set host-certificates off --json", cli.Calls);
         Assert.False(vm.HostCertificates);
         Assert.False(vm.HasError);
-        // The change applies at once, so nothing asks for a restart.
-        Assert.False(vm.NetworkRestartNeeded);
         // The list stays: it says what Android would trust when the switch is on again.
         Assert.Equal(3, vm.ImportedCertificates.Count);
 

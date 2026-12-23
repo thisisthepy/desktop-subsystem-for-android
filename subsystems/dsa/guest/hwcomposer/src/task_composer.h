@@ -49,6 +49,11 @@ struct FrameLayer {
     float alpha = 1.0f;
     uint8_t color[4] = {0, 0, 0, 255};
     int32_t transform = 0;
+    // A new picture came in the buffer with this frame, and where it differs from the one
+    // before it, in buffer rows, when known.
+    bool newPicture = false;
+    dsx::RowBand damage;
+    bool damageKnown = false;
 };
 
 // A layer whose buffer a CPU writes, for the copy of its picture up to the host.
@@ -57,6 +62,9 @@ struct CpuLayer {
     BufferRef buffer;
     // The layer's buffer changed since the last copy pass: it holds a new picture.
     bool fresh = false;
+    // Where a fresh picture differs from the one before it, in buffer rows, when known.
+    dsx::RowBand damage;
+    bool damageKnown = false;
     UniqueFd acquireFence;
 };
 
@@ -110,6 +118,8 @@ class TaskComposer {
     // returns once the host holds it: SurfaceFlinger draws its client layers from them next,
     // and the host composes the others.
     void uploadCpuWritten(std::vector<CpuLayer>& layers);
+    // Layer `id` was destroyed: what is kept of its damage goes.
+    void forgetLayer(int64_t id);
     // Returns once the host has finished with every frame handed over.
     void drain();
 
@@ -133,6 +143,8 @@ class TaskComposer {
         // second is there so the host can copy one while the next is composed when it does not
         // (composeTargetSlot).
         uint32_t targets[2] = {0, 0};
+        // Where the next frame differs from the one last posted to the window.
+        FrameDamage damage;
         // The target the last frame was composed into; -1 for none.
         int lastPosted = -1;
         // Steady clock milliseconds until which frames go into the two in turn, after the host

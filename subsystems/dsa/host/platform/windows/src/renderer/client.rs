@@ -6,7 +6,7 @@
 //! the textures are duplicated into. A renderer that kept running after the window manager
 //! before this one ended (it crashed, or was ended) waits on [`adoption_pipe`]: the launcher
 //! takes that one over instead, so the guest keeps everything it made in it. [`RendererClient`] is what the compositor sees as its
-//! display presenter: it tells the renderer which VM's streams to take, answers each frame's
+//! display presenter: it tells the renderer which kernel's streams it draws, answers each frame's
 //! request with the texture the app window's frame router gives (handing a new texture over
 //! once), passes each finished frame to the router, and asks the renderer for its memory.
 
@@ -49,10 +49,10 @@ use crate::background_process::{Background, BackgroundChild};
 use crate::compositor::adapter::{DisplayPresenter, DisplaySink};
 use crate::compositor::log::{note, renderer_line, CompositorLogger};
 use crate::guest_address::{listening_again, pass_on, GuestAddress};
+use crate::guest_listener::{GuestBoundListener, GuestSlot};
 use crate::pipe::{current_user_only_sddl, NamedPipeListener, OwnedHandle, SameUserPipeConnector};
 use crate::render_gpu::{describe_outcome, GpuRequest};
 use crate::stop_event::CloseOnSignal;
-use crate::vm_listener::{VmBoundListener, VmIdSlot};
 use crate::vulkan_driver::VulkanDriverSetting;
 
 pub use dsa_host_core::renderer::describe_device_state;
@@ -409,10 +409,10 @@ struct State {
     /// How many renderers have started, and how many tries failed before one did.
     starts: u64,
     failures: u64,
-    /// The VM the current renderer was last told of; `None` until it is told.
+    /// The kernel the current renderer was last told of; `None` until it is told.
     told_vm: Option<Option<GuestAddress>>,
-    /// The compositor's VM slot, once [`RendererClient::follow_vm`] follows it.
-    vm: Option<VmIdSlot>,
+    /// The compositor's kernel slot, once [`RendererClient::follow_kernel`] follows it.
+    vm: Option<GuestSlot>,
     /// The guest's connections the renderer has not taken yet, where this process takes them.
     streams: GuestStreams<OwnedHandle>,
     /// Displays whose texture could not be handed over, logged once each.
@@ -442,8 +442,9 @@ pub struct RendererClient {
 }
 
 impl RendererClient {
-    /// A client that starts the renderer on the GPU `request` asks for, taking the guest's
-    /// streams on the vsock `ports` (the command stream's, then the process pipe's).
+    /// A client that starts the renderer on the GPU `request` asks for. `ports` are the numbers
+    /// of the guest's command stream and process pipe the renderer's start names; the guest's
+    /// streams themselves come to it through [`take_streams`](Self::take_streams).
     pub fn new(
         request: GpuRequest,
         ports: (u32, u32),
@@ -547,27 +548,27 @@ impl RendererClient {
         self.lock().link.as_ref().map(RendererLink::process_id)
     }
 
-    /// Tells each renderer which VM's streams to take, from `vm` (the compositor's VM slot):
+    /// Tells each renderer which kernel's streams it draws, from `vm` (the compositor's kernel slot):
     /// the one running now at once, a renderer that starts later as it connects, and every
-    /// renderer again when the VM changes. Nothing looks at the slot in between: the slot's
+    /// renderer again when the kernel changes. Nothing looks at the slot in between: the slot's
     /// change and the renderer's connection are what tell.
-    pub fn follow_vm(self: &Arc<Self>, vm: VmIdSlot) {
+    pub fn follow_kernel(self: &Arc<Self>, vm: GuestSlot) {
         let client = Arc::downgrade(self);
         vm.watch(move || {
             if let Some(client) = client.upgrade() {
-                client.tell_vm();
+                client.tell_kernel();
             }
         });
         self.lock().vm = Some(vm);
-        self.tell_vm();
+        self.tell_kernel();
     }
 
-    /// Tells the renderer running now of the VM in the slot it follows, when it has not been
+    /// Tells the renderer running now of the kernel in the slot it follows, when it has not been
     /// told of it. The slot is read under the client's lock, so of two changes told at once
     /// the newer is the one the renderer keeps.
-    fn tell_vm(&self) {
+    fn tell_kernel(&self) {
         let mut state = self.lock();
-        let Some(vm) = state.vm.as_ref().map(VmIdSlot::get) else {
+        let Some(vm) = state.vm.as_ref().map(GuestSlot::get) else {
             return;
         };
         if state.told_vm == Some(vm) {
@@ -587,25 +588,20 @@ impl RendererClient {
     /// Takes the guest's graphics connections in this process, where the guest's kernel is a
     /// program of this host, and gives each to the renderer. They wait here while no renderer
     /// runs, so `presence` lets it end while Android rests, and hears of each one that comes.
-    /// Call it once, after [`follow_vm`](Self::follow_vm).
+    /// Call it once, after [`follow_kernel`](Self::follow_kernel).
     pub fn take_streams(self: &Arc<Self>, presence: Arc<SharedPresence>) {
         let Some(vm) = self.lock().vm.clone() else {
             return;
         };
-        // The guest followed below: only one whose connections are named pipes.
-        let kernel = VmIdSlot::default();
         let follow = {
-            let (client, slot, kernel) = (Arc::downgrade(self), vm.clone(), kernel.clone());
+            let (client, slot) = (Arc::downgrade(self), vm.clone());
             let presence = Arc::clone(&presence);
             move || {
                 // The last guest's go before the next one can connect.
                 if let Some(client) = client.upgrade() {
                     client.lock().streams.guest_ended();
                 }
-                let guest = kernel.update(|_| {
-                    (slot.get()).filter(|guest| matches!(guest, GuestAddress::Kernel(..)))
-                });
-                presence.rest_without_renderer(guest.is_some());
+                presence.rest_without_renderer(slot.get().is_some());
             }
         };
         follow();
@@ -615,12 +611,10 @@ impl RendererClient {
             (GraphicsStreamKind::ProcessPipe, device::GRAPHICS_PROCESS),
         ] {
             let (client, presence) = (Arc::downgrade(self), Arc::clone(&presence));
-            let mut listener = VmBoundListener::new(
-                kernel.clone(),
+            let mut listener = GuestBoundListener::new(
+                vm.clone(),
                 Box::new(move |guest| {
-                    let GuestAddress::Kernel(kernel, session) = guest else {
-                        return Err(TransportError::Closed);
-                    };
+                    let GuestAddress::Kernel(kernel, session) = guest;
                     let (client, presence) = (client.clone(), Arc::clone(&presence));
                     pass_on(kernel, session, device, move |handle| {
                         if let Some(client) = client.upgrade() {
@@ -660,7 +654,7 @@ impl RendererClient {
         {
             let mut state = self.lock();
             let state = &mut *state;
-            if !matches!(state.told_vm, Some(Some(GuestAddress::Kernel(..)))) {
+            if !matches!(state.told_vm, Some(Some(_))) {
                 return;
             }
             let Some(link) = state.link.clone() else {
@@ -816,8 +810,8 @@ impl RendererHandler for RendererClient {
             state.starts += 1;
             restarted
         };
-        // The new renderer takes the guest's streams once it knows the VM.
-        self.tell_vm();
+        // The new renderer takes the guest's streams once it knows the kernel.
+        self.tell_kernel();
         self.log_line(&format!(
             "the graphics renderer ({RENDERER_EXE}, pid {}) is {}; {}",
             link.process_id(),
@@ -880,7 +874,7 @@ impl RendererHandler for RendererClient {
             state.told_vm = None;
             state.streams.renderer_ended();
             *self.process.lock().unwrap_or_else(|e| e.into_inner()) = None;
-            state.vm.as_ref().and_then(VmIdSlot::get)
+            state.vm.as_ref().and_then(GuestSlot::get)
         };
         // The guest's connections went with the renderer, and its pipes stay: the guest is told
         // it can connect again, and its new connections wait here for the next renderer.

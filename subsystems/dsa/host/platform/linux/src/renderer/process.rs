@@ -80,6 +80,11 @@ impl RendererFrames for RemoteFrames {
             slot: frame.slot,
             width: frame.width,
             height: frame.height,
+            has_damage: frame.damage.is_some(),
+            damage_left: frame.damage.map_or(0, |d| d[0]),
+            damage_top: frame.damage.map_or(0, |d| d[1]),
+            damage_right: frame.damage.map_or(0, |d| d[2]),
+            damage_bottom: frame.damage.map_or(0, |d| d[3]),
         }));
     }
 

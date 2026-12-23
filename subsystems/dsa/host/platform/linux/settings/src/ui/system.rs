@@ -68,9 +68,11 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
 
     let names = group(&tr("Device"), None);
     let print = group(&tr("Build fingerprint"), None);
+    // Every value but the PC choice is typed in a box; that one is a switch.
     let keys: Vec<&'static str> = dsa_host_core::device_identity::Field::ALL
         .iter()
         .map(|f| f.key())
+        .filter(|key| *key != view::PC_KEY)
         .collect();
     // Where each default came from, beside its box.
     let origins: Rc<Vec<(&'static str, gtk::Label)>> = Rc::new(
@@ -98,6 +100,8 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
             })
             .collect(),
     );
+    let pc = Switch::new(&view::identity_label(view::PC_KEY), "", |_| {});
+    names.add(&pc.row);
     page.add(&names);
     page.add(&print);
     let (preview_row, preview) = value_row(&tr("Fingerprint from the next start"), "");
@@ -160,13 +164,14 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
         entry.connect_changed(move |_| update_preview());
     }
     let show: Rc<dyn Fn(Result<Identity, crate::api::Failure>)> = {
-        let (page, entries, known, update_preview, origins, spec_rows) = (
+        let (page, entries, known, update_preview, origins, spec_rows, pc) = (
             page.clone(),
             entries.clone(),
             known.clone(),
             update_preview.clone(),
             origins.clone(),
             spec_rows.clone(),
+            pc.clone(),
         );
         let (computer_name, make_model) = (computer_name.clone(), make_model.clone());
         Rc::new(move |r: Result<Identity, crate::api::Failure>| {
@@ -181,6 +186,11 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
                     value => value.to_string(),
                 });
             }
+            pc.set(identity.effective(view::PC_KEY) == "true");
+            pc.row.set_subtitle_words(&view::pc_subtitle(
+                identity.chosen(view::PC_KEY),
+                identity.origin(view::PC_KEY),
+            ));
             computer_name.set_label(identity.of_computer("device_name"));
             make_model.set_label(&identity.computer_make_model());
             for (key, entry) in entries.iter() {
@@ -230,22 +240,29 @@ pub fn identity(ctx: &Shared) -> gtk::Widget {
         })
     };
     {
-        let (ctx, entries, known, show, hint) = (
+        let (ctx, entries, known, show, hint, pc) = (
             ctx.clone(),
             entries.clone(),
             known.clone(),
             show.clone(),
             restart_hint.clone(),
+            pc.clone(),
         );
         save.connect_clicked(move |_| {
             let Some(identity) = known.borrow().clone() else {
                 return;
             };
-            let changes: Vec<(String, String)> = entries
+            let mut changes: Vec<(String, String)> = entries
                 .iter()
                 .map(|(key, entry)| (key.to_string(), entry.text().to_string()))
                 .filter(|(key, value)| identity.chosen(key) != value.as_str())
                 .collect();
+            // The switch is a choice only once the user moves it away from what Android
+            // reports; left alone, the PC choice keeps following this computer.
+            let on = pc.row.is_active().to_string();
+            if identity.effective(view::PC_KEY) != on {
+                changes.push((view::PC_KEY.to_string(), on));
+            }
             let (show, hint) = (show.clone(), hint.clone());
             request(
                 &ctx,

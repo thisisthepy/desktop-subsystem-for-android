@@ -148,7 +148,7 @@ bool HostRenderer::hostGuardsComposeTargets() {
 }
 
 bool HostRenderer::uploadColorBuffer(uint32_t colorBuffer, const dsx::UploadLayout& layout,
-                                     const uint8_t* packed) {
+                                     const uint8_t* packed, int32_t top) {
     if (!connected() || colorBuffer == 0 || !layout.valid()) {
         return false;
     }
@@ -159,13 +159,13 @@ bool HostRenderer::uploadColorBuffer(uint32_t colorBuffer, const dsx::UploadLayo
     if (packed && packed == staging.ptr && staging.holds(layout.packedSize())) {
         // Packed into the staging grant: the host reads them where they are.
         rc->bindDmaDirectly(staging.ptr, staging.dmaAddress());
-        result = rc->rcUpdateColorBufferDMA(rc, colorBuffer, 0, 0, layout.callWidth,
+        result = rc->rcUpdateColorBufferDMA(rc, colorBuffer, 0, top, layout.callWidth,
                                             layout.callHeight, layout.glFormat, layout.glType,
                                             staging.ptr,
                                             static_cast<uint32_t>(layout.packedSize()));
         rc->bindDmaDirectly(nullptr, 0);
     } else {
-        result = rc->rcUpdateColorBuffer(rc, colorBuffer, 0, 0, layout.callWidth,
+        result = rc->rcUpdateColorBuffer(rc, colorBuffer, 0, top, layout.callWidth,
                                          layout.callHeight, layout.glFormat, layout.glType,
                                          const_cast<uint8_t*>(packed));
     }

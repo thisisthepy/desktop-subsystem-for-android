@@ -100,10 +100,11 @@ class HostRenderer {
     // ColorBuffer. Asked once per connection.
     bool hostGuardsComposeTargets();
     // Writes `packed` (layout.packedSize() bytes, dsx_cpu_upload.h) over the ColorBuffer and
-    // waits until the host has. False when the host refused it. When `packed` is the staging
+    // waits until the host has, from row `top` of the ColorBuffer down (an RGB band goes up
+    // alone, dsx::cutToRows). False when the host refused it. When `packed` is the staging
     // memory stagingFor() gave, the host reads it in place and nothing crosses the stream.
     bool uploadColorBuffer(uint32_t colorBuffer, const dsx::UploadLayout& layout,
-                           const uint8_t* packed);
+                           const uint8_t* packed, int32_t top = 0);
     // Memory of at least `bytes` the planes may be packed into: a staging grant of the
     // graphics memory the host shares (dsx_graphics_memory.h), asked for on the process pipe
     // and mapped; null when the host or the guest has none, and the planes then go through

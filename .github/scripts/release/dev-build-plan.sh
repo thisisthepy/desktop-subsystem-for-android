@@ -26,10 +26,11 @@ die() {
 
 # What each part is made from. The image: the guest's programs and image scripts, the guest
 # kernel, the guest's graphics transport and the protocol its programs speak. The installer:
-# the host programs, the settings app and setup, the protocol, and the files the host build
-# reads beside them. Both: the workflows and scripts that build them.
+# the host programs, the settings app and setup, the protocol, the files the host build reads
+# beside them, and the kernel the installer carries for dsa-kernel.exe (the core's kernel with
+# Android's options, and what builds it). Both: the workflows and scripts that build them.
 image_paths='^(subsystems/dsa/guest/|subsystems/dsa/graphics/|dsa/kernel/|dsx/hal/graphics/include/|patches/|dsx/protocol/|subsystems/dsa/android-versions\.json$|subsystems/dsa/Cargo\.(toml|lock)$|\.github/actions/guest-kernel/)'
-installer_paths='^(subsystems/dsa/host/|dsa/host/|dsx/(api|base|files|hal|memory|process|protocol|window)/|subsystems/dsa/android-versions\.json$|subsystems/dsa/Cargo\.(toml|lock)$|subsystems/dsa/about\.toml$|subsystems/dsa/third-party\.toml$|subsystems/dsa/guest/image/inputs\.json$|\.github/actions/windows-installer/)'
+installer_paths='^(subsystems/dsa/host/|dsx/(api|base|files|hal|kernel|memory|process|protocol|syscall|window)/|dsa/kernel/hosted\.config$|\.github/actions/hosted-kernel/|\.github/scripts/kernel/(core-build|hosted-source-bundle)\.sh$|subsystems/dsa/android-versions\.json$|subsystems/dsa/Cargo\.(toml|lock)$|subsystems/dsa/about\.toml$|subsystems/dsa/third-party\.toml$|subsystems/dsa/guest/image/inputs\.json$|\.github/actions/windows-installer/)'
 both_paths='^(\.github/workflows/(release-image|dev-build)\.yml$|\.github/scripts/release/dev-build-plan\.sh$)'
 # Documents and tests: they change nothing that is built.
 ignored='(\.md$|/tests?/|/test_[^/]*$|_test\.[a-z]+$)'

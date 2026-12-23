@@ -151,14 +151,13 @@ class AndroidAppAudio(private val context: Context, private val log: Log) : AppA
      * Audio policy's playback callback (`AudioManager.registerAudioPlaybackCallback`), which it
      * calls with the players' configurations whenever one changes state, on the main thread.
      */
-    override fun followPlaying(changed: () -> Unit): Boolean {
+    override fun followPlaying(changed: () -> Unit) {
         audio.registerAudioPlaybackCallback(
             object : AudioManager.AudioPlaybackCallback() {
                 override fun onPlaybackConfigChanged(configs: MutableList<AudioPlaybackConfiguration>?) = changed()
             },
             null,
         )
-        return true
     }
 
     private fun uidOf(packageName: String): Int? = try {

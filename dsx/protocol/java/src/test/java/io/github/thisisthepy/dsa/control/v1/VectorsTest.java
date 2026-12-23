@@ -247,6 +247,9 @@ public final class VectorsTest {
         cases.put("display_size", Envelope.newBuilder()
                 .setDisplaySize(DisplaySize.newBuilder().setWidth(4096).setHeight(4096))
                 .build());
+        cases.put("display_vsync", Envelope.newBuilder()
+                .setDisplayVsync(DisplayVsync.newBuilder().setSinceVblankNs(1000000).setPeriodNs(16666667))
+                .build());
         cases.put("launch_app", Envelope.newBuilder()
                 .setLaunchApp(LaunchApp.newBuilder().setPackageName("com.example.notes"))
                 .build());

@@ -22,7 +22,7 @@ if [[ -x "$out/crosvm" && -x "$out/passt" && -f "$out/gfxstream/libdsx_gfx_backe
     exit 0
 fi
 
-sudo apt-get update
+"$(dirname "${BASH_SOURCE[0]}")/../ci/apt-update.sh"
 sudo apt-get install -y --no-install-recommends \
     git make gcc g++ clang libclang-dev pkg-config libcap-dev libwayland-dev \
     wayland-protocols libdrm-dev protobuf-compiler ninja-build cmake libvulkan-dev \

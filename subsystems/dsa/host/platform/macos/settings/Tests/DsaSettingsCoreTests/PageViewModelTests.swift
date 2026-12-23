@@ -557,6 +557,26 @@ final class PageViewModelTests: XCTestCase {
         XCTAssertTrue(identity.needsRestart)
     }
 
+    func test_fr17_the_pc_switch_follows_the_mac_until_the_user_moves_it() async {
+        let cli = FakeCli()
+        cli.answer("settings device --json", #"{"chosen":{},"effective":{"pc":"true"},"sources":{"pc":"computer"}}"#)
+        cli.answer("status --json", #"{"state":"Stopped"}"#)
+        cli.answer("settings set device.pc false --json", #"{"chosen":{"pc":"false"},"effective":{"pc":"false"}}"#)
+        let identity = DeviceIdentityViewModel(service: DsaService(cli: cli), text: KeyText())
+        await identity.load()
+        XCTAssertTrue(identity.pc)
+        XCTAssertEqual(identity.pcSource, "Identity_PcFollowsComputer")
+        XCTAssertFalse(identity.canSave)
+        identity.pc = false
+        XCTAssertTrue(identity.canSave)
+        await identity.save()
+        let changes = cli.calls.filter { $0.starts(with: ["settings", "set"]) }
+        XCTAssertEqual(changes.map { $0.joined(separator: " ") }, ["settings set device.pc false --json"])
+        XCTAssertFalse(identity.pc)
+        XCTAssertFalse(identity.pcEdited)
+        XCTAssertEqual(identity.pcSource, "Identity_Changed")
+    }
+
     func test_fr17_device_identity_shows_the_macs_values_and_where_each_default_came_from() async {
         let cli = FakeCli()
         let report = #"{"chosen":{"model":""},"effective":{"manufacturer":"Apple","model":"Mac15,3","device":"dsa_arm64","model_name":"MacBook Pro (14-inch, M3, Nov 2023)","device_name":"BREW's MacBook Pro","soc_manufacturer":"Apple","soc_model":""},"sources":{"manufacturer":"computer","model":"computer","device":"dsa","model_name":"computer","device_name":"computer","soc_manufacturer":"computer","soc_model":"dsa"}}"#

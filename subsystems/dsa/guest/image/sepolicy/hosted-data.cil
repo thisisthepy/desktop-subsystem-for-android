@@ -1,0 +1,15 @@
+; Desktop Subsystem for Android (DSA)
+; /data on a boot whose kernel is a program of the host (fstab.dsa_hosted): the kernel's
+; hosted_data file system over userdata's ext4. On a VM's boot nothing mounts hosted_data, and
+; these rules name nothing that boot has.
+
+; hosted_data keeps every name, owner and label in the ext4 under it, and reads and writes the
+; labels as that ext4's extended attributes. So it is labeled as ext4 is: from each file's
+; security.selinux, the file system itself labeledfs. Every domain's rules for /data's types then
+; hold on it as they do on ext4.
+(fsuse xattr hosted_data (u object_r labeledfs ((s0) (s0))))
+
+; The ext4 mounts at /mnt/vendor/dsa-data before hosted_data mounts over /data. fs_mgr makes the
+; folder when it mounts, as init; the platform labels /mnt/vendor mnt_vendor_file and keeps the
+; system's other domains out of it.
+(allow init mnt_vendor_file (dir (create search getattr setattr open read write add_name mounton)))

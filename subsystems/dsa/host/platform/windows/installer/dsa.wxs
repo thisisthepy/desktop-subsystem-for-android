@@ -67,7 +67,7 @@
         <?endif?>
 
         <!-- Virtualization being off does not stop setup. DSA installs either way; setup.exe
-             shows what is off (Virtual Machine Platform, or hypervisorlaunchtype Off in the boot
+             shows what is off (Windows Hypervisor Platform, or hypervisorlaunchtype Off in the boot
              entry Windows started from) and asks whether to turn it on now. On yes it passes
              DSA_ENABLE_VIRTUALIZATION with the causes the user approved, and the
              EnableVirtualization action below turns on those of them that read as off. An
@@ -150,7 +150,7 @@
 
         <StandardDirectory Id="ProgramFiles64Folder">
             <Directory Id="INSTALLFOLDER" Name="DSA">
-                <Directory Id="VMFOLDER" Name="vm" />
+                <Directory Id="KERNELFOLDER" Name="kernel" />
                 <Directory Id="LICENSESFOLDER" Name="licenses" />
                 <Directory Id="GEODATAFOLDER" Name="geodata" />
                 <Directory Id="SETTINGSFOLDER" Name="settings" />
@@ -283,7 +283,7 @@
                      which every installation has, so an upgrade or repair over an existing
                      folder sets it again. -->
                 <CreateFolder>
-                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)" />
                 </CreateFolder>
                 <ServiceInstall Id="DsaHost"
                                 Name="DsaHost"
@@ -331,6 +331,15 @@
                  installed beside it. -->
             <Component Id="RendererExe" Guid="*">
                 <File Id="RendererExe" Source="$(SourceDir)\dsa-gfx.exe" KeyPath="yes" />
+            </Component>
+            <!-- Android's kernel as a program of this computer, which the service starts for each
+                 user's Android, and the host process of each of Android's processes, which the
+                 kernel starts. The service names the second to the first, beside it. -->
+            <Component Id="KernelExe" Guid="*">
+                <File Id="KernelExe" Source="$(SourceDir)\dsa-kernel.exe" KeyPath="yes" />
+            </Component>
+            <Component Id="ProcessExe" Guid="*">
+                <File Id="ProcessExe" Source="$(SourceDir)\dsa-process.exe" KeyPath="yes" />
             </Component>
             <!-- The app window host. The window manager copies it for each Android app into
                  the user's profile (%LOCALAPPDATA%\DSA\apps\<package>\<Label>.exe), named and drawn as the app. -->
@@ -524,13 +533,12 @@
             </Component>
         </ComponentGroup>
 
-        <!-- The service's own folder: SYSTEM and Administrators only, and read access for
-             Hyper-V's virtual machines (S-1-5-83-0), which open the images from it. -->
+        <!-- The service's own folder: SYSTEM and Administrators only. -->
         <ComponentGroup Id="Data" Directory="DATAFOLDER">
             <Component Id="Config" Guid="*" NeverOverwrite="yes">
                 <File Id="Config" Source="$(SourceDir)\dsa-hostd.json" KeyPath="yes" />
                 <CreateFolder>
-                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
                 </CreateFolder>
             </Component>
             <!-- What this package carries (its bundled image, its release lists), replaced by
@@ -556,7 +564,7 @@
             <Component Id="ImageStore" Directory="IMAGESTORE" Guid="bd8a3e82-b7f2-4af5-a110-fc9722072f5f">
                 <CreateFolder>
                     <!-- Its own access list too, for when it is not inside the data folder. -->
-                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)" />
                 </CreateFolder>
             </Component>
         </ComponentGroup>
@@ -663,12 +671,14 @@
             </Component>
         </ComponentGroup>
 
-        <!-- The kernel: readable by everyone and by the VMs. -->
-        <ComponentGroup Id="Kernel" Directory="VMFOLDER">
-            <Component Id="Kernel" Guid="*">
-                <File Id="Kernel" Source="$(SourceDir)\$(KernelName)" KeyPath="yes" />
+        <!-- The kernel dsa-kernel.exe runs: readable by everyone. The service lets the container
+             Android runs in into this folder while it runs. Earlier versions put a VM's kernel
+             in vm\, which an upgrade removes with the component that had it. -->
+        <ComponentGroup Id="Kernel" Directory="KERNELFOLDER">
+            <Component Id="HostedKernel" Guid="*">
+                <File Id="HostedKernel" Source="$(SourceDir)\$(KernelName)" KeyPath="yes" />
                 <CreateFolder>
-                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)(A;OICI;GRGX;;;S-1-5-83-0)" />
+                    <PermissionEx Sddl="D:PAI(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;GRGX;;;BU)" />
                 </CreateFolder>
             </Component>
         </ComponentGroup>
@@ -728,13 +738,13 @@
                       Execute="deferred"
                       Impersonate="no"
                       Return="ignore" />
-        <!-- Earlier versions registered their Hyper-V socket ports for the whole machine,
-             under Virtualization in HKLM: the package five of them, the service eight at every
-             start. Nothing is registered now; each VM's own document says who may use each
-             port. On every install, upgrade, repair and uninstall the package's own dsa-hostd
-             removes those keys: only DSA's service IDs, and only where the name DSA wrote is
-             still there, so another program's key for the same port stays. A key already gone
-             is no error, and nothing it finds fails the installation. -->
+        <!-- Versions that ran Android in a VM registered its Hyper-V socket ports for the
+             whole machine, under Virtualization in HKLM: the package five of them, the service
+             eight at every start. Nothing is registered now. On every install, upgrade, repair
+             and uninstall the package's own dsa-hostd removes those keys: only DSA's service
+             IDs, and only where the name DSA wrote is still there, so another program's key for
+             the same port stays. A key already gone is no error, and nothing it finds fails the
+             installation. -->
         <CustomAction Id="RemoveHvSocketRegistrations"
                       BinaryRef="StopProgramsHost"
                       ExeCommand="remove-hvsocket-registrations"
@@ -856,13 +866,13 @@
         <!-- Turns on what keeps the hypervisor off, when the user agreed in setup.exe or an
              unattended installation set DSA_ENABLE_VIRTUALIZATION=1: the installed dsa reads
              the computer as the system and changes only the causes named that read as off now
-             (Virtual Machine Platform through the DISM API, hypervisorlaunchtype of the running
+             (Windows Hypervisor Platform through the DISM API, hypervisorlaunchtype of the running
              boot entry set to Auto). Its lines go to virtualization-fix.log in the logs folder.
              It never fails the installation: DSA works once virtualization is on, however it
              is turned on later. It runs after the registry values, so it finds the data folder
              this installation chose. It is a commit action: it runs only once the installation
              has succeeded and can no longer roll back, so a cancelled or failed installation
-             leaves Virtual Machine Platform and the boot configuration as they were. With
+             leaves Windows Hypervisor Platform and the boot configuration as they were. With
              rollback disabled no commit action runs, and EnableVirtualizationNow does it as a
              deferred action instead, since nothing would be undone then either. -->
         <CustomAction Id="EnableVirtualization"
@@ -956,8 +966,9 @@
             <Custom Action="NgenInstallApkInstaller" After="NgenRollbackApkInstaller" Condition="$ApkInstallerExe=3" />
             <Custom Action="NgenUninstallSettings" Before="RemoveFiles" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND ?SettingsExe=3 AND $SettingsExe=2" />
             <Custom Action="NgenUninstallApkInstaller" After="NgenUninstallSettings" Condition="REMOVE~=&quot;ALL&quot; AND NOT UPGRADINGPRODUCTCODE AND ?ApkInstallerExe=3 AND $ApkInstallerExe=2" />
-            <!-- After the old service has stopped, so it cannot register again, and before the
-                 new one starts. Not while a newer version removes this one: it does this itself. -->
+            <!-- After the old service has stopped, so a version that registered cannot register
+                 again, and before the new one starts. Not while a newer version removes this
+                 one: it does this itself. -->
             <Custom Action="RemoveHvSocketRegistrations" After="StopPrograms" Condition="NOT UPGRADINGPRODUCTCODE" />
             <!-- Only when the user or the command line said yes, and dsa is being installed.
                  Then a restart is recommended, never made: REBOOT is ReallySuppress, so the

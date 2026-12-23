@@ -835,7 +835,7 @@ class ServicesTests(unittest.TestCase):
         java_names = {}
         for android in ("android16", "android17"):
             java = [p for _, p in framework_lock.patch_files(android) if framework_lock.java_only(p)]
-            self.assertEqual(len(java), 26, android)
+            self.assertEqual(len(java), 27, android)
             java_names[android] = [p.name for p in java]
             native = [p for _, p in framework_lock.patch_files(android) if not framework_lock.java_only(p)]
             self.assertTrue(native, android)
@@ -1445,7 +1445,7 @@ class KeyMintLockTests(unittest.TestCase):
             self.assertIn("+    fn upgrades_unlocked_boot_keys(&self) -> Result<bool, Error> {", patch)
         channeld = (REPO / "subsystems/dsa/guest/channeld/src/keymint_key.rs").read_text(encoding="utf-8")
         self.assertIn('pub const UNLOCKED_BOOT_KEYS_FILE_NAME: &str = "upgrade_unlocked_boot_keys";', channeld)
-        host = (REPO / "dsa/host/vm/src/verified_boot/mod.rs").read_text(encoding="utf-8")
+        host = (REPO / "subsystems/dsa/host/core/src/verified_boot/mod.rs").read_text(encoding="utf-8")
         key = 'pub const UNLOCKED_BOOT_KEYS_BOOTCONFIG: &str = "androidboot.dsa.keymint.unlocked_boot_keys";'
         self.assertIn(key, host)
         self.assertIn(key, channeld)

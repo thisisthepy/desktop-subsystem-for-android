@@ -92,6 +92,11 @@ mkdir -p "$out"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$host" \
     "$here/frame_crop_test.cpp" -o "$out/frame_crop_test"
+
+# Why a task window's texture could not be imported, and the switch to reading frames back.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$host" \
+    "$here/window_import_test.cpp" -o "$out/window_import_test"
+"$out/window_import_test"
 "$out/frame_crop_test"
 
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$host" \
@@ -176,6 +181,12 @@ mkdir -p "$out"
 "$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$include" \
     "$here/ycbcr_conversion_test.cpp" -o "$out/ycbcr_conversion_test"
 "$out/ycbcr_conversion_test"
+
+# The shaders of a guest app that Intel's Windows driver refuses beside a video sampler, changed
+# to fetch texels without a sampler.
+"$cxx" -std=c++17 -O2 -Wall -Wextra -Werror -I"$include" \
+    "$here/texel_fetch_test.cpp" -o "$out/texel_fetch_test"
+"$out/texel_fetch_test"
 
 # The upstream headers are not ours to warn about.
 upstream=(

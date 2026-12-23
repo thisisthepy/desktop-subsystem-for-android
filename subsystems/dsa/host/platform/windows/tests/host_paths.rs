@@ -133,3 +133,16 @@ mod user_data_folder {
         assert_eq!(pick(r"D:\DSA-data"), r"D:\DSA-data");
     }
 }
+
+#[test]
+fn fr19_only_system_and_administrators_are_let_into_the_machines_tmp_folder() {
+    let sddl = dsa_host_windows::paths::MACHINE_TMP_SDDL;
+    // Protected, so nothing from the folder above is inherited.
+    assert!(sddl.starts_with("D:P"), "{sddl}");
+    let aces: Vec<&str> = sddl["D:P".len()..]
+        .split(')')
+        .filter(|ace| !ace.is_empty())
+        .map(|ace| ace.trim_start_matches('('))
+        .collect();
+    assert_eq!(aces, ["A;OICI;FA;;;SY", "A;OICI;FA;;;BA"]);
+}

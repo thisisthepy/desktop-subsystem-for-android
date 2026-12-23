@@ -621,6 +621,14 @@ pub trait GuestLauncher: Send + 'static {
         None
     }
 
+    /// Whether each PDF an app prints goes through a link of its own (`crate::print_link`): the
+    /// guest's agent makes the document's memory on the `print` link, the window manager takes
+    /// it, and nothing is shared beforehand. True for a launcher whose guest's kernel is a program
+    /// of the host and lends a link's memory to the window manager; false by default.
+    fn prints_through_links(&self) -> bool {
+        false
+    }
+
     /// The running guest's graphics memory window (`crate::graphics_memory`), whose pieces the
     /// renderer backs and drops through the local API while the guest runs. None by default,
     /// and for a launcher whose guest has no such window: host-visible memory is then copied
@@ -1221,6 +1229,9 @@ struct Shared {
     /// The host's file server once the platform serves one: its port, and the folder in the
     /// guest's shared storage the shared folders go under.
     share_server: Mutex<Option<(u32, String)>>,
+    /// Lets the kernel into the user's folders as they are shared, where its process is a
+    /// program of the host ([`Session::share_through_the_kernel`]).
+    kernel_shares: Mutex<Option<FollowSharing>>,
     /// The token in the address of the guest's shared storage on the host, while the host
     /// serves it.
     /// Says the device name the guest's agent is given each time it connects.
@@ -1417,6 +1428,10 @@ struct TaskHub {
     table: TaskTable,
     watchers: Vec<crate::queue::Sender<TaskEvent>>,
 }
+
+/// What lets the kernel into the user's folders that are shared, and out of the others
+/// ([`Session::share_through_the_kernel`]).
+pub type FollowSharing = Arc<dyn Fn(&Sharing) + Send + Sync>;
 
 impl Shared {
     /// What the guest is told of the shared folders, once the host serves them.
@@ -2193,6 +2208,7 @@ impl Session {
             dns_by_processes: AtomicBool::new(false),
             file_sharing: Arc::new(Mutex::new(Sharing::default())),
             share_server: Mutex::new(None),
+            kernel_shares: Mutex::new(None),
             device_name: Mutex::new(None),
             display_monitors: Mutex::new(None),
             root_config: Mutex::new(RootElevationNow::default()),
@@ -2509,10 +2525,42 @@ impl Session {
             changed
         };
         if changed {
+            let follow = self
+                .shared
+                .kernel_shares
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone();
+            // The kernel is let into a folder before the guest mounts it, and out of it after.
+            if let Some(follow) = follow {
+                follow(&self.sharing());
+            }
             if let Some(body) = self.shared.file_sharing_body() {
                 send_quietly(&self.shared, &self.commands, body);
             }
         }
+    }
+
+    /// Shares the user's folders through the guest's kernel, where its process is a program of
+    /// the host: the kernel uses each folder with the host's own file calls, as the user, and
+    /// the guest mounts it with the kernel's file system for the host's folders
+    /// ([`crate::hosted_boot::shared_folder`]). No file server and no connection carries the
+    /// files. `follow` lets the kernel into the folders shared now and out of the others, now
+    /// and after each change of the setting, before the guest is told; `location` is the folder
+    /// in the guest's shared storage they go under.
+    pub fn share_through_the_kernel(&self, location: String, follow: FollowSharing) {
+        *self
+            .shared
+            .share_server
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) =
+            Some((crate::hosted_boot::KERNEL_FOLDERS, location));
+        *self
+            .shared
+            .kernel_shares
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(Arc::clone(&follow));
+        follow(&self.sharing());
     }
 
     /// Sets the user's root elevation settings: the computer's switch and the apps with a
@@ -4451,6 +4499,15 @@ impl Session {
             TaskRequest::RequestFrame { task_id } => {
                 Body::RequestTaskFrame(control::RequestTaskFrame { task_id })
             }
+            // Where the host's screen is in its refresh, for the hwcomposer's vsync. It goes at
+            // once: how long ago the screen refreshed is true only now.
+            TaskRequest::DisplayVsync {
+                since_vblank,
+                period,
+            } => Body::DisplayVsync(control::DisplayVsync {
+                since_vblank_ns: i64::try_from(since_vblank.as_nanos()).unwrap_or(i64::MAX),
+                period_ns: period.map_or(0, |p| i64::try_from(p.as_nanos()).unwrap_or(0)),
+            }),
             // The service takes the answer to a key press; Android has no part in it.
             TaskRequest::AnswerKeys { .. } => return Ok(()),
         };
@@ -5381,6 +5438,47 @@ impl Session {
     /// local API. Over each connection `listener` takes, it hears which app each output plays
     /// and how loud, as the guest says it, and gives the guest the volumes the user sets in the
     /// host's mixer ([`app_audio::serve_player`]). Accepts until the session ends.
+    /// Takes the kernel's process's connection on `listener`, over which it says where it and
+    /// the guest's processes show memory they share, and hands it to `take` once it passed the
+    /// handshake: whoever counts the host's memory asks over it then. The kernel connects
+    /// again when it starts again.
+    pub fn serve_memory_views(
+        &self,
+        mut listener: Box<dyn Listener>,
+        build: &str,
+        take: Arc<dyn Fn(Box<dyn Connection>) + Send + Sync>,
+    ) {
+        let stop = self.shared.log_port_stop.clone();
+        let build = build.to_owned();
+        let spawned = thread::Builder::new()
+            .name("dsa-memory-views".into())
+            .spawn(move || {
+                let ended = crate::accept_wait::accept_until_stopped(
+                    &mut *listener,
+                    &stop,
+                    |error| eprintln!("memory views: the kernel cannot connect: {error}"),
+                    |mut connection, hold| match dsa_protocol::memory_views::accept(
+                        &mut *connection,
+                        &build,
+                    ) {
+                        Ok(()) => take(Box::new(HeldConnection {
+                            connection,
+                            _hold: hold,
+                        })),
+                        Err(why) => {
+                            eprintln!("memory views: the kernel's connection was refused: {why}")
+                        }
+                    },
+                );
+                if let Err(error) = ended {
+                    eprintln!("memory views: the kernel can connect no more: {error}");
+                }
+            });
+        if let Err(error) = spawned {
+            eprintln!("memory views: the kernel's channel cannot be served: {error}");
+        }
+    }
+
     pub fn serve_app_audio_player(&self, mut listener: Box<dyn Listener>, build: &str) {
         let (shared, commands) = (Arc::clone(&self.shared), self.commands.clone());
         let build = build.to_owned();
@@ -5432,6 +5530,30 @@ impl Session {
         if let Err(error) = spawned {
             eprintln!("app audio: the sound's player cannot be served: {error}");
         }
+    }
+}
+
+/// A connection kept to ask, with the hold its accept loop waits on while it is open.
+struct HeldConnection {
+    connection: Box<dyn Connection>,
+    _hold: crate::accept_wait::Hold,
+}
+
+impl Connection for HeldConnection {
+    fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
+        self.connection.send(frame)
+    }
+
+    fn recv(&mut self, timeout: Option<Duration>) -> Result<Vec<u8>, TransportError> {
+        self.connection.recv(timeout)
+    }
+
+    fn close(&mut self) {
+        self.connection.close()
+    }
+
+    fn closer(&self) -> Result<Closer, TransportError> {
+        self.connection.closer()
     }
 }
 
@@ -8660,6 +8782,8 @@ impl Worker {
         // The slots of the memory this boot shares for print documents, which each print layout
         // is lent one of.
         let region = self.launcher.print_region();
+        let links = self.launcher.prints_through_links();
+        self.prints().set_links(links);
         self.prints().set_region(region, crate::IDENTITY.guest);
         Taken::Connected
     }
@@ -9070,6 +9194,7 @@ impl Worker {
                     min_height: update.min_height,
                     status_bar,
                     status_bar_color: update.status_bar_color,
+                    primary_color: update.primary_color,
                     orientation,
                     fullscreen_request,
                     picture_in_picture: update.picture_in_picture,
@@ -9096,6 +9221,7 @@ impl Worker {
                     }),
                     below_title_bar: update.below_title_bar,
                     title_bar_contract_forced: update.title_bar_contract_forced,
+                    non_resizeable: update.non_resizeable,
                 }));
             }
             Some(Body::TaskRemoved(removed)) => {
@@ -9495,6 +9621,7 @@ impl Worker {
             | Some(Body::HostConnection(_))
             | Some(Body::DisplayRefresh(_))
             | Some(Body::DisplaySize(_))
+            | Some(Body::DisplayVsync(_))
             | Some(Body::HostMemory(_))
             | Some(Body::DevicePortListening(_))
             | Some(Body::PowerOff(_))
@@ -9582,6 +9709,8 @@ impl Worker {
             | Some(Body::AudioOutputControl(_))
             | Some(Body::AudioInputOpen(_))
             | Some(Body::AudioInputOpened(_))
+            | Some(Body::AudioLayoutWatch(_))
+            | Some(Body::AudioOutputLayout(_))
             | Some(Body::VideoCapabilities(_))
             | Some(Body::VideoDecoderOpen(_))
             | Some(Body::VideoDecoderOpened(_))

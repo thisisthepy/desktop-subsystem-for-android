@@ -9,6 +9,7 @@
 
 #[cfg_attr(windows, path = "ids.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "ids.linuxArm64.rs")]
+#[cfg_attr(target_os = "macos", path = "ids.macosArm64.rs")]
 mod host;
 
 /// How many ID registers there are.

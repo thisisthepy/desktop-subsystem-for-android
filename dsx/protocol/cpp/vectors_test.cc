@@ -261,6 +261,11 @@ std::map<std::string, v1::Envelope> Cases() {
     size->set_width(4096);
     size->set_height(4096);
   }
+  {
+    v1::DisplayVsync* vsync = cases["display_vsync"].mutable_display_vsync();
+    vsync->set_since_vblank_ns(1000000);
+    vsync->set_period_ns(16666667);
+  }
   cases["launch_app"].mutable_launch_app()->set_package_name("com.example.notes");
   {
     v1::AppInfo* app = cases["app_info"].mutable_app_info();

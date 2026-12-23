@@ -159,6 +159,29 @@ public class DeviceIdentityViewModelTests
     }
 
     [Fact]
+    public async Task Fr17_the_pc_switch_follows_the_computer_until_the_user_moves_it()
+    {
+        var cli = Cli("Stopped")
+            .Answer("settings set device.pc false --json",
+                Report("\"pc\":\"false\"", Effective + ",\"pc\":\"false\""));
+        cli.Answer("settings device --json", Report("\"model\":\"\"", Effective + ",\"pc\":\"true\""));
+        var vm = Model(cli);
+        await vm.LoadAsync();
+        Assert.True(vm.Pc);
+        Assert.Equal("Identity_PcFollowsComputer", vm.PcSource);
+        Assert.False(vm.CanSave, "nothing changed");
+
+        vm.Pc = false;
+        Assert.True(vm.CanSave);
+        await vm.SaveAsync();
+        Assert.False(vm.HasError, vm.Error);
+        Assert.Contains("settings set device.pc false --json", cli.Calls);
+        Assert.False(vm.Pc);
+        Assert.False(vm.PcEdited);
+        Assert.Equal("Identity_Changed", vm.PcSource);
+    }
+
+    [Fact]
     public async Task Fr17_a_refusal_from_the_service_is_shown()
     {
         var cli = Cli().Fail("settings set device.model X --json", "dsa: the model is 1 to 64 characters long");

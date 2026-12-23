@@ -139,10 +139,32 @@ kernel_abi! { extern {
 } }
 
 /// The word in a static of this program, in `reg`.
+#[cfg(not(target_vendor = "apple"))]
 macro_rules! load {
     ($reg:literal, $symbol:literal) => {
         concat!(
             "adrp ", $reg, ", ", $symbol, "\n", "ldr ", $reg, ", [", $reg, ", :lo12:", $symbol, "]"
+        )
+    };
+}
+
+// Mach-O names the page and the offset in it with `@PAGE` and `@PAGEOFF`, not with `:lo12:`.
+#[cfg(target_vendor = "apple")]
+macro_rules! load {
+    ($reg:literal, $symbol:literal) => {
+        concat!(
+            "adrp ",
+            $reg,
+            ", ",
+            $symbol,
+            "@PAGE\n",
+            "ldr ",
+            $reg,
+            ", [",
+            $reg,
+            ", ",
+            $symbol,
+            "@PAGEOFF]"
         )
     };
 }

@@ -4,7 +4,7 @@
 //! The service runs in session 0, whose desktop is not the user's: monitor calls made there
 //! describe session 0's. So the processes in the user's session record the monitors in a small
 //! file in the user's local application data, before they ask for Android and whenever the
-//! monitors change, and the service reads it when it starts the VM and each time a task's
+//! monitors change, and the service reads it when it starts Android and each time a task's
 //! window opens ([`recorded_monitors`]). Each monitor is recorded
 //! with its size in physical pixels, its DPI and whether it is the main one, so the display is
 //! sized in guest pixels: a task drawn at the main monitor's density on a monitor of a lower
@@ -20,7 +20,7 @@
 //! at that rate, or at 60 Hz while energy saver is on. Without that record the guest keeps the
 //! rate it boots with.
 //!
-//! And they record the main monitor's DPI, which the service reads when it starts the VM
+//! And they record the main monitor's DPI, which the service reads when it starts Android
 //! ([`recorded_density`]): Android starts at the density a window on that monitor gives its
 //! task, so the apps that open there are never asked for another one right after they start.
 //! Without that record Android starts at the density of a 100% monitor.
@@ -64,7 +64,7 @@ pub fn recorded_display(local_app_data: &Path) -> Option<(u32, u32)> {
 }
 
 /// The monitors recorded in the user's DSA folder `local_app_data`, when there is a record. The service reads
-/// them when it starts the VM and each time a task's window opens, when the guest's display
+/// them when it starts Android and each time a task's window opens, when the guest's display
 /// grows if they need more of it.
 pub fn recorded_monitors(local_app_data: &Path) -> Option<Vec<Monitor>> {
     let file = open_record(local_app_data, &record_path(local_app_data))?;

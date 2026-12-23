@@ -12,6 +12,11 @@
 //!   other ([`data_partitions`]). The kernel encrypts it with the data disk's key
 //!   ([`crate::data_disk`]). It is a sparse file: only what Android writes takes room on the
 //!   host's disk, and what it deletes is given back (`discard`);
+//! - `/data` is the kernel's `hosted_data` over the ext4 in `userdata`: the ext4 keeps the names,
+//!   owners, labels and lengths of the files, and what each regular file holds is a file of its
+//!   own in [`CONTENTS_FOLDER`], beside the disk, encrypted as Android encrypts it. The image's
+//!   mount table for this boot names that folder (`contents=user/contents`), so a file's bytes
+//!   are on the host once, and the disk holds none of them;
 //! - the kernel names the partitions from the command line (`blkdevparts=`), by the names its
 //!   disks have, and Android's first stage finds them below the platform device
 //!   [`PLATFORM_DEVICE`].
@@ -35,12 +40,33 @@ pub const IMAGE_FOLDER: &str = "image";
 pub const USER_FOLDER: &str = "user";
 /// The user's disk, in [`USER_FOLDER`].
 pub const DATA_FILE: &str = "data.img";
+/// What the guest's shared folders are reached by instead of a port: the guest mounts each
+/// with the kernel's own file system for the host's folders, by [`shared_folder`]. The port
+/// of the shared folders' file server, where a VM has one, is never 0.
+pub const KERNEL_FOLDERS: u32 = 0;
+
+/// The name the kernel gives the user's host folder `folder` (one of
+/// [`crate::file_share::FOLDERS`]), which the guest mounts as one of the host's folders.
+pub fn shared_folder(folder: &str) -> String {
+    format!("share-{folder}")
+}
+
+/// The folder beside [`DATA_FILE`] that holds what `/data`'s regular files hold. The image's
+/// mount table for a boot on the kernel names it as `contents=<USER_FOLDER>/<CONTENTS_FOLDER>`.
+pub const CONTENTS_FOLDER: &str = "contents";
 /// The size of the `misc` partition, which the bootloader messages are kept in.
 pub const MISC_BYTES: u64 = 1 << 20;
 /// The size of the `metadata` partition: the encryption keys' metadata and the checkpoints.
 pub const METADATA_BYTES: u64 = 64 << 20;
 /// The smallest `userdata` partition a user's disk is made with.
 pub const MIN_USERDATA_BYTES: u64 = 1 << 30;
+/// The record of the image version beside a disk.
+pub const VERSION_EXTENSION: &str = "image-version";
+
+/// The record of the image version the Android data on `disk` is from.
+pub fn version_file(disk: &std::path::Path) -> std::path::PathBuf {
+    disk.with_extension(VERSION_EXTENSION)
+}
 
 /// Words of an image's command line that are a VM's alone: its serial console. The kernel's
 /// own console is its process's output, which the host reads.
@@ -123,7 +149,7 @@ pub fn kernel_cmdline(
             words.push(format!("{devices}{PLATFORM_DEVICE}"));
         } else if word.starts_with(&suffix) {
             has_suffix = true;
-            words.push(format!("{suffix}{}", support.fstab_suffix));
+            words.push(format!("{suffix}{}", support.hosted_fstab()));
         } else if let Some(list) = word.strip_prefix(&partitions) {
             if has_partitions {
                 continue;
@@ -145,14 +171,87 @@ pub fn kernel_cmdline(
         words.push(format!("{devices}{PLATFORM_DEVICE}"));
     }
     if !has_suffix {
-        words.push(format!("{suffix}{}", support.fstab_suffix));
+        words.push(format!("{suffix}{}", support.hosted_fstab()));
     }
     Ok(words.join(" "))
+}
+
+/// Makes the folder of `/data`'s file contents in the user's disk folder `folder`, which the
+/// kernel's `/data` needs before it mounts. `fresh` is a disk made just now: a folder left from
+/// an earlier disk holds nothing of it, so it starts empty.
+pub fn prepare_contents(folder: &std::path::Path, fresh: bool) -> Result<(), String> {
+    let contents = folder.join(CONTENTS_FOLDER);
+    if fresh {
+        match std::fs::remove_dir_all(&contents) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("emptying {}: {why}", contents.display()))
+            }
+            _ => {}
+        }
+    }
+    std::fs::create_dir_all(&contents)
+        .map_err(|why| format!("creating {}: {why}", contents.display()))
+}
+
+/// Erases the user's Android data in the user's disk folder `folder`: the disk, the files beside
+/// it that describe it, and the contents of `/data`'s files, with whatever a start that ended
+/// midway left of them. The next start makes a new disk, as for a new user.
+pub fn erase_user_disk(folder: &std::path::Path) -> Result<(), String> {
+    let disk = folder.join(DATA_FILE);
+    let files = [
+        disk.clone(),
+        folder.join(format!("{DATA_FILE}.new")),
+        version_file(&disk),
+        crate::unverified_boot::unverified_boot_record(&disk),
+    ];
+    for file in &files {
+        match std::fs::remove_file(file) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("removing {}: {why}", file.display()))
+            }
+            _ => {}
+        }
+    }
+    for name in [
+        CONTENTS_FOLDER.to_string(),
+        format!("{CONTENTS_FOLDER}.new"),
+    ] {
+        let contents = folder.join(name);
+        match std::fs::remove_dir_all(&contents) {
+            Err(why) if why.kind() != std::io::ErrorKind::NotFound => {
+                return Err(format!("removing {}: {why}", contents.display()))
+            }
+            _ => {}
+        }
+    }
+    Ok(())
 }
 
 /// The size a new user's disk is made with: `size_gb` GiB, or the least it can be.
 pub fn new_data_bytes(size_gb: u32) -> u64 {
     (u64::from(size_gb) << 30).max(MISC_BYTES + METADATA_BYTES + MIN_USERDATA_BYTES)
+}
+
+/// The size the user's disk is given, for a volume of `volume_bytes` that holds it: as large as
+/// the volume (in whole MiB), or [`new_data_bytes`] when that is larger.
+///
+/// `/data` says the volume's size and free space are its own (`hosted_data` reports the host's
+/// folder), while ext4 keeps the room of every file on this disk. A disk smaller than the
+/// volume would refuse writes that the free space says fit; one as large as the volume never
+/// does, and costs nothing for its size, since the disk is a sparse file that holds only the
+/// ext4's metadata. The kernel reads the disk's size at each start, so a disk is grown to its
+/// volume when a start finds the volume larger ([`grown_data_bytes`]).
+pub fn data_disk_bytes(size_gb: u32, volume_bytes: u64) -> u64 {
+    new_data_bytes(size_gb).max(volume_bytes & !((1 << 20) - 1))
+}
+
+/// The size a disk of `now` bytes is grown to at a start, for a volume of `volume_bytes`:
+/// `None` when it is as large as the volume already. Only the volume grows a disk: the size
+/// setting is a new disk's least size, and a disk that is there keeps the size it was made
+/// with whatever the setting says now. A disk never shrinks: its ext4 may use every block of it.
+pub fn grown_data_bytes(now: u64, volume_bytes: u64) -> Option<u64> {
+    let wanted = volume_bytes & !((1 << 20) - 1);
+    (wanted > now).then_some(wanted)
 }
 
 #[cfg(test)]
@@ -170,6 +269,7 @@ mod tests {
                 super_bytes: 2048 << 20,
             },
             verified_partitions: vec!["odm".into()],
+            hosted_fstab_suffix: Some("dsa_hosted".into()),
         }
     }
 
@@ -187,7 +287,7 @@ mod tests {
         assert!(crate::data_disk::names_data_disk(&line));
         assert!(words.contains(&"androidboot.boot_devices=hosted"), "{line}");
         assert!(
-            words.contains(&"androidboot.fstab_suffix=dsa_dax"),
+            words.contains(&"androidboot.fstab_suffix=dsa_hosted"),
             "{line}"
         );
         assert!(words.contains(&"androidboot.slot_suffix=_a"), "{line}");
@@ -203,6 +303,27 @@ mod tests {
     }
 
     #[test]
+    fn nfr1_a_hosted_boot_mounts_with_the_table_that_has_no_swap() {
+        // The guest's memory is the host's: the image's table for this boot has no zram, and an
+        // image from before that table boots with the direct-mapped mode's.
+        let line = kernel_cmdline(IMAGE, &support(), "s.img", 8 << 30).unwrap();
+        assert_eq!(line.matches("androidboot.fstab_suffix=").count(), 1);
+        assert!(
+            line.contains(" androidboot.fstab_suffix=dsa_hosted "),
+            "{line}"
+        );
+        let older = ImageSupport {
+            hosted_fstab_suffix: None,
+            ..support()
+        };
+        let line = kernel_cmdline(IMAGE, &older, "s.img", 8 << 30).unwrap();
+        assert!(
+            line.contains(" androidboot.fstab_suffix=dsa_dax "),
+            "{line}"
+        );
+    }
+
+    #[test]
     fn fr51_a_hosted_boot_leaves_out_the_vms_serial_console() {
         let line = kernel_cmdline(IMAGE, &support(), "s.img", 8 << 30).unwrap();
         assert!(!line.contains("console="), "{line}");
@@ -214,7 +335,9 @@ mod tests {
     fn fr51_a_hosted_boot_names_its_boot_device_and_table_when_the_image_does_not() {
         let line =
             kernel_cmdline("blkdevparts=x:4096@0(misc)", &support(), "s.img", 8 << 30).unwrap();
-        assert!(line.ends_with("androidboot.boot_devices=hosted androidboot.fstab_suffix=dsa_dax"));
+        assert!(
+            line.ends_with("androidboot.boot_devices=hosted androidboot.fstab_suffix=dsa_hosted")
+        );
         assert!(
             line.contains("blkdevparts=system:4096@0(misc);data:"),
             "{line}"
@@ -227,5 +350,78 @@ mod tests {
         assert!(kernel_cmdline(IMAGE, &support(), "s.img", 64 << 20).is_err());
         assert!(data_partitions(new_data_bytes(0)).is_ok());
         assert_eq!(new_data_bytes(64), 64 << 30);
+    }
+
+    /// A folder of its own for one test, empty.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir =
+            std::env::temp_dir().join(format!("dsa-hosted-boot-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn fr51_the_contents_folder_is_there_and_empty_for_a_new_disk() {
+        let dir = scratch("contents");
+        let contents = dir.join(CONTENTS_FOLDER);
+        prepare_contents(&dir, false).unwrap();
+        assert!(contents.is_dir());
+        std::fs::create_dir_all(contents.join("0")).unwrap();
+        std::fs::write(contents.join("0").join("c"), b"a file's bytes").unwrap();
+        // The disk is the same: what its files hold stays.
+        prepare_contents(&dir, false).unwrap();
+        assert!(contents.join("0").join("c").exists());
+        // A new disk: nothing of an earlier one's files stays.
+        prepare_contents(&dir, true).unwrap();
+        assert!(contents.is_dir());
+        assert_eq!(std::fs::read_dir(&contents).unwrap().count(), 0);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fr31_erasing_the_users_disk_takes_what_its_files_hold_with_it() {
+        let dir = scratch("erase");
+        let disk = dir.join(DATA_FILE);
+        for file in [
+            disk.clone(),
+            dir.join(format!("{DATA_FILE}.new")),
+            version_file(&disk),
+            crate::unverified_boot::unverified_boot_record(&disk),
+        ] {
+            std::fs::write(file, b"x").unwrap();
+        }
+        for name in [
+            CONTENTS_FOLDER.to_string(),
+            format!("{CONTENTS_FOLDER}.new"),
+        ] {
+            std::fs::create_dir_all(dir.join(&name).join("0")).unwrap();
+            std::fs::write(dir.join(&name).join("0").join("c"), b"x").unwrap();
+        }
+        std::fs::write(dir.join("kept"), b"not Android's data").unwrap();
+        erase_user_disk(&dir).unwrap();
+        let left: Vec<_> = std::fs::read_dir(&dir)
+            .unwrap()
+            .map(|e| e.unwrap().file_name())
+            .collect();
+        assert_eq!(left, ["kept"]);
+        // Again, with nothing there: nothing to do.
+        erase_user_disk(&dir).unwrap();
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nfr9_the_users_disk_is_as_large_as_its_volume() {
+        let volume = (931 << 30) + 12345;
+        assert_eq!(data_disk_bytes(64, volume), 931 << 30);
+        // A volume smaller than the least disk, or than the size set, leaves those.
+        assert_eq!(data_disk_bytes(0, 1 << 20), new_data_bytes(0));
+        assert_eq!(data_disk_bytes(2048, 931 << 30), 2048 << 30);
+        // A disk grows with its volume and never shrinks.
+        assert_eq!(grown_data_bytes(64 << 30, 931 << 30), Some(931 << 30));
+        assert_eq!(grown_data_bytes(931 << 30, 931 << 30), None);
+        assert_eq!(grown_data_bytes(931 << 30, 500 << 30), None);
+        // The size setting never grows a disk that is there.
+        assert_eq!(grown_data_bytes(2 << 30, 0), None);
     }
 }

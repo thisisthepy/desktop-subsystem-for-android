@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16">
+  <!-- The Linux panel indicator, in the manner of Adwaita's symbolic status icons: the DSA
+       window on the 16 px grid as filled shapes with 2 px walls, a solid title bar and an
+       open panel below it, and 2 px antennae. Only fills of one colour, #bebebe, which the
+       panel replaces with its own, because the desktop recolours a symbolic icon by its
+       fill. A state is a symbolic emblem: a disc at the bottom right with its mark knocked
+       out. With an emblem the window is "glyph-cut", the same shape with the circle of
+       radius 5 around the emblem already subtracted, as plain paths: no clip or mask, which
+       the desktop's recolouring may not keep. The generator keeps one badge group or none
+       and the window that goes with it. -->
+  <g id="glyph">
+    <path fill="#bebebe" fill-rule="evenodd" d="M3.5 4h9A2.5 2.5 0 0 1 15 6.5v5a2.5 2.5 0 0 1-2.5 2.5h-9A2.5 2.5 0 0 1 1 11.5v-5A2.5 2.5 0 0 1 3.5 4zM3 8v3.5a.5.5 0 0 0 .5.5h9a.5.5 0 0 0 .5-.5V8z"/>
+    <path fill="#bebebe" d="M5.894 4.053 4.394 1.053 2.606 1.947 4.106 4.947zM10.106 4.053l1.5-3 1.788.894-1.5 3z"/>
+  </g>
+</svg>

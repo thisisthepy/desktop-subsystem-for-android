@@ -41,6 +41,9 @@ pub struct Names {
     pub app_programs: Option<PathBuf>,
     /// The resource ID of the icon group in those programs.
     pub icon_group: u16,
+    /// The pipe of the host's service that asks where the kernel's process and the guest's
+    /// processes show memory they share, when the user's memory is counted.
+    pub memory_views: Option<String>,
 }
 
 /// Serves the device the guest calls `name` on this thread, as long as the process lasts.

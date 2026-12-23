@@ -182,6 +182,21 @@ impl PipeStream {
     }
 }
 
+/// The pipe, for what asks Windows about the process at its other end, such as taking the
+/// memory a kernel process lends on it (`dsx_kernel::links::lent`). Null once shut down, which
+/// every such call refuses.
+impl std::os::windows::io::AsHandle for PipeStream {
+    fn as_handle(&self) -> std::os::windows::io::BorrowedHandle<'_> {
+        let raw = self
+            .handle
+            .as_ref()
+            .map_or(std::ptr::null_mut(), |handle| handle.0);
+        // SAFETY: the handle is this stream's and stays open while the borrow lasts; a null
+        // handle is a valid borrowed handle that no call accepts.
+        unsafe { std::os::windows::io::BorrowedHandle::borrow_raw(raw as _) }
+    }
+}
+
 impl Read for PipeStream {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let len = buf.len().min(u32::MAX as usize) as u32;

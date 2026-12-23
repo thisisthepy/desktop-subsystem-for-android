@@ -30,6 +30,9 @@
 //! [`dns_resolver`] is the system's resolver (`getaddrinfo` and `res_query`), which answers
 //! the guest's DNS queries.
 //!
+//! [`kernel_link`] is where a program of the host serves a guest whose kernel is a program of this
+//! host, and takes that kernel's connections alone.
+//!
 //! [`socket_starts`] tells a client of the local API when the service begins listening, by the
 //! socket appearing in its folder.
 
@@ -42,6 +45,8 @@ pub use dsx_hal::dns::host as dns_resolver;
 pub mod fd_frames;
 pub mod fetch;
 pub mod https_get;
+#[cfg(unix)]
+pub mod kernel_link;
 pub mod paths;
 #[cfg(unix)]
 pub mod process;

@@ -21,8 +21,11 @@
 # -ImageDir names an image folder made by subsystems/dsa/guest/image/make-image.py; its version comes
 # from its image.json. (-ImageVersion, -ImageMajor and -ImageBuild describe an older folder
 # that holds only system.vhdx.) Without -ImageDir the package carries no Android image; the service then downloads the
-# newest supported image from -ListUrl after installation. -PlaceholderKernel puts an empty
-# kernel in the package, for testing the installer before a kernel is built.
+# newest supported image from -ListUrl after installation. -Kernel names the kernel the package
+# installs: the kernel built with Android's options for the package's processor (dsx/kernel/linux,
+# with dsa/kernel/hosted.config), a vmlinux that dsa-kernel.exe runs as a program of this computer.
+# -PlaceholderKernel puts an empty kernel in the package, for testing the installer before a
+# kernel is built.
 #
 # -PlaceholderKernel makes a test package, which must never be taken for the real one: its
 # files are dsa-test-<version>.msi and setup-test-<version>.exe, its product name ends in
@@ -33,9 +36,9 @@
 # machine that builds it. The programs are built for that platform's Rust target
 # (x86_64-pc-windows-msvc or aarch64-pc-windows-msvc) and the settings app for its runtime
 # (win-x64 or win-arm64). The arm64 package installs only on ARM64 Windows; its kernel is the
-# arm64 build's Image rather than bzImage. The setup screens stay x64 in both: they are a
+# arm64 build of the kernel. The setup screens stay x64 in both: they are a
 # .NET Framework 4.7.2 program that the engine starts as its own process, and ARM64 Windows
-# 11 runs it under emulation.
+# 11 runs it under emulation. The kernel is vmlinux for both, built for that processor.
 #
 # -ProgramListUrl names the signed program list the service updates DSA itself from (it
 # needs -ListUrl, and the same -TrustedKey signs both lists). Without it the installed DSA
@@ -112,7 +115,11 @@ if ($Version -match '^(\d+)\.(\d+)\.(\d+)-dev\.(\d+)$') {
 }
 
 $rustTarget = if ($Arch -eq "arm64") { "aarch64-pc-windows-msvc" } else { "x86_64-pc-windows-msvc" }
-$kernelName = if ($Arch -eq "arm64") { "Image" } else { "bzImage" }
+# The kernel's file in the package: the ELF image the kernel's build links, for either processor.
+$kernelName = "vmlinux"
+# The kernel an image of the package's processor carries for a VM, which a bundled image keeps
+# among its files (the service checks that every file image.json names is there).
+$imageKernelName = if ($Arch -eq "arm64") { "Image" } else { "bzImage" }
 
 $localGraphics = if ($Arch -eq "arm64") { "build-host-arm64" } else { "build-host" }
 
@@ -170,14 +177,18 @@ Push-Location $dsa
 try {
     # The renderer's folder is in the environment for this one cargo command only.
     if ($gfxstreamDir) { $env:DSX_GFX_BACKEND_DIR = $gfxstreamDir }
-    cargo build --release --target $rustTarget -p dsa-host-windows --bin dsa-hostd --bin dsa-wm --bin dsa-tray --bin dsa-gfx --bin dsa-app-window --bin dsa-portable -p dsa-cli --bin dsa @rendererFeature
+    cargo build --release --target $rustTarget -p dsa-host-windows --bin dsa-hostd --bin dsa-wm --bin dsa-tray --bin dsa-gfx --bin dsa-app-window --bin dsa-portable -p dsa-cli --bin dsa -p dsa-host-kernel --bin dsa-kernel @rendererFeature
     if ($LASTEXITCODE -ne 0) { throw "cargo build for $rustTarget failed (rustup target add $rustTarget adds the target)" }
+    # The host process of each of Android's processes carries its own C runtime, so it loads none
+    # of the host's: there is one such process for every process of Android's.
+    cargo rustc --release --target $rustTarget -p dsa-host-kernel --bin dsa-process -- -C target-feature=+crt-static
+    if ($LASTEXITCODE -ne 0) { throw "cargo rustc of dsa-process for $rustTarget failed" }
 } finally {
     Remove-Item Env:DSX_GFX_BACKEND_DIR -ErrorAction SilentlyContinue
     Pop-Location
 }
 $built = Join-Path $dsa "target\$rustTarget\release"
-foreach ($program in @("dsa-hostd.exe", "dsa-wm.exe", "dsa-tray.exe", "dsa-gfx.exe", "dsa-app-window.exe", "dsa.exe")) {
+foreach ($program in @("dsa-hostd.exe", "dsa-wm.exe", "dsa-tray.exe", "dsa-gfx.exe", "dsa-app-window.exe", "dsa.exe", "dsa-kernel.exe", "dsa-process.exe")) {
     Copy-Item (Join-Path $built $program) $stage
 }
 # dsa-portable.exe is not in the package: the release packs it with setup.exe into the
@@ -191,7 +202,9 @@ $licensesDir = Join-Path $stage "licenses"
 $masterNotice = Join-Path $stage "NOTICE.txt"
 $generateScript = Join-Path $installer "generate-licenses.py"
 $releaseTagArgs = if ($ReleaseTag) { @("--release-tag", $ReleaseTag) } else { @() }
-& $python $generateScript --workspace $dsa --out-dir $licensesDir --master-notice $masterNotice @releaseTagArgs
+# The kernel the package carries is the one dsa-kernel.exe runs, built for the package's processor.
+$hostedKernel = if ($Arch -eq "arm64") { "arm64" } else { "x86_64" }
+& $python $generateScript --workspace $dsa --out-dir $licensesDir --master-notice $masterNotice --hosted-kernel $hostedKernel @releaseTagArgs
 if ($LASTEXITCODE -ne 0) { throw "generating the licence bundle failed" }
 
 # The address data: the administrative boundaries the window manager answers Android's
@@ -227,7 +240,7 @@ if ($Kernel) {
 } elseif ($PlaceholderKernel) {
     Set-Content -Path (Join-Path $stage $kernelName) -Value "" -NoNewline
 } else {
-    throw "name the guest kernel with -Kernel (or -PlaceholderKernel for an installer test)"
+    throw "name the kernel built with Android's options with -Kernel (or -PlaceholderKernel for an installer test)"
 }
 
 if ($ImageDir) { $ImageDir = (Resolve-Path $ImageDir).Path }
@@ -235,7 +248,7 @@ $imageManifest = $ImageDir -and (Test-Path (Join-Path $ImageDir "image.json"))
 if ($imageManifest) {
     $image = Get-Content -Raw (Join-Path $ImageDir "image.json") | ConvertFrom-Json
     foreach ($name in @($image.files.PSObject.Properties.Name)) {
-        if ($name -notin @("disk.vhdx", "system.vhdx", "data.vhdx", "initrd.img", $kernelName, "NOTICE.html.gz", "NOTICE.xml.gz", "NOTICE.txt")) {
+        if ($name -notin @("disk.vhdx", "system.vhdx", "data.vhdx", "initrd.img", $imageKernelName, "NOTICE.html.gz", "NOTICE.xml.gz", "NOTICE.txt")) {
             throw "image.json names $name, which this package does not know how to install"
         }
         if (-not (Test-Path (Join-Path $ImageDir $name))) { throw "$ImageDir has no $name" }
@@ -253,13 +266,20 @@ if ($ImageDir) {
 }
 # The user chooses both folders while installing, so the service fills in {program} (its
 # own folder) and {data} (this file's folder) when it reads the file. Each user's Android
-# disk is in their own profile, so the file names no data_dir.
+# disk is in their own profile, so the file names no data_dir. Android runs on the kernel process:
+# dsa-kernel.exe runs the kernel and starts dsa-process.exe, beside it, for each of Android's
+# processes.
+$installedKernel = [ordered]@{
+    program = "{program}\dsa-kernel.exe"
+    kernel  = "{program}\kernel\$kernelName"
+}
 $config = [ordered]@{
-    kernel        = "{program}\vm\$kernelName"
-    images_dir    = "{data}\images"
-    first_image   = $first
-    log_file      = "{data}\logs\dsa-hostd.log"
-    settings_dir  = "{data}\settings"
+    kernel         = $installedKernel.kernel
+    kernel_process = [ordered]@{ program = $installedKernel.program }
+    images_dir     = "{data}\images"
+    first_image    = $first
+    log_file       = "{data}\logs\dsa-hostd.log"
+    settings_dir   = "{data}\settings"
 }
 if ($testPackage) { $config.test_package = $true }
 if ($PipeSddl) { $config.pipe_sddl = $PipeSddl }
@@ -286,8 +306,9 @@ $config | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM (Join-Path $
 # An upgrade keeps dsa-hostd.json as the user left it, so it goes on naming the first
 # installation's image and release lists. This file is replaced by every installation and
 # tells the service what this package carries: the image it bundled (booted when newer than
-# the current one) and the lists it was built for.
-$package = [ordered]@{ first_image = $first }
+# the current one), the lists it was built for, and its kernel process, which a configuration an
+# older installation wrote is moved to.
+$package = [ordered]@{ first_image = $first; kernel_process = $installedKernel }
 if ($testPackage) { $package.test_package = $true }
 if ($config.Contains("update")) { $package.update = $config.update }
 $package | ConvertTo-Json -Depth 5 | Set-Content -Encoding utf8NoBOM (Join-Path $stage "installed-package.json")
@@ -378,7 +399,7 @@ if ($imageManifest) {
     $defines += @("-d", "ImageManifest=1")
     # An image of one disk (disk.vhdx), or of a system image and a data disk template.
     if ($image.files.PSObject.Properties.Name -contains "system.vhdx") { $defines += @("-d", "ImageSplitDisks=1") }
-    if ($image.files.PSObject.Properties.Name -contains $kernelName) { $defines += @("-d", "ImageKernel=$kernelName") }
+    if ($image.files.PSObject.Properties.Name -contains $imageKernelName) { $defines += @("-d", "ImageKernel=$imageKernelName") }
     foreach ($noticeCandidate in @("NOTICE.html.gz", "NOTICE.xml.gz", "NOTICE.txt")) {
         if (Test-Path (Join-Path $ImageDir $noticeCandidate)) {
             $defines += @("-d", "ImageNotice=$noticeCandidate")

@@ -154,3 +154,39 @@ fn fr48_a_window_refuses_what_is_not_whole_pages_inside_it_or_inside_the_pool() 
     assert!(window.show(0, &pool, 8, PAGE, Access::READ_WRITE).is_err());
     assert!(window.hide(15 * PAGE, 2 * PAGE).is_err());
 }
+
+/// The kernel's process says which page of the pool each page it shows in a window is, so the
+/// host counts the page the kernel and a guest process both have once.
+#[cfg(windows)]
+#[test]
+fn nfr1_a_window_says_which_page_of_the_pool_each_shown_page_is() {
+    use dsx_memory::views::{Key, View};
+    let pool = pool();
+    let window = Window::reserve(256 * PAGE).unwrap();
+    window
+        .show(3 * PAGE, &pool, 40 * PAGE, PAGE, Access::READ_WRITE)
+        .unwrap();
+    window
+        .show(9 * PAGE, &pool, 5 * PAGE, PAGE, Access::READ_WRITE)
+        .unwrap();
+    let base = window.address() as u64;
+    let mut views = window.views(&pool);
+    views.sort_by_key(|view| view.address);
+    assert_eq!(
+        views,
+        [
+            View {
+                address: base + 3 * PAGE,
+                length: PAGE,
+                key: Key::Kernel(40 * PAGE),
+            },
+            View {
+                address: base + 9 * PAGE,
+                length: PAGE,
+                key: Key::Kernel(5 * PAGE),
+            },
+        ]
+    );
+    window.hide(9 * PAGE, PAGE).unwrap();
+    assert_eq!(window.views(&pool).len(), 1, "a hidden page is no view");
+}

@@ -95,7 +95,7 @@ private class BinderChannel(
         channel.mouse(kind, x, y, buttons, wheel, hwheel)
     }
 
-    override fun subscribe(onFrame: (ByteArray) -> Unit, onProperty: (String, String) -> Unit) {
+    override fun subscribe(onFrame: (ByteArray) -> Unit) {
         val stub = object : IChannelListener.Stub() {
             override fun onFrame(frame: ByteArray?) {
                 if (frame == null) {
@@ -103,11 +103,6 @@ private class BinderChannel(
                     return
                 }
                 onFrame(frame)
-            }
-
-            override fun onProperty(name: String?, value: String?) {
-                if (name == null) return
-                onProperty(name, value.orEmpty())
             }
 
             override fun getInterfaceVersion(): Int = IChannelListener.VERSION

@@ -54,11 +54,12 @@ class StreamCommon final : public core::BnStreamCommon {
 
 class StreamOut final : public core::BnStreamOut {
    public:
-    // A stream of `bufferFrames` frames at a time, whose descriptor goes in `descriptor`, which
-    // the host's audio port knows as `name` ("primary", "app 0"). `onClosed` runs once, when
+    // A stream of `bufferFrames` frames at a time of `channelMask`'s speakers (speaker_layout.h),
+    // whose descriptor goes in `descriptor`, which the host's audio port knows as `name`
+    // ("primary", "app 0"). `onClosed` runs once, when
     // the framework closes it. Returns null when the shared memory cannot be made.
     static std::shared_ptr<StreamOut> create(int32_t portConfigId, int64_t bufferFrames,
-                                             std::string name,
+                                             uint32_t channelMask, std::string name,
                                              std::function<void(int32_t)> onClosed,
                                              core::StreamDescriptor* descriptor);
     ~StreamOut() override;
@@ -84,13 +85,15 @@ class StreamOut final : public core::BnStreamOut {
     ndk::ScopedAStatus setPlaybackRateParameters(const media::AudioPlaybackRate& in_playbackRate) override;
     ndk::ScopedAStatus selectPresentation(int32_t in_presentationId, int32_t in_programId) override;
 
-    StreamOut(int32_t portConfigId, int64_t bufferFrames, std::function<void(int32_t)> onClosed);
+    StreamOut(int32_t portConfigId, int64_t bufferFrames, uint32_t channelMask,
+              std::function<void(int32_t)> onClosed);
 
    private:
     void work();
 
     const int32_t mPortConfigId;
     const int64_t mBufferFrames;
+    const uint32_t mChannelMask;
     std::function<void(int32_t)> mOnClosed;
     SharedQueue mCommands;
     SharedQueue mReplies;

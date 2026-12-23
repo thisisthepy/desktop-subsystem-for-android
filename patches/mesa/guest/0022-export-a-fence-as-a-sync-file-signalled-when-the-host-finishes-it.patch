@@ -126,11 +126,6 @@ diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/
 +    HostFenceSignaller() = default;
 +
 +    void run() {
-+        GfxStreamConnectionManager* connection =
-+            ResourceTracker::threadingCallbacks.hostConnectionGetFunc();
-+        VkEncoder* enc =
-+            connection ? ResourceTracker::threadingCallbacks.vkEncoderGetFunc(connection) : nullptr;
-+        if (!enc) mesa_loge("no host connection to wait for exported fences on");
 +        std::unique_lock<std::mutex> lock(mMutex);
 +        for (;;) {
 +            mWake.wait(lock, [this] { return mStopping || !mJobs.empty(); });
@@ -138,6 +133,14 @@ diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/
 +            // The job stays queued until its point is signalled, so waitUntilDone sees it.
 +            const Job job = mJobs.front();
 +            lock.unlock();
++            // Asked for at each fence: the call gives the thread a new connection once the host
++            // renderer it was connected to has restarted.
++            GfxStreamConnectionManager* connection =
++                ResourceTracker::threadingCallbacks.hostConnectionGetFunc();
++            VkEncoder* enc = connection
++                                 ? ResourceTracker::threadingCallbacks.vkEncoderGetFunc(connection)
++                                 : nullptr;
++            if (!enc) mesa_loge("no host connection to wait for an exported fence on");
 +            const VkResult result =
 +                enc ? enc->vkWaitForFences(job.device, 1, &job.fence, VK_TRUE, UINT64_MAX,
 +                                           true /* do lock */)
@@ -147,6 +150,10 @@ diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/
 +            if (result != VK_SUCCESS) {
 +                mesa_loge("waiting for an exported fence on the host failed (%d)", result);
 +                signal.error = result == VK_ERROR_DEVICE_LOST ? -ENODEV : -EIO;
++            } else {
++                // Whoever waits on the sync file asks the driver nothing more, so the guest's
++                // copies of coherent memory must hold the device's writes before it is signalled.
++                ResourceTracker::get()->readBackAfterFence(enc, job.device, job.fence);
 +            }
 +            if (ioctl(mDevice, DSA_SYNC_SIGNAL, &signal) != 0) {
 +                mesa_loge("cannot signal an exported fence's sync file (%s)", strerror(errno));
@@ -222,9 +229,9 @@ diff --git a/src/gfxstream/guest/vulkan_enc/ResourceTracker.cpp b/src/gfxstream/
 +
 +        if (guestSignalsFences(mFeatureInfo, mSyncDeviceFd)) {
 +            // No device makes a sync file the host signals. The fence used to come back as -1
-+            // with VK_SUCCESS, which ANGLE takes as a failed export: eglCreateSyncKHR of a
-+            // native fence failed, and Chrome showed buffers its GPU had not drawn yet (black
-+            // frames). The sync file comes from DSA's sync device at once, and the process's
++            // with VK_SUCCESS, which ANGLE gives the app as a fence that has already finished
++            // or could not be made, so an app's buffer could be shown before the GPU had drawn
++            // it. The sync file comes from DSA's sync device at once, and the process's
 +            // fence thread signals it when the host has finished the fence. The status query
 +            // above was a round trip on this thread's stream, so the host has already seen
 +            // the fence's submission when the fence thread asks it to wait.

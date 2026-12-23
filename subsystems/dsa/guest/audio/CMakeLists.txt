@@ -78,6 +78,7 @@ add_executable(dsa-audio
     src/stream_in.cpp
     src/input_stream_logic.cpp
     src/input_link.cpp
+    src/layout_watch.cpp
     src/capture_queue.cpp
     src/socket_io.cpp
     src/output_stream_logic.cpp

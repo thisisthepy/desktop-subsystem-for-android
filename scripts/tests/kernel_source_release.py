@@ -12,6 +12,9 @@ The GPL-2.0 kernel goes out with its corresponding source beside it, so in the w
   `gh run download`) and publishes to the release v<version> names
   kernel-source-arm64.tar.gz in that step: the release carries both kernels' sources, and the
   arm64 one under a name that says its architecture.
+- every job that takes the kernel the Windows installers carry (the `hosted-kernel-<arch>`
+  artifact, the kernel dsa-kernel.exe runs) and publishes to the release v<version> names that
+  kernel's source, hosted-kernel-source.tar.gz or hosted-kernel-source-arm64.tar.gz, in that step.
 
 Usage: kernel_source_release.py [workflow]. Prints each problem and exits 1 if there is one.
 """
@@ -25,6 +28,11 @@ ASSET = "kernel-source.tar.gz"
 ARM64_ASSET = "kernel-source-arm64.tar.gz"
 # The artifacts that carry a kernel: the x86_64 bzImage and the arm64 Image.
 KERNELS = ("guest-kernel", "kernel-arm64")
+# The artifacts of the kernel dsa-kernel.exe runs, and the release asset of each one's source.
+HOSTED = {
+    "hosted-kernel-x86_64": "hosted-kernel-source.tar.gz",
+    "hosted-kernel-arm64": "hosted-kernel-source-arm64.tar.gz",
+}
 DEFAULT = Path(__file__).resolve().parents[2] / ".github/workflows/release-image.yml"
 
 
@@ -51,13 +59,20 @@ def steps(job: str) -> list:
     return re.split(r"\n\s*- (?=uses:|name:)", job)
 
 
+def names(step: str, artifact: str) -> bool:
+    """Whether the step names the artifact itself, not one whose name holds it (hosted-kernel-arm64
+    holds kernel-arm64)."""
+    return re.search(rf"(?<![\w-]){re.escape(artifact)}(?![\w-])", step) is not None
+
+
 def problems(text: str) -> list:
     out = []
     for name, job in jobs(text).items():
         out.extend(arm64_problems(name, job))
+        out.extend(hosted_problems(name, job))
         takes_kernel = False
         for step in steps(job):
-            kernel = next((k for k in KERNELS if k in step and "name:" in step), None)
+            kernel = next((k for k in KERNELS if names(step, k) and "name:" in step), None)
             if not kernel:
                 continue
             if "upload-artifact" in step and ASSET not in step:
@@ -76,7 +91,7 @@ def problems(text: str) -> list:
 
 def arm64_problems(name: str, job: str) -> list:
     """A job that takes the arm64 kernel and publishes to v<version> without its source."""
-    takes = any("kernel-arm64" in step and ("download-artifact" in step or "gh run download" in step)
+    takes = any(names(step, "kernel-arm64") and ("download-artifact" in step or "gh run download" in step)
                 for step in steps(job))
     if not takes:
         return []
@@ -89,6 +104,24 @@ def arm64_problems(name: str, job: str) -> list:
     return out
 
 
+def hosted_problems(name: str, job: str) -> list:
+    """A job that takes the kernel dsa-kernel.exe runs and publishes to v<version> without its source."""
+    out = []
+    for artifact, asset in HOSTED.items():
+        # The Windows x64 installer action takes hosted-kernel-x86_64 itself.
+        takes = any((f"name: {artifact}" in step and "download-artifact" in step)
+                    or (artifact == "hosted-kernel-x86_64" and "uses: ./.github/actions/windows-installer" in step)
+                    for step in steps(job))
+        if not takes:
+            continue
+        published = [step for step in steps(job)
+                     if any(re.match(r'"?v\$', t) for t in re.findall(r"gh release (?:create|upload) (\S+)", step))
+                     or "publish-kernel-source.sh --hosted" in step]
+        if published and not any(asset in step for step in published):
+            out.append(f"job {name}: publishes v<version> with {artifact} but not {asset}")
+    return out
+
+
 def main() -> int:
     path = Path(sys.argv[1]) if len(sys.argv) > 1 else DEFAULT
     found = problems(path.read_text(encoding="utf-8"))
@@ -96,7 +129,8 @@ def main() -> int:
         print(f"error: {p}", file=sys.stderr)
     if found:
         return 1
-    print(f"ok    every release that ships the kernel ships {ASSET}, and {ARM64_ASSET} with the arm64 kernel")
+    print(f"ok    every release that ships the kernel ships {ASSET}, {ARM64_ASSET} with the arm64 kernel, "
+          "and the source of the kernel each Windows installer carries")
     return 0
 
 

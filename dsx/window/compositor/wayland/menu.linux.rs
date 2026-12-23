@@ -38,14 +38,14 @@ use crate::compositor::drawn_title_bar::Coverage;
 pub use crate::compositor::drawn_window_menu::MenuPlace;
 use crate::compositor::drawn_window_menu::{
     choice_serial, desktop_menu_point, items, label, menu_text, moveresize_direction, paint_menu,
-    work, ChosenBy, MenuItem, MenuLayout, MoveSize, WindowWork, TEXT_AT_100,
+    with_turn, work, ChosenBy, MenuItem, MenuLayout, MoveSize, WindowWork, TEXT_AT_100,
 };
 use crate::compositor::x11_pip::MenuInput;
 use crate::key_map::{MapEnd, MapShortcut};
 use crate::key_map_windows::{EditorMenu, EditorMenuEntry};
 use crate::program_names::names;
+use crate::ui_text::key_map::key_map_text;
 use dsx_base::png::{self, Rgba};
-use dsx_base::ui_text::key_map::key_map_text;
 
 /// The user data of the menu's surfaces, which no task's window has.
 #[derive(Debug, Clone, Copy)]
@@ -132,7 +132,13 @@ impl State {
         let words = menu_text(self.language);
         let key_map_words = key_map_text(self.language);
         let maximized = window.model.states.maximized && window.pip.is_none();
-        let entries = items(maximized, window.model.resizable, window.multiple_windows);
+        // A window that keeps its shape offers to turn, unless it is maximized.
+        let turn = crate::compositor::window_menu::turn_item(window.model.aspect)
+            .filter(|_| !maximized && !window.model.states.fullscreen);
+        let entries = with_turn(
+            items(maximized, window.model.resizable, window.multiple_windows),
+            turn,
+        );
         let px = f64::from(crate::compositor::caption::scaled(TEXT_AT_100, dpi));
         let labels: Vec<Option<Coverage>> = entries
             .iter()
@@ -656,6 +662,19 @@ impl State {
                     position,
                     (f64::from(width), f64::from(height)),
                 );
+                // A window that keeps its shape sizes from a corner: the bottom right one,
+                // which grows and shrinks it without moving it, for a press off the corners.
+                use crate::compositor::aspect::{grab_resizes, Grab};
+                use crate::input::seat_pointer::Edge;
+                let grab = Grab {
+                    horizontal: edge & (Edge::Left as u32 | Edge::Right as u32) != 0,
+                    vertical: edge & (Edge::Top as u32 | Edge::Bottom as u32) != 0,
+                };
+                let edge = if grab_resizes(window.model.aspect, grab) {
+                    edge
+                } else {
+                    Edge::BottomRight as u32
+                };
                 if let Ok(edge) =
                     wayland_protocols::xdg::shell::client::xdg_toplevel::ResizeEdge::try_from(edge)
                 {

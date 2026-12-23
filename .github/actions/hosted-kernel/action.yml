@@ -1,0 +1,89 @@
+# Builds the kernel the Windows installers carry: the shared core's kernel (dsx/kernel/linux)
+# with what Android adds to it (dsa/kernel/hosted.config), for one processor. dsa-kernel.exe
+# runs it as a program of the computer. It is built as the Core kernel test builds its kernel
+# with Android's options (test-kernel-core.yml, build-android), without the test's own /init:
+# Android's first program comes from the image's first files.
+#
+# The kernel lands in <out>/vmlinux and its complete corresponding source in <out>/<source>
+# (.github/scripts/kernel/hosted-source-bundle.sh), since every release that ships the kernel
+# ships its source. Runs on a runner of that processor (ubuntu-latest, ubuntu-24.04-arm).
+name: Build the kernel with Android's options
+description: Builds the kernel dsa-kernel.exe runs, and bundles its source
+inputs:
+  arch:
+    description: x86_64 or arm64
+    required: true
+  out:
+    description: The folder vmlinux and the source bundle land in, as an absolute path (the build runs in the kernel source folder)
+    required: true
+  source:
+    description: The source bundle's file name
+    required: true
+runs:
+  using: composite
+  steps:
+    - name: Install the build tools
+      shell: bash
+      run: |
+        sudo apt-get update -q
+        sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache
+
+    - name: Take the kernel's source from the cache
+      uses: actions/cache@v4
+      with:
+        path: .scratch/kernel-core/src
+        key: core-kernel-source-${{ hashFiles('dsx/kernel/linux/revision') }}
+
+    # The objects of an earlier build of the same kernel: only the files a change reaches are
+    # compiled again. Kept only by runs on develop.
+    - name: Take the compiler's cache
+      id: ccache
+      uses: actions/cache/restore@v4
+      with:
+        path: .scratch/kernel-core/ccache
+        key: release-hosted-kernel-ccache-${{ inputs.arch }}-${{ hashFiles('dsx/kernel/linux/revision') }}-${{ hashFiles('dsx/kernel/linux/arch/**', 'dsx/kernel/linux/build.sh', 'dsa/kernel/hosted.config') }}
+        restore-keys: |
+          release-hosted-kernel-ccache-${{ inputs.arch }}-${{ hashFiles('dsx/kernel/linux/revision') }}-
+          release-hosted-kernel-ccache-${{ inputs.arch }}-
+
+    - name: Fetch the source if it is not there, and put the compiler cache to use
+      shell: bash
+      env:
+        CCACHE_DIR: ${{ github.workspace }}/.scratch/kernel-core/ccache
+      run: bash .github/scripts/kernel/core-build.sh setup
+
+    - name: Compile and link the kernel
+      shell: bash
+      env:
+        DSX_KERNEL_ARCH: ${{ inputs.arch }}
+        DSX_KERNEL_OUT: ${{ inputs.out }}/build
+        DSX_KERNEL_CONFIG: ${{ github.workspace }}/dsa/kernel/hosted.config
+        CCACHE_DIR: ${{ github.workspace }}/.scratch/kernel-core/ccache
+        CCACHE_BASEDIR: ${{ github.workspace }}
+        CCACHE_NOHASHDIR: "1"
+        CCACHE_COMPILERCHECK: content
+        CCACHE_SLOPPINESS: time_macros,include_file_mtime,include_file_ctime
+        CCACHE_COMPRESS: "1"
+        CCACHE_MAXSIZE: 400M
+        # What kbuild writes into the kernel about who built it, and when, so the same source
+        # makes the same kernel on every run.
+        KBUILD_BUILD_TIMESTAMP: "2000-01-01 00:00:00 UTC"
+        KBUILD_BUILD_USER: dsa
+        KBUILD_BUILD_HOST: ci
+      run: |
+        bash .github/scripts/kernel/core-build.sh build
+        cp "$DSX_KERNEL_OUT/vmlinux" "${{ inputs.out }}/vmlinux"
+        llvm-size "${{ inputs.out }}/vmlinux"
+
+    - name: Bundle the kernel's source
+      shell: bash
+      run: |
+        .github/scripts/kernel/hosted-source-bundle.sh --arch "${{ inputs.arch }}" \
+          "${{ inputs.out }}/${{ inputs.source }}" "${{ inputs.out }}/build/.config"
+
+    - name: Keep the compiler's cache
+      if: ${{ !cancelled() && steps.ccache.outputs.cache-hit != 'true' && github.ref == 'refs/heads/develop' }}
+      uses: actions/cache/save@v4
+      with:
+        path: .scratch/kernel-core/ccache
+        key: ${{ steps.ccache.outputs.cache-primary-key }}

@@ -11,6 +11,7 @@ use std::io::{Error, ErrorKind, Result};
 
 #[cfg_attr(windows, path = "window.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "window.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "window.macos.rs")]
 mod host;
 
 /// A range of this process's addresses that shows pages of pools.
@@ -91,8 +92,36 @@ impl Window {
                 .collect::<Result<Vec<_>>>()?;
             self.host.show(at, &pieces, access)
         }
+        // Each run is shown from the file that holds it: the pool's, or the file of a piece
+        // the pool lent.
+        #[cfg(target_os = "linux")]
+        {
+            let mut place = at;
+            for (count, file, start) in pool.sources(from, len) {
+                self.host.show(place, file as usize, start, count, access)?;
+                place += count;
+            }
+            Ok(())
+        }
+        // The pool is entries one after the other, which the window maps from.
+        #[cfg(target_os = "macos")]
+        self.host.show(at, pool.entries(), from, len, access)
+    }
+
+    /// The pages of `pool` the window shows now, each with its place in the pool, for a count of
+    /// the host's memory ([`crate::views`]). A host whose window maps the pool's own file
+    /// or entries (Linux, macOS) keeps no record of which page is where, and counts what processes share itself:
+    /// it says none.
+    pub fn views(&self, pool: &Pool) -> Vec<crate::views::View> {
+        #[cfg(windows)]
+        {
+            self.host.views(&pool.made_places())
+        }
         #[cfg(not(windows))]
-        self.host.show(at, pool.handle(), from, len, access)
+        {
+            let _ = pool;
+            Vec::new()
+        }
     }
 
     /// Makes the `len` bytes of addresses from `at` show nothing again. Addresses that showed

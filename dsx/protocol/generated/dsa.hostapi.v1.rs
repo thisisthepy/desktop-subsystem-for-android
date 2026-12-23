@@ -366,6 +366,17 @@ pub struct SetWindowsShown {
 /// The window manager sends it on each change. The caller's Android keeps less memory for an
 /// app whose windows are all minimized. The service keeps the latest value while the Android is
 /// not running, for its next start.
+/// Says where the host's screen is in its refresh under the window that leads, so the caller's
+/// guest ticks its vsync with it: the display last refreshed `since_vblank_ns` ago, as the
+/// window manager sends it, and refreshes every `period_ns` (0: not known). The window manager
+/// sends it only when that changed. The service passes it to a running guest and keeps nothing.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetDisplayVsync {
+    #[prost(int64, tag = "1")]
+    pub since_vblank_ns: i64,
+    #[prost(int64, tag = "2")]
+    pub period_ns: i64,
+}
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct SetTasksShown {
     #[prost(int32, repeated, tag = "1")]
@@ -1917,6 +1928,10 @@ pub struct Task {
     /// appearance is unspecified.
     #[prost(fixed32, tag = "12")]
     pub status_bar_color: u32,
+    /// The colour the app gives its task as its own (its task description's primary colour), as
+    /// 0xAARRGGBB, which the title bar's key map accent follows. 0 when the app has none.
+    #[prost(fixed32, tag = "30")]
+    pub primary_color: u32,
     /// The orientation the task's top activity is locked to, if any.
     #[prost(enumeration = "TaskOrientation", tag = "20")]
     pub orientation: i32,
@@ -1967,6 +1982,11 @@ pub struct Task {
     /// window draws no icon cell, and that place is the app's controls or the drag area.
     #[prost(bool, tag = "41")]
     pub title_bar_contract_forced: bool,
+    /// Whether the task's top activity cannot be resized (see the control protocol's
+    /// TaskUpdated.non_resizeable): its window changes size only from its corners, keeping its
+    /// shape, and turns between portrait and landscape.
+    #[prost(bool, tag = "42")]
+    pub non_resizeable: bool,
 }
 /// An app overlay window: a window an app adds over other apps with Android's "display over
 /// other apps" permission, such as floating lyrics or a chat head. A window manager shows it in
@@ -2459,9 +2479,10 @@ pub struct HostProcessMemory {
     /// The memory committed to it alone, in KiB.
     #[prost(uint64, tag = "4")]
     pub private_kb: u64,
-    /// Of working_set_kb, the pages of the disk files the VM maps directly (the host's
-    /// direct-mapped mode), in KiB: clean file pages the host drops without writing anything.
-    /// 0 for every other process, and from a service that does not count them.
+    /// Of working_set_kb, the pages of files this process counts, in KiB: clean file pages the
+    /// host drops without writing anything. A VM's are the disk files it maps directly (the
+    /// host's direct-mapped mode). Where the service counts every shared page once, a file page
+    /// another process counts is in section_kb instead. 0 from a service that counts none.
     #[prost(uint64, tag = "5")]
     pub mapped_kb: u64,
     /// Of working_set_kb, the pages no other process shares, in KiB, when
@@ -2470,11 +2491,60 @@ pub struct HostProcessMemory {
     pub private_working_set_kb: u64,
     #[prost(bool, tag = "7")]
     pub private_working_set_known: bool,
-    /// Of working_set_kb, the VM's pages of the graphics and video sections it shares with the
-    /// renderer and the window manager, in KiB. Those processes count the same pages, so a total
-    /// leaves them out here. 0 for every other process.
+    /// Of working_set_kb, the shared pages another process of the same Android counts, in KiB: a
+    /// VM's graphics and video sections, which the renderer and the window manager have too, or,
+    /// where the service counts every shared page once, each shared page that another process
+    /// counts. A total leaves them out here. 0 where nothing is counted elsewhere.
     #[prost(uint64, tag = "8")]
     pub section_kb: u64,
+}
+/// Where a host process of the caller's Android has views of memory that other processes of it
+/// share, so that the service counts each such page once (MemoryViews). The service asks the
+/// processes that make those views over a channel of its own: the kernel's process for itself
+/// and for every Android process it started, and the window manager and the graphics renderer
+/// for the memory the kernel lent them. It asks only when a memory report is asked for.
+///
+/// The service sends MemoryViewsQuery; the process answers MemoryViews. The kernel's process
+/// connects to its own channel of the service; a window process asks the local API with
+/// ServeMemoryViews, which the service answers with Done and then keeps the connection for
+/// these.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MemoryViewsQuery {}
+/// Asks the service to keep this connection to ask where the caller shows shared memory
+/// (MemoryViewsQuery), for as long as it is open. Answered with Done, or with an error when the
+/// service counts shared pages without asking.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct ServeMemoryViews {}
+/// A run of pages one process shows at `address`, `length` bytes, both whole pages.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct MemoryView {
+    #[prost(uint64, tag = "1")]
+    pub address: u64,
+    #[prost(uint64, tag = "2")]
+    pub length: u64,
+    #[prost(enumeration = "MemoryViewKind", tag = "3")]
+    pub kind: i32,
+    #[prost(uint64, tag = "4")]
+    pub offset: u64,
+}
+/// The views of one host process.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct ProcessMemoryViews {
+    #[prost(uint32, tag = "1")]
+    pub pid: u32,
+    #[prost(message, repeated, tag = "2")]
+    pub views: ::prost::alloc::vec::Vec<MemoryView>,
+    /// Set when the process could not say: the service then counts its shared pages by the
+    /// share the host gives them, and says so.
+    #[prost(string, tag = "3")]
+    pub unanswered: ::prost::alloc::string::String,
+}
+/// The answer to MemoryViewsQuery: the process that answers, and for the kernel's process every
+/// Android process it started.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct MemoryViews {
+    #[prost(message, repeated, tag = "1")]
+    pub processes: ::prost::alloc::vec::Vec<ProcessMemoryViews>,
 }
 /// The answer to GetMemory.
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -3596,6 +3666,11 @@ pub struct DeviceIdentity {
     pub soc_manufacturer: ::prost::alloc::string::String,
     #[prost(string, tag = "16")]
     pub soc_model: ::prost::alloc::string::String,
+    /// Whether Android declares the device a PC (the android.hardware.type.pc feature): "true" or
+    /// "false". Chosen like the fields above; empty is the default, which follows the host: a
+    /// desktop host is a PC, a phone or tablet host is not.
+    #[prost(string, tag = "17")]
+    pub pc: ::prost::alloc::string::String,
 }
 /// The answer to GetDeviceIdentity and SetDeviceIdentity.
 #[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4137,6 +4212,25 @@ pub struct KeyControl {
     /// A macro's steps, 64 at most.
     #[prost(message, repeated, tag = "13")]
     pub steps: ::prost::alloc::vec::Vec<MacroStep>,
+    /// Whether the user placed the control themselves (moved or sized it, or added it where it
+    /// is). A design that arranges the controls its own way (fantasy's honeycomb) leaves such a
+    /// control where the user put it.
+    #[prost(bool, tag = "14")]
+    pub placed: bool,
+    /// How a JOYSTICK works: 0 fixed at (x, y), 1 floating (it starts where the pointer is when
+    /// that is inside its circle), 2 in eight directions only. How a SCROLL works: 0 a pinch,
+    /// 1 a drag. 0 for the other kinds.
+    #[prost(uint32, tag = "15")]
+    pub mode: u32,
+    /// The name the user gave the control, shown in its caption and the editor; empty for none.
+    #[prost(string, tag = "16")]
+    pub name: ::prost::alloc::string::String,
+    /// How opaque the control is drawn while playing, in percent (20 to 100); 0 for fully.
+    #[prost(uint32, tag = "17")]
+    pub opacity: u32,
+    /// True when the control's hint is not drawn while playing; it still works.
+    #[prost(bool, tag = "18")]
+    pub hint_hidden: bool,
 }
 /// A named key map of an app besides the one in use: its controls, kept as KeyMap keeps the
 /// current one.
@@ -4166,6 +4260,10 @@ pub struct KeyMap {
     /// The app's other profiles, in the order the user made them.
     #[prost(message, repeated, tag = "5")]
     pub profiles: ::prost::alloc::vec::Vec<KeyProfile>,
+    /// The design the app's key map is drawn in: "sf", "tactical", "fantasy", "neon", "casual" or
+    /// "arcade". Empty while the app follows the default design (KeyMapLook.theme).
+    #[prost(string, tag = "6")]
+    pub theme: ::prost::alloc::string::String,
 }
 /// Lists the caller's key maps. The service answers KeyMaps.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -4183,6 +4281,30 @@ pub struct SetKeyMap {
 pub struct KeyMaps {
     #[prost(message, repeated, tag = "1")]
     pub maps: ::prost::alloc::vec::Vec<KeyMap>,
+    /// How every map is drawn unless an app chose otherwise.
+    #[prost(message, optional, tag = "2")]
+    pub look: ::core::option::Option<KeyMapLook>,
+}
+/// How the caller's key maps are drawn: the default design, whether the key hints show over
+/// a game, and whether a press shows its design's effect. Every field is off by default, so
+/// the default is SF with the hints and the effects on.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct KeyMapLook {
+    /// The default design ("sf" when empty), which every app without its own follows.
+    #[prost(string, tag = "1")]
+    pub theme: ::prost::alloc::string::String,
+    #[prost(bool, tag = "2")]
+    pub hide_hints: bool,
+    #[prost(bool, tag = "3")]
+    pub no_press_effects: bool,
+}
+/// Replaces how the caller's key maps are drawn. The service answers KeyMaps with every map
+/// and the look as they are then, or ERROR_CODE_INVALID_SETTING for a design it does not
+/// know; the watches of the maps hear the change.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct SetKeyMapLook {
+    #[prost(message, optional, tag = "1")]
+    pub look: ::core::option::Option<KeyMapLook>,
 }
 /// Watches the caller's key maps. The service answers KeyMaps with every map as it is now, and
 /// the connection then carries a Response with id 0 and KeyMaps each time one of them changes,
@@ -4363,7 +4485,7 @@ pub struct Request {
     pub id: u64,
     #[prost(
         oneof = "request::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 800, 810, 820, 821, 840, 841, 842, 843, 844"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 845, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 800, 810, 820, 821, 840, 841, 842, 843, 844, 846"
     )]
     pub body: ::core::option::Option<request::Body>,
 }
@@ -4409,6 +4531,8 @@ pub mod request {
         SetWindowsShown(super::SetWindowsShown),
         #[prost(message, tag = "47")]
         SetTasksShown(super::SetTasksShown),
+        #[prost(message, tag = "845")]
+        SetDisplayVsync(super::SetDisplayVsync),
         #[prost(message, tag = "21")]
         FreezeSession(super::FreezeSession),
         #[prost(message, tag = "25")]
@@ -4607,6 +4731,8 @@ pub mod request {
         PressKeys(super::PressKeys),
         #[prost(message, tag = "768")]
         AnswerWindowKeys(super::AnswerWindowKeys),
+        #[prost(message, tag = "769")]
+        SetKeyMapLook(super::SetKeyMapLook),
         #[prost(message, tag = "800")]
         ServeBluetooth(super::ServeBluetooth),
         #[prost(message, tag = "810")]
@@ -4625,6 +4751,8 @@ pub mod request {
         GrowGraphicsTable(super::GrowGraphicsTable),
         #[prost(message, tag = "844")]
         ShrinkGraphicsTable(super::ShrinkGraphicsTable),
+        #[prost(message, tag = "846")]
+        ServeMemoryViews(super::ServeMemoryViews),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4728,7 +4856,7 @@ pub mod response {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 333, 334, 335, 336, 337, 12, 13, 11, 24, 15, 16, 14, 17, 18, 19, 22, 23, 20, 50, 51, 120, 121, 122, 123, 124, 200, 201, 202, 21, 300, 301, 302, 620, 470, 471, 640, 641, 660, 800, 820, 821, 822, 823, 830, 831, 832, 833"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 333, 334, 335, 336, 337, 12, 13, 11, 24, 15, 16, 14, 17, 18, 19, 22, 23, 20, 50, 51, 120, 121, 122, 123, 124, 200, 201, 202, 21, 300, 301, 302, 620, 470, 471, 640, 641, 660, 800, 820, 821, 822, 823, 830, 831, 832, 833, 850, 851"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -4850,6 +4978,10 @@ pub mod envelope {
         AndroidVersionsChanged(super::AndroidVersionsChanged),
         #[prost(message, tag = "833")]
         MemoryChanged(super::MemoryChanged),
+        #[prost(message, tag = "850")]
+        MemoryViewsQuery(super::MemoryViewsQuery),
+        #[prost(message, tag = "851")]
+        MemoryViews(super::MemoryViews),
     }
 }
 /// The protocol version. CURRENT goes up when the meaning of existing messages changes.
@@ -5984,6 +6116,40 @@ impl AppRootStatus {
         }
     }
 }
+/// What a view shows.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum MemoryViewKind {
+    Unspecified = 0,
+    /// Pages of the guest kernel's memory: `offset` is the first page's place in it. Every
+    /// process that shows a page of the kernel's memory shows the same page there.
+    KernelMemory = 1,
+    /// Pages of a host file: `offset` is the first page's place in the file. The service reads
+    /// which file from the view itself.
+    File = 2,
+}
+impl MemoryViewKind {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "MEMORY_VIEW_KIND_UNSPECIFIED",
+            Self::KernelMemory => "MEMORY_VIEW_KIND_KERNEL_MEMORY",
+            Self::File => "MEMORY_VIEW_KIND_FILE",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "MEMORY_VIEW_KIND_UNSPECIFIED" => Some(Self::Unspecified),
+            "MEMORY_VIEW_KIND_KERNEL_MEMORY" => Some(Self::KernelMemory),
+            "MEMORY_VIEW_KIND_FILE" => Some(Self::File),
+            _ => None,
+        }
+    }
+}
 /// How far an update of DSA itself has got.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
 #[repr(i32)]
@@ -6363,6 +6529,24 @@ pub enum KeyControlKind {
     /// The key plays `steps` in order, each after its delay: a key step sends the key to the app
     /// as a key press and release, a touch step taps its point.
     Macro = 7,
+    /// A mouse view that fires too: while the view is on, the mouse's motion drags its area as
+    /// MOUSE_VIEW does, and its keys or mouse button tap the fire button at (x + dx, y + dy). A
+    /// map holds one MOUSE_VIEW or FIRE at most.
+    Fire = 8,
+    /// The key puts a touch on the skill button at (x, y); while it is down the touch moves from
+    /// the button toward the pointer, as far as the radius, and the release lifts it there.
+    Skill = 9,
+    /// The wheel turned up, or the first key, pinches out at (x, y) with two touches; the wheel
+    /// turned down, or the second key, pinches in. With mode 1 one touch drags up or down
+    /// instead.
+    Scroll = 10,
+    /// The first key tilts the device to the left, the second to the right: the accelerometer's
+    /// reading turns while the key is down when the app reads the accelerometer, and otherwise
+    /// a touch at (x, y) drags that way as far as the radius.
+    Tilt = 11,
+    /// Holding the key opens a wheel of four options around (x, y), radius away (up, left, down,
+    /// right); the pointer's direction from (x, y) picks one, and the release taps it.
+    Wheel = 12,
 }
 impl KeyControlKind {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -6379,6 +6563,11 @@ impl KeyControlKind {
             Self::Repeat => "KEY_CONTROL_KIND_REPEAT",
             Self::MouseView => "KEY_CONTROL_KIND_MOUSE_VIEW",
             Self::Macro => "KEY_CONTROL_KIND_MACRO",
+            Self::Fire => "KEY_CONTROL_KIND_FIRE",
+            Self::Skill => "KEY_CONTROL_KIND_SKILL",
+            Self::Scroll => "KEY_CONTROL_KIND_SCROLL",
+            Self::Tilt => "KEY_CONTROL_KIND_TILT",
+            Self::Wheel => "KEY_CONTROL_KIND_WHEEL",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6392,6 +6581,11 @@ impl KeyControlKind {
             "KEY_CONTROL_KIND_REPEAT" => Some(Self::Repeat),
             "KEY_CONTROL_KIND_MOUSE_VIEW" => Some(Self::MouseView),
             "KEY_CONTROL_KIND_MACRO" => Some(Self::Macro),
+            "KEY_CONTROL_KIND_FIRE" => Some(Self::Fire),
+            "KEY_CONTROL_KIND_SKILL" => Some(Self::Skill),
+            "KEY_CONTROL_KIND_SCROLL" => Some(Self::Scroll),
+            "KEY_CONTROL_KIND_TILT" => Some(Self::Tilt),
+            "KEY_CONTROL_KIND_WHEEL" => Some(Self::Wheel),
             _ => None,
         }
     }

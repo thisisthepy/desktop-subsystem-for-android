@@ -3155,14 +3155,14 @@ fn nfr1_the_session_tells_the_idle_vm_trim_when_the_guest_settles() {
     // A watch that begins now finds the device in deep idle.
     assert!(session.watch_guest_idle().deep_idle);
 
-    // The control daemon reports its memory, as it does after giving some back.
+    // The control daemon reports its memory, as it does after an app's processes ended.
     send_body(
         &mut agent,
         Body::GuestMemoryPressure(dsa_protocol::control::GuestMemoryPressure {
             mem_total_kb: 1_572_864,
             mem_available_kb: 1_048_576,
             stall_centipercent: 50,
-            reason: MemoryReportReason::Reclaim as i32,
+            reason: MemoryReportReason::AppExit as i32,
             given_back_kb: 40 * 1024,
             stalled: true,
         }),
@@ -3172,8 +3172,7 @@ fn nfr1_the_session_tells_the_idle_vm_trim_when_the_guest_settles() {
         GuestIdleEvent::MemoryReported {
             stalled: true,
             given_back: GivenBack {
-                reclaim_kb: 40 * 1024,
-                ..GivenBack::default()
+                app_exit_kb: 40 * 1024,
             },
         }
     );
@@ -4843,6 +4842,64 @@ fn fr29_the_guest_is_told_to_mount_the_shared_folders_and_to_take_them_away() {
     session.share_folders(false, vec!["Documents".into(), "Pictures".into()]);
     assert_eq!(next_body(&mut agent), file_sharing(false, &[]));
     assert!(!session.sharing().shares("Documents"));
+}
+
+/// Where the guest's kernel is a program of the host, the folders are the kernel's own: it is
+/// let into each before the guest is told to mount it, and out of it once it is no longer
+/// shared. No port carries them.
+#[test]
+fn fr29_the_kernel_is_let_into_a_shared_folder_before_the_guest_mounts_it() {
+    use dsa_host_core::hosted_boot::{shared_folder, KERNEL_FOLDERS};
+    use std::sync::Mutex;
+    let (session, mut agent, _launcher) = active_session();
+    /// Each setting the kernel was told to follow: on, and the folders.
+    type Followed = Arc<Mutex<Vec<(bool, Vec<String>)>>>;
+    let followed: Followed = Arc::default();
+    let follow = {
+        let followed = Arc::clone(&followed);
+        Arc::new(move |sharing: &dsa_host_core::file_share::Sharing| {
+            followed
+                .lock()
+                .unwrap()
+                .push((sharing.on, sharing.folders.clone()))
+        })
+    };
+    session.share_through_the_kernel("Host".into(), follow);
+    // The setting as it is when the service begins: nothing shared yet.
+    assert_eq!(followed.lock().unwrap().as_slice(), [(false, Vec::new())]);
+    session.share_folders(true, vec!["Pictures".into()]);
+    // Let in before the guest hears of it.
+    assert_eq!(
+        followed.lock().unwrap().last(),
+        Some(&(true, vec!["Pictures".to_string()]))
+    );
+    let told = Body::FileSharing(dsa_protocol::control::FileSharing {
+        on: true,
+        port: KERNEL_FOLDERS,
+        location: "Host".into(),
+        folders: vec!["Pictures".into()],
+    });
+    assert_eq!(next_body(&mut agent), told);
+    session.share_folders(false, vec!["Pictures".into()]);
+    assert_eq!(
+        next_body(&mut agent),
+        file_sharing_on(false, KERNEL_FOLDERS)
+    );
+    assert_eq!(
+        followed.lock().unwrap().last(),
+        Some(&(false, vec!["Pictures".to_string()]))
+    );
+    assert_ne!(KERNEL_FOLDERS, dsa_host_core::file_share::SHARE_PORT);
+    assert_eq!(shared_folder("Pictures"), "share-Pictures");
+}
+
+fn file_sharing_on(on: bool, port: u32) -> Body {
+    Body::FileSharing(dsa_protocol::control::FileSharing {
+        on,
+        port,
+        location: "Host".into(),
+        folders: Vec::new(),
+    })
 }
 
 #[test]

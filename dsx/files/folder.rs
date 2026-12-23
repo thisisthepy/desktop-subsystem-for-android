@@ -14,7 +14,7 @@ use std::fs::File;
 use std::io;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Mutex, OnceLock};
 
 use crate::file_share::ninep::{check_name, errno, errno_of};
 
@@ -23,6 +23,9 @@ use crate::file_share::ninep::{check_name, errno, errno_of};
 mod host;
 #[cfg(target_os = "linux")]
 #[path = "folder.linux.rs"]
+mod host;
+#[cfg(target_os = "macos")]
+#[path = "folder.macos.rs"]
 mod host;
 
 /// Why a call failed: one of Linux's error numbers, which is what the guest is told.
@@ -81,14 +84,30 @@ const ENTRY: usize = 16;
 struct Shared {
     name: String,
     path: PathBuf,
-    /// Where the host says the folder is, as it says it of an open file.
-    real: PathBuf,
+    /// Where the host says the folder is, as it says it of an open file: found when the folder
+    /// is first opened, which is later than the start for a folder the host lets the kernel into
+    /// only once the user shares it.
+    real: OnceLock<PathBuf>,
+}
+
+impl Shared {
+    /// Where the host says the folder is, found now if it was not before.
+    fn real(&self) -> Result<&PathBuf, Errno> {
+        if let Some(real) = self.real.get() {
+            return Ok(real);
+        }
+        let file = host::open(&self.path, host::For::Looking).map_err(number_of)?;
+        let real = host::real_path(&file).map_err(number_of)?;
+        Ok(self.real.get_or_init(|| real))
+    }
 }
 
 struct Open {
     file: File,
     folder: usize,
     path: PathBuf,
+    /// The file was opened to go past the host's cache.
+    direct: bool,
     /// The file's id, when it was opened to be written.
     written: Option<u64>,
     /// The guest set the file's times, and nothing was written since.
@@ -108,15 +127,30 @@ pub struct Folders {
 
 impl Folders {
     /// `folders` are what the guest calls each folder, and where it is on the host.
+    ///
+    /// A folder that is not there yet, or that the host does not let this process into yet, is
+    /// still the guest's by its name: each call about it fails as the host says until the host
+    /// lets it in, and works from then on. A folder the user shares while the kernel runs is so.
     pub fn new(folders: &[(String, PathBuf)]) -> io::Result<Self> {
         let shared = folders
             .iter()
             .map(|(name, path)| {
                 let path = std::path::absolute(path)?;
-                let file = host::open(&path, host::For::Looking)?;
+                let real = OnceLock::new();
+                match host::open(&path, host::For::Looking) {
+                    Ok(file) => {
+                        let _ = real.set(host::real_path(&file)?);
+                    }
+                    Err(why)
+                        if matches!(
+                            why.kind(),
+                            io::ErrorKind::NotFound | io::ErrorKind::PermissionDenied
+                        ) => {}
+                    Err(why) => return Err(why),
+                }
                 Ok(Shared {
                     name: name.clone(),
-                    real: host::real_path(&file)?,
+                    real,
                     path,
                 })
             })
@@ -168,6 +202,7 @@ impl Folders {
             file,
             folder,
             path,
+            direct: matches!(purpose, host::For::Direct),
             written: (how & WRITE != 0).then_some(about.id),
             timed: AtomicBool::new(false),
             holes: AtomicBool::new(false),
@@ -191,6 +226,9 @@ impl Folders {
     /// Reads from byte `at` of an open file, until `into` is full or the file ends.
     pub fn read(&self, open: u64, at: u64, into: &mut [u8]) -> Result<usize, Errno> {
         let open = self.known(open)?;
+        if open.direct && host::refuses_direct(at, into.len()) {
+            return Err(errno::EINVAL);
+        }
         let mut done = 0;
         while done < into.len() {
             match host::read_at(&open.file, at + done as u64, &mut into[done..]) {
@@ -209,6 +247,9 @@ impl Folders {
     /// returns how many were written: fewer when the disk was full after some.
     pub fn write(&self, open: u64, at: u64, bytes: &[u8]) -> Result<usize, Errno> {
         let open = self.known(open)?;
+        if open.direct && host::refuses_direct(at, bytes.len()) {
+            return Err(errno::EINVAL);
+        }
         if open.timed.swap(false, Ordering::Relaxed) {
             host::time_again(&open.file).map_err(number_of)?;
         }
@@ -451,9 +492,10 @@ impl Folders {
         purpose: host::For,
     ) -> Result<(File, About), Errno> {
         let shared = self.shared.get(folder).ok_or(errno::ENOENT)?;
+        let top = shared.real()?;
         let file = host::open(path, purpose).map_err(number_of)?;
         let real = host::real_path(&file).map_err(number_of)?;
-        if !host::is_below(&real, &shared.real) {
+        if !host::is_below(&real, top) {
             return Err(errno::EACCES);
         }
         let about = host::about(&file).map_err(number_of)?;

@@ -92,6 +92,26 @@ for program in dsa dsa-hostd dsa-gfx; do
         cp "$programs/$program" "$app/Contents/MacOS/"
     fi
 done
+# Android with its kernel as a program of the Mac: the kernel's program, the program of each
+# guest process beside it, and the kernel they run (DSA_HOSTED_KERNEL, the vmlinux the kernel
+# workflow builds with DSX_KERNEL_HOST=macos). The three come together or not at all: the
+# configuration names them (kernel_process), so a user never writes it by hand.
+kernel_process=""
+if [[ -f "$programs/dsx-process-kernel" ]]; then
+    [[ -f "$programs/dsx-process-host" ]] || {
+        echo "dsx-process-kernel was built without dsx-process-host, the program of the guest's processes" >&2
+        exit 1
+    }
+    [[ -f "${DSA_HOSTED_KERNEL:-}" ]] || {
+        echo "dsx-process-kernel was built: name the macOS kernel it runs with DSA_HOSTED_KERNEL" >&2
+        exit 1
+    }
+    cp "$programs/dsx-process-kernel" "$programs/dsx-process-host" "$app/Contents/MacOS/"
+    mkdir -p "$app/Contents/Resources/kernel"
+    cp "$DSA_HOSTED_KERNEL" "$app/Contents/Resources/kernel/vmlinux"
+    chmod 0644 "$app/Contents/Resources/kernel/vmlinux"
+    kernel_process=yes
+fi
 # The window manager and the device lender run all session long and talk to the window
 # server, so each gets a helper bundle of its own, with its own bundle identifier, like the
 # window host. Run from DSA.app's Contents/MacOS, either would make macOS take DSA.app for
@@ -120,6 +140,8 @@ tray_helper=""
 if [[ -f "$programs/dsa-tray" ]]; then
     tray_helper="$(make_helper "DSA Tray.app" dsa-tray dsa-tray-Info.plist)"
     cp "$here/icon/MenuBarTemplate.png" "$here/icon/MenuBarTemplate@2x.png" \
+        "$here/icon/MenuBarTemplate-stopped.png" "$here/icon/MenuBarTemplate-stopped@2x.png" \
+        "$here/icon/MenuBarTemplate-attention.png" "$here/icon/MenuBarTemplate-attention@2x.png" \
         "$tray_helper/Contents/Resources/"
 fi
 # The agents DSA.app registers through SMAppService (dsa-hostd install-agent), so macOS names
@@ -289,6 +311,12 @@ done
 for program in "$app/Contents/MacOS"/*; do
     case "$(basename "$program")" in
         dsa-settings) continue ;;
+        # The kernel's process and the guest's processes have entitlements of their own
+        # (dsa-kernel.entitlements says which and why).
+        dsx-process-kernel | dsx-process-host)
+            codesign --force --timestamp=none --options runtime \
+                --entitlements "$here/dsa-kernel.entitlements" --sign "$identity" "$program"
+            ;;
         *) sign "$program" ;;
     esac
 done
@@ -390,6 +418,17 @@ image_component() {
         exit 1
     fi
     jq -e '.first_image and .update.list_url' "$root/dsa-hostd.json" >/dev/null
+    # A package with the kernel's programs runs Android with them: the configuration says
+    # where the installed app has them.
+    if [[ -n "$kernel_process" ]]; then
+        local installed="/Applications/DSA.app/Contents"
+        jq --arg program "$installed/MacOS/dsx-process-kernel" \
+            --arg kernel "$installed/Resources/kernel/vmlinux" \
+            '. + {kernel_process: {program: $program, kernel: $kernel}}' \
+            "$root/dsa-hostd.json" > "$root/dsa-hostd.json.new"
+        mv "$root/dsa-hostd.json.new" "$root/dsa-hostd.json"
+        jq -e '.kernel_process.program and .kernel_process.kernel' "$root/dsa-hostd.json" >/dev/null
+    fi
     pkgbuild --root "$root" --install-location "/Library/Application Support/DSA" \
         --identifier org.thisisthepy.dsa.image --version "$version" "$component" >&2
     rm -rf "$root"

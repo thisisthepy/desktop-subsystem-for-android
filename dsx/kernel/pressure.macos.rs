@@ -1,6 +1,6 @@
-//! What macOS says of its memory pressure: its memory pressure dispatch source, which says when
-//! the pressure becomes normal, a warning or critical, for `/proc/pressure/memory` and the watches
-//! of the guest's programs.
+//! What macOS says of its memory: its figures from the Mach host's statistics, and its pressure
+//! from its memory pressure dispatch source, which says when the pressure becomes normal, a
+//! warning or critical, for `/proc/pressure/memory` and the watches of the guest's programs.
 //!
 //! macOS counts no stall time a program can read. The source's events bound each stretch in which
 //! the guest's programs stall for memory, and the stall is counted from their times
@@ -13,10 +13,6 @@ use super::{Figures, Level, Stall};
 use std::ffi::c_void;
 use std::io;
 use std::time::Instant;
-
-pub(super) fn figures() -> Option<Figures> {
-    None
-}
 
 pub(super) fn stalls() -> Option<String> {
     super::tracker().text(Instant::now())
@@ -58,6 +54,78 @@ extern "C" {
     fn dispatch_resume(object: dispatch_object_t);
     fn dispatch_source_cancel(source: dispatch_object_t);
     fn dispatch_release(object: dispatch_object_t);
+    fn mach_host_self() -> libc::mach_port_t;
+    fn host_statistics64(
+        host: libc::mach_port_t,
+        flavor: libc::c_int,
+        info: *mut libc::integer_t,
+        count: *mut libc::mach_msg_type_number_t,
+    ) -> libc::kern_return_t;
+}
+
+/// The Mach host's statistics of its memory (`HOST_VM_INFO64`).
+const HOST_VM_INFO64: libc::c_int = 4;
+
+/// What the Mach host says of its pages, and how many bytes all of the memory is.
+fn statistics() -> Option<(libc::vm_statistics64, u64, u64)> {
+    let mut total = 0u64;
+    let mut length = size_of::<u64>();
+    // SAFETY: a name that ends in zero, and a number of the length given that the call fills.
+    let asked = unsafe {
+        libc::sysctlbyname(
+            c"hw.memsize".as_ptr(),
+            std::ptr::from_mut(&mut total).cast(),
+            &mut length,
+            std::ptr::null_mut(),
+            0,
+        )
+    };
+    if asked != 0 {
+        return None;
+    }
+    // SAFETY: zeros are statistics of nothing, which the call fills.
+    let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+    let mut count = (size_of::<libc::vm_statistics64>() / size_of::<libc::integer_t>())
+        as libc::mach_msg_type_number_t;
+    // SAFETY: room of as many words as said.
+    let done = unsafe {
+        host_statistics64(
+            mach_host_self(),
+            HOST_VM_INFO64,
+            std::ptr::from_mut(&mut stats).cast(),
+            &mut count,
+        )
+    };
+    if done != 0 {
+        return None;
+    }
+    // SAFETY: no argument.
+    let page = unsafe { libc::sysconf(libc::_SC_PAGESIZE) } as u64;
+    Some((stats, total, page))
+}
+
+/// The figures from the host's statistics: what nothing uses, and what a program could have
+/// without the host compressing or swapping (the free pages, and the cache it gives back first:
+/// the inactive, speculative and purgeable pages of files). No group of programs is counted, as on
+/// a Linux host without one.
+fn figures_of(stats: &libc::vm_statistics64, total: u64, page: u64) -> Figures {
+    let free = u64::from(stats.free_count).saturating_sub(u64::from(stats.speculative_count));
+    let cache = u64::from(stats.external_page_count).min(
+        u64::from(stats.inactive_count)
+            + u64::from(stats.speculative_count)
+            + u64::from(stats.purgeable_count),
+    );
+    Figures {
+        total,
+        free: free * page,
+        available: ((free + cache) * page).min(total),
+        used: 0,
+    }
+}
+
+pub(super) fn figures() -> Option<Figures> {
+    let (stats, total, page) = statistics()?;
+    Some(figures_of(&stats, total, page))
 }
 
 struct Shared {
@@ -191,4 +259,31 @@ extern "C" fn deadline(context: *mut c_void) {
     // SAFETY: as above.
     let shared = unsafe { &*(context as *const Shared) };
     shared.wake(Instant::now());
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fr49_the_macos_host_says_its_memory_figures() {
+        let figures = figures().unwrap();
+        assert!(figures.total > 0);
+        assert!(figures.free <= figures.available, "{figures:?}");
+        assert!(figures.available <= figures.total, "{figures:?}");
+    }
+
+    #[test]
+    fn fr49_the_cache_a_program_could_have_counts_only_pages_of_files() {
+        // SAFETY: zeros are statistics of nothing.
+        let mut stats: libc::vm_statistics64 = unsafe { std::mem::zeroed() };
+        stats.free_count = 100;
+        stats.speculative_count = 10;
+        stats.inactive_count = 300;
+        stats.purgeable_count = 5;
+        stats.external_page_count = 200;
+        let figures = figures_of(&stats, 1 << 30, 16384);
+        assert_eq!(figures.free, 90 * 16384);
+        assert_eq!(figures.available, (90 + 200) * 16384);
+    }
 }

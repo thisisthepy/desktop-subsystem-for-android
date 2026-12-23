@@ -28,7 +28,7 @@ public class Fr1SetupVirtualizationTests
     {
         const string feature = VirtualizationOffer.FeatureCause;
         const string launch = VirtualizationOffer.LaunchCause;
-        // Virtual Machine Platform off (a clean Windows 11).
+        // Windows Hypervisor Platform off (a clean Windows 11).
         Assert.Equal(new[] { feature }, VirtualizationOffer.Causes(Reading(false, null)));
         // #1065, with setup started as an administrator: the boot configuration read as Off.
         Assert.Equal(new[] { launch }, VirtualizationOffer.Causes(Reading(true, true)));
@@ -68,7 +68,7 @@ public class Fr1SetupVirtualizationTests
 
         // On the screens: only a yes to the question turns anything on, and only what it named.
         Assert.Equal("0", VirtualizationOffer.PropertyValue(true, "0", offered, agreed: false));
-        Assert.Equal("vm_platform_feature_off,hypervisor_launch_off",
+        Assert.Equal("hypervisor_platform_feature_off,hypervisor_launch_off",
             VirtualizationOffer.PropertyValue(true, "0", offered, agreed: true));
         Assert.Equal("0", VirtualizationOffer.PropertyValue(true, null, Array.Empty<string>(), agreed: true));
     }
@@ -159,5 +159,27 @@ public class Fr1SetupVirtualizationTests
         Assert.Contains(bundle.Descendants(Wix + "MsiProperty"), p =>
             (string?)p.Attribute("Name") == VirtualizationOffer.Variable
             && (string?)p.Attribute("Value") == "[" + VirtualizationOffer.Variable + "]");
+    }
+
+    /// <summary>Setup reads the feature the service reads, Windows Hypervisor Platform, and only
+    /// that feature's state decides. Virtual Machine Platform or Hyper-V on does not let
+    /// dsa-kernel.exe use the hypervisor.</summary>
+    [Fact]
+    public void Fr1_setup_reads_windows_hypervisor_platform_and_nothing_in_its_place()
+    {
+        static KeyValuePair<string, uint> Row(string name, uint state) => new(name, state);
+        Assert.Equal("HypervisorPlatform", VirtualizationOffer.FeatureName);
+        Assert.True(VirtualizationOffer.FeatureFrom(new[] { Row("HypervisorPlatform", VirtualizationOffer.FeatureEnabled) }));
+        Assert.False(VirtualizationOffer.FeatureFrom(new[] { Row("HypervisorPlatform", VirtualizationOffer.FeatureDisabled) }));
+        Assert.False(VirtualizationOffer.FeatureFrom(new[] { Row("HypervisorPlatform", VirtualizationOffer.FeatureAbsent) }));
+        Assert.False(VirtualizationOffer.FeatureFrom(new[]
+        {
+            Row("HypervisorPlatform", VirtualizationOffer.FeatureDisabled),
+            Row("VirtualMachinePlatform", VirtualizationOffer.FeatureEnabled),
+            Row("Microsoft-Hyper-V-Hypervisor", VirtualizationOffer.FeatureEnabled),
+        }));
+        Assert.Null(VirtualizationOffer.FeatureFrom(new[] { Row("VirtualMachinePlatform", VirtualizationOffer.FeatureDisabled) }));
+        Assert.Null(VirtualizationOffer.FeatureFrom(new[] { Row("HypervisorPlatform", 4) }));
+        Assert.Null(VirtualizationOffer.FeatureFrom(Array.Empty<KeyValuePair<string, uint>>()));
     }
 }

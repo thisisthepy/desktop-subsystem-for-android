@@ -2129,3 +2129,33 @@ msgstr "Avvia Android all'accesso"
 
 msgid "Starts Android in the background when you sign in, so apps open without waiting. Off, Android starts when you open an app or press Start. Notifications and widgets only run after Android starts."
 msgstr "Avvia Android in background quando accedi, così le app si aprono senza attesa. Se disattivato, Android si avvia quando apri un'app o premi Avvia. Notifiche e widget funzionano solo dopo l'avvio di Android."
+
+msgid "Key map design"
+msgstr "Stile della mappatura tasti"
+
+msgid "Default design"
+msgstr "Stile predefinito"
+
+msgid "Games without their own design use this one."
+msgstr "I giochi senza uno stile proprio usano questo."
+
+msgid "Key hints"
+msgstr "Mostra suggerimenti"
+
+msgid "Press effects"
+msgstr "Effetti alla pressione"
+
+msgid "Design"
+msgstr "Design di questa app"
+
+msgid "Declare as a PC"
+msgstr "Dichiara come PC"
+
+msgid "Default: follows this computer"
+msgstr "Predefinito: segue questo computer"
+
+msgid "Changed"
+msgstr "Modificato"
+
+msgid "Apps that support PCs offer mouse and keyboard layouts, hover and right-click menus."
+msgstr "Le app che supportano i PC offrono layout per mouse e tastiera, effetti al passaggio del puntatore e menu del clic destro."

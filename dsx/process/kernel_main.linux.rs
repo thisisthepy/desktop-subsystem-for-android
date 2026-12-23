@@ -14,6 +14,7 @@
 
 use crate::contain::Container;
 use crate::devices::Names;
+use dsx_kernel::links::Program;
 use std::ffi::OsString;
 use std::os::fd::{FromRawFd, OwnedFd, RawFd};
 use std::path::Path;
@@ -124,6 +125,34 @@ pub fn while_inside(
     run: impl FnOnce() -> std::io::Result<u32>,
 ) -> std::io::Result<u32> {
     run()
+}
+
+/// Linux counts each page that processes share once itself (a process's proportional set
+/// size), so no one asks where shared memory is shown, and there is no place to answer.
+pub fn memory_views_place(_names: &Names) -> Option<String> {
+    None
+}
+
+/// As on Windows: nothing to answer, as [`memory_views_place`] says.
+pub fn answer_memory_views(
+    _place: Option<String>,
+    _build: String,
+    _views: Box<dyn Fn() -> dsx_protocol::host_api::types::MemoryViews + Send>,
+) {
+}
+
+/// The container needs no word of the host's programs its own connect to.
+pub fn let_connect(
+    _container: &Container,
+    _links: &[Program],
+    _app_audio: Option<&str>,
+) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The container has the host itself keep the guest from the host's own services.
+pub fn own_addresses() -> Option<dsx_kernel::guard::Ask> {
+    None
 }
 
 /// Calls `tell` whenever this process is sent `SIGUSR1`. The signal is read from a descriptor by

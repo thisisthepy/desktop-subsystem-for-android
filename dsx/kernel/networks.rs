@@ -6,6 +6,7 @@
 //!
 //! How the host is asked is its own (`networks.mingw.rs`).
 
+use crate::guard::Own;
 use std::collections::BTreeMap;
 use std::net::IpAddr;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -16,7 +17,12 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "networks.linux.rs"]
 mod host;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "networks.macos.rs"]
+mod host;
+#[cfg(target_os = "macos")]
+pub use host::own_addresses;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod host {
     //! No guest process runs on these hosts yet, so nobody asks.
     use super::Network;
@@ -114,6 +120,12 @@ fn follow(known: &Mutex<Known>) -> bool {
     true
 }
 
+/// The host's networks as it says them now, those it would rather reach the internet by first.
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+pub(crate) fn host_now() -> std::io::Result<Vec<Network>> {
+    host::now()
+}
+
 /// The host's networks, followed for one guest.
 pub struct Networks {
     known: Arc<Mutex<Known>>,
@@ -125,10 +137,19 @@ impl Networks {
     /// `changed` is called, on a thread of the host's, when [`Networks::now`] says something else
     /// than before, until this is dropped.
     pub fn new(changed: impl Fn() + Send + Sync + 'static) -> Self {
+        Self::with_own(changed, None)
+    }
+
+    /// [`Networks::new`], which has `own` follow the host's addresses by the same news of the
+    /// host's.
+    pub fn with_own(changed: impl Fn() + Send + Sync + 'static, own: Option<Arc<Own>>) -> Self {
         let known = Arc::<Mutex<Known>>::default();
         let watch = host::Watch::new({
-            let known = known.clone();
+            let (known, own) = (known.clone(), own.clone());
             Box::new(move || {
+                if let Some(own) = &own {
+                    own.refresh();
+                }
                 if follow(&known) {
                     changed();
                 }
@@ -136,6 +157,10 @@ impl Networks {
         });
         // After that, so that no change is missed.
         follow(&known);
+        // Where the host tells of no change, it is asked each time instead.
+        if let (Some(own), Ok(_)) = (&own, &watch) {
+            own.follow();
+        }
         Self {
             known,
             _watch: watch.ok(),

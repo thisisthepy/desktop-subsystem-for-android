@@ -9,9 +9,13 @@
 //! icon's resource in those programs.
 //!
 //! Whoever measures the guest's memory sets the event `Local\dsx-kernel-memory-<process id>`.
+//! `--memory-views` is the pipe of the host's service that asks, when the user's memory is
+//! counted, where this process and the guest's processes show memory they share
+//! ([`answer_memory_views`]).
 
 use crate::contain::Container;
 use crate::devices::{self, Names};
+use dsx_kernel::links::Program;
 use std::ffi::OsString;
 use std::path::Path;
 
@@ -23,12 +27,14 @@ pub const NAME_OPTIONS: &[&str] = &[
     "--app-audio",
     "--app-programs",
     "--icon-group",
+    "--memory-views",
 ];
 
 /// How the usage line writes them.
 pub const NAME_USAGE: &str = "[--guest-name <name>] [--sound-name <name>] \
                               [--sound-identity <text>] [--app-audio <place>] \
-                              [--app-programs <folder>] [--icon-group <id>]";
+                              [--app-programs <folder>] [--icon-group <id>] \
+                              [--memory-views <place>]";
 
 /// The video decoders and the cameras ask a child of this program what this computer has.
 pub fn child_answer(given: &[OsString]) -> Option<String> {
@@ -47,6 +53,7 @@ pub fn names() -> Names {
         app_audio: None,
         app_programs: None,
         icon_group: 0,
+        memory_views: None,
     }
 }
 
@@ -68,6 +75,7 @@ pub fn name_option(names: &mut Names, option: &str, value: OsString) -> Option<(
         "--guest-name" => names.guest = value,
         "--sound-name" => names.sound = value,
         "--sound-identity" => names.sound_identity = value,
+        "--memory-views" => names.memory_views = Some(value),
         _ => names.app_audio = Some(value),
     }
     Some(())
@@ -86,6 +94,9 @@ pub fn name_arguments(names: &Names) -> Vec<String> {
     if let Some(place) = &names.app_audio {
         given.extend(["--app-audio".to_owned(), place.clone()]);
     }
+    if let Some(place) = &names.memory_views {
+        given.extend(["--memory-views".to_owned(), place.clone()]);
+    }
     if let Some(folder) = &names.app_programs {
         given.extend([
             "--app-programs".to_owned(),
@@ -94,6 +105,41 @@ pub fn name_arguments(names: &Names) -> Vec<String> {
     }
     given.extend(["--icon-group".to_owned(), names.icon_group.to_string()]);
     given
+}
+
+/// Where the service asks where shared memory is shown: the place `--memory-views` gave.
+pub fn memory_views_place(names: &Names) -> Option<String> {
+    names.memory_views.clone()
+}
+
+/// Answers the service at `place`, each time it asks, with what `views` says then. The thread
+/// waits in a read of the pipe until a question comes, and ends with the connection: nothing
+/// is counted or kept between questions. Windows counts a page that several processes map in
+/// each of them, so the service needs to hear which page each shared one is.
+pub fn answer_memory_views(
+    place: Option<String>,
+    build: String,
+    views: Box<dyn Fn() -> dsx_protocol::host_api::types::MemoryViews + Send>,
+) {
+    let Some(place) = place else {
+        return;
+    };
+    let spawned = std::thread::Builder::new()
+        .name("kernel memory views".into())
+        .spawn(move || match crate::service_pipe::connect(&place) {
+            Ok(connection) => {
+                dsx_protocol::memory_views::answer(connection, &build, &*views, &|line: &str| {
+                    eprintln!("{line}")
+                })
+            }
+            Err(why) => eprintln!(
+                "memory views: the service's pipe did not open, so the memory the guest's \
+                 processes share is counted as Windows shares it: {why}"
+            ),
+        });
+    if let Err(why) = spawned {
+        eprintln!("memory views: no thread to answer the service: {why}");
+    }
 }
 
 /// The folder the devices read in the container: the apps' window programs, for their icons.
@@ -109,6 +155,20 @@ pub fn while_inside(
 ) -> std::io::Result<u32> {
     let _signing = crate::sign::Signing::start(container)?;
     run()
+}
+
+/// The container needs no word of the host's programs its own connect to.
+pub fn let_connect(
+    _container: &Container,
+    _links: &[Program],
+    _app_audio: Option<&str>,
+) -> std::io::Result<()> {
+    Ok(())
+}
+
+/// The container has the host itself keep the guest from the host's own services.
+pub fn own_addresses() -> Option<dsx_kernel::guard::Ask> {
+    None
 }
 
 /// Calls `tell` whenever the event `Local\dsx-kernel-memory-<process id>` is set. The thread

@@ -12,7 +12,6 @@
 
 pub mod bluetooth_pairing;
 pub mod caption;
-pub mod key_map;
 pub mod pin_shortcut;
 pub mod stack_tray;
 pub mod window_menu;

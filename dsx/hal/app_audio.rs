@@ -400,11 +400,24 @@ pub fn serve_player(
 /// the volumes as the user sets them. Every output plays as the shared one again once the
 /// channel ends.
 pub fn follow_service(
+    connection: Box<dyn Connection>,
+    build: &str,
+    volumes: &Arc<AppVolumes>,
+    valid_app: fn(&str) -> bool,
+    log: &(dyn Fn(&str) + Sync),
+) {
+    follow_service_telling(connection, build, volumes, valid_app, log, &|_| {});
+}
+
+/// [`follow_service`], telling `changed` of the outputs whose volume the guest changed, on a
+/// host that has one volume for every program and gives it the guest's ([`OneVolume`]).
+pub fn follow_service_telling(
     mut connection: Box<dyn Connection>,
     build: &str,
     volumes: &Arc<AppVolumes>,
     valid_app: fn(&str) -> bool,
     log: &(dyn Fn(&str) + Sync),
+    changed: &(dyn Fn(&[AppStream]) + Sync),
 ) {
     use dsx_protocol::host_api::{client_connect, decode, encode, local_hello};
     use types::{envelope::Body, request, Role};
@@ -469,7 +482,10 @@ pub fn follow_service(
             };
             match decode(&frame).map(|envelope| envelope.body) {
                 Ok(Some(Body::AppAudio(list))) => {
-                    volumes.update(streams_from_host_api(list, valid_app));
+                    let moved = volumes.update(streams_from_host_api(list, valid_app));
+                    if !moved.is_empty() {
+                        changed(&moved);
+                    }
                 }
                 Ok(_) => log("app audio: the service sent something other than the outputs"),
                 Err(why) => log(&format!(

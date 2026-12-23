@@ -1,9 +1,10 @@
 //! The DSA Window Manager (`dsa-wm`), the user-session compositor of Desktop Subsystem for Android.
 //!
 //! Runs in the user session without a console window, starts the graphics renderer
-//! (`dsa-gfx.exe`, which takes the guest's graphics streams on the VM's Hyper-V sockets) while
+//! (`dsa-gfx.exe`, which draws the guest's graphics streams the window manager takes on the kernel's
+//! pipes) while
 //! Android runs and starts it again when it ends, shows one window per Android task with that task's frames,
-//! follows the VM across restarts, and exits cleanly on sign-out.
+//! follows Android's kernel across restarts, and exits cleanly on sign-out.
 #![windows_subsystem = "windows"]
 
 /// Counts what the window manager's own code allocates, so its memory breakdown can tell that
@@ -126,6 +127,21 @@ fn main() {
     let _signout = SignOutListener::start(
         &dsa_host_windows::window_names::DSA_WINDOW_NAMES,
         stop.clone(),
+    );
+    // The window manager maps memory the guest's kernel lends it (a print job's document): the
+    // service hears where, when it counts the user's memory, so each page counts once.
+    dsa_host_windows::host_memory::answer_from_this_process(
+        config.pipe_name.clone(),
+        "dsa-wm memory views",
+        stop.clone(),
+        {
+            let logger = logger.clone();
+            Box::new(move |line: &str| {
+                if let Some(log) = &logger {
+                    log.log(line);
+                }
+            })
+        },
     );
     // Whether Android runs: the renderer and the task windows' Direct3D device are kept only
     // while it does. The service's first answer below says where it is now.
@@ -307,7 +323,7 @@ fn main() {
     if let Err(why) = &supervisor {
         log(&format!("the graphics renderer cannot be started: {why}"));
     }
-    client.follow_vm(compositor.vm_id_slot());
+    client.follow_kernel(compositor.vm_id_slot());
     client.take_streams(Arc::clone(&presence));
     // The windows' textures are made on the GPU the renderer runs on, which it names once it
     // has started. While Android is stopped no renderer starts, and nothing waits for one:

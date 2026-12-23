@@ -105,6 +105,7 @@ fn fr49_a_guest_reaches_a_program_of_the_host_over_a_unix_socket() {
         name: "camera".into(),
         place: at.to_str().unwrap().into(),
         keeper: Keeper::User,
+        memory: None,
     };
     let guest = Guest::new(&[program]);
     let link = guest.links.open(b"camera").unwrap();
@@ -128,6 +129,7 @@ fn fr49_a_program_that_is_not_there_takes_no_connection() {
         name: "nobody".into(),
         place: place("nobody").to_str().unwrap().into(),
         keeper: Keeper::User,
+        memory: None,
     };
     let guest = Guest::new(&[program]);
     let link = guest.links.open(b"nobody").unwrap();
@@ -149,6 +151,7 @@ fn fr49_a_program_of_another_keeper_takes_no_connection() {
         name: "service".into(),
         place: at.to_str().unwrap().into(),
         keeper: Keeper::Service,
+        memory: None,
     };
     let guest = Guest::new(&[program]);
     let link = guest.links.open(b"service").unwrap();
@@ -163,6 +166,7 @@ fn fr49_a_program_that_listens_again_is_there_again() {
         name: "again".into(),
         place: at.to_str().unwrap().into(),
         keeper: Keeper::User,
+        memory: None,
     };
     let guest = Guest::new(&[program]);
     // It went away: its connection was not taken.
@@ -182,6 +186,7 @@ fn program(name: &str, at: &Path) -> Program {
         name: name.into(),
         place: at.to_str().unwrap().into(),
         keeper: Keeper::User,
+        memory: None,
     }
 }
 

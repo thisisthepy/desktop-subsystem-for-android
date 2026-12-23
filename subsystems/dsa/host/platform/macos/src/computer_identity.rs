@@ -6,7 +6,7 @@
 //!
 //! Read at every start of Android, so a renamed Mac is followed from the next start.
 
-use dsa_host_core::computer_identity::ComputerInfo;
+use dsa_host_core::computer_identity::{ComputerInfo, HostKind};
 
 /// What this Mac says it is now.
 pub fn read() -> ComputerInfo {
@@ -34,6 +34,7 @@ pub fn read() -> ComputerInfo {
             }
         },
         cpu_name: sysctl_text("machdep.cpu.brand_string"),
+        host_kind: HostKind::Desktop,
     }
 }
 

@@ -8,6 +8,9 @@
 #include <linux/mm.h>
 #include <linux/pgtable.h>
 
+#include <asm/host.h>
+#include <asm/sections.h>
+
 /*
  * A private mapping never has the write bit until a write has made its own copy of the page;
  * a shared mapping has it at once.
@@ -46,3 +49,27 @@ void __ref arch_remove_memory(u64 start, u64 size, struct vmem_altmap *altmap)
 {
 	__remove_pages(PHYS_PFN(start), PHYS_PFN(size), altmap);
 }
+
+#ifdef CONFIG_HOSTED_GRANULE_16K
+extern char __hosted_init_text_end[];
+
+/*
+ * The code freed after the start runs from a part of the image of its own, which this host
+ * never lets be written while it can be run. The host makes it the kernel's memory again first,
+ * and only then is it freed with the rest. When the host cannot, it is kept: freeing it would
+ * write where nothing may be written.
+ */
+void free_initmem(void)
+{
+	unsigned long text = __pa(__init_begin);
+	unsigned long length = __hosted_init_text_end - __init_begin;
+
+	if (!hosted_host->code_free(text, length)) {
+		pr_warn("hosted: the code used to start is kept, as the host cannot make it writable\n");
+		free_reserved_area(__hosted_init_text_end, __init_end, POISON_FREE_INITMEM,
+				   "unused kernel data");
+		return;
+	}
+	free_initmem_default(POISON_FREE_INITMEM);
+}
+#endif

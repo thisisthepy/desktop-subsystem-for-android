@@ -81,6 +81,10 @@ pub struct Options {
     /// The host's programs in this process that the guest can connect to, after `links`: its
     /// devices, which this process uses itself.
     pub served: Vec<Served>,
+    /// How the host is asked for its own addresses, where this process is what keeps the guest
+    /// from the host's own services ([`crate::guard`]). `None` where the host itself does, or
+    /// nothing is to.
+    pub own_addresses: Option<crate::guard::Ask>,
     /// The guest's first files, as the archive the kernel unpacks (cpio, or several one after
     /// another, each compressed or not). They are put at the end of its memory, which it has
     /// back once they are unpacked. Empty when the kernel carries what it needs inside itself.
@@ -491,9 +495,58 @@ fn gather(memory: &Arc<Pool>) -> Option<crate::links::Gather> {
     }
     let memory = Arc::clone(memory);
     Some(Box::new(move |pieces| {
+        // The pieces have no memory yet: their pages are committed as they are first touched.
+        #[cfg(windows)]
+        for &piece in pieces {
+            memory.reserve(piece, dsx_memory::VIEW)?;
+        }
         let shown = dsx_memory::Gathered::new(&memory, pieces)?;
         Ok(Box::new(Gathered(shown)) as Box<dyn dsx_transport::SharedMemory>)
     }))
+}
+
+/// Gives the pieces of the kernel's memory that the guest makes for a connection to a program of
+/// the host in another process: a handle of each piece's own memory, with only the access the
+/// program takes, which the program takes from this process. Nothing else of the kernel's memory
+/// is in those handles. The pieces have no memory yet: their pages are committed as they are first
+/// touched, wherever that is.
+#[cfg(windows)]
+fn lend(memory: &Arc<Pool>) -> Option<crate::links::lent::Lend> {
+    let memory = Arc::clone(memory);
+    Some(Box::new(move |pieces, access| {
+        let sections = pieces
+            .iter()
+            .map(|&piece| {
+                memory.reserve(piece, dsx_memory::VIEW)?;
+                memory
+                    .piece(piece)
+                    .map(|(section, _)| section)
+                    .ok_or_else(|| std::io::Error::from(std::io::ErrorKind::NotFound))
+            })
+            .collect::<std::io::Result<Vec<usize>>>()?;
+        crate::links::lent::lend_sections(&sections, access)
+    }))
+}
+
+/// Gives the pieces of the kernel's memory that the guest makes for a connection to a program of
+/// the host in another process: they move into a file of their own, which the kernel's process
+/// maps where they were, and the program is given a descriptor of that file with only the access
+/// it takes. Nothing else of the kernel's memory is in that file.
+#[cfg(target_os = "linux")]
+fn lend(memory: &Arc<Pool>) -> Option<crate::links::lent::Lend> {
+    use std::os::fd::AsFd;
+    let memory = Arc::clone(memory);
+    Some(Box::new(move |pieces, access| {
+        let file = memory.lend(pieces)?;
+        crate::links::lent::lend_file(file.as_fd(), pieces.len(), access)
+    }))
+}
+
+/// On this host no program takes the memory of a connection: what the guest shares goes in the
+/// connection's messages.
+#[cfg(not(any(windows, target_os = "linux")))]
+fn lend(_memory: &Arc<Pool>) -> Option<crate::links::lent::Lend> {
+    None
 }
 
 /// The interrupt that tells the kernel to ask for the host's addresses again. Its first processor
@@ -1773,6 +1826,26 @@ struct Mapped {
 
 static MAPPED: AtomicPtr<Mapped> = AtomicPtr::new(std::ptr::null_mut());
 
+/// Held by a thread outside the kernel that reads `MAPPED` ([`memory_views`]), and by the
+/// kernel's end while it lets go of it.
+static MAPPED_READ: Mutex<()> = Mutex::new(());
+
+/// Where this process shows the kernel's memory and the files the kernel shows, for a count of
+/// the host's memory that takes each page processes share once (`dsx_memory::views`): the
+/// pool's pieces and the files in it, the pages the kernel maps a second time, and the views
+/// made for programs of the host that run in this process.
+pub fn memory_views() -> Vec<dsx_memory::views::View> {
+    let mut views = dsx_memory::views::registered_views();
+    // Held so that the kernel's memory does not go while it is read here: the kernel's end
+    // takes it before it lets go of `MAPPED`.
+    let _reading = MAPPED_READ.lock().unwrap_or_else(|held| held.into_inner());
+    if let Some(mapped) = mapped() {
+        views.extend(mapped.memory.views());
+        views.extend(mapped.window.views(&mapped.memory));
+    }
+    dsx_memory::views::joined(views)
+}
+
 fn mapped() -> Option<&'static Mapped> {
     // SAFETY: `MAPPED` points at the value that the `run_with` the calling thread is inside
     // keeps until the kernel has halted.
@@ -1783,7 +1856,7 @@ fn mapped() -> Option<&'static Mapped> {
 /// after the host refused a touch of it because a program of the host cut the file short. The
 /// same touch is then done again. A fault's handler calls it: it takes no lock and allocates
 /// nothing.
-#[cfg(target_os = "linux")]
+#[cfg(unix)]
 pub(crate) fn zero_cut_page(address: u64) -> bool {
     mapped().is_some_and(|mapped| mapped.memory.zero_cut_page(address))
 }
@@ -1833,6 +1906,46 @@ fn memory_free(at: u64, len: u64) -> u64 {
     }
     #[cfg(not(windows))]
     u64::from(mapped.memory.discard(at, len).is_ok())
+}
+}
+
+kernel_abi! {
+/// The kernel's `length` bytes from byte `at`, whole pieces, are not the kernel's memory any
+/// more: who holds those pieces still keeps what is in them, and the kernel gets new pieces there
+/// when it touches them again.
+fn memory_retire(at: u64, length: u64) {
+    let Some(mapped) = mapped() else {
+        return;
+    };
+    #[cfg(windows)]
+    {
+        let Ok(gone) = mapped.memory.retire(at, length) else {
+            return;
+        };
+        // The processes that have one of those pieces let go of it too.
+        if let (Some(spaces), false) = (spaces(), gone.is_empty()) {
+            spaces.pieces_gone(&gone);
+        }
+    }
+    // A piece that was lent is the pool's again, and the file it was in goes once every guest
+    // process has let go of it: its descriptor's number is how they know it. Any other piece's
+    // pages go back to the host, and read as zeros.
+    #[cfg(target_os = "linux")]
+    {
+        use std::os::fd::AsRawFd;
+        let Ok(gone) = mapped.memory.retire(at, length) else {
+            return;
+        };
+        if let (Some(spaces), false) = (spaces(), gone.is_empty()) {
+            for file in &gone {
+                spaces.forget_file(file.as_raw_fd() as u32);
+            }
+        }
+        drop(gone);
+    }
+    // No piece is lent on another host: the pages go back to it, and read as zeros.
+    #[cfg(not(any(windows, target_os = "linux")))]
+    let _ = mapped.memory.discard(at, length);
 }
 }
 
@@ -2389,6 +2502,14 @@ fn guest_vector_length() -> u64 {
 }
 }
 
+kernel_abi! {
+/// 1 when the kernel's code in the `len` bytes of its memory from byte `at`, which it frees
+/// once it has started, may be written as the rest of its memory is.
+fn code_free(at: u64, len: u64) -> u64 {
+    mapped().map_or(0, |mapped| u64::from(mapped.memory.free_code(at, len).is_ok()))
+}
+}
+
 /// An interrupt waits for the kernel's `processor`: a thread whose code runs on it is brought
 /// back for it, and the processor is brought to it if it runs the kernel's own code. The
 /// kernel's timer calls this from its own thread.
@@ -2740,6 +2861,39 @@ enum Source<'a> {
     File(&'a CodeFile),
 }
 
+/// The runs of the image, whole pages of `grain` bytes each, that hold its code: each segment that
+/// runs, its start rounded down and its end up. An error when a segment the kernel writes lies in
+/// one of those pages, which a host that never lets memory be written and run at once could not
+/// give both.
+fn code_runs(segments: &[crate::image::Segment], grain: u64) -> io::Result<Vec<(u64, u64)>> {
+    let mut runs: Vec<(u64, u64)> = Vec::new();
+    for segment in segments
+        .iter()
+        .filter(|it| it.access.execute && it.size > 0)
+    {
+        let start = segment.address / grain * grain;
+        let end = (segment.address + segment.size).next_multiple_of(grain);
+        match runs.last_mut() {
+            Some(last) if last.0 + last.1 >= start => last.1 = end.max(last.0 + last.1) - last.0,
+            _ => runs.push((start, end - start)),
+        }
+    }
+    let written = segments.iter().filter(|it| it.access.write && it.size > 0);
+    for segment in written {
+        let (start, end) = (segment.address, segment.address + segment.size);
+        if runs.iter().any(|&(at, len)| start < at + len && at < end) {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                format!(
+                    "the kernel's image has data it writes at {start:#x} in a page of {grain} \
+                     bytes that holds its code: it was not built for this host's pages"
+                ),
+            ));
+        }
+    }
+    Ok(runs)
+}
+
 fn run_from(
     source: Source<'_>,
     mut options: Options,
@@ -2754,6 +2908,8 @@ fn run_from(
     if Some(image.machine()) != crate::image::Machine::HOST {
         return Err(ImageError::Processor(image.machine()).into());
     }
+    // Without it the memory might begin where the kernel destroys what is on its disks.
+    let block = image.block().ok_or(ImageError::NoBlock)?;
     let span = image.span();
     let view = dsx_memory::VIEW;
     // Where each piece of the image comes from: a piece of its file, or a copy.
@@ -2776,8 +2932,9 @@ fn run_from(
 
     // The kernel's physical memory is a pool: what the kernel hands a process as a page is a
     // page of it, which that process's own view of the pool holds as well.
+    // It begins where the kernel can use it: at a multiple of the kernel's largest block.
     let memory = Arc::new(
-        Pool::with_room(options.memory as u64, options.file_room as u64)
+        Pool::for_kernel(options.memory as u64, options.file_room as u64, block)
             .map_err(StartError::Memory)?,
     );
     // The image's code and read-only data are pieces of its file; the rest is committed now,
@@ -2803,6 +2960,12 @@ fn run_from(
         window: Window::reserve(options.map_range as u64).map_err(StartError::Memory)?,
         memory: Arc::clone(&memory),
     };
+    // On a host that never lets memory be written and run at once, the code is sealed once its
+    // addresses are filled in: whole pages of the host's, which hold no data the kernel writes.
+    let sealed = match memory.code_grain() {
+        Some(grain) => code_runs(image.segments(), grain).map_err(StartError::Memory)?,
+        None => Vec::new(),
+    };
     let address = memory.address(0) as u64;
     let shown = |at: u64| {
         from_file
@@ -2827,6 +2990,9 @@ fn run_from(
         if from.is_none() {
             (memory.allow_code(at, view.min(span as u64 - at))).map_err(StartError::Memory)?;
         }
+    }
+    for (at, len) in sealed {
+        memory.seal_code(at, len).map_err(StartError::Memory)?;
     }
 
     let mut output = Output { write: output };
@@ -2913,12 +3079,21 @@ fn run_from(
         let time = time.share();
         move || time.raise(0, IRQ_LINK)
     })
-    .with_served(&options.served, gather(&memory));
+    .with_served(&options.served, gather(&memory))
+    .with_lending(lend(&memory));
+    let own = (options.own_addresses).map(|ask| Arc::new(crate::guard::Own::new(ask)));
+    let links = match &own {
+        Some(own) => links.with_guard(crate::guard::Guard::new(own.clone())),
+        None => links,
+    };
     LINKS.store(std::ptr::from_ref(&links).cast_mut(), Ordering::Release);
-    let networks = Networks::new({
-        let time = time.share();
-        move || time.raise(0, IRQ_NETWORK)
-    });
+    let networks = Networks::with_own(
+        {
+            let time = time.share();
+            move || time.raise(0, IRQ_NETWORK)
+        },
+        own,
+    );
     NETWORKS.store(std::ptr::from_ref(&networks).cast_mut(), Ordering::Release);
     let pressure = Pressure::new({
         let time = time.share();
@@ -2997,7 +3172,10 @@ fn run_from(
     }
     drop(watch);
     SPACES.store(std::ptr::null_mut(), Ordering::Release);
-    MAPPED.store(std::ptr::null_mut(), Ordering::Release);
+    {
+        let _reading = MAPPED_READ.lock().unwrap_or_else(|held| held.into_inner());
+        MAPPED.store(std::ptr::null_mut(), Ordering::Release);
+    }
     FOLDERS.store(std::ptr::null_mut(), Ordering::Release);
     LINKS.store(std::ptr::null_mut(), Ordering::Release);
     NETWORKS.store(std::ptr::null_mut(), Ordering::Release);
@@ -3013,6 +3191,50 @@ fn run_from(
         Some(fault) => Ended::Faulted(fault),
         None => Ended::Halted(code),
     })
+}
+
+#[cfg(test)]
+mod code_tests {
+    use super::code_runs;
+    use crate::image::{Access, Segment};
+
+    fn segment(address: u64, size: u64, write: bool, execute: bool) -> Segment {
+        Segment {
+            address,
+            size,
+            file_offset: 0,
+            file_size: size,
+            access: Access {
+                read: true,
+                write,
+                execute,
+            },
+        }
+    }
+
+    #[test]
+    fn fr48_the_kernels_code_is_sealed_in_whole_host_pages_apart_from_its_data() {
+        let grain = 16 << 10;
+        // Code from 0 for 40 KiB, read-only data after it, data from 64 KiB.
+        let image = [
+            segment(0, 40 << 10, false, true),
+            segment(40 << 10, 8 << 10, false, false),
+            segment(64 << 10, 16 << 10, true, false),
+        ];
+        assert_eq!(code_runs(&image, grain).unwrap(), [(0, 48 << 10)]);
+    }
+
+    #[test]
+    fn fr48_data_in_a_host_page_of_code_is_refused_with_why() {
+        let grain = 16 << 10;
+        // Data that a kernel built for 4 KiB pages puts right after its code.
+        let image = [
+            segment(0, 40 << 10, false, true),
+            segment(44 << 10, 4 << 10, true, false),
+        ];
+        let error = code_runs(&image, grain).unwrap_err();
+        assert!(error.to_string().contains("0xb000"), "{error}");
+    }
 }
 
 #[cfg(test)]

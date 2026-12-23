@@ -6,8 +6,8 @@
 //! renderer or in the GPU driver under it ended the window manager and every app window with
 //! it. Now the window manager starts `dsa-gfx.exe` beside itself ([`client`]), and the renderer
 //! process ([`process`]), which has gfxstream linked into it, runs on the render GPU the
-//! window manager asks for, takes the guest's graphics streams on the VM's Hyper-V sockets,
-//! and copies each task's frames on the GPU into the Direct3D 11 textures the window manager
+//! window manager asks for, serves the guest's graphics streams the window manager takes on the
+//! guest kernel's pipes and hands over, and copies each task's frames on the GPU into the Direct3D 11 textures the window manager
 //! makes for the app windows.
 //!
 //! A texture crosses as an NT handle: the window manager duplicates its handle into the

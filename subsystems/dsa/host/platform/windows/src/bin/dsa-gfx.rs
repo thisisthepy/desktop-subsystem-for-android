@@ -3,8 +3,8 @@
 //!
 //! The window manager (`dsa-wm.exe`) starts it, with the pipe to dial back on
 //! (`--window-manager <pipe>`), and starts it again whenever it ends. gfxstream is linked into
-//! it (built with the `gfxstream` feature); it takes the guest's graphics streams on the VM's
-//! Hyper-V sockets, and copies each task's frames on the GPU into the textures the window
+//! it (built with the `gfxstream` feature); it draws the guest's graphics streams, which the window
+//! manager takes on the kernel's pipes and hands it, and copies each task's frames on the GPU into the textures the window
 //! manager hands it. It has no window and no console, and ends with its window manager.
 #![windows_subsystem = "windows"]
 

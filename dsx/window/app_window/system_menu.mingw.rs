@@ -101,6 +101,12 @@ pub fn command(item: SystemMenuItem) -> u32 {
     }
 }
 
+/// The command ID of the item that turns a window between portrait and landscape, offered in
+/// the window menu while the app cannot be resized
+/// ([`crate::compositor::window_menu::turn_item`]). It is never in the system menu itself, and
+/// its choice goes to the window manager.
+pub const TURN_COMMAND: u32 = 0xE070;
+
 /// The entry a `WM_SYSCOMMAND` chose, from its `wparam`; `None` for Windows' own commands and
 /// for the separator, which cannot be chosen.
 pub fn chosen(wparam: usize) -> Option<SystemMenuItem> {

@@ -47,7 +47,7 @@
     <value>State</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ runs Android in its own lightweight virtual machine and shows each app in its own window.</value>
+    <value>Desktop Subsystem for Android™ runs Android's kernel as a program of this computer and shows each app in its own window.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Start</value>
@@ -79,7 +79,7 @@ Its app windows close. Open the apps again once it has started.</value>
     <value>This computer cannot run Android because virtualization is off. The Android version in use is kept. Check these three, then restart the computer:
 1. Turn on virtualization (Intel VT-x or AMD-V) in the computer's UEFI/BIOS settings.
 When it is on, Task Manager shows "Virtualization: Enabled" under Performance, CPU.
-2. Turn on the Windows feature "Virtual Machine Platform" (Turn Windows features on or off).
+2. Turn on the Windows feature "Windows Hypervisor Platform" (Turn Windows features on or off).
 3. The hypervisor must not be turned off in the boot configuration.
 If bcdedit shows "hypervisorlaunchtype Off", run "bcdedit /set hypervisorlaunchtype auto" as an administrator.</value>
   </data>
@@ -95,13 +95,13 @@ If bcdedit shows "hypervisorlaunchtype Off", run "bcdedit /set hypervisorlauncht
     <value>Virtualization (Intel VT-x or AMD-V) is off in the computer's UEFI/BIOS settings: turn it on there. When it is on, Task Manager shows "Virtualization: Enabled" under Performance, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>The Windows feature "Virtual Machine Platform" is off. Turn it on (Turn Windows features on or off).</value>
+    <value>The Windows feature "Windows Hypervisor Platform" is off. Turn it on (Turn Windows features on or off).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>The boot configuration keeps the hypervisor from starting ("hypervisorlaunchtype Off"). Run "bcdedit /set hypervisorlaunchtype auto" as an administrator.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows refused the settings for Android's virtual machine. Update or reinstall DSA.</value>
+    <value>The settings Android starts with are not valid. Update or reinstall DSA.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>There is not enough memory to start Android. Close other apps and try again.</value>
@@ -257,7 +257,7 @@ If bcdedit shows "hypervisorlaunchtype Off", run "bcdedit /set hypervisorlauncht
     <value>In use on this PC</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>The RAM the virtual machine, the window manager, the graphics renderer, the app windows and the service hold now.</value>
+    <value>The RAM Android's kernel and its processes, the window manager, the graphics renderer, the app windows and the service hold now.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android is not running, so it takes no memory on this PC.</value>
@@ -281,7 +281,7 @@ If bcdedit shows "hypervisorlaunchtype Off", run "bcdedit /set hypervisorlauncht
     <value>Largest processes</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Virtual machine (vmmem)</value>
+    <value>Kernel and processes (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Window manager</value>
@@ -1935,60 +1935,6 @@ For an app that does not say it handles this, Android recreates its screen and k
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Network</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Android's network</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Refresh</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Connected through this PC (NAT). Android apps see it as Wi-Fi, with no data charges.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Connected to this PC's network as a device of its own (advanced networking).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android is not running, so it has no network yet.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>The DSA service does not report the network. Update DSA to see it.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>None</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Answered by this PC's resolver, so its hosts file, VPN and DNS filters apply to Android apps.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>This PC's resolver does not answer, so Android asks the network's DNS servers: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Address</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Gateway</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>Advanced networking is not in use</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Advanced</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Advanced networking</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android joins this PC's network as its own device: other devices reach Android apps, and Android apps reach them. Off by default. Programs on this PC can always reach a server in Android at the address above.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Restart Android to apply</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>The change applies the next time Android starts. Stop Android on the General page, then open an app.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Trusted certificates</value>
   </data>
@@ -3022,5 +2968,56 @@ Triggers {5}, {6}</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>A certificate's SHA-256 is 64 hex digits (0 to 9 and A to F), with or without colons.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Key map design</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Default design</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Games without their own design use this one.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Show hints</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Press effects</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Design of this app</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (default)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Tactical</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantasy</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Casual</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Arcade</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>Declare as a PC</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>Default: follows this computer</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Changed</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>Apps that support PCs offer mouse and keyboard layouts, hover and right-click menus.</value>
   </data>
 </root>

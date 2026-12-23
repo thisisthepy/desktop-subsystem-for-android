@@ -154,6 +154,23 @@ struct Process {
 }
 
 impl Process {
+    /// Writes where this process shows the kernel's memory and host files to the pipe the
+    /// kernel's process gave it as `pipe`, and closes it. A pipe that breaks is the kernel's to
+    /// notice: the process goes on.
+    fn tell_views(&self, pipe: usize) {
+        use std::io::Write;
+        // SAFETY: the kernel's process gave this process the handle, for this alone.
+        let mut pipe = unsafe { names::open(pipe) };
+        let mut views = self.pool.views();
+        views.extend(
+            (self.memory.lock().unwrap_or_else(|held| held.into_inner()))
+                .0
+                .views(),
+        );
+        let views = dsx_memory::views::joined(views);
+        let _ = pipe.write_all(&dsx_memory::views::encode(&views));
+    }
+
     /// Applies the changes the kernel queued.
     fn apply(&self) -> Result<(), Failure> {
         #[cfg(feature = "settle-dump")]
@@ -283,6 +300,10 @@ fn control_loop(starts: &Arc<Process>, control: &Channel) -> ! {
             }
             Some(Reply::Proxy(pipe)) => {
                 proxy::answer(pipe);
+                Ok(())
+            }
+            Some(Reply::Views(pipe)) => {
+                starts.tell_views(pipe);
                 Ok(())
             }
             Some(other) => Err(format!("the kernel asked the control for {other:?}").into()),
@@ -471,6 +492,7 @@ fn thread(
             Reply::Spawn(_) => return Err("the kernel asked a thread to start another".into()),
             Reply::Names(_) => return Err("the kernel asked a thread for names".into()),
             Reply::Proxy(_) => return Err("the kernel asked a thread for a way".into()),
+            Reply::Views(_) => return Err("the kernel asked a thread for its views".into()),
             Reply::Release(_) => return Err("the kernel asked a thread to let go of pages".into()),
             // Only a host whose kernel is Linux runs a guest's code with no compartment, where the
             // host's kernel carries out calls and holds descriptors of the guest's.

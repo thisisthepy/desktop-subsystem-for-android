@@ -36,12 +36,14 @@ impl Kernel<'_> {
 pub fn kernel(program: &Kernel<'_>) -> ExitCode {
     #[cfg(any(
         all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "linux", target_arch = "x86_64")
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
     ))]
     return crate::kernel_main::run(program);
     #[cfg(not(any(
         all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "linux", target_arch = "x86_64")
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
     )))]
     {
         let _ = program;
@@ -58,12 +60,14 @@ pub fn kernel(program: &Kernel<'_>) -> ExitCode {
 pub fn guest() -> i32 {
     #[cfg(any(
         all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "linux", target_arch = "x86_64")
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
     ))]
     return crate::guest::main(std::io::stdin().lock());
     #[cfg(not(any(
         all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-        all(target_os = "linux", target_arch = "x86_64")
+        all(target_os = "linux", target_arch = "x86_64"),
+        all(target_os = "macos", target_arch = "aarch64")
     )))]
     {
         eprintln!("this host runs a guest process without a host process of its own");
@@ -73,6 +77,7 @@ pub fn guest() -> i32 {
 
 #[cfg(any(
     all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-    all(target_os = "linux", target_arch = "x86_64")
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
 ))]
 pub use crate::kernel_main::{usage, Command};

@@ -6,7 +6,7 @@
 use std::cell::Cell;
 use std::io;
 
-use dsa_guest_channeld::data_template::{is_wiped, lay_template, run, WIPED_PROBE};
+use dsa_guest_channeld::data_template::{is_wiped, lay_template, run, ON_THE_KERNEL, WIPED_PROBE};
 use dsa_guest_channeld::ext4_groups::{read_layout, BlockDevice, Layout, SUPERBLOCK_OFFSET};
 
 const BLOCK: u64 = 4096;
@@ -493,4 +493,36 @@ fn nfr9_a_template_mke2fs_made_is_laid_and_stays_clean() {
     );
     let _ = std::fs::remove_file(&raw);
     let _ = std::fs::remove_file(&partition);
+}
+
+#[test]
+fn nfr9_a_new_data_on_the_kernel_is_the_template_whatever_its_volume() {
+    // A boot on the kernel process has no host numbers: its wiped /data, as large as a 1 TiB
+    // volume, still gets the template, with the template's journal and inode tables, and
+    // dsa-channeld --data-fill grows it to its partition once it is mounted.
+    let mut device = Memory::new(1 << 40);
+    let lines = std::sync::Mutex::new(Vec::new());
+    run(
+        ON_THE_KERNEL,
+        || Ok(io::Cursor::new(template())),
+        || Ok(&mut device),
+        &|line| lines.lock().unwrap().push(line.to_string()),
+    );
+    let (layout, table) = read_layout(&mut device).unwrap();
+    assert_eq!(layout.blocks_count, GROUPS * BLOCKS_PER_GROUP);
+    layout.checksums_hold(&table).unwrap();
+    let lines = lines.into_inner().unwrap();
+    assert_eq!(lines.len(), 1);
+    assert!(lines[0].starts_with("disk: laid a "), "{}", lines[0]);
+    // A partition with anything on it is never written there either.
+    let mut device = Memory::new(1 << 40);
+    device.write_at(0, &[1]).unwrap();
+    device.writes.clear();
+    run(
+        ON_THE_KERNEL,
+        || Ok(io::Cursor::new(template())),
+        || Ok(&mut device),
+        &|_| {},
+    );
+    assert!(device.writes.is_empty());
 }

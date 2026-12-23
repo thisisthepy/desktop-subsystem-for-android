@@ -1574,7 +1574,7 @@ fn fr14_a_new_image_without_its_initrd_is_undone_although_no_vm_was_made() {
 /// platforms do, and says so in the status while it runs.
 struct KeyedVerifiedBoot {
     store: Arc<ImageStore>,
-    verifier: dsa_host_vm::verified_boot::Verifier,
+    verifier: dsa_host_core::verified_boot::Verifier,
     starts: Arc<AtomicU32>,
     copy: Option<HostCopy>,
     /// The running boot's secret, which the agent answers the host's challenge with.
@@ -1589,7 +1589,7 @@ struct KeyedVerifiedBoot {
 struct HostCopy {
     version: String,
     path: PathBuf,
-    disk: dsa_host_vm::direct_mapped_disk::SystemDisk,
+    disk: dsa_host_core::direct_mapped_disk::SystemDisk,
     made: Vec<u8>,
     full: bool,
     remakes: Arc<AtomicU32>,
@@ -1597,7 +1597,7 @@ struct HostCopy {
 
 impl GuestLauncher for KeyedVerifiedBoot {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
-        use dsa_host_vm::verified_boot::{BootImage, CheckedBoot, MappedCopy};
+        use dsa_host_core::verified_boot::{BootImage, CheckedBoot, MappedCopy};
         self.starts.fetch_add(1, Ordering::SeqCst);
         self.left_out = None;
         let version = self
@@ -1656,7 +1656,7 @@ impl GuestLauncher for KeyedVerifiedBoot {
 /// A user's Android over `store`, whose every start is checked by [`KeyedVerifiedBoot`], after
 /// a check that found 16.0.2: its folder holds a `system.vhdx` that is not a disk.
 fn keyed_trial(store: &Arc<ImageStore>) -> (UpdatingAndroid, Arc<AtomicU32>) {
-    use dsa_host_vm::verified_boot::{TrustedKey, Verifier};
+    use dsa_host_core::verified_boot::{TrustedKey, Verifier};
     check(
         store,
         &server(&[16], &[("16.0.2", 16, 2)], &key()),
@@ -1762,7 +1762,7 @@ fn fr14_a_new_image_whose_system_disk_the_host_cannot_open_stays_on_trial() {
 /// the copy was made again, where the copy is, and the flag that ends the agent.
 fn keyed_trial_with_copy(
     store: &Arc<ImageStore>,
-    image: &dsa_host_vm::verified_boot::test_image::Fixture,
+    image: &dsa_host_core::verified_boot::test_image::Fixture,
     own_disk: &[u8],
     copy_holds: &[u8],
 ) -> (UpdatingAndroid, Arc<AtomicU32>, PathBuf, Arc<AtomicBool>) {
@@ -1772,12 +1772,12 @@ fn keyed_trial_with_copy(
 /// [`keyed_trial_with_copy`] on a host whose disk is `full`, so the copy cannot be made again.
 fn keyed_trial_with_copy_on(
     store: &Arc<ImageStore>,
-    image: &dsa_host_vm::verified_boot::test_image::Fixture,
+    image: &dsa_host_core::verified_boot::test_image::Fixture,
     own_disk: &[u8],
     copy_holds: &[u8],
     full: bool,
 ) -> (UpdatingAndroid, Arc<AtomicU32>, PathBuf, Arc<AtomicBool>) {
-    use dsa_host_vm::verified_boot::{test_image, Verifier};
+    use dsa_host_core::verified_boot::{test_image, Verifier};
     check(
         store,
         &server(&[16], &[("16.0.2", 16, 2)], &key()),
@@ -1845,7 +1845,7 @@ fn fr14_a_cut_short_host_copy_of_a_sound_new_image_is_made_again_and_android_sta
     // so the copy is made again in the same start and Android starts: the new image is kept,
     // not given up for a file of the host's.
     let store = fresh_store();
-    let image = dsa_host_vm::verified_boot::test_image::fixture_for("16.0.2");
+    let image = dsa_host_core::verified_boot::test_image::fixture_for("16.0.2");
     let half = &image.disk[..image.disk.len() / 2];
     let (android, remakes, copy, done) = keyed_trial_with_copy(&store, &image, &image.disk, half);
     android.start();
@@ -1867,7 +1867,7 @@ fn fr14_a_cut_short_host_copy_that_cannot_be_made_again_starts_android_from_the_
     // the copy, and the user has nothing to do. The new image is kept, not given up for a file
     // of the host's, and the status says what the host could not do while Android runs.
     let store = fresh_store();
-    let image = dsa_host_vm::verified_boot::test_image::fixture_for("16.0.2");
+    let image = dsa_host_core::verified_boot::test_image::fixture_for("16.0.2");
     let half = &image.disk[..image.disk.len() / 2];
     let (android, remakes, copy, done) =
         keyed_trial_with_copy_on(&store, &image, &image.disk, half, true);
@@ -1894,7 +1894,7 @@ fn fr14_a_cut_short_host_copy_that_cannot_be_made_again_starts_android_from_the_
     }
     // It is not the account of a start that did not happen.
     assert!(
-        !dsa_host_vm::verified_boot::is_not_checked(&left_out),
+        !dsa_host_core::verified_boot::is_not_checked(&left_out),
         "{left_out}"
     );
     done.store(true, Ordering::Relaxed);
@@ -1905,7 +1905,7 @@ fn fr14_a_host_copy_of_a_new_image_whose_own_disk_is_broken_still_undoes_the_ima
     // The copy is cut short, and so is the image's own system disk: the image is to blame, as
     // without the copy, and nothing is made from it.
     let store = fresh_store();
-    let image = dsa_host_vm::verified_boot::test_image::fixture_for("16.0.2");
+    let image = dsa_host_core::verified_boot::test_image::fixture_for("16.0.2");
     let half = &image.disk[..image.disk.len() / 2];
     let (android, remakes, _copy, done) = keyed_trial_with_copy(&store, &image, half, half);
     let notice = trial_over(&android);
@@ -2107,7 +2107,7 @@ fn fr14_a_computer_with_virtualization_off_keeps_the_new_image_on_trial() {
         let shown = localized_host_problem(UiLanguage::English, &reason).unwrap();
         for words in [
             "virtualization is off",
-            "Virtual Machine Platform",
+            "Windows Hypervisor Platform",
             "hypervisorlaunchtype",
         ] {
             assert!(shown.contains(words), "{side:?}: {words:?} in {shown}");
@@ -2123,7 +2123,7 @@ fn fr14_a_refused_start_carries_what_the_host_read_and_names_only_its_causes() {
     use dsa_host_core::start_failure::{
         localized_host_problem, virtualization_cause_text, virtualization_off,
     };
-    // #1065: the firmware's virtualization and Virtual Machine Platform were on; only the boot
+    // #1065: the firmware's virtualization and Windows Hypervisor Platform were on; only the boot
     // configuration kept the hypervisor from starting.
     let reading = HostVirtualization {
         firmware_virtualization: Reading::Known(true),

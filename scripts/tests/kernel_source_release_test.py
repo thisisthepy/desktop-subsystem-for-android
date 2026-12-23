@@ -112,6 +112,38 @@ class Workflow(unittest.TestCase):
 """
         self.assertEqual(ksr.problems(GOOD + image), [])
 
+    HOSTED_INSTALLERS = """  installer-x64:
+    steps:
+      - name: Build the package
+        uses: ./.github/actions/windows-installer
+      - name: Publish the installer
+        run: |
+          $hostedSource = 'out/hosted-kernel-source.tar.gz'
+          gh release create "v$version" setup.exe $hostedSource
+  installer-arm64:
+    steps:
+      - name: Take the arm64 kernel
+        uses: actions/download-artifact@v4
+        with:
+          name: hosted-kernel-arm64
+      - name: Add the ARM64 installer to the release
+        run: |
+          gh release upload "v$version" setup-arm64.exe SHA256SUMS.txt --clobber
+          bash publish-kernel-source.sh --hosted --version $version --arch arm64 out/hosted-kernel-source-arm64.tar.gz
+"""
+
+    def test_fr48_the_installers_publish_the_source_of_the_kernel_they_carry(self):
+        self.assertEqual(ksr.problems(GOOD + self.HOSTED_INSTALLERS), [])
+
+    def test_fr48_an_installer_without_its_kernels_source_fails(self):
+        bad = self.HOSTED_INSTALLERS.replace("          $hostedSource = 'out/hosted-kernel-source.tar.gz'\n", "").replace(
+            " out/hosted-kernel-source-arm64.tar.gz", " out/other.tar.gz")
+        self.assertEqual(ksr.problems(GOOD + bad), [
+            "job installer-x64: publishes v<version> with hosted-kernel-x86_64 but not hosted-kernel-source.tar.gz",
+            "job installer-arm64: publishes v<version> with hosted-kernel-arm64 but not "
+            "hosted-kernel-source-arm64.tar.gz",
+        ])
+
     def test_nfr7_the_real_release_workflow_ships_the_kernel_source(self):
         self.assertEqual(ksr.problems(ksr.DEFAULT.read_text(encoding="utf-8")), [])
 

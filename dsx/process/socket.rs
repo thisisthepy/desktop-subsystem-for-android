@@ -8,6 +8,9 @@
 #[cfg(windows)]
 #[path = "socket.mingw.rs"]
 mod host;
+#[cfg(target_os = "macos")]
+#[path = "socket.macos.rs"]
+mod host;
 
 use dsx_syscall::channel::Socket;
 use std::io::Result;

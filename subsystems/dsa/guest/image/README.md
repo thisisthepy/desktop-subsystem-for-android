@@ -14,20 +14,21 @@ default is x86_64. The arm64 guest runs no 32-bit ARM code, because the target h
 | `pack-keys.sh`, `unpack-keys.sh` | Split the key set into repository secrets and put it back |
 | `make-image.py` | Changes, re-signs and lays out the image |
 | `check-image.py` | Checks a made image |
-| `fstab.dsa` | The guest's mount table on Hyper-V; `make-image.py` makes `fstab.dsa_dax` from it for the host's direct-mapped mode (the logical partitions with `dax=always` and without dm-verity), and `--uncompressed-erofs` builds the read-only partitions uncompressed so that mode maps every file |
+| `fstab.dsa` | The guest's mount table on Hyper-V; `make-image.py` makes `fstab.dsa_dax` from it for the host's direct-mapped mode (the logical partitions with `dax=always` and without dm-verity) and `fstab.dsa_hosted` for a boot on the kernel process (the same, with no zram swap), and `--uncompressed-erofs` builds the read-only partitions uncompressed so that mode maps every file |
 | `dsa-power-off.rc` | Has the kernel shut Android down, /data unmounted, when the host asks it to power the VM off |
 | `dsa-console.rc` | Quiets the serial console once boot completes, so it carries only the kernel's early boot and a panic |
 | `unavailable-features.xml` | Hardware features the VM lacks, withdrawn from the system |
+| `pc-feature.xml` | The PC feature, read only when the boot names the `pc` vendor SKU (the device identity says PC) |
 | `dsa-channeld.rc` | The service that runs the control channel daemon, and the trigger that drops the guest's caches when it asks |
 | `dsa-keymint-key.rc` | Makes the tmpfs folder for KeyMint's root key and starts the daemon's mode that fetches it from the host, on init |
 | `dsa-cacerts.rc` | Binds tmpfs copies of Android's system certificate folders over the originals before the zygote starts, so the daemon can add the root certificates the host added beside Android's |
-| `dsa-memory.rc` | Sets up zram's backing device, turns on the zram swap and tunes the kernel for it |
+| `dsa-memory.rc` | Tunes the kernel's memory settings, keeps the base device's zram off, and hands the kernel's drivers the memory the host shares |
 | `dsa-display.rc` | Starts SurfaceFlinger, and so every app, at the density the boot names (the user's main monitor's) |
 | `dsa-channel-manifest.xml` | The vendor manifest entry declaring the daemon's binder service |
 | `dsa-trace.rc` | Turns on main thread timing in every app when the input trace is on |
 | `dsa-arm-translation.rc`, `arm-translation-on.prop`, `arm-translation-off.prop` | Use an ARM translation package (the one the user installed, or the image's default one), only on a boot the host marks (`../arm-translation/README.md`) |
 | `dsa-gapps.rc`, `gapps-on.prop`, `gapps-off.prop` | Lay the Google apps the user installed (`dsa gapps install`) over the app and configuration folders of `/product` and `/system_ext`, only on a boot the host marks |
-| `dsa-app-memory.rc`, `app-trim.sh`, `app-compile.sh` | Run, as the shell, the agent's memory trim and compaction of an app the user cannot see, and take an app an earlier version compiled with `speed` back to `speed-profile`, once (`sepolicy/app-memory.cil`) |
+| `dsa-app-memory.rc`, `app-compile.sh` | Take, as the shell, an app an earlier version compiled with `speed` back to `speed-profile`, once, when the agent asks (`sepolicy/app-memory.cil`) |
 | `sepolicy/` | Policy added to the image: vsock for graphics, the control daemon's domain and binder service, the memory controls (`memory.cil`), the audio module's socket to the host (`audio.cil`), and what the agent needs to force Doze (`agent.cil`) |
 
 ```
@@ -63,25 +64,11 @@ aapt2 from the Android SDK's build-tools for the system screen overlays.
   from a pinned LineageOS or AOSP source with DSA's design and under the package name of the
   AOSP app it replaces. The AOSP clock, camera and calculator leave the image, and DocumentsUI
   is replaced in place. `check-image.py` refuses an image without them.
-- The guest keeps its memory small, so the host gets back what it does not use. It swaps to
-  zram of half its memory (`fstab.dsa`, `dsa-memory.rc`), and lmkd watches the swap as well
-  as memory pressure. When no app task has been in use for a minute (none open, or all
-  minimized), or most of its memory is cache, the control daemon sets
-  `vendor.dsa.memory.reclaim`. Once boot has finished, init moves cold pages to zram, drops the
-  clean caches and compacts memory, which free page reporting then hands back to Hyper-V.
-  While idle it does so again when memory has grown back, no sooner than three minutes after
-  the last time and twice as long each time memory came straight back, and then has the kernel report
-  every free page to the host again (`page_reporting.rereport`). What stays cold in zram goes
-  on to its backing device: a disk the host attaches for it and makes new at each start, behind
-  a dm-crypt mapping with a key made for each boot, which zram writes without the page cache.
-  Once no app has been open for four minutes, every half minute until zram's store is down to
-  16 MiB and every ten minutes after that, the daemon has a helper write zram's pages unused for
-  four minutes (longer while what it wrote is read back), incompressible ones first, at most
-  64 MiB a run, 2 GiB a boot and 4 GiB a day. The pages of Google Play services stay in zram,
-  so a push notification never waits for the disk. ART keeps less free heap
+- The guest keeps its memory small, so the host gets back what it does not use. It has no
+  swap: its memory is the host's own, which the host compresses and pages out itself. lmkd
+  decides from memory pressure. ART keeps less free heap
   (`MEMORY_PROPS` in `make-image.py`), and the zygote does not preload the classes of the
-  features a desktop guest has no device for (`PRELOAD_DROPPED_PREFIXES`). Only the daemon
-  may set the property, and only init's vendor scripts may write those kernel settings.
+  features a desktop guest has no device for (`PRELOAD_DROPPED_PREFIXES`).
 - The oemlock, UWB, Bluetooth and Thread HAL APEXes are removed. Their devices
   (Cuttlefish's virtio consoles, radios) do not exist on Hyper-V, they abort in a loop, and
   system_server waits for the oemlock HAL forever. Bluetooth comes back as a host HAL.
@@ -517,6 +504,16 @@ aapt2 from the Android SDK's build-tools for the system screen overlays.
   DXCore, and the GPU vendors' user-mode drivers. That leaves Mesa without the Direct3D 12
   runtime it needs, so the path does not render yet; `image.json` says `"dxg"` for such an
   image.
+
+## One processor per image
+
+An image is put together from several builds: the published one, the Framework build, the
+default apps and DSA's guest programs. Before it makes the disks, `make-image.py` looks at every
+app, program and library of every partition and inside every APEX, and stops when one is for
+another processor than the image's. An app may carry libraries for other processors beside the
+image's own, but not in place of them. The reason: nothing boots the arm64 image in CI, and
+1.1.1's arm64 image of Android 17 shipped an x86_64 Bluetooth app that kept Android from
+starting.
 
 ## Tracing a click
 

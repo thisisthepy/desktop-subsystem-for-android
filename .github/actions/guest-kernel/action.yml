@@ -42,7 +42,7 @@ runs:
     - name: Install the kernel build dependencies
       shell: bash
       run: |
-        sudo apt-get update
+        bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh"
         sudo apt-get install -y --no-install-recommends \
           build-essential flex bison bc dwarves libssl-dev libelf-dev cpio file
 

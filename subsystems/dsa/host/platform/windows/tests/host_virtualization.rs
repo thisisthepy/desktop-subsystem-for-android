@@ -8,16 +8,13 @@ use dsa_host_windows::host_virtualization::{
     READ_PRIVILEGES,
 };
 
-/// #1065: no hypervisor ran; the firmware's virtualization and both features were on, and the
+/// #1065: no hypervisor ran; the firmware's virtualization and the feature were on, and the
 /// boot entry said `hypervisorlaunchtype Off`.
 fn issue_1065() -> RawReadings {
     RawReadings {
         hypervisor_present: Some(false),
         firmware_enabled: Some(true),
-        features: Ok(vec![
-            ("VirtualMachinePlatform".into(), FEATURE_ENABLED),
-            ("Microsoft-Hyper-V-Hypervisor".into(), FEATURE_ENABLED),
-        ]),
+        features: Ok(vec![("HypervisorPlatform".into(), FEATURE_ENABLED)]),
         launch_type: Ok(Some(0)),
     }
 }
@@ -43,8 +40,7 @@ fn fr14_windows_reads_the_boot_configuration_turning_the_hypervisor_off() {
     for words in [
         "hypervisor running (CPUID): no",
         "(PF_VIRT_FIRMWARE_ENABLED): on",
-        "VirtualMachinePlatform enabled",
-        "Microsoft-Hyper-V-Hypervisor enabled",
+        "HypervisorPlatform enabled",
         "(BCD {current}): off (0)",
         "the user is told only: hypervisor_launch_off",
         "hypervisor_launch=off",
@@ -86,7 +82,7 @@ fn fr14_windows_reads_the_firmware_only_while_no_hypervisor_runs() {
 }
 
 #[test]
-fn fr14_windows_reads_the_feature_as_on_when_either_hypervisor_feature_is_on() {
+fn fr1_windows_reads_the_feature_as_windows_hypervisor_platform_alone() {
     let features = |found: Vec<(&str, u32)>| RawReadings {
         features: Ok(found
             .into_iter()
@@ -97,30 +93,34 @@ fn fr14_windows_reads_the_feature_as_on_when_either_hypervisor_feature_is_on() {
     };
     let feature = |raw: RawReadings| interpret(&raw).vm_platform_feature;
     assert_eq!(
-        feature(features(vec![
-            ("VirtualMachinePlatform", FEATURE_DISABLED),
-            ("Microsoft-Hyper-V-Hypervisor", FEATURE_ENABLED),
-        ])),
+        feature(features(vec![("HypervisorPlatform", FEATURE_ENABLED)])),
         Reading::Known(true)
     );
+    // Hyper-V's own hypervisor, or Virtual Machine Platform, starts the hypervisor but does not
+    // let dsa-kernel.exe use it: neither stands in for Windows Hypervisor Platform.
     assert_eq!(
-        feature(features(vec![("VirtualMachinePlatform", FEATURE_DISABLED)])),
+        feature(features(vec![
+            ("HypervisorPlatform", FEATURE_DISABLED),
+            ("VirtualMachinePlatform", FEATURE_ENABLED),
+            ("Microsoft-Hyper-V-Hypervisor", FEATURE_ENABLED),
+        ])),
         Reading::Known(false)
     );
     assert_eq!(
-        feature(features(vec![
-            ("VirtualMachinePlatform", FEATURE_ABSENT),
-            ("Microsoft-Hyper-V-Hypervisor", FEATURE_DISABLED),
-        ])),
+        feature(features(vec![("HypervisorPlatform", FEATURE_ABSENT)])),
         Reading::Known(false)
     );
     // Not listed, or in a state Windows does not know: not a cause.
     assert_eq!(feature(features(vec![])), Reading::Unknown);
     assert_eq!(
-        feature(features(vec![("VirtualMachinePlatform", 4)])),
+        feature(features(vec![("VirtualMachinePlatform", FEATURE_DISABLED)])),
         Reading::Unknown
     );
-    let off = features(vec![("VirtualMachinePlatform", FEATURE_DISABLED)]);
+    assert_eq!(
+        feature(features(vec![("HypervisorPlatform", 4)])),
+        Reading::Unknown
+    );
+    let off = features(vec![("HypervisorPlatform", FEATURE_DISABLED)]);
     assert_eq!(
         interpret(&off).causes(),
         vec![VirtualizationCause::PlatformFeatureOff]

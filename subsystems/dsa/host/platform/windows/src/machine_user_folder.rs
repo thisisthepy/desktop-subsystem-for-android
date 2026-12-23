@@ -1,17 +1,17 @@
-//! Each user's folder in the machine's DSA folder (`users\<SID>`), where the service keeps the
-//! disks it writes for that user: the add-on disk and the pstore disk.
+//! Each user's folder in the machine's DSA folder (`users\<SID>`), where the service keeps what
+//! it writes for that user: the add-on disk and the hashes of the image files it checked.
 //!
 //! The service runs as SYSTEM. A file it writes in the user's own `%LOCALAPPDATA%\DSA` is in a
 //! folder the user can change, so these disks live where only SYSTEM and Administrators write.
-//! The user may read the folder and what is in it, and so may Hyper-V's virtual machines, which
-//! the service lets into each disk when a VM starts.
+//! The user may read the folder and what is in it.
 //!
-//! Releases before this one kept both disks in the user's folder. The service moves them once
-//! ([`migrate_disks`]): each old file is opened as itself, refused when it is a link or has
-//! another name, checked to be at the path the service expected, copied into the new place,
-//! and removed through the handle it was read through.
+//! Earlier releases kept the add-on disk, and the pstore disk of Android's VM, in the user's
+//! folder. The service moves the add-on disk once ([`migrate_disks`]): each old file is opened
+//! as itself, refused when it is a link or has another name, checked to be at the path the
+//! service expected, copied into the new place, and removed through the handle it was read
+//! through. The pstore disk held the last log of the VM's kernel, which nothing reads any more,
+//! so it is removed the same way.
 
-use std::io::Read;
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
 
@@ -20,18 +20,15 @@ use dsa_host_core::addon_disk::{AddonDisk, Format};
 use crate::paths::{MachineRoot, UserRoot};
 use crate::safe_fs;
 
-/// One user's folder: SYSTEM and Administrators write it; the user and Hyper-V's virtual
-/// machines read it; inherited by everything in it, and nothing inherited from above.
+/// One user's folder: SYSTEM and Administrators write it; the user reads it; inherited by
+/// everything in it, and nothing inherited from above.
 pub fn folder_sddl(sid: &str) -> String {
-    format!(
-        "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;{sid})\
-         (A;OICI;0x1200a9;;;S-1-5-83-0)"
-    )
+    format!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;{sid})")
 }
 
 /// Makes the user's folder in the machine's folder, with [`folder_sddl`], and returns it.
 pub fn prepare(machine: &MachineRoot, sid: &str) -> Result<PathBuf, String> {
-    if !crate::vm::is_sid(sid) {
+    if !crate::paths::is_sid(sid) {
         return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
     }
     let dir = machine.user_dir(sid);
@@ -52,8 +49,8 @@ static PREPARED: Mutex<std::collections::BTreeSet<PathBuf>> =
 /// The moves go one at a time, whoever starts them.
 static MOVING: Mutex<()> = Mutex::new(());
 
-/// Moves the add-on disk (and its pending one) and the pstore disk an earlier release kept in
-/// the user's folder `user` into the machine's folder for them, once. A disk that is already
+/// Moves the add-on disk (and its pending one) an earlier release kept in the user's folder
+/// `user` into the machine's folder for them, once, and removes the pstore disk kept there. A disk that is already
 /// in its new place wins, and the old one is removed. A file that is a link, has another name
 /// or is not where it should be is left alone and reported; so is a disk that is not one the
 /// host would write. Returns what to log.
@@ -98,7 +95,7 @@ pub fn migrate_disks(machine: &MachineRoot, user: &UserRoot, sid: &str) -> Vec<S
             notes.push(format!("a half-written add-on disk stays: {why}"));
         }
     }
-    if let Some(note) = move_pstore_disk(&old_pstore, &machine.user_pstore_disk(sid)) {
+    if let Some(note) = remove_pstore_disk(&old_pstore) {
         notes.push(note);
     }
     notes
@@ -153,36 +150,19 @@ fn move_addon_disk(old: &Path, disk: &AddonDisk, pending: bool) -> Option<String
     }
 }
 
-/// The pstore disk holds the guest kernel's last log: copied when it is the size a pstore
-/// disk has (the next start checks the rest and makes it again if it is damaged), and the old
-/// one removed either way.
-fn move_pstore_disk(old: &Path, new: &Path) -> Option<String> {
-    let mut file = match safe_fs::open_existing(old) {
+/// The pstore disk held the last log of the VM's kernel. Android's kernel is a program of this
+/// host now and keeps its console in the service's log folder, so the disk is removed, as
+/// itself and never through a link.
+fn remove_pstore_disk(old: &Path) -> Option<String> {
+    let file = match safe_fs::open_existing(old) {
         Ok(Some(file)) => file,
         Ok(None) => return None,
-        Err(why) => return Some(format!("the pstore disk stays where it is: {why}")),
+        Err(why) => return Some(format!("the earlier pstore disk stays: {why}")),
     };
-    let size = file.metadata().map(|meta| meta.len()).unwrap_or(0);
-    if !new.exists() && size == dsa_host_vm::disk::pstore::FILE_BYTES {
-        let mut data = Vec::with_capacity(size as usize);
-        let copied = (&mut file)
-            .take(size)
-            .read_to_end(&mut data)
-            .map_err(|e| e.to_string())
-            .and_then(|_| std::fs::write(new, &data).map_err(|e| e.to_string()));
-        if let Err(why) = copied {
-            let _ = std::fs::remove_file(new);
-            return Some(format!(
-                "the pstore disk {} is not moved, and a new one is made: {why}",
-                old.display()
-            ));
-        }
-    }
     Some(match safe_fs::delete_open(&file) {
         Ok(()) => format!(
-            "moved the pstore disk {} to {}",
-            old.display(),
-            new.display()
+            "removed the pstore disk {}, which held the last log of Android's VM",
+            old.display()
         ),
         Err(why) => format!("the earlier pstore disk {} stays: {why}", old.display()),
     })
@@ -215,8 +195,7 @@ mod tests {
         let sid = "S-1-5-21-1-2-3-1001";
         assert_eq!(
             folder_sddl(sid),
-            "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1001)\
-             (A;OICI;0x1200a9;;;S-1-5-83-0)"
+            "D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;BA)(A;OICI;0x1200a9;;;S-1-5-21-1-2-3-1001)"
         );
         let dir = scratch("sddl");
         let machine = MachineRoot::at(dir.join("ProgramData").join("DSA"));
@@ -252,7 +231,7 @@ mod tests {
             )
             .unwrap();
         fs::write(beside(&user.old_addon_disk(), ".part"), b"half").unwrap();
-        dsa_host_vm::disk::pstore::ensure(&user.old_pstore_disk()).unwrap();
+        fs::write(user.old_pstore_disk(), vec![0u8; 4096]).unwrap();
 
         let notes = migrate_disks(&machine, &user, &sid);
         assert_eq!(notes.len(), 3, "{notes:?}");
@@ -260,7 +239,7 @@ mod tests {
         assert!(!old_addon.pending_path().exists());
         assert!(!beside(&user.old_addon_disk(), ".part").exists());
         assert!(!user.old_pstore_disk().exists());
-        assert!(machine.user_pstore_disk(&sid).is_file());
+        assert!(!machine.user_pstore_disk(&sid).exists());
 
         let new_addon = AddonDisk::new(machine.user_addon_disk(&sid), Format::Vhd);
         assert_eq!(new_addon.attached(), [Addon::Gapps]);

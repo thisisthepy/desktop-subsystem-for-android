@@ -220,7 +220,7 @@ fn report_with_checkpoint(state: u32, exit_code: u32, wait_hint_ms: u32, checkpo
 }
 
 /// Tells the SCM the service is still stopping, with a new checkpoint each time, until it
-/// has stopped: stopping every VM can take longer than one wait hint, and a service that
+/// has stopped: stopping every user's Android can take longer than one wait hint, and a service that
 /// stays silent past it looks hung to the SCM and to setup waiting for it.
 fn keep_reporting_stop_pending() {
     let spawned = std::thread::Builder::new()
@@ -273,7 +273,7 @@ unsafe extern "system" fn control_handler(
                 shared.stop.stop();
                 !shared.stop_requested.swap(true, Ordering::Relaxed)
             });
-            // Stopping every VM may take a while; say so, so the SCM waits.
+            // Stopping every user's Android may take a while; say so, so the SCM waits.
             report(SERVICE_STOP_PENDING, 0, 60_000);
             if first {
                 keep_reporting_stop_pending();

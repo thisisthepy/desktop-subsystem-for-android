@@ -41,6 +41,8 @@ grep -Fq -- '-nodeReuse:false' <<<"$code" ||
     fail 'dotnet build may leave MSBuild nodes running'
 grep -Fq 'compile-check.lock' <<<"$code" && grep -Fq "'None')" <<<"$code" ||
     fail 'the exclusive lock across worktrees is gone'
+grep -Fq '[System.Threading.Mutex]::new(' <<<"$code" ||
+    fail 'checks that wait no longer take turns in the order they came'
 
 # The kernel's kind compiles in its own WSL distribution: at the lowest priority there, on four
 # cores, and the distribution stops when the check ends, so WSL does not keep its memory.

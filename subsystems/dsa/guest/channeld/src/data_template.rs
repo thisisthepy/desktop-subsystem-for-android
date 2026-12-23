@@ -4,8 +4,12 @@
 //! grows it online as it fills, as the host says, so its inode tables, bitmaps and journal
 //! follow what the guest writes, not the host volume the partition is as large as.
 //!
-//! It runs only when the host gave its numbers for `/data` (the boot's bootconfig): a host
-//! that does not follow its volume leaves a wiped partition to fs_mgr, which formats it whole,
+//! It runs when the host gave its numbers for `/data` (the boot's bootconfig), and on a boot on
+//! the kernel process ([`ON_THE_KERNEL`]), whose `/data` keeps only names and attributes in its
+//! ext4: a journal and inode tables sized after the volume would only take the host's disk,
+//! so a new `/data` there is the template too, which `dsa-channeld --data-fill` grows to its
+//! partition once it is mounted ([`crate::data_fill`]), and has the template's journal at any
+//! size. A host that does neither leaves a wiped partition to fs_mgr, which formats it whole,
 //! as before. It writes only a partition fs_mgr would format: one whose first 4 KiB are all
 //! zeros or all ones ([`is_wiped`], as fs_mgr's `partition_wiped` reads it). A partition with
 //! anything else on it is never written. fs_mgr then finds a valid ext4 and mounts it, turning
@@ -28,6 +32,9 @@ use crate::ext4_groups::{self, BlockDevice, Layout, SUPERBLOCK_BYTES, SUPERBLOCK
 pub const MODE: &str = "--data-template";
 /// The template, in the vendor image.
 pub const TEMPLATE: &str = "/vendor/etc/dsa/userdata-8g.img";
+/// The argument init gives [`MODE`] on a boot on the kernel process, in place of the host's
+/// numbers, which that boot has none of.
+pub const ON_THE_KERNEL: &str = "kernel";
 /// How much of the partition's start fs_mgr reads to decide it is wiped.
 pub const WIPED_PROBE: usize = 4096;
 
@@ -202,9 +209,37 @@ fn fill(
     block: u64,
     buf: &mut [u8],
 ) -> Result<u64, String> {
+    let started = std::time::Instant::now();
     let mut written = 0u64;
     let mut done = 0u64;
     let filled = pattern.repeat((buf.len() as u64).min(len) as usize / pattern.len());
+    if pattern == [0; 4] {
+        // The part in the first block goes to `first`; the rest is the device's zero range,
+        // so nothing is read back and nothing is written where the host keeps no bytes.
+        if at < block {
+            let keep = (block - at).min(len) as usize;
+            first[at as usize..at as usize + keep].copy_from_slice(&filled[..keep]);
+            done = keep as u64;
+        }
+        if done == len {
+            return Ok(0);
+        }
+        match device.zero(at + done, len - done) {
+            Ok(()) => {
+                eprintln!(
+                    "dsa-channeld: zeroed {} MiB of /data's template by the device in {} ms",
+                    len >> 20,
+                    started.elapsed().as_millis()
+                );
+                return Ok(0);
+            }
+            Err(e) => eprintln!(
+                "dsa-channeld: /data's partition has no zero range ({e}), so the template's \
+                 zeros are read back"
+            ),
+        }
+        done = 0;
+    }
     while done < len {
         let mut offset = at + done;
         let mut n = (len - done).min(buf.len() as u64) as usize;
@@ -231,6 +266,12 @@ fn fill(
             .map_err(|e| format!("/data's partition could not be written: {e}"))?;
         written += n as u64;
     }
+    eprintln!(
+        "dsa-channeld: filled {} MiB of /data's template in {} ms, {} MiB of it written",
+        len >> 20,
+        started.elapsed().as_millis(),
+        written >> 20
+    );
     Ok(written)
 }
 
@@ -335,7 +376,7 @@ pub fn run<T: Read, D: BlockDevice>(
     device: impl FnOnce() -> io::Result<D>,
     say: &dyn Fn(&str),
 ) -> i32 {
-    if crate::data_disk::parse_data_space(numbers).is_none() {
+    if numbers != ON_THE_KERNEL && crate::data_disk::parse_data_space(numbers).is_none() {
         return 0;
     }
     let mut device = match device() {

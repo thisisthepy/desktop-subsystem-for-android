@@ -142,6 +142,10 @@ pub fn start_manager<A: HostedApp + Send + 'static>(start: ManagerStart<A>) -> S
     } = start;
     let log = |message: &str| note(logger.as_deref(), message);
     let router = Arc::new(FrameRouter::new(quiet));
+    {
+        let logger = logger.clone();
+        router.on_note(Box::new(move |line: &str| note(logger.as_deref(), line)));
+    }
     let (luid, generation, on_device_change) = match frames {
         Some(ManagerFrames {
             present,

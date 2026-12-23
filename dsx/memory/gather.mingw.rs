@@ -1,15 +1,99 @@
 //! Pieces of a pool side by side on Windows: one placeholder for all of them, cut into one for
 //! each piece, and a view of the piece's own section put in place of each.
+//!
+//! A lent piece's section has its pages reserved, and they are committed in it when they are
+//! first touched (`Pool::reserve`). The host refuses a touch of one in a view of this process,
+//! and a handler of this process's commits the piece there and has the touch done again
+//! ([`watch`]). Every view of the piece has its pages from then on.
 
 use crate::{Pool, VIEW};
+use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
-use windows_sys::Win32::Foundation::HANDLE;
+use std::sync::{Mutex, OnceLock};
+use windows_sys::Win32::Foundation::{EXCEPTION_ACCESS_VIOLATION, HANDLE};
+use windows_sys::Win32::System::Diagnostics::Debug::{
+    AddVectoredExceptionHandler, EXCEPTION_POINTERS,
+};
 use windows_sys::Win32::System::Memory::{
-    MapViewOfFile3, UnmapViewOfFile, VirtualAlloc2, VirtualFree, MEMORY_MAPPED_VIEW_ADDRESS,
-    MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
-    MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, PAGE_READWRITE,
+    MapViewOfFile3, UnmapViewOfFile, VirtualAlloc, VirtualAlloc2, VirtualFree,
+    MEMORY_MAPPED_VIEW_ADDRESS, MEM_COMMIT, MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE,
+    MEM_REPLACE_PLACEHOLDER, MEM_RESERVE, MEM_RESERVE_PLACEHOLDER, PAGE_NOACCESS, PAGE_READWRITE,
 };
 use windows_sys::Win32::System::Threading::GetCurrentProcess;
+
+const CONTINUE_EXECUTION: i32 = -1;
+const CONTINUE_SEARCH: i32 = 0;
+
+/// The ranges of this process whose pieces are committed when they are touched, by where they
+/// begin: how long each is, and the access its pages are committed with.
+static WATCHED: Mutex<BTreeMap<usize, (usize, u32)>> = Mutex::new(BTreeMap::new());
+
+/// Whether the handler that commits them is there: added once, for the life of the process.
+static HANDLER: OnceLock<bool> = OnceLock::new();
+
+/// Has a touch of a reserved page in the `len` bytes at `base` (views of lent pieces side by
+/// side from there) commit that piece, with the access `protect`, until [`unwatch`].
+pub(super) fn watch(base: *mut u8, len: usize, protect: u32) -> Result<()> {
+    let added = *HANDLER.get_or_init(|| {
+        // SAFETY: `touched` is a handler for the life of the process, and is never removed.
+        !unsafe { AddVectoredExceptionHandler(1, Some(touched)) }.is_null()
+    });
+    if !added {
+        return Err(Error::other(
+            "the handler that commits lent memory as it is touched could not be added",
+        ));
+    }
+    let mut watched = WATCHED.lock().unwrap_or_else(|held| held.into_inner());
+    watched.insert(base as usize, (len, protect));
+    Ok(())
+}
+
+/// The range at `base` is not watched any more.
+pub(super) fn unwatch(base: *mut u8) {
+    let mut watched = WATCHED.lock().unwrap_or_else(|held| held.into_inner());
+    watched.remove(&(base as usize));
+}
+
+/// Commits the piece that holds `address`, if it is in a watched range. Whether it is there now.
+fn commit_at(address: usize) -> bool {
+    let watched = WATCHED.lock().unwrap_or_else(|held| held.into_inner());
+    let Some((&base, &(len, protect))) = watched.range(..=address).next_back() else {
+        return false;
+    };
+    if address - base >= len {
+        return false;
+    }
+    let piece = VIEW as usize;
+    let at = base + (address - base) / piece * piece;
+    // SAFETY: a view of a lent piece in a range this process watches. A place that holds no view
+    // (a placeholder) refuses the call.
+    let done = unsafe {
+        VirtualAlloc(
+            at as *const _,
+            piece.min(base + len - at),
+            MEM_COMMIT,
+            protect,
+        )
+    };
+    !done.is_null()
+}
+
+/// A touch the host refused is done again when it was of a page of a watched range, which is
+/// there now. Anything else is left to whoever handles it next.
+unsafe extern "system" fn touched(exception: *mut EXCEPTION_POINTERS) -> i32 {
+    // SAFETY: the system passes a record that lives until this returns.
+    let record = unsafe { &*(*exception).ExceptionRecord };
+    // The processor says whether it was a read (0), a write (1) or code (8), then where.
+    let watched = record.ExceptionCode == EXCEPTION_ACCESS_VIOLATION
+        && record.NumberParameters >= 2
+        && record.ExceptionInformation[0] <= 1
+        && commit_at(record.ExceptionInformation[1]);
+    if watched {
+        CONTINUE_EXECUTION
+    } else {
+        CONTINUE_SEARCH
+    }
+}
 
 pub(super) struct View {
     base: *mut u8,
@@ -37,7 +121,13 @@ impl View {
                     })
             })
             .collect::<Result<Vec<usize>>>()?;
-        let pieces = &sections[..];
+        Self::sections(&sections, PAGE_READWRITE)
+    }
+
+    /// Views of `sections`, each [`VIEW`] bytes, side by side, with the access `protect`. The
+    /// sections stay the caller's: the views keep their pages after the caller closes them.
+    pub(super) fn sections(sections: &[usize], protect: u32) -> Result<Self> {
+        let pieces = sections;
         let piece = VIEW as usize;
         // SAFETY: a new range anywhere the system chooses; nothing of this process is touched.
         let base: *mut u8 = unsafe {
@@ -72,8 +162,8 @@ impl View {
                     return Err(Error::last_os_error());
                 }
             }
-            // SAFETY: `section` is the section of one piece of the pool, open while this runs (the
-            // view keeps it after), and `at` is a placeholder of exactly one piece.
+            // SAFETY: `section` is a section of one piece's size, open while this runs (the view
+            // keeps it after), and `at` is a placeholder of exactly one piece.
             let mapped = unsafe {
                 MapViewOfFile3(
                     section as HANDLE,
@@ -82,7 +172,7 @@ impl View {
                     0,
                     piece,
                     MEM_REPLACE_PLACEHOLDER,
-                    PAGE_READWRITE,
+                    protect,
                     std::ptr::null_mut(),
                     0,
                 )
@@ -92,6 +182,8 @@ impl View {
             }
             view.shown += 1;
         }
+        // A piece that was lent before anything was written there has its pages reserved.
+        watch(base, pieces.len() * piece, protect)?;
         Ok(view)
     }
 
@@ -102,6 +194,7 @@ impl View {
 
 impl Drop for View {
     fn drop(&mut self) {
+        unwatch(self.base);
         let piece = VIEW as usize;
         for index in 0..self.pieces {
             // SAFETY: the range is this value's own: a view of a piece where one was shown, and a

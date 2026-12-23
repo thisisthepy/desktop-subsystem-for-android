@@ -195,3 +195,18 @@ fn fr48_an_arm64_threads_pointer_authentication_keys_pass_whole() {
     );
     channel.close();
 }
+
+// On macOS there is no such question.
+#[cfg(not(target_os = "macos"))]
+#[test]
+fn nfr1_the_kernels_question_where_a_process_shows_its_memory_passes_whole() {
+    let channel = Arc::new(Channel::create(Channel::SPIN).unwrap());
+    let control = {
+        let channel = channel.clone();
+        std::thread::spawn(move || channel.request(Request::Spawned))
+    };
+    assert_eq!(channel.next(), Some(Request::Spawned));
+    channel.reply(Reply::Views(0x1234));
+    assert_eq!(control.join().unwrap(), Some(Reply::Views(0x1234)));
+    channel.close();
+}

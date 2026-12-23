@@ -428,7 +428,13 @@ unsafe fn anchor_point(hwnd: HWND, opening: Opening, cell_bottom_left: (i32, i32
 ///
 /// `hwnd` is a live window of the calling thread, and no state of its window procedure is
 /// borrowed while the menu runs.
-pub unsafe fn show(hwnd: HWND, opening: Opening, cell: (i32, i32, u32, u32), resizable: bool) {
+pub unsafe fn show(
+    hwnd: HWND,
+    opening: Opening,
+    cell: (i32, i32, u32, u32),
+    resizable: bool,
+    turn: Option<crate::compositor::window_menu::TurnItem>,
+) {
     use windows_sys::Win32::Graphics::Gdi::ScreenToClient;
     use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
         GetDoubleClickTime, GetKeyState, VK_LBUTTON,
@@ -453,11 +459,19 @@ pub unsafe fn show(hwnd: HWND, opening: Opening, cell: (i32, i32, u32, u32), res
     let language = dsx_base::ui_language::host::user_language();
     let text = window_text(language);
     let mut menu = entries(&state, &text, &system_menu::menu_text(language));
+    // A window that keeps its shape turns between portrait and landscape.
+    if let Some(turn) = turn {
+        let words = dsx_base::ui_text::window_menu::menu_text(language);
+        menu.push(MenuEntry::Item(MenuItem::new(
+            system_menu::TURN_COMMAND,
+            turn.label(&words),
+        )));
+    }
     // The key map's editor, which opens over the game.
     menu.push(MenuEntry::Item(
         MenuItem::new(
             super::key_mapping::MENU_COMMAND,
-            dsx_base::ui_text::key_map::key_map_text(language).menu_item,
+            crate::ui_text::key_map::key_map_text(language).menu_item,
         )
         .with_shortcut(crate::key_map::MapShortcut::Edit.keys()),
     ));

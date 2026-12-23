@@ -155,8 +155,9 @@ fn fr52_containers_are_let_into_one_folder_at_the_same_time() {
         told.unwrap().stdout.iter().filter(|&&b| b == b'\n').count()
     };
     let before = rights();
-    // One for the folder and one for what is below it.
-    const EACH: usize = 2;
+    // One entry, for the folder and what is below it: file rights on an inheritable entry are
+    // kept as given, where generic rights were split into two.
+    const EACH: usize = 1;
     let names: Vec<String> = (0..CONTAINERS)
         .map(|number| format!("dsx.test.rights{number}"))
         .collect();
@@ -183,4 +184,57 @@ fn fr52_containers_are_let_into_one_folder_at_the_same_time() {
     }
     std::fs::remove_dir(&folder).unwrap();
     assert_eq!(seen, [CONTAINERS, 0].repeat(20));
+}
+
+/// When the folder's access list was last written, as the host keeps it.
+fn changed(folder: &Path) -> i64 {
+    use std::os::windows::fs::OpenOptionsExt;
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Storage::FileSystem::{
+        FileBasicInfo, GetFileInformationByHandleEx, FILE_BASIC_INFO, FILE_FLAG_BACKUP_SEMANTICS,
+    };
+    let opened = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(FILE_FLAG_BACKUP_SEMANTICS)
+        .open(folder)
+        .unwrap();
+    // SAFETY: plain data, which the call fills.
+    let mut info: FILE_BASIC_INFO = unsafe { std::mem::zeroed() };
+    // SAFETY: an open handle, and room of the size given.
+    let read = unsafe {
+        GetFileInformationByHandleEx(
+            opened.as_raw_handle(),
+            FileBasicInfo,
+            (&mut info as *mut FILE_BASIC_INFO).cast(),
+            std::mem::size_of::<FILE_BASIC_INFO>() as u32,
+        )
+    };
+    assert_ne!(read, 0, "{}", std::io::Error::last_os_error());
+    info.ChangeTime
+}
+
+/// A user's shared folder is let in each time Android starts. Writing its access list again
+/// passes it down to every file below, so a folder that already lets the container in is not
+/// written again.
+#[test]
+fn fr29_a_folder_that_lets_the_container_in_already_is_not_written_again() {
+    let folder = std::env::temp_dir().join(format!("dsx-again-{}", std::process::id()));
+    std::fs::create_dir(&folder).unwrap();
+    let name = "dsx.test.again";
+    let container = Container::open(name).unwrap();
+    // A tick of the host's clock apart, so a write shows in the folder's times.
+    let tick = || std::thread::sleep(std::time::Duration::from_millis(50));
+    container.admit_writing(&folder).unwrap();
+    tick();
+    let admitted = changed(&folder);
+    container.admit_writing(&folder).unwrap();
+    tick();
+    let again = changed(&folder);
+    container.dismiss(&folder).unwrap();
+    let dismissed = changed(&folder);
+    Container::remove(name).unwrap();
+    std::fs::remove_dir(&folder).unwrap();
+    assert_eq!(again, admitted, "the same access list was written again");
+    // The folder's times do show a write of its list.
+    assert_ne!(dismissed, again);
 }

@@ -47,7 +47,7 @@ use crate::compositor::window_buffers::{BufferReport, WindowBuffers};
 use dsx_base::resize_trace::millis;
 use dsx_protocol::window_host::types::{SurfaceAnswer, SurfaceCall};
 use windows::core::{Interface, BOOL};
-use windows::Win32::Foundation::{CloseHandle, HANDLE};
+use windows::Win32::Foundation::{CloseHandle, HANDLE, RECT};
 use windows::Win32::Graphics::Direct3D11::{
     ID3D11Query, ID3D11Texture2D, D3D11_BOX, D3D11_CPU_ACCESS_READ, D3D11_MAPPED_SUBRESOURCE,
     D3D11_MAP_FLAG_DO_NOT_WAIT, D3D11_MAP_READ, D3D11_QUERY_DESC, D3D11_QUERY_EVENT,
@@ -62,15 +62,16 @@ use windows::Win32::Graphics::Dxgi::Common::{
 };
 use windows::Win32::Graphics::Dxgi::{
     IDXGIFactoryMedia, IDXGISwapChain2, DXGI_ERROR_FRAME_STATISTICS_DISJOINT,
-    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_FRAME_STATISTICS, DXGI_PRESENT, DXGI_SCALING_STRETCH,
-    DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG, DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL,
-    DXGI_USAGE_RENDER_TARGET_OUTPUT,
+    DXGI_ERROR_WAS_STILL_DRAWING, DXGI_FRAME_STATISTICS, DXGI_PRESENT, DXGI_PRESENT_PARAMETERS,
+    DXGI_SCALING_STRETCH, DXGI_SWAP_CHAIN_DESC1, DXGI_SWAP_CHAIN_FLAG,
+    DXGI_SWAP_EFFECT_FLIP_SEQUENTIAL, DXGI_USAGE_RENDER_TARGET_OUTPUT,
 };
 
 use super::log::{
     host_clock, input_trace, input_trace_on, note, trace_detailed, trace_stage, CompositorLogger,
 };
 use super::present::{Devices, Gpu, SharedTexture};
+use super::presentation::FrameSurface;
 
 /// What a call answers when the frame it names is not in the texture the window manager has
 /// for the task now: the renderer made a new texture meanwhile (it restarted, or a GPU reset).
@@ -263,6 +264,15 @@ pub struct WindowSurfaces {
     devices: Arc<super::device_recovery::Held<Devices>>,
     generation: u64,
     frame: Option<Chain>,
+    /// The frame surface the host's compositor shows the task's textures on as they are
+    /// ([`FrameSurface`]), in place of `frame` where the GPU supports it.
+    presentation: Option<FrameSurface>,
+    /// The Composition Swapchain API failed for this window: its frames are copied into
+    /// `frame` from now on.
+    no_presentation: bool,
+    /// A frame left in its texture for the window to take its size (a present with `keep`),
+    /// shown by the next present kept.
+    kept: Option<(Arc<SharedTexture>, (u32, u32))>,
     /// The source size the frame swapchain was last presented with.
     shown: (u32, u32),
     caption: Option<Chain>,
@@ -321,6 +331,9 @@ impl WindowSurfaces {
             devices,
             generation,
             frame: None,
+            presentation: None,
+            no_presentation: false,
+            kept: None,
             shown: (0, 0),
             caption: None,
             splash: None,
@@ -350,6 +363,7 @@ impl WindowSurfaces {
     /// tells the trim when that let anything go.
     fn drop_all(&mut self) {
         let held = self.frame.is_some()
+            || self.presentation.is_some()
             || self.caption.is_some()
             || self.splash.is_some()
             || self.fill.is_some()
@@ -361,6 +375,8 @@ impl WindowSurfaces {
             self.gpu.let_go();
         }
         self.frame = None;
+        self.presentation = None;
+        self.release_kept();
         self.shown = (0, 0);
         self.caption = None;
         self.splash = None;
@@ -444,6 +460,11 @@ impl WindowSurfaces {
             answer.buffer_width = frame.size.0;
             answer.buffer_height = frame.size.1;
         }
+        // A presentation surface is as large as the region it shows: the visual shows it 1:1.
+        if let Some(region) = self.presentation.as_ref().and_then(FrameSurface::region) {
+            answer.buffer_width = region.0;
+            answer.buffer_height = region.1;
+        }
         answer.band_pending = self.band_pending;
         self.report_buffers();
         if parts.is_empty() {
@@ -508,7 +529,16 @@ impl WindowSurfaces {
                 self.present_frame(call, &texture, place, answer, parts)
             }
             SURFACE_OP_PRESENT_KEPT => {
-                self.present_back_buffer((call.width, call.height), answer)?;
+                if self.presentation.is_some() {
+                    if let Some((texture, region)) = self.kept.clone() {
+                        if !self.show_texture(&texture, region, call.see_through, answer) {
+                            return Err("the window's kept frame could not be shown".into());
+                        }
+                    }
+                    self.statistics(call, answer);
+                    return Ok(());
+                }
+                self.present_back_buffer((call.width, call.height), None, answer)?;
                 self.statistics(call, answer);
                 Ok(())
             }
@@ -563,7 +593,9 @@ impl WindowSurfaces {
                 upload(&self.devices, chain, (1, 1), &pixel)
             }
             SURFACE_OP_RELEASE_FRAME => {
+                self.release_kept();
                 let held = self.frame.take().is_some()
+                    | self.presentation.take().is_some()
                     | self.last_frame.take().is_some()
                     | self.readback.take().is_some()
                     | self.samples.take().is_some();
@@ -697,6 +729,13 @@ impl WindowSurfaces {
         self.last_frame_at = Some(Instant::now());
         self.band = call.band;
         let started = Instant::now();
+        if !self.no_presentation && self.show_directly(call, texture, region, place, answer) {
+            if answer.remade {
+                answer.resize_us = started.elapsed().as_micros() as u64;
+            }
+            self.after_frame(call, texture, region, answer, parts)?;
+            return Ok(());
+        }
         let wanted = call.buffer_count.max(2);
         let mut change = swapchain_change(self.frame.as_ref().map(|f| f.size), texture_size);
         if change == SwapchainChange::Keep && self.frame.as_ref().is_some_and(|f| f.count != wanted)
@@ -794,9 +833,132 @@ impl WindowSurfaces {
             drop(back);
         }
         if !call.keep {
-            self.present_back_buffer(region, answer)?;
+            // Where the frame changed, for the desktop's compositor: the whole region was
+            // copied all the same.
+            let dirty = call.has_dirty.then_some(RECT {
+                left: call.dirty_left,
+                top: call.dirty_top,
+                right: call.dirty_right,
+                bottom: call.dirty_bottom,
+            });
+            self.present_back_buffer(region, dirty, answer)?;
         }
         self.wait_for_copy();
+        self.after_frame(call, texture, region, answer, parts)
+    }
+
+    /// Lets the frame kept for the window to take its size go: its texture may be written
+    /// again.
+    fn release_kept(&mut self) {
+        if let Some((texture, _)) = self.kept.take() {
+            texture.set_kept(false);
+        }
+    }
+
+    /// Shows the frame in `texture` as it is, through the Composition Swapchain API, or keeps
+    /// it there for the window to take its size. False when the API cannot show it: the window
+    /// then copies its frames into a swapchain from now on, starting with this one.
+    unsafe fn show_directly(
+        &mut self,
+        call: &SurfaceCall,
+        texture: &Arc<SharedTexture>,
+        region: (u32, u32),
+        place: Place<'_>,
+        answer: &mut SurfaceAnswer,
+    ) -> bool {
+        if self.presentation.is_none() {
+            let surface = match FrameSurface::new(&self.devices) {
+                Ok(surface) => surface,
+                Err(why) => {
+                    self.fall_back(&why);
+                    return false;
+                }
+            };
+            let Some(placed) = place(surface.handle().0 as isize) else {
+                self.fall_back(
+                    "could not place a task window's surface handle in its window's program",
+                );
+                return false;
+            };
+            answer.frame_surface = placed;
+            answer.remade = true;
+            self.shown = (0, 0);
+            // A window that copied its frames until now lets its swapchain go.
+            if self.frame.take().is_some() {
+                self.gpu.let_go();
+            }
+            self.presentation = Some(surface);
+        }
+        if call.keep {
+            self.release_kept();
+            texture.set_kept(true);
+            self.kept = Some((Arc::clone(texture), region));
+            return true;
+        }
+        self.show_texture(texture, region, call.see_through, answer)
+    }
+
+    /// Presents `region` of `texture` on the frame surface. False, with the window falling back
+    /// to copying, when that fails.
+    unsafe fn show_texture(
+        &mut self,
+        texture: &Arc<SharedTexture>,
+        region: (u32, u32),
+        see_through: bool,
+        answer: &mut SurfaceAnswer,
+    ) -> bool {
+        let Some(surface) = self.presentation.as_mut() else {
+            return false;
+        };
+        // The guest's buffers are premultiplied, as the desktop's compositor takes them.
+        let alpha = if see_through {
+            DXGI_ALPHA_MODE_PREMULTIPLIED
+        } else {
+            DXGI_ALPHA_MODE_IGNORE
+        };
+        match surface.present(texture, region, alpha) {
+            Ok(id) => {
+                answer.presented = true;
+                answer.has_present_count = true;
+                answer.present_count = id as u32;
+                // A frame kept for the window is shown now, or replaced by this one.
+                self.release_kept();
+                self.shown = region;
+                true
+            }
+            Err(why) => {
+                self.fall_back(&why);
+                false
+            }
+        }
+    }
+
+    /// The Composition Swapchain API cannot show this window's frames: says why once, and
+    /// copies them into a swapchain from now on.
+    fn fall_back(&mut self, why: &str) {
+        self.no_presentation = true;
+        self.presentation = None;
+        self.release_kept();
+        note(
+            self.logger.as_deref(),
+            &format!(
+                "task {}: its frames are copied into a swapchain of the window's own, as the \
+                 texture cannot be shown as it is ({why})",
+                self.task_id
+            ),
+        );
+    }
+
+    /// What follows a frame however it was shown: the trace's reads of it, the blank watch,
+    /// the band, a capture, a watched press, and the frame statistics.
+    unsafe fn after_frame(
+        &mut self,
+        call: &SurfaceCall,
+        texture: &Arc<SharedTexture>,
+        region: (u32, u32),
+        answer: &mut SurfaceAnswer,
+        parts: &mut Vec<Vec<u8>>,
+    ) -> Result<(), String> {
         self.trace_frame_colour(texture.texture(), region);
         if blank_frame_watched(self.task_id) && !call.keep {
             // A failed read says nothing about the frame: the last answer stands.
@@ -833,9 +995,13 @@ impl WindowSurfaces {
 
     /// Presents what is in the frame swapchain's back buffer, whose top-left `size` pixels hold
     /// the frame.
+    /// Presents the frame swapchain's back buffer, `size` pixels of it. `dirty`, when given,
+    /// is where the frame differs from the one shown before it, which the desktop's compositor
+    /// is told (`Present1`); the whole frame otherwise, or when the size changed.
     unsafe fn present_back_buffer(
         &mut self,
         size: (u32, u32),
+        dirty: Option<RECT>,
         answer: &mut SurfaceAnswer,
     ) -> Result<(), String> {
         let Some(chain) = &self.frame else {
@@ -857,10 +1023,36 @@ impl WindowSurfaces {
                     .SetSourceSize(size.0, size.1)
                     .map_err(|e| failed("setting the size a task window shows", e))?;
             }
+            let mut dirty = dirty.filter(|_| self.shown == size).map(|rect| RECT {
+                left: rect.left.clamp(0, size.0 as i32),
+                top: rect.top.clamp(0, size.1 as i32),
+                right: rect.right.clamp(0, size.0 as i32),
+                bottom: rect.bottom.clamp(0, size.1 as i32),
+            });
+            // An unchanged frame still presents (its statistics and pacing follow it), as one
+            // changed pixel: no dirty rectangle at all would mean the whole frame.
+            if let Some(rect) = dirty.as_mut() {
+                if rect.right <= rect.left || rect.bottom <= rect.top {
+                    *rect = RECT {
+                        left: 0,
+                        top: 0,
+                        right: 1,
+                        bottom: 1,
+                    };
+                }
+            }
+            let parameters = DXGI_PRESENT_PARAMETERS {
+                DirtyRectsCount: u32::from(dirty.is_some()),
+                pDirtyRects: dirty
+                    .as_mut()
+                    .map_or(std::ptr::null_mut(), |rect| rect as *mut RECT),
+                pScrollRect: std::ptr::null_mut(),
+                pScrollOffset: std::ptr::null_mut(),
+            };
             // Sync interval 0: the present is queued without waiting for a vertical blank.
             chain
                 .swapchain
-                .Present(0, DXGI_PRESENT(0))
+                .Present1(0, DXGI_PRESENT(0), &parameters)
                 .ok()
                 .map_err(|e| failed("presenting a task window's frame", e))?;
         }
@@ -914,6 +1106,16 @@ impl WindowSurfaces {
 
     /// The frame swapchain's statistics, into `answer`, when the call wants them.
     unsafe fn statistics(&mut self, call: &SurfaceCall, answer: &mut SurfaceAnswer) {
+        if let Some(surface) = self.presentation.as_mut() {
+            // Read even when not wanted: what the compositor queued would otherwise pile up.
+            let shown = surface.shown();
+            if let (true, Some(shown)) = (call.statistics, shown) {
+                answer.has_statistics = true;
+                answer.statistics_present_count = shown.present_id as u32;
+                answer.statistics_sync_qpc = shown.target_qpc;
+            }
+            return;
+        }
         if !call.statistics {
             return;
         }
@@ -930,6 +1132,8 @@ impl WindowSurfaces {
                 answer.has_statistics = true;
                 answer.statistics_present_count = statistics.PresentCount;
                 answer.statistics_sync_qpc = statistics.SyncQPCTime;
+                answer.has_sync_refresh = true;
+                answer.statistics_sync_refresh = statistics.SyncRefreshCount;
             }
             // The display path changed meanwhile; the next reading is good again.
             Err(error) if error.code() == DXGI_ERROR_FRAME_STATISTICS_DISJOINT => {}

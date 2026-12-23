@@ -47,7 +47,7 @@
     <value>Stato</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ esegue Android in una propria macchina virtuale leggera e mostra ogni app in una propria finestra.</value>
+    <value>Desktop Subsystem for Android™ esegue il kernel di Android come programma di questo computer e mostra ogni app nella propria finestra.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Avvia</value>
@@ -79,7 +79,7 @@ Le finestre delle sue app si chiudono. Riapri le app quando si è avviato.</valu
     <value>Questo computer non può eseguire Android perché la virtualizzazione è disattivata. La versione di Android in uso viene mantenuta. Controlla questi tre punti, poi riavvia il computer:
 1. Attiva la virtualizzazione (Intel VT-x o AMD-V) nelle impostazioni UEFI/BIOS del computer.
 Quando è attiva, Gestione attività mostra "Virtualizzazione: Abilitato" in Prestazioni, CPU.
-2. Attiva la funzionalità di Windows "Piattaforma macchina virtuale" (Attiva o disattiva funzionalità Windows).
+2. Attiva la funzionalità di Windows "Piattaforma hypervisor Windows" (Attiva o disattiva funzionalità Windows).
 3. L'hypervisor non deve essere disattivato nella configurazione di avvio.
 Se bcdedit mostra "hypervisorlaunchtype Off", esegui "bcdedit /set hypervisorlaunchtype auto" come amministratore.</value>
   </data>
@@ -95,13 +95,13 @@ Se bcdedit mostra "hypervisorlaunchtype Off", esegui "bcdedit /set hypervisorlau
     <value>La virtualizzazione (Intel VT-x o AMD-V) è disattivata nelle impostazioni UEFI/BIOS del computer: attivala lì. Quando è attiva, Gestione attività mostra "Virtualizzazione: Abilitato" in Prestazioni, CPU.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>La funzionalità di Windows "Piattaforma macchina virtuale" è disattivata. Attivala (Attiva o disattiva funzionalità Windows).</value>
+    <value>La funzionalità di Windows "Piattaforma hypervisor Windows" è disattivata. Attivala (Attiva o disattiva funzionalità Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>La configurazione di avvio impedisce l'avvio dell'hypervisor ("hypervisorlaunchtype Off"). Esegui "bcdedit /set hypervisorlaunchtype auto" come amministratore.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows ha rifiutato le impostazioni della macchina virtuale di Android. Aggiorna o reinstalla DSA.</value>
+    <value>Le impostazioni con cui si avvia Android non sono valide. Aggiorna o reinstalla DSA.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Memoria insufficiente per avviare Android. Chiudi altre app e riprova.</value>
@@ -257,7 +257,7 @@ Se bcdedit mostra "hypervisorlaunchtype Off", esegui "bcdedit /set hypervisorlau
     <value>In uso su questo PC</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>La RAM occupata ora dalla macchina virtuale, dal gestore delle finestre, dal renderer grafico, dalle finestre delle app e dal servizio.</value>
+    <value>La RAM occupata ora dal kernel di Android e dai suoi processi, dal gestore delle finestre, dal renderer grafico, dalle finestre delle app e dal servizio.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android non è in esecuzione, quindi non occupa memoria su questo PC.</value>
@@ -281,7 +281,7 @@ Se bcdedit mostra "hypervisorlaunchtype Off", esegui "bcdedit /set hypervisorlau
     <value>Processi più grandi</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Macchina virtuale (vmmem)</value>
+    <value>Kernel e processi (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Gestore delle finestre</value>
@@ -1935,60 +1935,6 @@ Per un'app che non dichiara di gestirlo, Android ricrea la schermata mantenendon
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Rete</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Rete di Android</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Aggiorna</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Connesso tramite questo PC (NAT). Le app Android la vedono come Wi-Fi, senza costi per i dati.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Connesso alla rete di questo PC come dispositivo a sé (rete avanzata).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android non è in esecuzione, quindi non ha ancora una rete.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>Il servizio DSA non indica la rete. Aggiorna DSA per vederla.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>Nessuno</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Risponde il resolver di questo PC, quindi il file hosts, la VPN e i filtri DNS si applicano alle app Android.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>Il resolver di questo PC non risponde, quindi Android chiede ai server DNS della rete: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Indirizzo</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Gateway</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>La rete avanzata non è in uso</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Avanzate</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Rete avanzata</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android entra nella rete del PC come dispositivo a sé: altri dispositivi e app Android si raggiungono a vicenda. Di norma è disattivato. I programmi su questo PC possono sempre raggiungere un server in Android all'indirizzo qui sopra.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Riavvia Android per applicare</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>La modifica si applica al prossimo avvio di Android. Arresta Android nella pagina Generale, poi apri un'app.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Certificati attendibili</value>
   </data>
@@ -3021,5 +2967,56 @@ Grilletti {5}, {6}</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>Lo SHA-256 di un certificato ha 64 cifre esadecimali (da 0 a 9 e da A a F), con o senza due punti.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Stile della mappatura tasti</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Stile predefinito</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>I giochi senza uno stile proprio usano questo.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Mostra suggerimenti</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Effetti alla pressione</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Design di questa app</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (predefinito)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Tattico</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantasy</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Casual</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Arcade</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>Dichiara come PC</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>Predefinito: segue questo computer</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Modificato</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>Le app che supportano i PC offrono layout per mouse e tastiera, effetti al passaggio del puntatore e menu del clic destro.</value>
   </data>
 </root>

@@ -1,12 +1,10 @@
-//! The daemon tells the host its memory after everything that gives memory back, so the host
-//! hears of it at once and, while Android dozes with no app window open, empties the VM's
-//! working set of what that work touched.
+//! The guest keeps no memory policy of its own. Its programs' memory is the host's own, which
+//! the host compresses and pages out itself, and its files are in the host's cache, which the
+//! host trims by its own rule. So the daemon starts no reclaim, no pageout and no zram writeback,
+//! and tells the host its memory only when the kernel or an app's exit moves it.
 //!
-//! Each report says what gave the memory back and how much, since the host takes nothing else as
-//! the guest having settled.
-//!
-//! What reads and writes the kernel's controls runs only in an Android guest, so this checks
-//! the daemon's own source: each path that returns memory reports it once it has.
+//! That the daemon names none of the removed policy is checked in its own source; when it reports
+//! is checked by running what it runs.
 
 /// The daemon's source with its line ends as git stores them. A Windows checkout
 /// (`core.autocrlf`) ends every line with CR LF, and the searches below look for whole lines.
@@ -14,58 +12,108 @@ fn daemon() -> String {
     include_str!("../src/main.rs").replace("\r\n", "\n")
 }
 
-/// The body of the Android build of `fn <name>(` in `daemon`: from its signature to the line
-/// that closes it at the daemon module's indent.
-fn body<'a>(daemon: &'a str, name: &str) -> &'a str {
-    let signature = format!("    fn {name}(router: Arc<Router>) {{\n");
-    let start = daemon
-        .find(&signature)
-        .unwrap_or_else(|| panic!("the daemon has no `fn {name}(router: Arc<Router>)`"));
-    let rest = &daemon[start + signature.len()..];
-    let end = rest
-        .find("\n    }\n")
-        .unwrap_or_else(|| panic!("`fn {name}` has no end"));
-    &rest[..end]
+#[test]
+fn nfr2_the_daemon_starts_no_reclaim_pageout_or_zram_writeback() {
+    let daemon = daemon();
+    for gone in [
+        "reclaim_idle_memory",
+        "page_out_after_wakes",
+        "write_back_cold_zram",
+        "vendor.dsa.memory.reclaim",
+        "vendor.dsa.memory.writeback",
+        "zram",
+        "MADV_PAGEOUT",
+    ] {
+        assert!(
+            !daemon.contains(gone),
+            "the daemon must keep no memory policy of its own, but it names {gone}"
+        );
+    }
 }
 
-#[test]
-fn nfr1_the_daemon_reports_its_memory_after_each_thing_that_returns_some() {
-    let daemon = daemon();
-    let squeezed = |name: &str| -> String {
-        body(&daemon, name)
-            .split_whitespace()
-            .collect::<Vec<_>>()
-            .join(" ")
-    };
-    // The reclaim and the trim, and an app whose processes have exited.
-    let reclaim = squeezed("reclaim_idle_memory");
-    assert!(
-        reclaim.contains(
-            "MemoryReportReason::Reclaim, \
-             freed_by_exit_kb.saturating_add(before.given_back_kb(&after)),"
-        ) && reclaim.contains("MEMORY_REPORTS.ask(MemoryReportReason::AppExit, freed_by_exit_kb);"),
-        "the reclaim must report what came free after a reclaim or trim and after a closed \
-         app's processes exit"
-    );
-    // A background app that woke and settled, paged out to zram again.
-    let pageout = squeezed("page_out_after_wakes");
-    assert!(
-        pageout.contains("if given_back_kb > 0 && pageout.batch_over(now) { // What woke settled")
-            && pageout.contains("MemoryReportReason::Pageout, std::mem::take(&mut given_back_kb),"),
-        "a pageout after a wake must report the guest's memory once it paged something out"
-    );
-    // Cold zram pages written to the backing file.
-    let writeback = squeezed("write_back_cold_zram");
-    assert!(
-        writeback
-            .contains("MEMORY_REPORTS.ask(MemoryReportReason::Writeback, run.given_back_kb());"),
-        "a zram writeback must report the guest's memory once it wrote pages out"
-    );
-    // The thread that reports the guest's memory hears of each.
-    let reports = squeezed("report_memory_pressure");
-    assert!(
-        reports.contains("KernelEvents::new(trigger, exits, &MEMORY_REPORTS)")
-            && reports.contains("router.to_host(report.frame());"),
-        "the memory reports must hear of what the other threads gave back"
-    );
+/// What the daemon tells the host as the kernel wakes it. The kernel's own files are Android's
+/// alone, so a socket's urgent byte stands for the stall trigger (both wake a poll with
+/// `POLLPRI`), and a plain folder for the apps' groups (both tell inotify of a removed folder).
+#[cfg(target_os = "linux")]
+mod reports {
+    use std::net::{TcpListener, TcpStream};
+    use std::os::fd::{AsRawFd, OwnedFd};
+    use std::path::Path;
+    use std::time::Duration;
+
+    use dsa_guest_channeld::app_cgroups::system::AppCgroups;
+    use dsa_guest_channeld::pressure::system::{report, KernelEvents};
+    use dsa_guest_channeld::pressure::{PressureEvents, PressureWake};
+    use dsa_guest_channeld::router::Router;
+    use dsa_protocol::control::envelope::Body;
+    use dsa_protocol::control::{GuestMemoryPressure, MemoryReportReason};
+
+    /// Long enough for a busy computer; nothing waits for it when all is well.
+    const SOON: Duration = Duration::from_secs(20);
+    /// How long nothing is waited for.
+    const A_WHILE: Duration = Duration::from_millis(300);
+
+    fn report_in(frame: &[u8]) -> GuestMemoryPressure {
+        match dsa_protocol::decode(frame).expect("a frame").body {
+            Some(Body::GuestMemoryPressure(report)) => report,
+            other => panic!("not a memory report: {other:?}"),
+        }
+    }
+
+    #[test]
+    fn nfr1_the_host_hears_the_guests_memory_at_the_start_and_when_the_kernel_says_it_stalls() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let kernel = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (trigger, _) = listener.accept().unwrap();
+        let heard = trigger.try_clone().unwrap();
+        let (to_host, host) = dsa_guest_channeld::to_host::channel();
+        std::thread::spawn(move || {
+            let router = Router::new(to_host, |_| Ok(()));
+            report(&router, Some(OwnedFd::from(trigger)), None);
+        });
+
+        let first = report_in(&host.recv_timeout(SOON).expect("a report at the start"));
+        assert_eq!(first.reason, MemoryReportReason::Started as i32);
+        assert!(first.mem_total_kb > 0 && !first.stalled);
+        assert!(
+            host.recv_timeout(A_WHILE).is_err(),
+            "a guest whose memory is calm says nothing more"
+        );
+
+        // SAFETY: one byte of this frame's, over a socket of this test's.
+        let sent =
+            unsafe { libc::send(kernel.as_raw_fd(), [1u8].as_ptr().cast(), 1, libc::MSG_OOB) };
+        assert_eq!(sent, 1);
+        let stall = report_in(&host.recv_timeout(SOON).expect("a report of the stall"));
+        assert_eq!(stall.reason, MemoryReportReason::Stall as i32);
+        assert!(stall.stalled);
+        // The kernel's trigger fires once for a stall; the urgent byte waits until it is read.
+        let mut byte = 0u8;
+        // SAFETY: room for the one byte.
+        unsafe {
+            libc::recv(
+                heard.as_raw_fd(),
+                std::ptr::from_mut(&mut byte).cast(),
+                1,
+                libc::MSG_OOB,
+            )
+        };
+    }
+
+    #[test]
+    fn nfr1_an_apps_exit_wakes_the_memory_report_and_a_start_does_not() {
+        let root = std::env::temp_dir().join(format!("dsa-app-groups-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        let app = root.join("uid_10123");
+        std::fs::create_dir_all(app.join("pid_77")).unwrap();
+        let exits = AppCgroups::open_in(&[root.as_path(), Path::new("/no/such/groups")]).unwrap();
+        let mut events = KernelEvents::new(None, Some(exits));
+
+        std::fs::create_dir(app.join("pid_78")).unwrap();
+        assert_eq!(events.wait(Some(A_WHILE)), Some(PressureWake::Timeout));
+        std::fs::remove_dir(app.join("pid_77")).unwrap();
+        assert_eq!(events.wait(Some(SOON)), Some(PressureWake::Exited));
+        assert_eq!(events.wait(Some(A_WHILE)), Some(PressureWake::Timeout));
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 }

@@ -13,8 +13,12 @@ path = "lib.rs"
 [target.'cfg(windows)'.dependencies]
 # A section of the paging file that the kernel's process and each guest process map.
 # The computer's physical and installed memory, for `host_facts`.
+# The handler that commits a lent piece's pages as they are first touched.
 windows-sys = { version = "0.61", features = [
+    "Win32_Foundation",
     "Win32_Security",
+    "Win32_System_Diagnostics_Debug",
+    "Win32_System_Kernel",
     "Win32_System_Memory",
     "Win32_System_ProcessStatus",
     "Win32_System_SystemInformation",

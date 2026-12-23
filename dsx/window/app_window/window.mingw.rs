@@ -55,10 +55,11 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
+use crate::compositor::aspect::{corner_rect, fit_in_area, grab_resizes, Aspect, Grab};
 use crate::compositor::caption::BandSample;
 use crate::compositor::grown_window::ScreenRect;
 use crate::compositor::task_windows::fit_within;
-use crate::compositor::window_hosts::{FromHost, ToHost};
+use crate::compositor::window_hosts::{FromHost, MenuAction, ToHost};
 use crate::compositor::window_mode::{
     caption_on_screen, picture_in_picture_place, pointer_reveals_caption, ModeState, WindowMode,
 };
@@ -69,7 +70,7 @@ use crate::compositor::window_sizing::{
     to_window_position, turned_rect, FrameRectRequest, KeptFrame, LoopKind, MoveLoop, SizeProposal,
 };
 use crate::compositor::window_tasks::WindowTasks;
-use crate::ime::ImeCursor;
+use crate::ime::{ImeCursor, ImeEditor};
 use crate::input::InputEvent;
 use crate::key_map::MapEnd;
 use windows_sys::Win32::Foundation::{
@@ -89,9 +90,9 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DestroyWindow, DispatchMessageW, GetMessageW,
     GetWindowLongPtrW, GetWindowRect, IsIconic, IsZoomed, KillTimer, LoadCursorW, LoadIconW,
     PostMessageW, PostQuitMessage, RegisterClassExW, SetTimer, SetWindowLongPtrW, SetWindowPos,
-    SetWindowTextW, ShowWindow, TranslateMessage, CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA,
-    HWND_MESSAGE, IDC_ARROW, MINMAXINFO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE,
-    SWP_NOSIZE, SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WA_INACTIVE, WINDOWPOS,
+    SetWindowTextW, ShowWindow, CREATESTRUCTW, CW_USEDEFAULT, GWLP_USERDATA, HWND_MESSAGE,
+    IDC_ARROW, MINMAXINFO, MSG, SIZE_MINIMIZED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    SWP_NOZORDER, SW_SHOW, SW_SHOWNOACTIVATE, SW_SHOWNORMAL, WA_INACTIVE, WINDOWPOS,
     WINDOW_EX_STYLE, WINDOW_STYLE, WMSZ_BOTTOMLEFT, WMSZ_LEFT, WMSZ_TOP, WMSZ_TOPLEFT,
     WMSZ_TOPRIGHT, WM_ACTIVATE, WM_APP, WM_CLOSE, WM_DPICHANGED, WM_ENTERSIZEMOVE, WM_ERASEBKGND,
     WM_EXITSIZEMOVE, WM_GETMINMAXINFO, WM_GETOBJECT, WM_MOVING, WM_NCCREATE, WM_NCDESTROY,
@@ -596,13 +597,17 @@ struct WindowData {
     /// Whether a window that fills its monitor shows its title bar now: the pointer came to
     /// the top edge, or Alt brought it out.
     revealed: Cell<bool>,
-    /// Whether the keyboard brought the title bar out (Alt alone), which keeps it out until
-    /// Alt again, Esc or a press in the app, wherever the pointer goes.
+    /// Whether the keyboard brought the title bar out (Alt alone), or a touch or pen dragged
+    /// down from the top edge did as Alt does, which keeps it out until Alt again, Esc or a
+    /// press in the app, wherever the pointer goes.
     revealed_by_keys: Cell<bool>,
     /// Whether Alt is being pressed alone, which brings a full screen window's title bar out.
     alt_tap: Cell<AltTap>,
     /// Whether the user may resize the window, as the user's settings for the app say.
     resizable: Cell<bool>,
+    /// The shape the client area keeps while the task's app cannot be resized, as the window
+    /// manager last said: the window then resizes only from its corners, at this ratio.
+    aspect: Cell<Option<Aspect>>,
     /// Whether the pointer at the top edge brings out the title bar of the window while it
     /// fills its monitor, as the user's settings for the app say. Off until the window manager
     /// says otherwise.
@@ -806,10 +811,12 @@ fn run(mut setup: UiSetup, commands: Receiver<ToHost>, ready: Sender<Result<isiz
         while GetMessageW(&mut message, std::ptr::null_mut(), 0, 0) > 0 {
             // A key or button the app's key map takes is neither translated into a
             // character nor seen by the window.
+            super::keys::follow_character(&message);
             if super::key_mapping::intercept(&message) {
                 continue;
             }
-            TranslateMessage(&message);
+            // A key that goes to the app as a key event makes no character either.
+            super::keys::translate(&message);
             DispatchMessageW(&message);
         }
 
@@ -923,6 +930,7 @@ unsafe fn key_map_frame(hwnd: HWND) -> Option<super::key_mapping::TaskFrame> {
     Some(super::key_mapping::TaskFrame {
         task_size,
         in_client,
+        title_bar: data.caption.bar_height(hwnd) as f32,
     })
 }
 
@@ -1047,6 +1055,14 @@ unsafe extern "system" fn task_window_proc(
                 menu_chosen(hwnd, data, item);
                 return 0;
             }
+            // The window manager turns a window that keeps its shape.
+            if command == system_menu::TURN_COMMAND {
+                (data.report)(FromHost::MenuChosen {
+                    task_id: data.task_id,
+                    action: MenuAction::Turn,
+                });
+                return 0;
+            }
         }
         // While the pointer is locked for an app's pointer capture or the key map's mouse
         // view, the mouse is theirs alone: nothing of the window's own (its title bar, its
@@ -1102,6 +1118,12 @@ unsafe extern "system" fn task_window_proc(
             }
         }
         if let Some(result) = data.pointer.handle(hwnd, message, wparam, lparam) {
+            // A touch or pen dragged down from the top edge of a window that fills its monitor
+            // does what Alt does, for a computer without a keyboard. The pointer has already
+            // cancelled the app's contact.
+            if data.pointer.take_edge_swipe() {
+                edge_swipe_reveal(hwnd, data);
+            }
             return result;
         }
         if let Some(result) = data.keys.handle(hwnd, message, wparam, lparam) {
@@ -1271,10 +1293,14 @@ unsafe extern "system" fn task_window_proc(
                 // snap zone): those sizes are taken as they are.
                 if is_edge_drag(data.loop_kind.get(), true) {
                     data.sizing.set(true);
-                    data.drag_edges.set((
-                        matches!(edge, WMSZ_LEFT | WMSZ_TOPLEFT | WMSZ_BOTTOMLEFT),
-                        matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT),
-                    ));
+                    let left = matches!(edge, WMSZ_LEFT | WMSZ_TOPLEFT | WMSZ_BOTTOMLEFT);
+                    let top = matches!(edge, WMSZ_TOP | WMSZ_TOPLEFT | WMSZ_TOPRIGHT);
+                    data.drag_edges.set((left, top));
+                    // A window that keeps its shape takes the size of its ratio that follows
+                    // the pointer, with the corner opposite the one dragged where it was.
+                    if let Some(aspect) = data.aspect.get() {
+                        keep_aspect(hwnd, data, aspect, &mut *(lparam as *mut RECT), left, top);
+                    }
                 }
             }
             let result = DefWindowProcW(hwnd, message, wparam, lparam);
@@ -1395,6 +1421,37 @@ unsafe extern "system" fn task_window_proc(
                 }
             }
             step(pos, &mut last, "max_work_area");
+            // A window that keeps its shape takes the largest size of its ratio inside the
+            // area the desktop proposes (a maximise, a snap), in that area's middle. The user's
+            // corner drag was kept to the ratio already (keep_aspect), and the sizes the window
+            // gives itself, for the guest or a turn, have it.
+            if let Some(data) = window_data(hwnd) {
+                if let Some(aspect) = data.aspect.get() {
+                    let desktop = !data.sizing.get()
+                        && !data.self_sizing.get()
+                        && !data.following.get()
+                        && !data.rescaling.get()
+                        && data.shown_mode.get() == WindowMode::Normal;
+                    // A move keeps the size it has, whatever pixel its ratio rounds to.
+                    let mut now: RECT = std::mem::zeroed();
+                    GetWindowRect(hwnd, &mut now);
+                    let resized = (now.right - now.left, now.bottom - now.top) != (pos.cx, pos.cy);
+                    if desktop && resized && pos.flags & SWP_NOSIZE == 0 && IsIconic(hwnd) == 0 {
+                        let (x, y, width, height) = fit_in_area(
+                            aspect,
+                            (pos.x, pos.y, pos.cx.max(1) as u32, pos.cy.max(1) as u32),
+                            frame_of(hwnd),
+                        );
+                        if pos.flags & SWP_NOMOVE == 0 {
+                            pos.x = x;
+                            pos.y = y;
+                        }
+                        pos.cx = width as i32;
+                        pos.cy = height as i32;
+                    }
+                }
+            }
+            step(pos, &mut last, "aspect");
             // DefWindowProc above has already kept the proposed size to WM_GETMINMAXINFO.
             if pos.flags & SWP_NOSIZE == 0 && IsIconic(hwnd) == 0 {
                 if let Some(data) = window_data(hwnd) {
@@ -1452,6 +1509,7 @@ unsafe extern "system" fn task_window_proc(
             // Sends WM_SIZE, where the window takes a new size with its frame. A size it chose
             // and did not get no longer holds frames back.
             let result = DefWindowProcW(hwnd, message, wparam, lparam);
+            note_full_screen_off_monitor(hwnd, &*(lparam as *const WINDOWPOS));
             // The key map's hints and editor follow the window.
             super::key_mapping::window_moved(hwnd as isize);
             // A pointer held for a pointer capture stays inside the client area where it is now.
@@ -1621,6 +1679,8 @@ unsafe extern "system" fn task_window_proc(
                     tree_may_be_due(hwnd, data);
                     report_room(hwnd, data);
                 }
+                // The animations setting and the accent the key map draws with.
+                super::key_mapping::settings_changed();
             }
             DefWindowProcW(hwnd, message, wparam, lparam)
         }
@@ -1713,11 +1773,15 @@ unsafe extern "system" fn task_window_proc(
                 // The window is really gone: it never holds the pointer again.
                 data.pointer.closed(hwnd);
                 data.ime.detach();
+                data.keys.detach(hwnd);
                 if let Ok(mut tree) = data.accessibility.try_borrow_mut() {
                     tree.close(hwnd as isize);
                 }
             }
             super::pointer::forget_contacts(hwnd);
+            // The screen's edges go back to Windows before the window goes, as the shell asks
+            // of the properties it keeps for a window.
+            let _ = super::pointer::take_edge_touches(hwnd, false);
             let data = SetWindowLongPtrW(hwnd, GWLP_USERDATA, 0) as *mut WindowData;
             if !data.is_null() {
                 drop(Box::from_raw(data));
@@ -1735,7 +1799,9 @@ unsafe fn open_window_menu(hwnd: HWND, data: &WindowData, opening: window_menu::
     let layout = data.caption.layout(hwnd);
     let cell = layout.icon_cell().unwrap_or((0, 0, 0, layout.height));
     data.caption.set_menu_open(true);
-    window_menu::show(hwnd, opening, cell, data.resizable.get());
+    let turn = crate::compositor::window_menu::turn_item(data.aspect.get())
+        .filter(|_| data.shown_mode.get() == WindowMode::Normal && IsZoomed(hwnd) == 0);
+    window_menu::show(hwnd, opening, cell, data.resizable.get(), turn);
     data.caption.set_menu_open(false);
     let active = GetForegroundWindow() == hwnd;
     let presenter = data.presenter.borrow().clone();
@@ -1752,7 +1818,7 @@ unsafe fn open_window_menu(hwnd: HWND, data: &WindowData, opening: window_menu::
 /// manager carries out the rest.
 unsafe fn menu_chosen(hwnd: HWND, data: &WindowData, item: SystemMenuItem) {
     if item == SystemMenuItem::FullScreen {
-        toggle_full_screen(hwnd, data);
+        toggle_full_screen(hwnd, data, "the window menu's Full screen");
         return;
     }
     if item == SystemMenuItem::Screenshot {
@@ -1927,6 +1993,19 @@ unsafe fn report_held(hwnd: HWND, data: &WindowData) {
 /// Gives the input method the editor's cursor where the window shows it. The window manager
 /// sends it in the window's pixels at the window's scale; a window that holds its size shows
 /// its frame in its middle, at the scale that fits it there.
+/// The key map editor over the window types a control's name (`editor`, its caret at
+/// `caret` in client pixels), or stopped (`None`): the input method composes there instead of
+/// in the app's editor, and goes back to the app's after.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of this thread.
+pub(super) unsafe fn name_input(hwnd: HWND, editor: Option<ImeEditor>, caret: Option<ImeCursor>) {
+    if let Some(data) = window_data(hwnd) {
+        data.ime.name_input(editor, caret);
+    }
+}
+
 unsafe fn place_ime_cursor(hwnd: HWND, data: &WindowData) {
     let Some(cursor) = data.ime_cursor.get() else {
         return;
@@ -2158,8 +2237,11 @@ unsafe fn show_revealed(
     if data.revealed.replace(revealed) == revealed {
         return;
     }
+    arm_edge_swipe(data);
     data.caption
         .set_on_screen(caption_on_screen(data.shown_mode.get(), revealed));
+    // The key map's HUD starts below the title bar, so it moves when the bar comes or goes.
+    super::key_mapping::window_moved(hwnd as isize);
     if revealed {
         data.caption.paint(hwnd, presenter);
     } else {
@@ -2177,6 +2259,9 @@ enum RevealInput {
     Escape,
     /// The pointer pressed the app, below the title bar.
     PressInApp,
+    /// A touch or pen was dragged down from the top edge, which does what Alt does on a
+    /// computer without a keyboard ([`crate::compositor::window_mode::EdgeSwipe`]).
+    EdgeSwipe,
 }
 
 /// The title bar of a full screen window after `input`, as (whether it shows, whether the
@@ -2190,6 +2275,9 @@ fn keyboard_reveal(revealed: bool, by_keys: bool, input: RevealInput) -> Option<
     match input {
         RevealInput::AltTapped if held => Some((false, false)),
         RevealInput::AltTapped => Some((true, true)),
+        // Brings it out as Alt does; taking it away is the keyboard's and a press's, since the
+        // swipe can only start while the title bar is hidden.
+        RevealInput::EdgeSwipe => Some((true, true)),
         RevealInput::Escape | RevealInput::PressInApp if held => Some((false, false)),
         RevealInput::Escape | RevealInput::PressInApp => None,
     }
@@ -2248,6 +2336,48 @@ unsafe fn reveal_message(
     (input == RevealInput::Escape).then_some(0)
 }
 
+/// Brings a full screen window's title bar out after a touch or pen was dragged down from its
+/// top edge, as Alt alone does, so it goes again as Alt's does.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of the calling thread, and `data` its data.
+unsafe fn edge_swipe_reveal(hwnd: HWND, data: &WindowData) {
+    if titled(data) {
+        return;
+    }
+    let Some((revealed, by_keys)) = keyboard_reveal(
+        data.revealed.get(),
+        data.revealed_by_keys.get(),
+        RevealInput::EdgeSwipe,
+    ) else {
+        return;
+    };
+    data.revealed_by_keys.set(by_keys);
+    let presenter = data.presenter.borrow().clone();
+    show_revealed(hwnd, data, revealed, presenter.as_deref());
+}
+
+/// Lets a touch or pen dragged down from the top edge bring the title bar out while the
+/// window fills its monitor with the bar hidden, and nowhere else: in an ordinary window, or
+/// with the bar out, a drag from the top is the app's or the bar's.
+fn arm_edge_swipe(data: &WindowData) {
+    data.pointer
+        .set_edge_swipe(data.shown_mode.get() == WindowMode::Fullscreen && !data.revealed.get());
+}
+
+/// Readies a new task window for touch and pen: contacts come at once, and while the window
+/// fills its monitor a contact from the screen's edge is the window's, not Windows' own edge
+/// gesture, so the edge swipe can bring the hidden title bar out.
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+unsafe fn take_contacts(hwnd: HWND) -> Result<(), String> {
+    super::pointer::deliver_contacts_at_once(hwnd);
+    super::pointer::take_edge_touches(hwnd, true)
+}
+
 /// What a point of a full screen window's revealed band is: the band's buttons and its icon as
 /// in any window, and nothing elsewhere, where an ordinary window would drag or resize.
 fn full_screen_hit(code: LRESULT) -> LRESULT {
@@ -2265,11 +2395,11 @@ fn full_screen_hit(code: LRESULT) -> LRESULT {
 /// # Safety
 ///
 /// `hwnd` is a live task window of the calling thread, and `data` its data.
-unsafe fn toggle_full_screen(hwnd: HWND, data: &WindowData) {
+unsafe fn toggle_full_screen(hwnd: HWND, data: &WindowData, caller: &str) {
     let mut mode = data.mode.get();
     let shown = mode.toggle_fullscreen();
     data.mode.set(mode);
-    apply_mode(hwnd, data, shown);
+    apply_mode(hwnd, data, shown, caller);
     sync_caption_buttons(hwnd, data);
 }
 
@@ -2570,7 +2700,7 @@ unsafe fn mode_message(
             // Held down, the key repeats; only the press counts.
             let repeat = (lparam >> 30) & 1 != 0;
             if !repeat {
-                toggle_full_screen(hwnd, data);
+                toggle_full_screen(hwnd, data, "the F11 key");
             }
             Some(0)
         }
@@ -2580,7 +2710,7 @@ unsafe fn mode_message(
             if data.shown_mode.get() == WindowMode::Fullscreen
                 && matches!((wparam & 0xfff0) as u32, SC_MAXIMIZE | SC_RESTORE) =>
         {
-            toggle_full_screen(hwnd, data);
+            toggle_full_screen(hwnd, data, "SC_MAXIMIZE or SC_RESTORE (the revealed title bar's middle button, or Restore or Maximize from its menu)");
             Some(0)
         }
         WM_KEYUP | WM_SYSKEYUP if wparam as u16 == VK_F11 => Some(0),
@@ -2605,17 +2735,171 @@ unsafe fn mode_message(
             };
             Some(code)
         }
+        // A window that keeps its shape resizes only from its corners: its edges are its
+        // border, with no resize cursor.
+        WM_NCHITTEST
+            if data.aspect.get().is_some() && data.shown_mode.get() == WindowMode::Normal =>
+        {
+            let presenter = data.presenter.borrow().clone();
+            let code = data
+                .caption
+                .handle(hwnd, message, wparam, lparam, presenter.as_deref())
+                .unwrap_or_else(|| DefWindowProcW(hwnd, message, wparam, lparam));
+            let keeps = match hit_grab(code) {
+                Some(grab) => grab_resizes(data.aspect.get(), grab),
+                None => true,
+            };
+            Some(if keeps { code } else { HTBORDER as LRESULT })
+        }
         _ => None,
     }
 }
 
+/// Logs a window that fills its monitor taking a size that is not its monitor's, with the
+/// flags of the change and whether DSA's own SetWindowPos made it. Only such a change is
+/// logged, so the line costs nothing otherwise.
+///
+/// # Safety
+///
+/// `hwnd` is a live task window of this thread.
+unsafe fn note_full_screen_off_monitor(hwnd: HWND, pos: &WINDOWPOS) {
+    let Some(data) = window_data(hwnd) else {
+        return;
+    };
+    if data.shown_mode.get() != WindowMode::Fullscreen || pos.flags & SWP_NOSIZE != 0 {
+        return;
+    }
+    let Some(monitor) = monitor_rect(hwnd) else {
+        return;
+    };
+    let size = (monitor.right - monitor.left, monitor.bottom - monitor.top);
+    if (pos.cx, pos.cy) == size {
+        return;
+    }
+    note(
+        data.logger.as_deref(),
+        &format!(
+            "task {}: the full screen window took {},{} {}x{}, not its monitor's {}x{}: flags \
+             {:#x} ({}), {} (held={}, zoomed={}, arranged={})",
+            data.task_id,
+            pos.x,
+            pos.y,
+            pos.cx,
+            pos.cy,
+            size.0,
+            size.1,
+            pos.flags,
+            swp_words(pos.flags),
+            if data.self_sizing.get() {
+                "inside DSA's own SetWindowPos"
+            } else {
+                "not from DSA's own SetWindowPos (Windows or another program)"
+            },
+            data.held.get(),
+            IsZoomed(hwnd) != 0,
+            IsWindowArranged(hwnd) != 0,
+        ),
+    );
+}
+
+/// Which edges a hit test's resize code grabs; `None` for a code that does not resize.
+fn hit_grab(code: LRESULT) -> Option<Grab> {
+    use windows_sys::Win32::UI::WindowsAndMessaging::{
+        HTBOTTOM, HTBOTTOMLEFT, HTRIGHT, HTTOP, HTTOPLEFT, HTTOPRIGHT,
+    };
+    let code = u32::try_from(code).ok()?;
+    let grab = |horizontal, vertical| Grab {
+        horizontal,
+        vertical,
+    };
+    Some(match code {
+        HTLEFT | HTRIGHT => grab(true, false),
+        HTTOP | HTBOTTOM => grab(false, true),
+        HTTOPLEFT | HTTOPRIGHT | HTBOTTOMLEFT | HTBOTTOMRIGHT => grab(true, true),
+        _ => return None,
+    })
+}
+
+/// Keeps the rectangle a corner drag of `hwnd` proposes (`rect`, WM_SIZING's) to the shape the
+/// window keeps: the client area of `aspect` that follows the pointer
+/// ([`Aspect::corner_drag`]), no smaller than the guest gives the task, with the corner
+/// opposite the one dragged (`left`, `top` say which is dragged) where it was. A larger window
+/// than the guest can draw is left to the frame's size, as for any window ([`keep_to_frame`]).
+///
+/// # Safety
+///
+/// `hwnd` is a live window of the calling thread.
+unsafe fn keep_aspect(
+    hwnd: HWND,
+    data: &WindowData,
+    aspect: Aspect,
+    rect: &mut RECT,
+    left: bool,
+    top: bool,
+) {
+    let frame = frame_of(hwnd);
+    let outer = (
+        (rect.right - rect.left).max(1) as u32,
+        (rect.bottom - rect.top).max(1) as u32,
+    );
+    let client = (
+        outer.0.saturating_sub(frame.0).max(1),
+        outer.1.saturating_sub(frame.1).max(1),
+    );
+    let dpi = GetDpiForWindow(hwnd).max(96);
+    let min = crate::compositor::window_sizing::min_client_size(
+        looks().window.model,
+        dpi,
+        data.max_client.get(),
+        data.min_client.get(),
+    );
+    let size = aspect.corner_drag(client, min, None);
+    let (x, y, width, height) = corner_rect(
+        (rect.left, rect.top, outer.0, outer.1),
+        (size.0 + frame.0, size.1 + frame.1),
+        left,
+        top,
+    );
+    *rect = RECT {
+        left: x,
+        top: y,
+        right: x + width as i32,
+        bottom: y + height as i32,
+    };
+}
+
+/// How much `hwnd`'s frame adds to its client area, width by height.
+///
+/// # Safety
+///
+/// `hwnd` is a live window.
+unsafe fn frame_of(hwnd: HWND) -> (u32, u32) {
+    let mut outer: RECT = std::mem::zeroed();
+    let mut client: RECT = std::mem::zeroed();
+    GetWindowRect(hwnd, &mut outer);
+    GetClientRect(hwnd, &mut client);
+    (
+        ((outer.right - outer.left) - (client.right - client.left)).max(0) as u32,
+        ((outer.bottom - outer.top) - (client.bottom - client.top)).max(0) as u32,
+    )
+}
+
 /// Shows `hwnd` in `mode`. The size each mode needs is proposed like any other, so the window
 /// takes it together with a frame of that size.
-unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode) {
+unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode, caller: &str) {
     let previous = data.shown_mode.get();
     if previous == mode {
         return;
     }
+    // Every change of mode is logged with what asked for it: a window that loses its title
+    // bar without the user is the first thing a report asks about.
+    note(
+        data.logger.as_deref(),
+        &format!(
+            "task {}: the window's mode goes from {previous:?} to {mode:?}, asked by {caller}",
+            data.task_id
+        ),
+    );
     if previous == WindowMode::Normal {
         let mut placement: WINDOWPLACEMENT = std::mem::zeroed();
         placement.length = std::mem::size_of::<WINDOWPLACEMENT>() as u32;
@@ -2630,11 +2914,13 @@ unsafe fn apply_mode(hwnd: HWND, data: &WindowData, mode: WindowMode) {
     // A window that fills its monitor starts with its title bar hidden.
     data.revealed.set(false);
     data.revealed_by_keys.set(false);
+    arm_edge_swipe(data);
     data.caption.set_full_screen(mode == WindowMode::Fullscreen);
     // Hidden, nothing that comes after (the first frame's band colour, a new tone or title,
     // the window's activation) draws the bar again, however the window came to fill its
     // monitor: F11, or the app asking for it as its window opens.
     data.caption.set_on_screen(caption_on_screen(mode, false));
+    super::key_mapping::window_moved(hwnd as isize);
     let keep = SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE;
     match previous {
         WindowMode::Fullscreen => {
@@ -2987,6 +3273,7 @@ impl Ui {
                         if let Some(hwnd) = self.open.get(&task_id) {
                             let takes_text = editor.kind.takes_text();
                             if let Some(data) = window_data(*hwnd) {
+                                data.keys.set_editor_takes_text(takes_text);
                                 data.ime.editor_changed(editor);
                             }
                             // Typing into a text field of the game turns its key map off until
@@ -3007,9 +3294,19 @@ impl Ui {
                                 let mut state = data.mode.get();
                                 let shown = state.app_asks(mode);
                                 data.mode.set(state);
-                                apply_mode(*hwnd, data, shown);
+                                apply_mode(
+                                    *hwnd,
+                                    data,
+                                    shown,
+                                    "the window manager's mode for the task",
+                                );
                                 sync_caption_buttons(*hwnd, data);
                             }
+                        }
+                    }
+                    ToHost::Aspect { task_id, aspect } => {
+                        if let Some(data) = self.open.get(&task_id).and_then(|h| window_data(*h)) {
+                            data.aspect.set(aspect);
                         }
                     }
                     ToHost::CaptionTone { task_id, tone } => {
@@ -3054,6 +3351,7 @@ impl Ui {
                             }
                         }
                     }
+                    ToHost::AppColor { color, .. } => super::key_mapping::app_color(color),
                     ToHost::PointerCapture { task_id, captured } => {
                         if let Some(hwnd) = self.open.get(&task_id) {
                             if let Some(data) = window_data(*hwnd) {
@@ -3311,6 +3609,7 @@ impl Ui {
             revealed_by_keys: Cell::new(false),
             alt_tap: Cell::new(AltTap::default()),
             resizable: Cell::new(true),
+            aspect: Cell::new(None),
             top_edge_reveal: Cell::new(false),
             restore: Cell::new(None),
             self_sizing: Cell::new(false),
@@ -3343,11 +3642,14 @@ impl Ui {
             ));
             return;
         }
-        super::pointer::deliver_contacts_at_once(hwnd);
+        if let Err(why) = take_contacts(hwnd) {
+            self.log(&format!("task {task_id}'s window: {why}"));
+        }
         // The input method composes in the window's own document, made once the guest reports
         // an editor that takes text.
         if let Some(data) = window_data(hwnd) {
             data.ime.attach(hwnd);
+            data.keys.attach(hwnd);
         }
         window_marks::mark_task_of(self.setup.looks.window.names, hwnd as isize, task_id);
         super::key_mapping::window_opened(hwnd as isize, task_id);
@@ -3754,6 +4056,55 @@ mod tests {
             assert_eq!(keyboard_reveal(false, false, input), None);
             // The pointer's reveal follows the pointer; Esc and presses are the app's.
             assert_eq!(keyboard_reveal(true, false, input), None);
+        }
+    }
+
+    #[test]
+    fn fr30_a_task_window_takes_touches_from_the_screen_edge_while_full_screen() {
+        // Without the property Windows keeps every contact that starts at the screen's edge
+        // for its own gestures, and the edge swipe never reaches the window.
+        unsafe {
+            let class = wide("STATIC");
+            let hwnd = CreateWindowExW(
+                0,
+                class.as_ptr(),
+                std::ptr::null(),
+                WS_POPUP,
+                0,
+                0,
+                10,
+                10,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                GetModuleHandleW(std::ptr::null()),
+                std::ptr::null(),
+            );
+            assert!(!hwnd.is_null(), "a hidden window to test with");
+            assert!(!super::super::pointer::takes_edge_touches(hwnd));
+            take_contacts(hwnd).expect("the window takes edge contacts");
+            assert!(super::super::pointer::takes_edge_touches(hwnd));
+            super::super::pointer::take_edge_touches(hwnd, false).expect("edges given back");
+            assert!(!super::super::pointer::takes_edge_touches(hwnd));
+            super::super::pointer::forget_contacts(hwnd);
+            DestroyWindow(hwnd);
+        }
+    }
+
+    #[test]
+    fn fr30_the_edge_swipe_reveal_hides_like_alt() {
+        // A touch dragged down from the top edge brings the hidden title bar out, held as
+        // Alt holds it.
+        assert_eq!(
+            keyboard_reveal(false, false, RevealInput::EdgeSwipe),
+            Some((true, true))
+        );
+        // Then Alt, Esc and a press in the app take it away, as they take Alt's.
+        for input in [
+            RevealInput::AltTapped,
+            RevealInput::Escape,
+            RevealInput::PressInApp,
+        ] {
+            assert_eq!(keyboard_reveal(true, true, input), Some((false, false)));
         }
     }
 

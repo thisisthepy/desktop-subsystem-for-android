@@ -135,6 +135,12 @@ fn nanoseconds(time: FILETIME) -> i64 {
     (steps - FROM_1601_TO_1970).saturating_mul(100)
 }
 
+/// Whether a direct read or write of `length` bytes at `at` is one the host would refuse. The
+/// host's own open refuses it here, so it is not asked twice.
+pub(super) fn refuses_direct(_at: u64, _length: usize) -> bool {
+    false
+}
+
 pub(super) fn read_at(file: &File, at: u64, into: &mut [u8]) -> Result<usize> {
     file.seek_read(into, at)
 }

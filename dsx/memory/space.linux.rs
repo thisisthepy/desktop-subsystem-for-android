@@ -451,6 +451,13 @@ impl AddressSpace {
         self.runs.pages()
     }
 
+    /// The views of files this process has, for a count of the host's memory
+    /// ([`crate::views`]). On Linux a file's pages are mapped at their guest addresses from the
+    /// file itself, and the host counts the pages processes share itself: none are said here.
+    pub fn views(&self) -> Vec<crate::views::View> {
+        Vec::new()
+    }
+
     /// Applies the kernel's changes, in order, to this process's memory map.
     ///
     /// A mapping over pages that are mapped replaces them. Pages the mapping finds already
@@ -488,11 +495,16 @@ impl AddressSpace {
                     pages,
                     at,
                     access,
+                    ..
                 } => self.put(guest, run(pages, Source::Own, at, access))?,
                 Change::Unmap { guest, pages } => self.take(guest, pages)?,
+                // The shelf has a place for each page of the pool, at the page's own byte: the
+                // kernel's process of this host says `own` is `at`.
                 Change::Bring { pages, at, .. } => self.bring(pages, at)?,
-                Change::Home { guest, pages, at } => self.home(guest, pages, at)?,
-                Change::Drop { pages, at } => self.drop_own(at, pages)?,
+                Change::Home {
+                    guest, pages, at, ..
+                } => self.home(guest, pages, at)?,
+                Change::Drop { pages, at, .. } => self.drop_own(at, pages)?,
                 // Every page of the pool is reached through the pool's file: there are no pieces.
                 Change::Give { .. } | Change::Take { .. } => {}
             }

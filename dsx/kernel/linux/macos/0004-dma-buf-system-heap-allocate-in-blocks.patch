@@ -1,0 +1,50 @@
+diff --git a/drivers/dma-buf/heaps/system_heap.c b/drivers/dma-buf/heaps/system_heap.c
+index 193cfb624..7e53ec696 100644
+--- a/drivers/dma-buf/heaps/system_heap.c
++++ b/drivers/dma-buf/heaps/system_heap.c
+@@ -45,7 +45,7 @@ struct dma_heap_attachment {
+ 	bool uncached;
+ };
+ 
+-#define LOW_ORDER_GFP (GFP_HIGHUSER | __GFP_ZERO)
++#define LOW_ORDER_GFP (GFP_HIGHUSER | __GFP_ZERO | __GFP_COMP)
+ #define HIGH_ORDER_GFP  (((GFP_HIGHUSER | __GFP_ZERO | __GFP_NOWARN \
+ 				| __GFP_NORETRY) & ~__GFP_RECLAIM) \
+ 				| __GFP_COMP)
+@@ -56,13 +56,14 @@ static gfp_t order_flags[] = {HIGH_ORDER_GFP, HIGH_ORDER_GFP, LOW_ORDER_GFP};
+  * of order 0 pages can significantly improve the performance of many IOMMUs
+  * by reducing TLB pressure and time spent updating page tables.
+  *
+- * Note: When the order is 0, the minimum allocation is PAGE_SIZE. The possible
+- * page sizes for ARM devices could be 4K, 16K and 64K.
++ * The smallest order is the block the kernel maps memory in (VMAP_MIN_ORDER), so that
++ * a buffer can be mapped into the kernel (vmap) at all. A buffer takes whole blocks: its
++ * last block may hold pages past its length, which nobody maps.
+  */
+ #define ORDER_1M (20 - PAGE_SHIFT)
+ #define ORDER_64K (16 - PAGE_SHIFT)
+-#define ORDER_FOR_PAGE_SIZE (0)
+-static const unsigned int orders[] = {ORDER_1M, ORDER_64K, ORDER_FOR_PAGE_SIZE};
++#define ORDER_SMALLEST VMAP_MIN_ORDER
++static const unsigned int orders[] = {ORDER_1M, ORDER_64K, ORDER_SMALLEST};
+ 
+ #define NUM_ORDERS ARRAY_SIZE(orders)
+ 
+@@ -263,7 +264,7 @@ static int system_heap_mmap(struct dma_buf *dmabuf, struct vm_area_struct *vma)
+ static void *system_heap_do_vmap(struct system_heap_buffer *buffer)
+ {
+ 	struct sg_table *table = &buffer->sg_table;
+-	int npages = PAGE_ALIGN(buffer->len) / PAGE_SIZE;
++	int npages = ALIGN(buffer->len, PAGE_SIZE << ORDER_SMALLEST) / PAGE_SIZE;
+ 	struct page **pages = vmalloc(sizeof(struct page *) * npages);
+ 	struct page **tmp = pages;
+ 	struct sg_page_iter piter;
+@@ -389,7 +390,7 @@ static struct dma_buf *system_heap_do_allocate(struct dma_heap *heap,
+ {
+ 	struct system_heap_buffer *buffer;
+ 	DEFINE_DMA_BUF_EXPORT_INFO(exp_info);
+-	unsigned long size_remaining = len;
++	unsigned long size_remaining = ALIGN(len, PAGE_SIZE << ORDER_SMALLEST);
+ 	unsigned int max_order = orders[0];
+ 	struct dma_buf *dmabuf;
+ 	struct sg_table *table;

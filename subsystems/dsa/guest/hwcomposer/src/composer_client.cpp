@@ -4,7 +4,9 @@
 #include "composer_client.h"
 
 #include <sched.h>
+#include <time.h>
 
+#include <algorithm>
 #include <cerrno>
 #include <cstring>
 
@@ -96,6 +98,13 @@ DisplayConfig ComposerClient::displayConfig() {
     return mDisplay.config();
 }
 
+void ComposerClient::alignVsync(int64_t sinceVblankNanos, int64_t periodNanos) {
+    timespec ts{};
+    clock_gettime(CLOCK_MONOTONIC, &ts);
+    const int64_t now = static_cast<int64_t>(ts.tv_sec) * 1000000000LL + ts.tv_nsec;
+    mVsync->align(now - std::max<int64_t>(sinceVblankNanos, 0), periodNanos);
+}
+
 void ComposerClient::growDisplay(int64_t width, int64_t height) {
     int32_t before[2];
     DisplayConfig now;
@@ -144,6 +153,7 @@ ndk::ScopedAStatus ComposerClient::createLayer(int64_t display, int32_t /*buffer
 ndk::ScopedAStatus ComposerClient::destroyLayer(int64_t display, int64_t layer) {
     CHECK_DISPLAY(display);
     std::lock_guard<std::mutex> lock(mMutex);
+    mTasks->forgetLayer(layer);
     if (!mDisplay.destroyLayer(layer)) {
         return error(composer3::IComposerClient::EX_BAD_LAYER);
     }
@@ -180,6 +190,7 @@ void ComposerClient::executeDisplayCommand(const composer3::DisplayCommand& comm
         using composer3::LayerLifecycleBatchCommandType;
         if (layerCommand.layerLifecycleBatchCommandType == LayerLifecycleBatchCommandType::DESTROY) {
             mDisplay.destroyLayer(layerCommand.layer);
+            mTasks->forgetLayer(layerCommand.layer);
             continue;
         }
         Layer* layer = mDisplay.layer(layerCommand.layer);

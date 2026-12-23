@@ -9,8 +9,8 @@ use std::time::Duration;
 
 use dsa_host_core::session::{GuestExit, GuestLauncher};
 use dsa_host_windows::guest_address::GuestAddress;
-use dsa_host_windows::host_config::{HostConfig, KernelProcess, GUEST_PROGRAM, KERNEL_PROGRAM};
-use dsa_host_windows::kernel_process::{KernelBoot, KernelFolder, KernelLauncher};
+use dsa_host_windows::host_config::{KernelProcess, GUEST_PROGRAM, KERNEL_PROGRAM};
+use dsa_host_windows::kernel_process::{KernelBoot, KernelFolder, KernelGuest, KernelLauncher};
 use dsa_protocol::auth::BootSecret;
 
 #[test]
@@ -20,15 +20,14 @@ fn nfr5_a_kernel_that_ends_is_told_with_what_it_printed() {
     std::fs::create_dir_all(&disks).unwrap();
     std::fs::write(folder.join("vmlinux"), "kernel").unwrap();
     std::fs::write(folder.join("initrd"), "first files").unwrap();
-    let mut config: HostConfig = serde_json::from_value(serde_json::json!({
-        "kernel": folder.join("vmlinux"),
-        "initrd": folder.join("initrd"),
-        "data_dir": &folder,
-        "memory_mb": 1024,
-    }))
-    .unwrap();
-    config.pipe_name = "dsa.test.kernel.process".into();
-    let vm = config.user_vm("S-1-5-21-1-2-3-1001").unwrap().config;
+    let vm = KernelGuest {
+        kernel: folder.join("vmlinux"),
+        initrd: Some(folder.join("initrd")),
+        kernel_cmdline: String::new(),
+        memory_mb: 1024,
+        processors: 2,
+        image_version: None,
+    };
     let console = folder.join("console.log");
     let mut launcher = KernelLauncher::new(
         "test",
@@ -47,6 +46,7 @@ fn nfr5_a_kernel_that_ends_is_told_with_what_it_printed() {
                     writable: true,
                 }],
                 bootconfig: String::new(),
+                properties: None,
             })
         }),
         Box::new(|_| String::new()),
@@ -56,7 +56,8 @@ fn nfr5_a_kernel_that_ends_is_told_with_what_it_printed() {
     for _ in 0..2 {
         launcher.start(&BootSecret::generate().unwrap()).unwrap();
         let address = guest.get().expect("whoever listens is told where it is");
-        assert!(matches!(address, GuestAddress::Kernel(..)));
+        let GuestAddress::Kernel(_, session) = address;
+        assert_eq!(session, dsa_host_windows::compositor::current_session());
         assert_eq!(launcher.vm_id(), Some(address.to_string()));
         addresses.push(address);
         let (tell, told) = mpsc::channel();

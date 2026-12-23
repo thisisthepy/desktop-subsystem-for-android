@@ -62,7 +62,11 @@
 //! - [`direct_mapped`] and [`direct_mapped_disk`]: the image's system disk as the host keeps it,
 //!   uncompressed, so the guest maps its read-only files from the host's cache instead of keeping
 //!   a copy of its own; [`vhdx`]: the disks inside the image's dynamic VHDX files, which that copy
-//!   is made from.
+//!   is made from; [`gpt`]: the GUID partition tables on those disks.
+//! - [`boot_initrd`]: the initrd written for one boot, with that boot's bootconfig.
+//! - [`verified_boot`]: the host's check of the image's signed disks before each boot, as a
+//!   phone's bootloader checks them; [`bootconfig`]: the kernel bootconfig appended to the
+//!   initrd, which carries each boot's secret and the host's facts to the guest.
 //! - [`erofs`]: erofs images, the read-only file systems the host hands the guest as one file.
 //! - [`erofs_read`]: reading the erofs file systems of Android's image, through [`read_at`].
 //! - [`disk_room`]: the room `/data` has on the host volume, which the session follows.
@@ -109,9 +113,9 @@ pub use dsx_api::settings;
 // The organization's policy moved to the shared core; it keeps its old path here.
 pub use dsx_api::org_policy;
 pub use dsx_hal::{
-    audio, boundaries, connection, dns, graphics_memory, graphics_state, host_certificates, print,
-    print_region, render_gpu, sensors, video, video_keyframe, video_layout, video_restore,
-    video_slots,
+    audio, boundaries, connection, dns, graphics_link, graphics_memory, graphics_state,
+    host_certificates, print, print_link, print_region, render_gpu, sensors, video, video_keyframe,
+    video_layout, video_restore, video_slots,
 };
 pub use dsx_memory::host_facts;
 pub use dsx_window::{
@@ -242,12 +246,15 @@ pub mod arm_translation;
 pub mod background;
 pub mod backup;
 pub mod bluetooth;
+pub mod boot_initrd;
 pub mod boot_signs;
+pub mod bootconfig;
 pub mod camera;
 pub mod clipboard;
 pub mod compositor;
 pub mod computer_identity;
 pub mod console_log;
+pub mod console_record;
 pub mod data_disk;
 pub mod data_reset;
 pub mod device_crash;
@@ -264,6 +271,7 @@ pub mod gamepads;
 pub mod games;
 pub mod gapps;
 pub mod geocode;
+pub mod gpt;
 pub mod guest_crash;
 pub mod guest_display;
 pub mod guest_log;
@@ -282,11 +290,13 @@ pub mod hosted_boot;
 pub mod image_files;
 pub mod input_relay;
 pub mod install_policy;
+pub mod kernel_boot;
+pub mod kernel_launch;
 pub mod key_map;
 pub mod key_map_follow;
-// How the key map's HUD looks and how a host paints it on the CPU are the shared core's as they
-// are.
-pub use dsx_window::{key_map_hud, key_map_overlay};
+// How the key map's HUD, icons and designs look, and how a host paints it on the CPU, are the
+// shared core's as they are.
+pub use dsx_window::{key_map_hud, key_map_icons, key_map_overlay, key_map_theme};
 pub mod key_map_windows;
 pub mod key_transfer;
 pub mod keymint_root;
@@ -319,7 +329,9 @@ pub mod system_settings;
 pub mod tasks;
 pub use dsx_base::ui_language;
 pub mod ui_text;
+pub mod unverified_boot;
 pub mod update;
+pub mod verified_boot;
 pub mod vhdx;
 pub mod virtualization_fix;
 pub mod vsock_ports;

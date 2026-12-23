@@ -173,6 +173,9 @@ fn write_config(dir: &Path, pipe: &str) -> PathBuf {
     let missing = dir.join("missing");
     let config = serde_json::json!({
         "kernel": missing.join("bzImage"),
+        // Android's kernel runs as a program of this host; the image it would boot is missing,
+        // so each start fails at the image and says why.
+        "kernel_process": { "program": missing.join("dsa-kernel.exe") },
         "system_image": missing.join("system.vhdx"),
         "data_dir": dir.join("users"),
         "data_disk_size_gb": 8,
@@ -181,12 +184,28 @@ fn write_config(dir: &Path, pipe: &str) -> PathBuf {
         "pipe_sddl": "D:P(A;;GA;;;SY)(A;;GRGW;;;IU)(A;;GRGW;;;AU)",
         "log_file": dir.join("dsa-hostd.log"),
         "connect_timeout_secs": 5,
-            "keep_window_manager": false,
+        "keep_window_manager": false,
         "stop_timeout_secs": 5,
     });
     let path = dir.join("dsa-hostd.json");
     std::fs::write(&path, serde_json::to_vec_pretty(&config).unwrap()).unwrap();
     path
+}
+
+/// The installed service runs on the kernel process, and its configuration names the kernel
+/// process just as one run by hand does. It must still move the users' data folders and disks
+/// and make the machine's folder for a start's files: only the account tells the two apart.
+#[test]
+fn fr15_the_installed_service_on_the_kernel_process_prepares_the_users_folders() {
+    use dsa_host_windows::service::runs_beside_installation;
+    assert!(
+        !runs_beside_installation(Some("S-1-5-18")),
+        "the service running as SYSTEM was taken for a host run by hand"
+    );
+    assert!(runs_beside_installation(Some(
+        "S-1-5-21-1004336348-1177238915-682003330-1001"
+    )));
+    assert!(runs_beside_installation(None));
 }
 
 #[test]
@@ -251,13 +270,11 @@ fn pr5_the_installed_service_serves_each_caller_their_own_android() {
         }
     };
     eprintln!("the service reported: {reason}");
-
-    let sid = current_user_sid().unwrap();
-    let disk = dir.join("users").join(&sid).join("data.vhdx");
+    // The caller's Android was made and tried to boot its image: the configuration names the
+    // kernel process, so the start went past it to the image, which is missing here.
     assert!(
-        disk.exists(),
-        "the caller's data disk {} was created",
-        disk.display()
+        !reason.contains("kernel_process"),
+        "the caller's Android was not made: {reason}"
     );
 
     // The service keeps serving after the failure.
@@ -291,14 +308,14 @@ fn fr14_a_new_image_that_does_not_boot_is_undone_by_the_service() {
     use std::sync::Arc;
 
     if std::env::var_os("DSA_SERVICE_TESTS").is_none() {
-        eprintln!("skipped: set DSA_SERVICE_TESTS=1 to create VMs");
+        eprintln!("skipped: set DSA_SERVICE_TESTS=1 to start Android's kernel");
         return;
     }
     let id = std::process::id();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("service-update-{id}"));
     let _ = std::fs::remove_dir_all(&dir);
     let images = dir.join("images");
-    // Neither image is a real Android image, so neither VM can be created.
+    // Neither image is a real Android image, so neither boots.
     std::fs::create_dir_all(images.join("images").join("16.0.1")).unwrap();
     let first = InstalledImage {
         version: "16.0.1".into(),
@@ -308,6 +325,7 @@ fn fr14_a_new_image_that_does_not_boot_is_undone_by_the_service() {
     let mut config = HostConfig::parse(
         &serde_json::json!({
             "kernel": dir.join("missing").join("bzImage"),
+            "kernel_process": { "program": dir.join("missing").join("dsa-kernel.exe") },
             "images_dir": images,
             "first_image": first,
             "data_dir": dir.join("users"),
@@ -326,6 +344,7 @@ fn fr14_a_new_image_that_does_not_boot_is_undone_by_the_service() {
         first_image: first.clone(),
         test_package: false,
         update: None,
+        kernel_process: None,
     });
     let store = open_updates(updates_config(&config), "service test")
         .unwrap()
@@ -366,13 +385,19 @@ fn fr14_a_new_image_that_does_not_boot_is_undone_by_the_service() {
         check_now: Default::default(),
     };
     let sid = current_user_sid().unwrap();
+    // The copies of the system disk the kernel boots from, made as the service makes them.
+    let disks = dsa_host_windows::hosted_disks::start(
+        &dir.join("kernel-disks"),
+        dsa_host_core::direct_mapped_disk::worker::current_image(Some(Arc::clone(&store)), None),
+        Arc::new(|line: &str| eprintln!("service test: {line}")),
+    );
     let android = create_user_android(
         &config,
         "service test",
         &sid,
         Some(&updates),
         None,
-        None,
+        Some(&disks),
         None,
     )
     .unwrap();
@@ -451,6 +476,7 @@ fn fr15_the_installed_service_runs_a_signed_setup_and_reports_when_it_fails() {
     let pipe = format!("dsa-test-program-{id}");
     let config = serde_json::json!({
         "kernel": dir.join("missing").join("bzImage"),
+        "kernel_process": { "program": dir.join("missing").join("dsa-kernel.exe") },
         "images_dir": dir.join("images"),
         "first_image": {"version": "16.0.1", "android_major": 16, "build": 1},
         "data_dir": dir.join("users"),

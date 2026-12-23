@@ -813,6 +813,10 @@ mod tests {
                 task_id: 11,
                 back: true,
             },
+            ToHost::AppColor {
+                task_id: 11,
+                color: 0xFF6750A4,
+            },
             ToHost::PointerCapture {
                 task_id: 11,
                 captured: true,

@@ -270,19 +270,21 @@ pub struct HostProcessMemory {
     pub working_set_kb: u64,
     /// Committed to it alone.
     pub private_kb: u64,
-    /// Of `working_set_kb`, the VM's pages of the read-only disk files it maps directly (the
-    /// host's direct-mapped mode). They are clean pages of those files, shared with the
-    /// host's file cache: the host drops them without writing anything and reads them again
-    /// when the guest next touches them, so they are not memory the VM holds for itself.
-    /// 0 for every other process, and for a VM that maps no disk.
+    /// Of `working_set_kb`, the pages of files this process counts: clean pages shared with the
+    /// host's file cache, which the host drops without writing anything and reads again when
+    /// they are next touched, so they are not memory the process holds for itself. A VM's are
+    /// the disk files it maps directly (the direct-mapped mode). Where the platform counts every
+    /// shared page once, a file page that another process counts is in `section_kb` instead,
+    /// so these add up over the processes with each page once. 0 where nothing is counted.
     pub mapped_kb: u64,
     /// Of `working_set_kb`, the pages no other process shares: what Task Manager's "Memory"
     /// column shows. `None` where the platform does not count it.
     pub private_working_set_kb: Option<u64>,
-    /// Of `working_set_kb`, the VM's pages of the graphics and video sections it shares with
-    /// the renderer and the window manager. Those processes have the same pages in their
-    /// working sets, so counting them here too would count them twice. 0 for every other
-    /// process.
+    /// Of `working_set_kb`, the shared pages another process of the same Android counts: a VM's
+    /// graphics and video sections, which the renderer and the window manager have too, or,
+    /// where the platform counts every shared page once, the part of each shared page that the
+    /// other processes that have it count. Counting them here too would count them twice. 0
+    /// where nothing is counted elsewhere.
     pub section_kb: u64,
 }
 
@@ -315,6 +317,88 @@ pub struct MemorySnapshot {
 pub trait HostMemory: Send + Sync {
     /// The processes of `user`'s Android, whose VM has the runtime ID `vm_id` while it runs.
     fn processes(&self, user: &str, vm_id: Option<&str>) -> Vec<HostProcessMemory>;
+
+    /// Keeps `connection`, from a process of `user`'s Android that passed the handshake, to ask
+    /// it where it shows shared memory when the user's memory is counted
+    /// ([`MemoryViewAnswerers`]). A host that counts shared pages itself drops it.
+    fn take_views_answerer(&self, user: &str, connection: Box<dyn dsa_transport::Connection>) {
+        let _ = (user, connection);
+    }
+}
+
+/// The processes of each user's Android that say, when asked, where they show memory they share
+/// with each other: the kernel's process (for itself and every guest process) and the window
+/// processes that map memory the kernel lent them. A host that counts a page several processes
+/// map in each of them (Windows) needs to hear which page each shared one is, to count it once.
+///
+/// Only the connections are kept: each answerer waits in a read until it is asked, and nothing
+/// is asked but when a memory report is.
+#[derive(Default)]
+pub struct MemoryViewAnswerers {
+    by_user: std::sync::Mutex<
+        std::collections::BTreeMap<String, Vec<Box<dyn dsa_transport::Connection>>>,
+    >,
+}
+
+/// What the answerers of one user said: each process's views, and why each that did not answer
+/// did not.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct AnsweredViews {
+    pub processes: Vec<types::ProcessMemoryViews>,
+    pub unanswered: Vec<String>,
+}
+
+impl MemoryViewAnswerers {
+    pub const fn new() -> MemoryViewAnswerers {
+        MemoryViewAnswerers {
+            by_user: std::sync::Mutex::new(std::collections::BTreeMap::new()),
+        }
+    }
+
+    /// Keeps `connection` to ask for `user`'s Android.
+    pub fn add(&self, user: &str, connection: Box<dyn dsa_transport::Connection>) {
+        self.by_user
+            .lock()
+            .unwrap_or_else(|held| held.into_inner())
+            .entry(user.to_owned())
+            .or_default()
+            .push(connection);
+    }
+
+    /// Asks every answerer of `user`'s Android, one after another. One whose connection broke
+    /// (its process ended) is let go of; one that answered with a process it could not ask says
+    /// why there.
+    pub fn ask(&self, user: &str) -> AnsweredViews {
+        let mut by_user = self.by_user.lock().unwrap_or_else(|held| held.into_inner());
+        let Some(answerers) = by_user.get_mut(user) else {
+            return AnsweredViews::default();
+        };
+        let mut answered = AnsweredViews::default();
+        answerers.retain_mut(|connection| {
+            match dsa_protocol::memory_views::ask(&mut **connection) {
+                Ok(views) => {
+                    for process in views.processes {
+                        if process.unanswered.is_empty() {
+                            answered.processes.push(process);
+                        } else {
+                            answered
+                                .unanswered
+                                .push(format!("process {}: {}", process.pid, process.unanswered));
+                        }
+                    }
+                    true
+                }
+                Err(why) => {
+                    answered.unanswered.push(why);
+                    false
+                }
+            }
+        });
+        if answerers.is_empty() {
+            by_user.remove(user);
+        }
+        answered
+    }
 }
 
 impl GuestMemory {
@@ -617,9 +701,17 @@ impl MemorySnapshot {
         let vm = vm.saturating_sub(self.vm_mapped_kb());
         // The sections are shared regions outside the guest's RAM, so the guest's use does not
         // hold them either.
-        let vm = vm.saturating_sub(self.host_section_kb());
+        let vm = vm.saturating_sub(self.vm_section_kb());
         let held = guest.used_kb() + guest.reserved_at_boot_kb().unwrap_or(0);
         (count > 0).then(|| vm.saturating_sub(held))
+    }
+
+    fn vm_section_kb(&self) -> u64 {
+        self.host
+            .iter()
+            .filter(|p| p.role == HostRole::Vm)
+            .map(|p| p.section_kb)
+            .sum()
     }
 
     fn vm_mapped_kb(&self) -> u64 {
@@ -1295,19 +1387,13 @@ impl GuestPressure {
     }
 }
 
-/// What the guest says it gave back, in KiB, by what gave it: the things its control daemon does
-/// or sees that free its memory. Memory the host took out of its own RAM, and what the guest
-/// read back of it, is the guest's throughout and never counts here.
+/// What the guest says it gave back, in KiB, by what gave it: the things its control daemon
+/// sees that free its memory. The guest keeps no reclaim, pageout or zram of its own, so an
+/// app's processes ending is the one such thing.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct GivenBack {
-    /// Its own reclaims and trims.
-    pub reclaim_kb: u64,
     /// An app's processes that ended.
     pub app_exit_kb: u64,
-    /// Apps woken in the background, paged back out to zram.
-    pub pageout_kb: u64,
-    /// zram's cold pages, written to its backing disk.
-    pub writeback_kb: u64,
 }
 
 impl GivenBack {
@@ -1316,12 +1402,8 @@ impl GivenBack {
     pub fn from_control(p: &control::GuestMemoryPressure) -> GivenBack {
         use control::MemoryReportReason as Reason;
         let mut given = GivenBack::default();
-        match Reason::try_from(p.reason) {
-            Ok(Reason::Reclaim) => given.reclaim_kb = p.given_back_kb,
-            Ok(Reason::AppExit) => given.app_exit_kb = p.given_back_kb,
-            Ok(Reason::Pageout) => given.pageout_kb = p.given_back_kb,
-            Ok(Reason::Writeback) => given.writeback_kb = p.given_back_kb,
-            _ => {}
+        if let Ok(Reason::AppExit) = Reason::try_from(p.reason) {
+            given.app_exit_kb = p.given_back_kb;
         }
         given
     }
@@ -1333,27 +1415,15 @@ impl GivenBack {
 
     /// Adds what another report says was given back.
     pub fn add(&mut self, other: GivenBack) {
-        for (kb, more) in [
-            (&mut self.reclaim_kb, other.reclaim_kb),
-            (&mut self.app_exit_kb, other.app_exit_kb),
-            (&mut self.pageout_kb, other.pageout_kb),
-            (&mut self.writeback_kb, other.writeback_kb),
-        ] {
-            *kb = kb.saturating_add(more);
-        }
+        self.app_exit_kb = self.app_exit_kb.saturating_add(other.app_exit_kb);
     }
 }
 
-/// By what, and how much: `reclaim 634 MiB, pageout 7 MiB`.
+/// By what, and how much: `ended apps 634 MiB`.
 impl std::fmt::Display for GivenBack {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let mut separator = "";
-        for (what, kb) in [
-            ("reclaim", self.reclaim_kb),
-            ("ended apps", self.app_exit_kb),
-            ("pageout", self.pageout_kb),
-            ("zram writeback", self.writeback_kb),
-        ] {
+        for (what, kb) in [("ended apps", self.app_exit_kb)] {
             if kb == 0 {
                 continue;
             }

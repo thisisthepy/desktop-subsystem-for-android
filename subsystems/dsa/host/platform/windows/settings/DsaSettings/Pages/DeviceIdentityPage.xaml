@@ -106,6 +106,18 @@
 
                 <TextBlock Text="{l:Text IdentityNamesHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <l:RowList ItemsSource="{Binding Names, Mode=OneWay}" ItemTemplate="{StaticResource FieldCard}" />
+                <!-- Whether Android declares the device a PC: a switch, saved with the values above. -->
+                <ui:CardControl Icon="{ui:SymbolIcon Desktop24}">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="{l:Text Identity_pc}" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="{l:Text Identity_pc_Description}" Style="{StaticResource CardDescription}" />
+                            <TextBlock l:Words.Text="{Binding PcSource, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <ui:ToggleSwitch IsChecked="{Binding Pc, Mode=TwoWay}" IsEnabled="{Binding CanReset, Mode=OneWay}"
+                                     AutomationProperties.Name="{l:Text Identity_pc}" />
+                </ui:CardControl>
 
                 <TextBlock Text="{l:Text IdentityFingerprintHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <ui:CardControl Icon="{ui:SymbolIcon Fingerprint24}">

@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0
-obj-$(CONFIG_NET) += link.o
+obj-$(CONFIG_NET) += link.o graphics_memory.o
 obj-$(CONFIG_INET) += socket.o datagram.o echo.o groups.o names.o network.o packet.o
 obj-$(CONFIG_INET_DIAG) += diag.o
 obj-$(CONFIG_HOSTED_TEST_BPF) += bpf_test.o

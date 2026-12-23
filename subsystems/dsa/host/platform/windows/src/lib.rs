@@ -1,22 +1,16 @@
 //! The Windows host.
 //!
-//! - [`vm`]: the Android VM's configuration, as the HCS document that creates it.
-//! - [`hcs`] and [`android_vm`]: creating, starting and stopping that VM (Windows only);
-//!   [`compute_id`]: the name HCS knows it by, and clearing what is left of the VM before;
-//!   [`vm_exit`]: why it ended, as HCS says.
-//! - [`network`] and `hcn`: the VM's network, NAT or on the host's LAN, through the Host
-//!   Compute Network (`hcn` is Windows only).
-//! - [`console_log`]: the VM's serial console, kept in a log per user, and the end of it
-//!   that a failed start reports.
-//! - [`console_pipe`]: the named pipe that console arrives on (Windows only).
-//! - [`hvsocket`]: the control channel's transport, Hyper-V sockets (Windows only).
+//! - [`kernel_process`]: starting and stopping Android's kernel as a program of this host
+//!   (Windows only).
+//! - [`console_log`]: the kernel's console, kept in a log per user, and the end of it that a
+//!   failed start reports.
 //! - [`https`]: downloads for image updates and the documents a passkey check reads, through
 //!   WinHTTP (Windows only).
 //! - [`credential_store`]: each user's backup key and KeyMint root key, sealed by DPAPI and the
 //!   computer's TPM (the sealing part on Windows only).
 //! - [`pipe`]: the local API over a named pipe (Windows only).
-//! - [`guid`]: the VM and service IDs those sockets are addressed by.
-//! - [`vm_listener`]: a control channel listener that follows the VM's ID across restarts.
+//! - [`guid`]: GUIDs, which name each start of a kernel and its pipes.
+//! - [`guest_listener`]: a listener on the kernel's pipes that follows the guest across restarts.
 //! - [`host_certificates`]: the root certificates a user or an administrator added to Windows,
 //!   which the user's Android trusts beside its own.
 //! - [`host_config`]: the configuration file `dsa-hostd` reads.
@@ -24,24 +18,19 @@
 //!   DSA folder, and moving files from where earlier releases kept them.
 //! - [`monitors`]: the record of the user's monitors the guest display is sized from.
 //! - [`power`]: the computer's power, which each guest's battery state follows.
-//! - [`guest_performance`]: how hard Windows runs the guest's processors, as the guest's power
-//!   hints ask (the applying part on Windows only).
-//! - [`host_memory`]: the host's memory for each user's Android: its VM and its window
-//!   processes (the measuring part on Windows only).
+//! - [`host_memory`]: the host's memory for each user's Android: its kernel's and processes'
+//!   memory and its window processes (the measuring part on Windows only).
 //! - [`host_virtualization`]: what keeps the computer's hypervisor from running, read when
 //!   Android cannot start without one .
-//! - [`vm_working_set`]: emptying the working set of an idle VM's `vmmem` process, and the
-//!   page file writes that cost (Windows only).
-//! - [`service`]: the local API and one VM per user behind it, as `dsa-hostd` serves them
-//!   (Windows only).
+//! - [`service`]: the local API and one Android per user behind it, as `dsa-hostd` serves
+//!   them (Windows only).
 //! - [`setup`]: running a downloaded setup file apart from the service, to update DSA
 //!   (the process part on Windows only).
 //! - [`profile`]: where a user's local application data is, from their SID (Windows only).
 //! - [`scm`]: running under the Service Control Manager (Windows only).
-//! - [`uninstall`]: what uninstalling needs from `dsa-hostd`.
-//! - [`user_disk`]: each user's Android disk (Windows only).
-//! - [`disk_return`]: that disk grown to its volume, made sparse and compacted, so Android sees
-//!   the volume's space and the file holds only what Android uses (Windows only).
+//! - [`uninstall`]: what uninstalling needs from `dsa-hostd`, and [`earlier_registrations`]:
+//!   removing the Hyper-V socket registrations of versions that ran Android in a VM (Windows
+//!   only).
 //! - [`user_registry`]: removing the keys DSA wrote in each user's classes (Windows only).
 //! - [`account`]: the Windows account the host runs as (Windows only).
 //! - [`render_gpu`]: which GPU the host renderer runs on, and the setting that chooses it.
@@ -57,12 +46,11 @@
 //!   (Windows only).
 //! - [`background_process`]: starting DSA's own helper programs without the busy pointer
 //!   (the starting part on Windows only).
-//! - [`picture_region`]: the memory the VM shares with the window manager, where decoded
-//!   video pictures go instead of through the video port (making and mapping it on Windows
-//!   only).
 //! - [`com_apartment`]: COM for as long as the process runs (Windows only).
 //! - [`start_menu`]: a Start menu shortcut for each app installed in the user's Android, which
 //!   Windows search finds (Windows only).
+//! - [`vm_leftovers`]: removing what releases that ran Android in a VM left, as the service
+//!   starts.
 //! - [`ui_language`]: the language DSA's own words are shown in, from the user's Windows
 //!   display language.
 
@@ -76,12 +64,10 @@ pub use dsa_host_windows_base::account;
 pub mod adb_discovery;
 pub mod android_files;
 #[cfg(windows)]
-pub use dsa_host_vm_windows::android_vm;
-#[cfg(windows)]
 pub mod app_exe;
 #[cfg(windows)]
 pub mod app_window;
-pub use dsa_host_windows_base::com_security;
+pub use dsa_host_windows_base::background_thread;
 pub use dsx_base::background_process;
 pub use dsx_base::child_probe;
 #[cfg(windows)]
@@ -90,10 +76,7 @@ pub use dsx_base::com_apartment;
 pub use dsx_hal::capability_access;
 #[cfg(windows)]
 pub mod compositor;
-pub use dsa_host_vm_windows::compute_id;
 pub mod computer_identity;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::console_pipe;
 pub use dsa_host_windows_base::console_log;
 pub mod credential_store;
 #[cfg(windows)]
@@ -101,22 +84,14 @@ pub mod data_reset;
 #[cfg(windows)]
 pub mod desktop_shortcuts;
 #[cfg(windows)]
-pub use dsa_host_vm_windows::disk_return;
+pub mod earlier_registrations;
 #[cfg(windows)]
 pub use dsx_files::file_share::host as file_share;
 #[cfg(windows)]
 pub use dsx_hal::dns::host as dns_resolver;
 #[cfg(windows)]
 pub mod foreground;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::graphics_device;
-pub use dsa_host_vm_windows::graphics_region;
 pub mod guest_address;
-pub use dsa_host_vm_windows::guest_performance;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::hcn;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::hcs;
 pub use dsa_host_windows_base::guid;
 #[cfg(windows)]
 pub use dsx_hal::host_certificates::host as host_certificates;
@@ -126,13 +101,9 @@ pub mod host_lock;
 pub mod host_memory;
 pub mod host_virtualization;
 #[cfg(windows)]
-pub mod https;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::hvsocket;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::hvsocket_registration;
-#[cfg(windows)]
 pub mod hosted_disks;
+#[cfg(windows)]
+pub mod https;
 #[cfg(windows)]
 pub mod installed_apps;
 pub mod installer_actions;
@@ -141,21 +112,14 @@ pub mod jump_list;
 #[cfg(windows)]
 pub mod kernel_process;
 #[cfg(windows)]
-pub use dsa_host_vm_windows::locked_disk;
-#[cfg(windows)]
 pub mod machine_user_folder;
-pub mod mapped_pages;
 pub mod monitors;
-pub use dsa_host_vm_windows::network;
 pub mod org_policy;
-pub use dsa_host_vm_windows::picture_region;
-pub use dsa_host_vm_windows::pmem_disk;
 pub use dsa_host_windows_base::paths;
 #[cfg(windows)]
 pub use dsa_host_windows_base::pipe;
 #[cfg(windows)]
 pub mod portable;
-pub use dsa_host_vm_windows::print_section;
 pub use dsa_host_windows_base::power;
 #[cfg(windows)]
 pub use dsa_host_windows_base::profile;
@@ -164,6 +128,8 @@ pub mod renderer;
 pub mod root_approval;
 #[cfg(windows)]
 pub use dsa_host_windows_base::scm;
+#[cfg(windows)]
+pub use dsa_host_windows_base::sparse_file;
 #[cfg(windows)]
 pub use dsx_files::safe_fs;
 pub use dsx_files::safe_paths;
@@ -178,6 +144,7 @@ pub mod stack_tray;
 pub mod start_menu;
 #[cfg(windows)]
 pub(crate) use dsa_host_windows_base::stop_event;
+pub mod tray_icon;
 pub mod ui_automation;
 /// The language DSA's own words are shown in: the shared core's, and on Windows how it is read
 /// from the user's display languages.
@@ -190,19 +157,12 @@ pub mod uninstall;
 #[cfg(windows)]
 pub mod user_data_folder;
 #[cfg(windows)]
-pub use dsa_host_vm_windows::android_disk;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::user_disk;
-#[cfg(windows)]
 pub use dsa_host_windows_base::folder_access;
 #[cfg(windows)]
 pub mod user_registry;
 pub mod virtualization_fix;
-pub use dsa_host_vm_windows::vm;
-pub use dsa_host_vm_windows::vm_exit;
-#[cfg(windows)]
-pub use dsa_host_vm_windows::vm_working_set;
-pub use dsa_host_windows_base::vm_listener;
+pub mod vm_leftovers;
+pub use dsa_host_windows_base::guest_listener;
 pub mod vulkan_driver;
 #[cfg(windows)]
 pub mod window_manager;

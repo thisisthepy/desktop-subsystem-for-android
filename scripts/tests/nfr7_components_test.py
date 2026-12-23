@@ -208,6 +208,18 @@ class RealManifest(unittest.TestCase):
     def test_nfr7_kernel_source_notice_without_a_release_still_names_the_asset(self):
         self.assertIn("kernel-source.tar.gz", gl.kernel_source_notice(REPO / "subsystems" / "dsa"))
 
+    def test_nfr7_the_kernel_process_kernels_source_notice_names_its_own_asset(self):
+        revision = [l for l in (REPO / "dsx/kernel/linux/revision").read_text(encoding="utf-8").splitlines()
+                    if l.strip() and not l.startswith("#")][0].strip()
+        for arch, asset in (("x86_64", "hosted-kernel-source.tar.gz"),
+                            ("arm64", "hosted-kernel-source-arm64.tar.gz")):
+            notice = gl.hosted_kernel_source_notice(REPO / "subsystems" / "dsa", arch, "v1.2.3")
+            self.assertIn(revision, notice)
+            self.assertIn(f"/releases/download/v1.2.3/{asset}", notice)
+            self.assertIn("vmlinux", notice)
+            self.assertNotIn("bzImage", notice)
+            self.assertNotIn("three years", notice)
+
     def test_nfr7_components_notice_lists_every_component(self):
         notice = gl.components_notice(REPO / "subsystems" / "dsa")
         for c in gl.load_components(REPO / "subsystems" / "dsa")["component"]:

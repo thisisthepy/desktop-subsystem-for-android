@@ -1,0 +1,132 @@
+diff --git a/kernel/bpf/ringbuf.c b/kernel/bpf/ringbuf.c
+index c44fbb2fd..4c188755d 100644
+--- a/kernel/bpf/ringbuf.c
++++ b/kernel/bpf/ringbuf.c
+@@ -25,6 +25,16 @@
+ 
+ #define RINGBUF_MAX_RECORD_SZ (UINT_MAX/4)
+ 
++/*
++ * The kernel maps memory in blocks of VMAP_MIN_PAGES pages, so the ring buffer's pages come in
++ * such blocks. Pages before the metadata fill the block it starts in, so that the data starts a
++ * block of its own, and the data is at least one block. The pages before the metadata are not
++ * the map's and are never mapped to user space.
++ */
++#define RINGBUF_PAD_PAGES \
++	(ALIGN(RINGBUF_NR_META_PAGES, VMAP_MIN_PAGES) - RINGBUF_NR_META_PAGES)
++#define RINGBUF_MIN_DATA_SZ VMAP_MIN_SIZE
++
+ struct bpf_ringbuf {
+ 	wait_queue_head_t waitq;
+ 	struct irq_work work;
+@@ -92,13 +102,15 @@ static struct bpf_ringbuf *bpf_ringbuf_area_alloc(size_t data_sz, int numa_node)
+ {
+ 	const gfp_t flags = GFP_KERNEL_ACCOUNT | __GFP_RETRY_MAYFAIL |
+ 			    __GFP_NOWARN | __GFP_ZERO;
++	int nr_pad_pages = RINGBUF_PAD_PAGES;
+ 	int nr_meta_pages = RINGBUF_NR_META_PAGES;
+ 	int nr_data_pages = data_sz >> PAGE_SHIFT;
+-	int nr_pages = nr_meta_pages + nr_data_pages;
++	int nr_pages = nr_pad_pages + nr_meta_pages + nr_data_pages;
+ 	struct page **pages, *page;
+ 	struct bpf_ringbuf *rb;
+ 	size_t array_size;
+-	int i;
++	void *area;
++	int i, j;
+ 
+ 	/* Each data page is mapped twice to allow "virtual"
+ 	 * continuous read of samples wrapping around the end of ring
+@@ -117,25 +129,30 @@ static struct bpf_ringbuf *bpf_ringbuf_area_alloc(size_t data_sz, int numa_node)
+ 	 * when mmap()'ed in user-space, simplifying both kernel and
+ 	 * user-space implementations significantly.
+ 	 */
+-	array_size = (nr_meta_pages + 2 * nr_data_pages) * sizeof(*pages);
++	array_size = (nr_pad_pages + nr_meta_pages + 2 * nr_data_pages) * sizeof(*pages);
+ 	pages = bpf_map_area_alloc(array_size, numa_node);
+ 	if (!pages)
+ 		return NULL;
+ 
+-	for (i = 0; i < nr_pages; i++) {
+-		page = alloc_pages_node(numa_node, flags, 0);
++	for (i = 0; i < nr_pages; i += VMAP_MIN_PAGES) {
++		page = alloc_pages_node(numa_node, flags, VMAP_MIN_ORDER);
+ 		if (!page) {
+ 			nr_pages = i;
+ 			goto err_free_pages;
+ 		}
+-		pages[i] = page;
+-		if (i >= nr_meta_pages)
+-			pages[nr_data_pages + i] = page;
++		/* Each page is freed on its own. */
++		split_page(page, VMAP_MIN_ORDER);
++		for (j = 0; j < VMAP_MIN_PAGES; j++) {
++			pages[i + j] = page + j;
++			if (i + j >= nr_pad_pages + nr_meta_pages)
++				pages[nr_data_pages + i + j] = page + j;
++		}
+ 	}
+ 
+-	rb = vmap(pages, nr_meta_pages + 2 * nr_data_pages,
+-		  VM_MAP | VM_USERMAP, PAGE_KERNEL);
+-	if (rb) {
++	area = vmap(pages, nr_pad_pages + nr_meta_pages + 2 * nr_data_pages,
++		    VM_MAP | VM_USERMAP, PAGE_KERNEL);
++	if (area) {
++		rb = area + ((size_t)nr_pad_pages << PAGE_SHIFT);
+ 		kmemleak_not_leak(pages);
+ 		rb->pages = pages;
+ 		rb->nr_pages = nr_pages;
+@@ -197,7 +214,8 @@ static struct bpf_map *ringbuf_map_alloc(union bpf_attr *attr)
+ 
+ 	if (attr->key_size || attr->value_size ||
+ 	    !is_power_of_2(attr->max_entries) ||
+-	    !PAGE_ALIGNED(attr->max_entries))
++	    !PAGE_ALIGNED(attr->max_entries) ||
++	    attr->max_entries < RINGBUF_MIN_DATA_SZ)
+ 		return ERR_PTR(-EINVAL);
+ 
+ 	rb_map = bpf_map_area_alloc(sizeof(*rb_map), NUMA_NO_NODE);
+@@ -225,7 +243,7 @@ static void bpf_ringbuf_free(struct bpf_ringbuf *rb)
+ 	struct page **pages = rb->pages;
+ 	int i, nr_pages = rb->nr_pages;
+ 
+-	vunmap(rb);
++	vunmap((void *)rb - ((size_t)RINGBUF_PAD_PAGES << PAGE_SHIFT));
+ 	for (i = 0; i < nr_pages; i++)
+ 		__free_page(pages[i]);
+ 	bpf_map_area_free(pages);
+@@ -262,11 +280,24 @@ static int ringbuf_map_get_next_key(struct bpf_map *map, void *key,
+ 	return -ENOTSUPP;
+ }
+ 
++/*
++ * Whether @vma asks for no more than the consumer, the producer and the data pages twice. The
++ * vmalloc area also holds the pages before the metadata, so its own size does not bound this.
++ */
++static bool ringbuf_mmap_in_map(struct bpf_ringbuf *rb, struct vm_area_struct *vma)
++{
++	unsigned long limit = RINGBUF_POS_PAGES + 2 * ((rb->mask + 1) >> PAGE_SHIFT);
++
++	return vma->vm_pgoff <= limit && vma_pages(vma) <= limit - vma->vm_pgoff;
++}
++
+ static int ringbuf_map_mmap_kern(struct bpf_map *map, struct vm_area_struct *vma)
+ {
+ 	struct bpf_ringbuf_map *rb_map;
+ 
+ 	rb_map = container_of(map, struct bpf_ringbuf_map, map);
++	if (!ringbuf_mmap_in_map(rb_map->rb, vma))
++		return -EINVAL;
+ 
+ 	if (vma->vm_flags & VM_WRITE) {
+ 		/* allow writable mapping for the consumer_pos only */
+@@ -283,6 +314,8 @@ static int ringbuf_map_mmap_user(struct bpf_map *map, struct vm_area_struct *vma
+ 	struct bpf_ringbuf_map *rb_map;
+ 
+ 	rb_map = container_of(map, struct bpf_ringbuf_map, map);
++	if (!ringbuf_mmap_in_map(rb_map->rb, vma))
++		return -EINVAL;
+ 
+ 	if (vma->vm_flags & VM_WRITE) {
+ 		if (vma->vm_pgoff == 0)

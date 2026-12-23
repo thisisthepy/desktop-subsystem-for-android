@@ -1,6 +1,7 @@
 namespace Dsa.Setup
 {
     using System;
+    using System.Collections.Generic;
     using System.IO;
     using System.Management;
     using Microsoft.Win32;
@@ -15,12 +16,6 @@ namespace Dsa.Setup
 
         /// <summary>The boot entry's hypervisorlaunchtype (BcdOSLoaderInteger_HypervisorLaunchType).</summary>
         private const uint HypervisorLaunchTypeElement = 0x250000f0;
-
-        /// <summary>Win32_OptionalFeature.InstallState for a feature that is on, off, or not on
-        /// the computer.</summary>
-        private const uint Enabled = 1;
-        private const uint Disabled = 2;
-        private const uint Absent = 3;
 
         public static VirtualizationReading Read(Action<string> log)
         {
@@ -83,35 +78,27 @@ namespace Dsa.Setup
             return null;
         }
 
-        /// <summary>The service's rule: either feature on means the feature is not the cause;
-        /// Virtual Machine Platform off or absent means it is. Without an answer from WMI,
-        /// vmcompute.exe, which both bring, tells it.</summary>
+        /// <summary>The service's rule: Windows Hypervisor Platform on means the feature is not
+        /// the cause; off or absent means it is. Without an answer from WMI, WinHvPlatform.dll,
+        /// which the feature brings, tells it.</summary>
         private static bool? FeatureOn()
         {
             try
             {
-                bool? found = null;
+                var rows = new List<KeyValuePair<string, uint>>();
                 using (var searcher = new ManagementObjectSearcher(@"root\cimv2",
-                    "SELECT Name, InstallState FROM Win32_OptionalFeature WHERE Name = 'VirtualMachinePlatform' OR Name = 'Microsoft-Hyper-V-Hypervisor'"))
+                    "SELECT Name, InstallState FROM Win32_OptionalFeature WHERE Name = '" + VirtualizationOffer.FeatureName + "'"))
                 {
                     foreach (ManagementBaseObject row in searcher.Get())
                     {
                         using (row)
                         {
-                            var state = Convert.ToUInt32(row["InstallState"]);
-                            var name = row["Name"] as string;
-                            if (state == Enabled)
-                            {
-                                return true;
-                            }
-                            if (string.Equals(name, "VirtualMachinePlatform", StringComparison.OrdinalIgnoreCase)
-                                && (state == Disabled || state == Absent))
-                            {
-                                found = false;
-                            }
+                            rows.Add(new KeyValuePair<string, uint>(
+                                row["Name"] as string ?? string.Empty, Convert.ToUInt32(row["InstallState"])));
                         }
                     }
                 }
+                var found = VirtualizationOffer.FeatureFrom(rows);
                 if (found != null)
                 {
                     return found;
@@ -121,7 +108,7 @@ namespace Dsa.Setup
             {
                 // Read the file below instead.
             }
-            return File.Exists(Path.Combine(Environment.SystemDirectory, "vmcompute.exe"));
+            return File.Exists(Path.Combine(Environment.SystemDirectory, "WinHvPlatform.dll"));
         }
 
         private static bool? RestartPending()

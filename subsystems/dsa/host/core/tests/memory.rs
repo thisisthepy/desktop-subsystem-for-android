@@ -1763,16 +1763,10 @@ fn nfr1_only_a_report_of_something_that_frees_memory_says_any_was_given_back() {
             stalled: false,
         })
     };
-    for (reason, said) in [
-        (Reason::Reclaim, "reclaim 9 MiB"),
-        (Reason::AppExit, "ended apps 9 MiB"),
-        (Reason::Pageout, "pageout 9 MiB"),
-        (Reason::Writeback, "zram writeback 9 MiB"),
-    ] {
-        assert_eq!(given(reason as i32, 9 * 1024).to_string(), said);
-        // It ran and freed nothing.
-        assert!(given(reason as i32, 0).is_empty(), "{reason:?}");
-    }
+    let app_exit = Reason::AppExit as i32;
+    assert_eq!(given(app_exit, 9 * 1024).to_string(), "ended apps 9 MiB");
+    // It ran and freed nothing.
+    assert!(given(app_exit, 0).is_empty());
     // The rest free nothing, whatever they say, and so does a reason this host does not know.
     for reason in [
         Reason::Unspecified,
@@ -1784,8 +1778,65 @@ fn nfr1_only_a_report_of_something_that_frees_memory_says_any_was_given_back() {
     }
     assert!(given(99, 9 * 1024).is_empty());
 
-    let mut both = given(Reason::Pageout as i32, 700);
-    both.add(given(Reason::Reclaim as i32, 634 * 1024));
-    both.add(given(Reason::Pageout as i32, 200));
-    assert_eq!(both.to_string(), "reclaim 634 MiB, pageout 900 KiB");
+    let mut both = given(Reason::AppExit as i32, 700);
+    both.add(given(Reason::AppExit as i32, 200));
+    assert_eq!(both.to_string(), "ended apps 900 KiB");
+}
+
+#[test]
+fn nfr1_the_service_asks_each_process_that_says_where_it_shows_shared_memory() {
+    use dsa_host_core::memory::MemoryViewAnswerers;
+    use dsa_protocol::host_api::types::{MemoryViews, ProcessMemoryViews};
+    use dsa_protocol::memory_views::{answer, process_views, Shows};
+    use dsa_transport::memory::connection_pair;
+
+    const BUILD: &str = "test";
+    let answerers = MemoryViewAnswerers::new();
+    // The kernel's process says for itself and a guest process it could not ask; the window
+    // manager for itself.
+    let kernel = || MemoryViews {
+        processes: vec![
+            process_views(10, [(0x1000, 0x1000, Shows::KernelMemory(0))]),
+            ProcessMemoryViews {
+                pid: 11,
+                views: Vec::new(),
+                unanswered: "it is ending".into(),
+            },
+        ],
+    };
+    let window_manager = || MemoryViews {
+        processes: vec![process_views(
+            20,
+            [(0x9000, 0x1000, Shows::KernelMemory(0))],
+        )],
+    };
+    let mut threads = Vec::new();
+    for views in [kernel as fn() -> MemoryViews, window_manager] {
+        let (process, mut service) = connection_pair();
+        threads.push(std::thread::spawn(move || {
+            answer(Box::new(process), BUILD, &views, &|_| {})
+        }));
+        dsa_protocol::memory_views::accept(&mut service, BUILD).unwrap();
+        answerers.add("S-1-5-21-1", Box::new(service));
+    }
+    // An answerer whose process is gone.
+    let (gone, service) = connection_pair();
+    drop(gone);
+    answerers.add("S-1-5-21-1", Box::new(service));
+
+    let answered = answerers.ask("S-1-5-21-1");
+    let pids: Vec<u32> = answered.processes.iter().map(|p| p.pid).collect();
+    assert_eq!(pids, [10, 20]);
+    assert_eq!(answered.unanswered.len(), 2, "{:?}", answered.unanswered);
+    assert!(answered.unanswered[0].contains("process 11"));
+    // The gone one is let go of; the others are asked again.
+    let again = answerers.ask("S-1-5-21-1");
+    assert_eq!(again.processes.len(), 2);
+    assert_eq!(again.unanswered.len(), 1);
+    // Another user's Android has nobody to ask.
+    assert_eq!(answerers.ask("S-1-5-21-2").processes, []);
+    drop(answerers);
+    for thread in threads {
+        thread.join().unwrap();
+    }
 }

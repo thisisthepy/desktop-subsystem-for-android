@@ -470,3 +470,25 @@ fn fr48_a_hidden_piece_lets_its_neighbours_come_and_go() {
     there.take(2 * VIEW).unwrap();
     assert_eq!(mapped(&there, 8), 0);
 }
+
+/// Each process that maps the pool says where it shows which piece, so the host counts a piece
+/// the kernel's process and a guest process both have once.
+#[test]
+fn nfr1_the_pool_says_where_it_shows_each_of_its_pieces() {
+    use dsx_memory::views::Key;
+    let pool = Pool::create(4 * VIEW).unwrap();
+    pool.commit(VIEW, 2 * VIEW).unwrap();
+    let views = pool.views();
+    for at in [VIEW, 2 * VIEW] {
+        let address = pool.address(at) as u64;
+        let view = views
+            .iter()
+            .find(|view| (view.address..view.address + view.length).contains(&address))
+            .expect("a committed piece is shown");
+        assert_eq!(
+            view.key.after(address - view.address),
+            Key::Kernel(at),
+            "the piece's own place"
+        );
+    }
+}

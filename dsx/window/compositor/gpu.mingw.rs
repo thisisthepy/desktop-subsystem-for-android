@@ -23,6 +23,7 @@ use dsx_protocol::queue::{Bell, Bells};
 
 use windows::core::{Interface, PCWSTR};
 use windows::Win32::Foundation::{CloseHandle, E_FAIL, HANDLE, HMODULE, LUID};
+use windows::Win32::Graphics::CompositionSwapchain::IPresentationBuffer;
 use windows::Win32::Graphics::Direct3D::{
     D3D_DRIVER_TYPE, D3D_DRIVER_TYPE_HARDWARE, D3D_DRIVER_TYPE_UNKNOWN, D3D_DRIVER_TYPE_WARP,
 };
@@ -620,13 +621,17 @@ impl Devices {
                 generation: 0,
                 _devices: None,
                 let_go: None,
+                shown: Mutex::new(None),
+                kept: AtomicBool::new(false),
             })
         }
     }
 }
 
-/// A texture the renderer copies a task's frame into, opening it by its shared NT handle, and
-/// the window manager copies the frame out of into the task window's swapchain. The handle closes when the last reference goes.
+/// A texture the renderer copies a task's frame into, opening it by its shared NT handle. The
+/// host's compositor shows it as it is where the Composition Swapchain API can
+/// ([`super::presentation`]); elsewhere the window manager copies the frame out of it into the
+/// task window's swapchain. The handle closes when the last reference goes.
 pub struct SharedTexture {
     /// Held so the texture is this process's for as long as its handle is handed out.
     _texture: ID3D11Texture2D,
@@ -640,6 +645,12 @@ pub struct SharedTexture {
     /// Told when the texture goes (the window closed, or its frames need a new one), so the
     /// memory the driver keeps of it is given back.
     let_go: Option<Arc<LetGo>>,
+    /// The buffer the host's compositor shows this texture by, once it has been shown that way:
+    /// the texture is not written while the compositor holds it.
+    shown: Mutex<Option<IPresentationBuffer>>,
+    /// A frame in it waits for its window to take its size (a present with `keep`): the
+    /// texture is not written until that frame is shown or replaced.
+    kept: AtomicBool,
 }
 
 // SAFETY: a Direct3D 11 resource may be used from any thread; the handle is a kernel handle.
@@ -664,6 +675,43 @@ impl SharedTexture {
     /// The texture itself, on the window manager's devices.
     pub(super) fn texture(&self) -> &ID3D11Texture2D {
         &self._texture
+    }
+
+    /// The buffer the host's compositor shows this texture by, if it has shown it that way.
+    pub(super) fn shown_buffer(&self) -> Option<IPresentationBuffer> {
+        self.shown.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    /// Records the buffer the host's compositor shows this texture by.
+    pub(super) fn set_shown_buffer(&self, buffer: Option<IPresentationBuffer>) {
+        *self.shown.lock().unwrap_or_else(|e| e.into_inner()) = buffer;
+    }
+
+    /// Whether a frame in this texture waits for its window to take its size.
+    pub(super) fn set_kept(&self, kept: bool) {
+        self.kept.store(kept, Ordering::SeqCst);
+    }
+
+    /// Whether the renderer may write the texture now: no frame in it waits for its window,
+    /// and the host's compositor does not hold it. A texture the window manager copies out of
+    /// is free once the copy is done, which the frame's round trip already waits for.
+    pub fn is_free(&self) -> bool {
+        if self.kept.load(Ordering::SeqCst) {
+            return false;
+        }
+        match self.shown_buffer() {
+            // SAFETY: a plain COM call on a buffer this texture keeps.
+            Some(buffer) => unsafe { buffer.IsAvailable() }.is_ok_and(|available| available != 0),
+            None => true,
+        }
+    }
+
+    /// The event the host's compositor sets when it lets this texture go, while it holds it.
+    /// The handle is the caller's to close.
+    pub fn release_event(&self) -> Option<HANDLE> {
+        let buffer = self.shown_buffer()?;
+        // SAFETY: a plain COM call on a buffer this texture keeps.
+        unsafe { buffer.GetAvailableEvent() }.ok()
     }
 
     /// Writes a frame of `size` pixels, RGBA rows from the top with no padding, into the

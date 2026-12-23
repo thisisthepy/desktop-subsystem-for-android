@@ -251,6 +251,11 @@ fn fr19_uninstalling_leaves_only_the_users_android_disk() {
     std::fs::create_dir_all(&programs).unwrap();
     std::fs::write(user.android_disk(), b"disk").unwrap();
     std::fs::write(user.android_disk_version(), b"16").unwrap();
+    // The kernel's disk of the user's data.
+    let kernel_disk = user.dir().join("kernel-disk");
+    std::fs::create_dir_all(&kernel_disk).unwrap();
+    std::fs::write(kernel_disk.join("data.img"), b"data").unwrap();
+    std::fs::write(kernel_disk.join("data.image-version"), b"17").unwrap();
     std::fs::write(user.old_pstore_disk(), b"pstore").unwrap();
     std::fs::write(user.window_manager_log(), b"log").unwrap();
     std::fs::write(user.compositor_settings(), b"{}").unwrap();
@@ -272,7 +277,15 @@ fn fr19_uninstalling_leaves_only_the_users_android_disk() {
         .map(|e| e.unwrap().file_name().to_string_lossy().into_owned())
         .collect();
     left.sort();
-    assert_eq!(left, vec!["android.image-version", "android.vhdx"]);
+    assert_eq!(
+        left,
+        vec!["android.image-version", "android.vhdx", "kernel-disk"]
+    );
+    assert_eq!(
+        std::fs::read(kernel_disk.join("data.img")).unwrap(),
+        b"data"
+    );
+    assert!(kernel_disk.join("data.image-version").exists());
     assert!(!programs.join("Notes.lnk").exists());
     assert!(
         programs.join("Other.lnk").exists(),
@@ -330,7 +343,12 @@ fn fr19_old_trace_switch_files_become_settings() {
 fn fr19_uninstalling_removes_what_the_service_made_but_an_unmoved_disk() {
     let dir = scratch("uninstall-machine");
     let machine = MachineRoot::at(dir.clone());
-    for folder in [machine.settings(), machine.logs(), machine.tmp()] {
+    for folder in [
+        machine.settings(),
+        machine.logs(),
+        machine.tmp(),
+        machine.kernel_disks(),
+    ] {
         std::fs::create_dir_all(&folder).unwrap();
         std::fs::write(folder.join("file"), b"x").unwrap();
     }

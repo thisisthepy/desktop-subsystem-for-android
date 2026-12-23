@@ -55,7 +55,7 @@ class SparePagesTests(unittest.TestCase):
         self.assertIn('#include "dsx_spare_pages.h"', hwc)
         # Its own copy, when the planes went there rather than into the graphics memory the
         # host shares (test_shared_graphics_memory_patch.py).
-        self.assertLess(hwc.index("host.uploadColorBuffer(colorBuffer, layout, packed)"),
+        self.assertLess(hwc.index("host.uploadColorBuffer(colorBuffer, sent, packed"),
                         hwc.index("dsx::releaseSparePages(mStaging.data(), mStaging.size())"))
         self.assertIn("if (packed == mStaging.data()) {", hwc)
 

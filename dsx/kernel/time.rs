@@ -26,7 +26,7 @@ use std::thread::JoinHandle;
 use std::time::{Duration, Instant};
 
 #[cfg_attr(windows, path = "time.mingw.rs")]
-#[cfg_attr(target_os = "linux", path = "time.linux.rs")]
+#[cfg_attr(unix, path = "time.posix.rs")]
 mod host;
 
 /// The timer the kernel asked for ran out.

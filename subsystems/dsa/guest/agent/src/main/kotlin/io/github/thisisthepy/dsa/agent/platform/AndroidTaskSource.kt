@@ -135,6 +135,7 @@ class AndroidTaskSource(
             minWidth = smallest?.first ?: 0,
             minHeight = smallest?.second ?: 0,
             statusBarColor = fields.statusBarColor(info),
+            primaryColor = info.taskDescription?.primaryColor ?: 0,
             orientation = orientation,
             // Full screen whichever way an app asks for it: leaving freeform for the fullscreen
             // windowing mode, a full screen theme, which is known before the activity has a
@@ -168,6 +169,9 @@ class AndroidTaskSource(
             // (ActivityInfo.configChanges includes density): Android relaunches any other
             // activity whose density changes. False when the package manager does not know it.
             handlesDensityChange = top?.let { handlesDensityChange(it.configChanges) } ?: false,
+            // An activity that declares it cannot be resized keeps its shape: the host resizes
+            // its window only from the corners, and turns it between portrait and landscape.
+            nonResizeable = fields.nonResizeable(info),
             // The same for a change of font scale, of the top activity and of the root one
             // under it, which Android restarts too when the user goes back to it. False when
             // the package manager does not know the top activity.
@@ -253,6 +257,10 @@ private class TaskFields(private val log: Log) {
     private val minWidth = field { taskInfo.getField("minWidth") }
     private val minHeight = field { taskInfo.getField("minHeight") }
     private val defaultMinSize = field { taskInfo.getField("defaultMinSize") }
+    // What an activity declares about its size (ActivityInfo; not in the SDK).
+    private val resizeMode = optional { android.content.pm.ActivityInfo::class.java.getField("resizeMode") }
+    private val minAspectRatio = optional { android.content.pm.ActivityInfo::class.java.getMethod("getMinAspectRatio") }
+    private val maxAspectRatio = optional { android.content.pm.ActivityInfo::class.java.getMethod("getMaxAspectRatio") }
     private val taskDescription = ActivityManager.TaskDescription::class.java
 
     // The appearance of the system bars of the task's top opaque activity, else of its top
@@ -357,6 +365,23 @@ private class TaskFields(private val log: Log) {
     fun focused(info: ActivityManager.RunningTaskInfo): Boolean =
         read("focus") { isFocused!!.getBoolean(info) } ?: false
 
+    /**
+     * Whether the task's top activity cannot be resized, as it declares: its resize mode is
+     * unresizeable (ActivityInfo.resizeMode, from resizeableActivity="false"), or it sets a
+     * smallest or largest aspect ratio. Read from the activity, not from TaskInfo.isResizeable,
+     * which the developer option that forces every activity resizeable turns on for all. False
+     * when the framework does not say.
+     */
+    fun nonResizeable(info: ActivityManager.RunningTaskInfo): Boolean {
+        val activity = read("top activity") { topActivityInfo?.get(info) as android.content.pm.ActivityInfo? }
+            ?: return false
+        val mode = resizeMode?.let { field -> read("resize mode") { field.getInt(activity) } }
+        if (mode == RESIZE_MODE_UNRESIZEABLE) return true
+        return listOfNotNull(minAspectRatio, maxAspectRatio).any { method ->
+            (read("aspect ratio") { method.invoke(activity) as Float } ?: 0f) > 0f
+        }
+    }
+
     /** Whether the task is visible (TaskInfo.isVisible); true when the framework does not say. */
     fun visible(info: ActivityManager.RunningTaskInfo): Boolean {
         val field = isVisible ?: return true
@@ -393,5 +418,8 @@ private class TaskFields(private val log: Log) {
 
         // WindowInsetsController.APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND.
         const val APPEARANCE_TRANSPARENT_CAPTION_BAR_BACKGROUND = 128
+
+        // ActivityInfo.RESIZE_MODE_UNRESIZEABLE.
+        const val RESIZE_MODE_UNRESIZEABLE = 0
     }
 }

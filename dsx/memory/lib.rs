@@ -26,50 +26,59 @@
 
 mod access;
 mod attach;
-#[cfg(any(windows, target_os = "linux"))]
-#[cfg_attr(windows, allow(dead_code))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+#[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 mod book;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod changes;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod code;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod file;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod gather;
+#[cfg_attr(not(target_os = "macos"), allow(dead_code))]
+mod groups;
 pub mod host_facts;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+#[path = "mach.macos.rs"]
+mod mach;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 mod own;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod peer;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod pool;
-#[cfg(any(windows, target_os = "linux"))]
+pub mod slots;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod space;
-#[cfg(any(windows, target_os = "linux"))]
+pub mod views;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub mod window;
 
 pub use access::Access;
 pub use attach::{Attach, Memory};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use changes::{Changes, Taken};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use code::{CodeFile, CodePages};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use file::FileMemory;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use gather::Gathered;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use peer::Peer;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use pool::Pool;
 #[cfg(target_os = "linux")]
 pub use pool::PoolFile;
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(target_os = "macos")]
+pub use space::OwnPages;
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use space::{AddressSpace, Change};
 #[cfg(target_os = "linux")]
 pub use space::{Room, FILE_NUMBERS};
-#[cfg(any(windows, target_os = "linux"))]
+#[cfg(any(windows, target_os = "linux", target_os = "macos"))]
 pub use window::Window;
 
 /// The size of a page of guest memory, in bytes.

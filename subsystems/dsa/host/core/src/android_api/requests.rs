@@ -1187,6 +1187,25 @@ impl AndroidApi {
         body: Option<request::Body>,
     ) -> Option<(Box<dyn Connection>, Response)> {
         let body = match body {
+            // A window process that maps memory the kernel lent it says where, when asked: the
+            // connection is kept for that.
+            Some(request::Body::ServeMemoryViews(_)) => match &self.host_memory {
+                None => error(
+                    ErrorCode::Unavailable,
+                    "this service does not measure the host's processes".to_owned(),
+                ),
+                Some(host) => {
+                    let mut connection = connection;
+                    let done = Response {
+                        id,
+                        body: Some(response::Body::Done(types::Done {})),
+                    };
+                    if send(&mut *connection, Body::Response(done)).is_ok() {
+                        host.take_views_answerer(&peer.user, connection);
+                    }
+                    return None;
+                }
+            },
             Some(request::Body::WatchLog(watch)) => {
                 let android = service.guests().guest(&peer.user);
                 crate::guest_log_api::serve_watch_log(connection, peer, android, id, &watch);
@@ -1330,6 +1349,9 @@ impl AndroidApi {
             Some(request::Body::ListKeyMaps(_)) => self.key_maps(service, peer, None),
             Some(request::Body::SetKeyMap(set)) => {
                 self.key_maps(service, peer, Some(set.map.unwrap_or_default()))
+            }
+            Some(request::Body::SetKeyMapLook(set)) => {
+                self.key_map_look(service, peer, set.look.unwrap_or_default())
             }
             Some(request::Body::AnswerWindowKeys(answer)) => self.answer_window_keys(peer, answer),
             Some(request::Body::ActOnNotification(act)) => {

@@ -27,6 +27,7 @@ use std::sync::mpsc::Sender;
 
 use crate::compositor::log::{input_trace, input_trace_on};
 use crate::compositor::overlay_windows::InputRemap;
+use crate::compositor::window_mode::{EdgeSwipe, SwipeStep};
 use crate::compositor::window_sizing::{frame_placement, FramePlacement};
 use crate::drag::{DragOut, LeaveWatch};
 use crate::input::{
@@ -37,6 +38,7 @@ use crate::pointer_lock::{LockStep, PointerLock};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, POINT, RECT, WPARAM};
 use windows_sys::Win32::Graphics::Gdi::{ClientToScreen, ScreenToClient};
 use windows_sys::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
+use windows_sys::Win32::UI::HiDpi::GetDpiForWindow;
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     ReleaseCapture, SetCapture, TrackMouseEvent, TME_LEAVE, TRACKMOUSEEVENT,
 };
@@ -110,6 +112,89 @@ pub unsafe fn deliver_contacts_at_once(hwnd: HWND) {
 /// `hwnd` is a live window of this thread.
 pub unsafe fn forget_contacts(hwnd: HWND) {
     RemovePropW(hwnd, tablet_service_property().as_ptr());
+}
+
+/// `System.EdgeGesture.DisableTouchWhenFullscreen`: whether Windows keeps its own edge
+/// gestures away from a window that fills its monitor.
+const DISABLE_EDGE_TOUCH: windows::Win32::Foundation::PROPERTYKEY =
+    windows::Win32::Foundation::PROPERTYKEY {
+        fmtid: windows::core::GUID::from_u128(0x32ce38b2_2c9a_41b1_9bc5_b3784394aa44),
+        pid: 2,
+    };
+
+/// Lets a finger or a pen that comes in from the edge of the screen reach the window while it
+/// fills its monitor (`on`), or gives the edges back to Windows (`!on`, done before the window
+/// goes). Without it Windows takes every contact that starts at the screen's edge for its own
+/// edge gestures and the window never hears it, so a swipe down from the top edge could never
+/// bring a full screen window's title bar out. Windows applies it only while the window covers
+/// its monitor: an ordinary window leaves the edges to Windows as before.
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+pub unsafe fn take_edge_touches(hwnd: HWND, on: bool) -> Result<(), String> {
+    use std::mem::ManuallyDrop;
+    use windows::Win32::Foundation::VARIANT_BOOL;
+    use windows::Win32::System::Com::StructuredStorage::{
+        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
+    };
+    use windows::Win32::System::Variant::VT_BOOL;
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let store: IPropertyStore =
+            SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(hwnd))
+                .map_err(|e| format!("the window's properties: {e}"))?;
+        // A plain boolean holds nothing to free; cleared, the property goes.
+        let value = if on {
+            ManuallyDrop::new(PROPVARIANT {
+                Anonymous: PROPVARIANT_0 {
+                    Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
+                        vt: VT_BOOL,
+                        wReserved1: 0,
+                        wReserved2: 0,
+                        wReserved3: 0,
+                        Anonymous: PROPVARIANT_0_0_0 {
+                            boolVal: VARIANT_BOOL(-1),
+                        },
+                    }),
+                },
+            })
+        } else {
+            ManuallyDrop::new(PROPVARIANT::default())
+        };
+        store
+            .SetValue(&DISABLE_EDGE_TOUCH, &*value)
+            .map_err(|e| format!("the window's edge gestures: {e}"))
+    })
+}
+
+/// Whether the window takes contacts from the screen's edge while it fills its monitor
+/// ([`take_edge_touches`]).
+///
+/// # Safety
+///
+/// `hwnd` is a live top-level window of this thread.
+#[cfg(test)]
+pub unsafe fn takes_edge_touches(hwnd: HWND) -> bool {
+    use windows::Win32::UI::Shell::PropertiesSystem::{
+        IPropertyStore, SHGetPropertyStoreForWindow,
+    };
+    crate::compositor::widgets::png::with_com(|| {
+        let Ok(store) =
+            SHGetPropertyStoreForWindow::<IPropertyStore>(windows::Win32::Foundation::HWND(hwnd))
+        else {
+            return false;
+        };
+        let Ok(value) = store.GetValue(&DISABLE_EDGE_TOUCH) else {
+            return false;
+        };
+        // A window keeps each property as a string, and gives it back as the property's own
+        // type only when Windows' property schema describes it. It does not describe this one,
+        // so the true set on the window reads back as the string "-1".
+        bool::try_from(&value).unwrap_or(false)
+    })
 }
 
 /// How long ago, in milliseconds, Windows stamped a pointer message with `stamp`. 0 when the
@@ -326,6 +411,15 @@ pub struct PointerWindow {
     lock: RefCell<PointerLock>,
     /// Reads the mouse's raw reports while the pointer is locked.
     raw: Cell<RawDecoder>,
+    /// Where the pointer was on the screen when the lock began, to put it back there.
+    locked_at: Cell<Option<(i32, i32)>>,
+    /// Whether the window fills its monitor with its title bar hidden, where a touch or pen
+    /// dragged down from the top edge brings the bar out ([`EdgeSwipe`]).
+    swipe_armed: Cell<bool>,
+    edge_swipe: Cell<EdgeSwipe>,
+    /// Whether a touch or pen made an edge swipe since the window last asked
+    /// ([`Self::take_edge_swipe`]).
+    swiped: Cell<bool>,
 }
 
 impl PointerWindow {
@@ -349,7 +443,24 @@ impl PointerWindow {
             // A window learns that it is the active one from its first WM_ACTIVATE.
             lock: RefCell::new(PointerLock::new(task_id, false)),
             raw: Cell::new(RawDecoder::default()),
+            locked_at: Cell::new(None),
+            swipe_armed: Cell::new(false),
+            edge_swipe: Cell::new(EdgeSwipe::new()),
+            swiped: Cell::new(false),
         }
+    }
+
+    /// Whether a touch or pen dragged down from the top edge brings the title bar out: while
+    /// the window fills its monitor and its title bar is hidden. Off, a swipe under way is
+    /// forgotten and every contact goes to the app.
+    pub fn set_edge_swipe(&self, armed: bool) {
+        self.swipe_armed.set(armed);
+    }
+
+    /// Whether a touch or pen made an edge swipe since the last call: the window then brings
+    /// its title bar out as Alt does. The app's contact is already cancelled.
+    pub fn take_edge_swipe(&self) -> bool {
+        self.swiped.replace(false)
     }
 
     /// Whether a view of the task's app holds pointer capture now, as the guest says.
@@ -441,9 +552,12 @@ impl PointerWindow {
                 // A press the mouse held is called off below; the window no longer holds it.
                 ReleaseCapture();
                 self.raw.set(RawDecoder::default());
-                super::pointer_lock::lock(hwnd);
+                self.locked_at.set(super::pointer_lock::lock(hwnd));
             }
-            Some(false) => super::pointer_lock::unlock(),
+            Some(false) => {
+                let back = self.locked_at.take().filter(|_| step.return_pointer);
+                super::pointer_lock::unlock(back);
+            }
             None => {}
         }
         for event in step.send {
@@ -749,7 +863,7 @@ impl PointerWindow {
             return None;
         }
         let origin = client_origin(hwnd);
-        let (input, stamp) = match kind {
+        let (input, stamp, time) = match kind {
             PT_TOUCH => {
                 let mut touch: POINTER_TOUCH_INFO = std::mem::zeroed();
                 if GetPointerTouchInfo(pointer_id, &mut touch) == 0 {
@@ -758,6 +872,7 @@ impl PointerWindow {
                 (
                     touch_input(message, &touch, origin),
                     touch.pointerInfo.PerformanceCount,
+                    touch.pointerInfo.dwTime,
                 )
             }
             PT_PEN => {
@@ -768,6 +883,7 @@ impl PointerWindow {
                 (
                     pen_input(message, &pen, origin),
                     pen.pointerInfo.PerformanceCount,
+                    pen.pointerInfo.dwTime,
                 )
             }
             _ => return None,
@@ -788,7 +904,22 @@ impl PointerWindow {
                 );
             }
         }
-        self.deliver(hwnd, input);
+        // In a window that fills its monitor, a contact dragged down from the top edge brings
+        // the title bar out; until it is recognised it is the app's, and then the app's
+        // contact is cancelled. Windows stamps each message, so nothing waits on a timer.
+        // The rest of a recognised contact stays away from the app after the bar came out.
+        let mut swipe = self.edge_swipe.get();
+        let dpi = GetDpiForWindow(hwnd).max(96);
+        let step = swipe.input(input, dpi, time, self.swipe_armed.get());
+        self.edge_swipe.set(swipe);
+        match step {
+            SwipeStep::Deliver(input) => self.deliver(hwnd, input),
+            SwipeStep::Reveal(cancel) => {
+                self.deliver(hwnd, cancel);
+                self.swiped.set(true);
+            }
+            SwipeStep::Drop => {}
+        }
         Some(0)
     }
 

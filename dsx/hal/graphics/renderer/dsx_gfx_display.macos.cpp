@@ -286,6 +286,7 @@ bool present_iosurface(PixelPresenter& presenter, uint32_t display_id, const Pen
                        content_height, true, barriers)) {
         return true;
     }
+    presenter.delivered++;
     presenter.iosurface_frame_cb(presenter.context, display_id, content_width, content_height);
     return true;
 }

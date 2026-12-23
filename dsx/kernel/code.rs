@@ -7,6 +7,7 @@
 
 #[cfg_attr(windows, path = "code.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "code.linuxArm64.rs")]
+#[cfg_attr(target_os = "macos", path = "code.macosArm64.rs")]
 mod host;
 
 /// The `length` bytes at `at`, of the host process's memory, hold instructions from now on.

@@ -5,8 +5,8 @@
 //! carries, and the program's own host process sends it ([`serve`]): to the host it is that
 //! program that sends it. Windows' handle for echo requests is that process's alone, so the
 //! kernel's process hands it each request over a pipe, and hears back over the same pipe
-//! ([`asker`]). Linux gives such a program a ping socket, which can be handed over, so there the
-//! kernel's process sends with the socket that the program's process made. What came back
+//! ([`asker`]). Linux and macOS give such a program a socket for ICMP, which can be handed over, so
+//! there the kernel's process sends with the socket that the program's process made. What came back
 //! waits here until the kernel takes it, and the kernel is told when there is something, once it
 //! asked in vain.
 
@@ -21,7 +21,10 @@ mod host;
 #[cfg(target_os = "linux")]
 #[path = "echoes.linux.rs"]
 mod host;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(target_os = "macos")]
+#[path = "echoes.macos.rs"]
+mod host;
+#[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
 mod host {
     //! No guest process runs on these hosts yet, so there is no process to send requests.
     use super::Asker;
@@ -37,7 +40,7 @@ mod host {
 
 /// The kernel's error number for a network that cannot be reached (`ENETUNREACH`).
 #[cfg_attr(
-    any(windows, target_os = "linux"),
+    any(windows, target_os = "linux", target_os = "macos"),
     expect(dead_code, reason = "the host says why itself")
 )]
 const UNREACHABLE: i32 = 101;

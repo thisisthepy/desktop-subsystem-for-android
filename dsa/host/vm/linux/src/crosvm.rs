@@ -689,6 +689,7 @@ mod tests {
                     super_bytes: 2048 << 20,
                 },
                 verified_partitions: vec!["odm".into()],
+                hosted_fstab_suffix: None,
             },
             addons,
             system_disk: "/var/lib/dsa/direct-mapped/1.img".into(),

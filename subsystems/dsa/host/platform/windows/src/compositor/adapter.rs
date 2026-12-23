@@ -5,7 +5,7 @@
 //! `crate::renderer`), alone, so a crash in it leaves the window manager and the app windows
 //! running; its entry points reach this adapter as the [`EntryPoints`] table `dsa-gfx` hands
 //! over. This adapter implements [`GraphicsRenderer`] and serves as the integration point
-//! between accepted Hyper-V socket streams and the native graphics backend.
+//! between the streams accepted on the kernel's pipes and the native graphics backend.
 //!
 //! It also hands each display's frames to a [`DisplaySink`]: the renderer asks the sink for
 //! a Direct3D 11 texture to copy a display's newest frame into, copies it on the GPU, and
@@ -302,241 +302,41 @@ unsafe extern "C" fn renderer_log_trampoline(
 pub struct NativeBackend {
     /// The renderer's entry points.
     entry: &'static EntryPoints,
-    /// The renderer's views of the graphics memory the VM shares, and the boot's id they were
-    /// handed over with (see `crate::graphics_region`).
+    /// The graphics memory the guest's kernel lends, served for the guest it belongs to (see
+    /// `super::kernel_graphics`).
     shared_graphics: Mutex<SharedGraphics>,
 }
 
-/// What `grow_piece` answers, as the renderer's allocator reads it.
-const GROW_DONE: c_int = 0;
-const GROW_CAP_REACHED: c_int = 1;
-const GROW_COMMIT_REFUSED: c_int = 2;
-const GROW_FAILED: c_int = 3;
+/// What a callback that backs memory for the renderer's allocator answers, as the allocator
+/// reads it (1, a cap reached, is the allocator's own to say).
+pub(super) const GROW_DONE: c_int = 0;
+pub(super) const GROW_COMMIT_REFUSED: c_int = 2;
+pub(super) const GROW_FAILED: c_int = 3;
 
-/// The service's local API, which backs and drops the pieces of the window.
+/// The service's local API, which lists the cap the settings set on the graphics memory.
 fn service_api() -> crate::pipe::NamedPipeConnector {
     crate::pipe::NamedPipeConnector {
         name: crate::host_config::DEFAULT_PIPE_NAME.into(),
     }
 }
 
-/// Asks the service to back the piece at `offset` and maps it into the window. Called by the
-/// renderer's allocator, on the thread of the allocation that needs it, with no lock of the
-/// allocator held.
-///
-/// # Safety
-/// `context` is the `RendererGraphicsMemory` handed over with this function.
-unsafe extern "C" fn grow_piece(context: *mut c_void, offset: u64, length: u64) -> c_int {
-    // SAFETY: as the caller promises; the views outlive every call (they are retired, never
-    // dropped, while the backend lives).
-    let views = unsafe { &*(context as *const crate::graphics_region::RendererGraphicsMemory) };
-    // Fixed regions are the VM's already: the grant's pages are committed here, in the view
-    // the guest maps too, before its key is written.
-    if views.is_fixed() {
-        return match views.commit_piece(offset, length) {
-            Ok(()) => GROW_DONE,
-            Err(why) => {
-                super::log::renderer_log(
-                    b'W',
-                    &format!(
-                        "graphics memory: a grant's pages could not be committed ({why}); it is \
-                         copied through the stream"
-                    ),
-                );
-                GROW_COMMIT_REFUSED
-            }
-        };
-    }
-    let mut api = service_api();
-    let answer = dsa_host_core::host_api::HostApiClient::connect(
-        &mut api,
-        "dsa-gfx graphics memory",
-        std::time::Duration::from_secs(5),
-    )
-    .and_then(|mut client| client.grow_graphics_memory(offset, length));
-    let piece = match answer {
-        Ok(Ok(piece)) => piece,
-        Ok(Err(refusal)) => {
-            return if refusal.cap_reached {
-                GROW_CAP_REACHED
-            } else if refusal.commit_refused {
-                GROW_COMMIT_REFUSED
-            } else {
-                super::log::renderer_log(
-                    b'W',
-                    &format!(
-                        "graphics memory: the service did not back a piece: {}",
-                        refusal.detail
-                    ),
-                );
-                GROW_FAILED
-            };
-        }
-        Err(why) => {
-            super::log::renderer_log(
-                b'W',
-                &format!("graphics memory: the service could not be asked for a piece: {why}"),
-            );
-            return GROW_FAILED;
-        }
-    };
-    match views.map_piece(&piece.section_name, offset, length) {
-        Ok(_) => GROW_DONE,
-        Err(why) => {
-            super::log::renderer_log(
-                b'W',
-                &format!("graphics memory: a piece could not be mapped here: {why}"),
-            );
-            // SAFETY: as above.
-            unsafe { shrink_piece(context, offset, 1) };
-            GROW_FAILED
-        }
-    }
-}
-
-/// Unmaps the piece at `offset` from the window and, when `tell` is not 0, asks the service to
-/// drop it, which gives its pages and its commit back to the host. A window of a VM that has
-/// gone only unmaps: the service dropped its pieces with the VM, and the offset may be another
-/// piece's in the VM that runs now.
-///
-/// # Safety
-/// `context` is the `RendererGraphicsMemory` handed over with this function.
-unsafe extern "C" fn shrink_piece(context: *mut c_void, offset: u64, tell: c_int) {
-    // SAFETY: as the caller promises.
-    let views = unsafe { &*(context as *const crate::graphics_region::RendererGraphicsMemory) };
-    views.unmap_piece(offset);
-    // Fixed regions have nothing the service backs: the pages went back above.
-    if tell == 0 || views.is_fixed() {
-        return;
-    }
-    let mut api = service_api();
-    let told = dsa_host_core::host_api::HostApiClient::connect(
-        &mut api,
-        "dsa-gfx graphics memory",
-        std::time::Duration::from_secs(5),
-    )
-    .and_then(|mut client| client.shrink_graphics_memory(offset));
-    if let Err(why) = told {
-        super::log::renderer_log(
-            b'W',
-            &format!(
-                "graphics memory: the service was not told to drop the piece at {offset:#x}: \
-                 {why}; it goes with the VM"
-            ),
-        );
-    }
-}
-
-/// Asks the service to back the unit `unit` of the grants table and maps it into the table's
-/// and the slots' reservations. Called by the renderer's allocator when every entry is in use,
-/// with no lock of the allocator held.
-///
-/// # Safety
-/// `context` is the `RendererGraphicsMemory` handed over with this function.
-unsafe extern "C" fn grow_table(context: *mut c_void, unit: u64) -> c_int {
-    // SAFETY: as the caller promises; the views outlive every call.
-    let views = unsafe { &*(context as *const crate::graphics_region::RendererGraphicsMemory) };
-    // Fixed regions hold every unit of the table from the start.
-    if views.is_fixed() {
-        return match views.map_table_unit("", unit) {
-            Ok(()) => GROW_DONE,
-            Err(_) => GROW_FAILED,
-        };
-    }
-    let mut api = service_api();
-    let answer = dsa_host_core::host_api::HostApiClient::connect(
-        &mut api,
-        "dsa-gfx graphics memory",
-        std::time::Duration::from_secs(5),
-    )
-    .and_then(|mut client| client.grow_graphics_table(unit));
-    let piece = match answer {
-        Ok(Ok(piece)) => piece,
-        Ok(Err(refusal)) => {
-            return if refusal.commit_refused {
-                GROW_COMMIT_REFUSED
-            } else {
-                super::log::renderer_log(
-                    b'W',
-                    &format!(
-                        "graphics memory: the service did not back a unit of the grants table: \
-                         {}",
-                        refusal.detail
-                    ),
-                );
-                GROW_FAILED
-            };
-        }
-        Err(why) => {
-            super::log::renderer_log(
-                b'W',
-                &format!(
-                    "graphics memory: the service could not be asked for a unit of the grants \
-                     table: {why}"
-                ),
-            );
-            return GROW_FAILED;
-        }
-    };
-    match views.map_table_unit(&piece.section_name, unit) {
-        Ok(()) => GROW_DONE,
-        Err(why) => {
-            super::log::renderer_log(
-                b'W',
-                &format!(
-                    "graphics memory: a unit of the grants table could not be mapped here: {why}"
-                ),
-            );
-            // SAFETY: as above.
-            unsafe { shrink_table(context, unit, 1) };
-            GROW_FAILED
-        }
-    }
-}
-
-/// Unmaps the unit `unit` of the grants table here and, when `tell` is not 0, asks the service
-/// to drop it, which gives its pages and its commit back to the host.
-///
-/// # Safety
-/// `context` is the `RendererGraphicsMemory` handed over with this function.
-unsafe extern "C" fn shrink_table(context: *mut c_void, unit: u64, tell: c_int) {
-    // SAFETY: as the caller promises.
-    let views = unsafe { &*(context as *const crate::graphics_region::RendererGraphicsMemory) };
-    views.unmap_table_unit(unit);
-    if tell == 0 || views.is_fixed() {
-        return;
-    }
-    let mut api = service_api();
-    let told = dsa_host_core::host_api::HostApiClient::connect(
-        &mut api,
-        "dsa-gfx graphics memory",
-        std::time::Duration::from_secs(5),
-    )
-    .and_then(|mut client| client.shrink_graphics_table(unit));
-    if let Err(why) = told {
-        super::log::renderer_log(
-            b'W',
-            &format!(
-                "graphics memory: the service was not told to drop unit {unit} of the grants \
-                 table: {why}; it goes with the VM"
-            ),
-        );
-    }
-}
-
-/// What the renderer holds of the graphics memory the VM shares.
+/// What the renderer holds of the graphics memory the guest's kernel lends.
 #[derive(Default)]
 struct SharedGraphics {
-    /// Whether the guest is a VM. Only a VM has such memory, and its sections go by the user's
-    /// name: a renderer of a guest whose kernel is a program of this host would take what the
-    /// same user's VM has.
-    of_a_vm: bool,
-    views: Option<Arc<crate::graphics_region::RendererGraphicsMemory>>,
-    region_id: Option<u64>,
-    /// Views of the boots before, kept (see `share_graphics_memory`).
-    retired: Vec<Arc<crate::graphics_region::RendererGraphicsMemory>>,
-    /// The last reason it is not shared, said once until it changes.
-    said: Option<String>,
+    /// The graphics memory of the guest, served for that guest (see `super::kernel_graphics`).
+    kernel: Option<(GuestAddress, Arc<super::kernel_graphics::KernelGraphics>)>,
+}
+
+/// The renderer this process started, for [`frame_damage`].
+static RENDERER_ENTRY: std::sync::OnceLock<&'static EntryPoints> = std::sync::OnceLock::new();
+
+/// Where the frame the renderer is handing over on this thread changed, as the guest said.
+fn frame_damage() -> Option<[i32; 4]> {
+    let entry = RENDERER_ENTRY.get()?;
+    let mut rect = [0i32; 4];
+    // SAFETY: called only from inside the renderer's frame callback, on its thread; the
+    // renderer writes four integers.
+    (unsafe { (entry.frame_damage)(rect.as_mut_ptr()) } != 0).then_some(rect)
 }
 
 impl NativeBackend {
@@ -553,6 +353,9 @@ impl NativeBackend {
         request: &GpuRequest,
         features: &[String],
     ) -> Result<(NativeBackend, Option<String>), String> {
+        // Each frame handed to a window says where it changed, for the desktop's compositor.
+        let _ = RENDERER_ENTRY.set(entry);
+        dsx_window::compositor::frames::set_frame_damage_source(frame_damage);
         // The renderer's threads and its lines on standard error go by DSA's program name.
         entry.set_program_name(dsa_host_core::renderer::RENDERER_PROGRAM);
         // SAFETY: each entry point is called as dsx_gfx_backend.h describes it: the log
@@ -590,37 +393,8 @@ impl NativeBackend {
         }
     }
 
-    /// The units of the device's table backed now, the pieces of its window, and the cap the
-    /// settings set on what the window holds (0 for none), as the service lists them: the
-    /// pieces are those a renderer before this one granted, which this one takes back as the
-    /// guest lets go of them. The units past the first are mapped here as they are there; one
-    /// that cannot be mapped ends the table before it, and the allocator lets go of the ones
-    /// after.
-    fn device_pieces(
-        views: &crate::graphics_region::RendererGraphicsMemory,
-    ) -> (u64, Vec<(u64, u64)>, u64) {
-        let list = Self::listed();
-        let mut table_units = 1;
-        for unit in &list.table_units {
-            if unit.offset != table_units
-                || views
-                    .map_table_unit(&unit.section_name, unit.offset)
-                    .is_err()
-            {
-                break;
-            }
-            table_units += 1;
-        }
-        let pieces = list
-            .pieces
-            .iter()
-            .map(|piece| (piece.offset, piece.length))
-            .collect();
-        (table_units, pieces, list.cap)
-    }
-
     /// What the service lists of the caller's graphics memory; nothing when it cannot be asked,
-    /// which the renderer takes as no piece and no cap.
+    /// which the renderer takes as no cap.
     fn listed() -> dsa_host_core::host_api::GraphicsMemoryList {
         let mut api = service_api();
         dsa_host_core::host_api::HostApiClient::connect(
@@ -630,121 +404,6 @@ impl NativeBackend {
         )
         .and_then(|mut client| client.list_graphics_memory())
         .unwrap_or_default()
-    }
-
-    /// Hands the renderer the graphics memory the VM shares, when the service made it and it is
-    /// not the one already handed over: once the guest is known to be a VM, and as each guest
-    /// process starts, since the renderer may outlive a boot (each boot's table has a new id).
-    /// Why it is not shared is logged once until the reason changes.
-    fn share_graphics_memory(&self) {
-        let set = self.entry.set_shared_graphics_memory;
-        let mut shared = self
-            .shared_graphics
-            .lock()
-            .unwrap_or_else(|e| e.into_inner());
-        if !shared.of_a_vm {
-            return;
-        }
-        let current = shared.views.as_ref().and_then(|views| views.region_id());
-        if current.is_some() && current == shared.region_id {
-            return;
-        }
-        let opened = crate::account::current_user_sid()
-            .map_err(|e| format!("this user's SID is unknown ({e})"))
-            .and_then(|sid| {
-                crate::graphics_region::RendererGraphicsMemory::open(&sid)
-                    .map_err(|e| format!("the service made no graphics memory for this VM ({e})"))
-            });
-        let views = match opened {
-            Ok(views) => views,
-            Err(why) => {
-                if shared.said.as_deref() != Some(why.as_str()) {
-                    super::log::renderer_log(
-                        b'W',
-                        &format!(
-                            "graphics memory: host-visible memory goes through the stream: {why}"
-                        ),
-                    );
-                    shared.said = Some(why);
-                }
-                return;
-            }
-        };
-        let views = Arc::new(views);
-        let region_id = views.region_id();
-        let (table_units, pieces, cap) = match views.fixed_table_units() {
-            // Fixed regions: every unit is there, and the grants the table names are the ones
-            // a renderer before this one made, whose pages are committed. Nobody but the
-            // renderer hands the data region out, so the cap the service lists is its to keep
-            // to: a grant past it is refused for the cap, wherever the region's end lies.
-            Some(units) => (units, views.fixed_pieces(), Self::listed().cap),
-            None => Self::device_pieces(&views),
-        };
-        let offsets: Vec<u64> = pieces.iter().map(|piece| piece.0).collect();
-        let lengths: Vec<u64> = pieces.iter().map(|piece| piece.1).collect();
-        let (window, window_len) = views.window();
-        let (table, table_len) = views.table();
-        let (slots, slots_len) = views.slots();
-        // SAFETY: the views stay while `shared` holds them (retired, never dropped), and the
-        // callbacks take them as their context.
-        let code = unsafe {
-            set(
-                table,
-                table_len,
-                slots,
-                slots_len,
-                table_units,
-                window,
-                window_len,
-                cap,
-                offsets.as_ptr(),
-                lengths.as_ptr(),
-                offsets.len() as u32,
-                Some(grow_piece),
-                Some(shrink_piece),
-                Some(grow_table),
-                Some(shrink_table),
-                Arc::as_ptr(&views) as *mut c_void,
-            )
-        };
-        if code != 0 {
-            let why = format!("the renderer refused the memory the service shares ({code})");
-            if shared.said.as_deref() != Some(why.as_str()) {
-                super::log::renderer_log(
-                    b'W',
-                    &format!("graphics memory: host-visible memory goes through the stream: {why}"),
-                );
-                shared.said = Some(why);
-            }
-            return;
-        }
-        super::log::renderer_log(
-            b'W',
-            &if views.is_fixed() {
-                format!(
-                    "graphics memory: {} MiB of shared memory with the guest, each grant's pages \
-                     committed as apps allocate; host-visible memory goes there where the driver \
-                     takes it, and is copied through the stream elsewhere",
-                    window_len >> 20
-                )
-            } else {
-                format!(
-                    "graphics memory: a window of {} MiB shared with the guest, backed piece by \
-                     piece as apps allocate; host-visible memory goes there where the driver \
-                     takes it, and is copied through the stream elsewhere",
-                    window_len >> 20
-                )
-            },
-        );
-        shared.said = None;
-        shared.region_id = region_id;
-        // The views handed over before stay: Vulkan memory the renderer imported from them may
-        // outlive the boot by the moment its guest process takes to be cleaned up. Their pieces
-        // went with the VM's device; what a retired window still maps is let go of as the
-        // renderer's allocator drops it.
-        if let Some(old) = shared.views.replace(views) {
-            shared.retired.push(old);
-        }
     }
 }
 
@@ -788,12 +447,29 @@ impl Drop for NativeBackend {
 }
 
 impl GfxBackend for NativeBackend {
+    /// A guest whose kernel is a program of this host lends its own memory: the renderer serves
+    /// its link once for each start of the kernel, and takes each table it lends there.
     fn serve(&self, guest: GuestAddress) {
-        self.shared_graphics
+        let mut shared = self
+            .shared_graphics
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .of_a_vm = matches!(guest, GuestAddress::Vm(_));
-        self.share_graphics_memory();
+            .unwrap_or_else(|e| e.into_inner());
+        if shared.kernel.as_ref().map(|(served, _)| *served) == Some(guest) {
+            return;
+        }
+        let GuestAddress::Kernel(kernel, session) = guest;
+        match super::kernel_graphics::KernelGraphics::serve(
+            self.entry,
+            kernel,
+            session,
+            Self::listed().cap,
+        ) {
+            Ok(graphics) => shared.kernel = Some((guest, graphics)),
+            Err(why) => super::log::renderer_log(
+                b'W',
+                &format!("graphics memory: host-visible memory goes through the stream: {why}"),
+            ),
+        }
     }
 
     unsafe fn serve_stream(
@@ -816,9 +492,6 @@ impl GfxBackend for NativeBackend {
         write_cb: StreamWriteFn,
         user_data: *mut c_void,
     ) -> Result<(), String> {
-        // A guest process is starting: the VM, and so its graphics memory, may be newer than
-        // what the renderer was handed.
-        self.share_graphics_memory();
         let ret = (self.entry.process_pipe)(read_cb, write_cb, user_data);
         if ret == 0 {
             Ok(())
@@ -863,7 +536,7 @@ impl GfxBackend for NativeBackend {
         match (self.entry.set_display_pixels_callback)(pixels, context) {
             0 => Ok(()),
             code => Err(format!(
-                "the graphics backend cannot read frames back (dsa_gfx_set_display_pixels_callback \
+                "the graphics backend cannot read frames back (dsx_gfx_set_display_pixels_callback \
                  returned {code}); a driver that refuses the windows' textures leaves them empty"
             )),
         }

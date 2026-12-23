@@ -1,0 +1,133 @@
+diff --git a/mm/percpu-vm.c b/mm/percpu-vm.c
+index cd69caf6a..ab14564c5 100644
+--- a/mm/percpu-vm.c
++++ b/mm/percpu-vm.c
+@@ -10,6 +10,13 @@
+  */
+ #include "internal.h"
+ 
++/*
++ * The kernel maps memory in blocks of PCPU_BLOCK_PAGES pages (VMAP_MIN_ORDER), so a chunk's
++ * pages are allocated and mapped a block at a time. A block is there while any page of it is
++ * populated, and goes when the last one does.
++ */
++#define PCPU_BLOCK_PAGES	VMAP_MIN_PAGES
++
+ static struct page *pcpu_chunk_page(struct pcpu_chunk *chunk,
+ 				    unsigned int cpu, int page_idx)
+ {
+@@ -89,12 +96,17 @@ static int pcpu_alloc_pages(struct pcpu_chunk *chunk,
+ 	gfp |= __GFP_HIGHMEM;
+ 
+ 	for_each_possible_cpu(cpu) {
+-		for (i = page_start; i < page_end; i++) {
+-			struct page **pagep = &pages[pcpu_page_idx(cpu, i)];
++		for (i = page_start; i < page_end; i += PCPU_BLOCK_PAGES) {
++			struct page *page;
++			int j;
+ 
+-			*pagep = alloc_pages_node(cpu_to_node(cpu), gfp, 0);
+-			if (!*pagep)
++			page = alloc_pages_node(cpu_to_node(cpu), gfp, VMAP_MIN_ORDER);
++			if (!page)
+ 				goto err;
++			/* Each page is freed on its own, as the kernel's other pages are. */
++			split_page(page, VMAP_MIN_ORDER);
++			for (j = 0; j < PCPU_BLOCK_PAGES; j++)
++				pages[pcpu_page_idx(cpu, i + j)] = page + j;
+ 		}
+ 	}
+ 	return 0;
+@@ -194,7 +206,7 @@ static int __pcpu_map_pages(unsigned long addr, struct page **pages,
+ 			    int nr_pages)
+ {
+ 	return vmap_pages_range_noflush(addr, addr + (nr_pages << PAGE_SHIFT),
+-					PAGE_KERNEL, pages, PAGE_SHIFT);
++					PAGE_KERNEL, pages, ARCH_VMAP_MIN_SHIFT);
+ }
+ 
+ /**
+@@ -260,6 +272,40 @@ static void pcpu_post_map_flush(struct pcpu_chunk *chunk,
+ 		pcpu_chunk_addr(chunk, pcpu_high_unit_cpu, page_end));
+ }
+ 
++/*
++ * Whether a page of the block at @block, other than those from @page_start to @page_end, is
++ * populated: then the block is there, and stays.
++ */
++static bool pcpu_block_in_use(struct pcpu_chunk *chunk, int block,
++			      int page_start, int page_end)
++{
++	int i;
++
++	for (i = block; i < block + PCPU_BLOCK_PAGES; i++)
++		if ((i < page_start || i >= page_end) && test_bit(i, chunk->populated))
++			return true;
++	return false;
++}
++
++/*
++ * Narrows @page_start to @page_end, rounded out to whole blocks, to the blocks no other page
++ * keeps. Only the first and the last block can be kept by another page.
++ */
++static void pcpu_blocks_alone(struct pcpu_chunk *chunk, int page_start,
++			      int page_end, int *block_start, int *block_end)
++{
++	int start = round_down(page_start, PCPU_BLOCK_PAGES);
++	int end = round_up(page_end, PCPU_BLOCK_PAGES);
++
++	if (pcpu_block_in_use(chunk, start, page_start, page_end))
++		start += PCPU_BLOCK_PAGES;
++	if (end > start &&
++	    pcpu_block_in_use(chunk, end - PCPU_BLOCK_PAGES, page_start, page_end))
++		end -= PCPU_BLOCK_PAGES;
++	*block_start = start;
++	*block_end = max(start, end);
++}
++
+ /**
+  * pcpu_populate_chunk - populate and map an area of a pcpu_chunk
+  * @chunk: chunk of interest
+@@ -282,6 +328,11 @@ static int pcpu_populate_chunk(struct pcpu_chunk *chunk,
+ 	if (!pages)
+ 		return -ENOMEM;
+ 
++	/* The pages of a block that is there already are mapped with it. */
++	pcpu_blocks_alone(chunk, page_start, page_end, &page_start, &page_end);
++	if (page_start == page_end)
++		return 0;
++
+ 	if (pcpu_alloc_pages(chunk, pages, page_start, page_end, gfp))
+ 		return -ENOMEM;
+ 
+@@ -322,6 +373,11 @@ static void pcpu_depopulate_chunk(struct pcpu_chunk *chunk,
+ 	pages = pcpu_get_pages();
+ 	BUG_ON(!pages);
+ 
++	/* A block that another populated page keeps stays. */
++	pcpu_blocks_alone(chunk, page_start, page_end, &page_start, &page_end);
++	if (page_start == page_end)
++		return;
++
+ 	/* unmap and free */
+ 	pcpu_pre_unmap_flush(chunk, page_start, page_end);
+ 
+@@ -375,7 +431,17 @@ static struct page *pcpu_addr_to_page(void *addr)
+ 
+ static int __init pcpu_verify_alloc_info(const struct pcpu_alloc_info *ai)
+ {
+-	/* no extra restriction */
++	int group;
++
++	/* Every unit starts on a block, so that each block of a chunk is mapped whole. */
++	if (ai->unit_size % VMAP_MIN_SIZE || ai->atom_size % VMAP_MIN_SIZE) {
++		pr_err("units of %zu bytes on atoms of %zu are not made of blocks of %lu bytes\n",
++		       ai->unit_size, ai->atom_size, VMAP_MIN_SIZE);
++		return -EINVAL;
++	}
++	for (group = 0; group < ai->nr_groups; group++)
++		if (ai->groups[group].base_offset % VMAP_MIN_SIZE)
++			return -EINVAL;
+ 	return 0;
+ }
+ 

@@ -6,6 +6,7 @@
 //! by the guest's kernel itself, straight from the host, when it has been told that there is
 //! something: nothing is kept here.
 
+use crate::guard::{Guard, Peers};
 use crate::links::{Setting, Shared, BROKEN, ENDED, MADE, SPACE};
 use std::collections::BTreeMap;
 use std::net::{IpAddr, SocketAddr};
@@ -14,10 +15,10 @@ use std::sync::{Arc, Mutex, MutexGuard, Weak};
 #[cfg(windows)]
 #[path = "datagrams.mingw.rs"]
 mod host;
-#[cfg(target_os = "linux")]
-#[path = "datagrams.linux.rs"]
+#[cfg(unix)]
+#[path = "datagrams.posix.rs"]
 mod host;
-#[cfg(not(any(windows, target_os = "linux")))]
+#[cfg(not(any(windows, unix)))]
 mod host {
     //! No guest process runs on these hosts yet, so there is no socket of one.
     use super::{IpAddr, Place, Setting, SocketAddr};
@@ -80,14 +81,14 @@ pub struct Wanted {
 /// How many bytes the host keeps for a socket until the guest's kernel takes them. The kernel
 /// counts what it keeps for the program by itself.
 #[cfg_attr(
-    not(any(windows, target_os = "linux")),
+    not(any(windows, unix)),
     expect(dead_code, reason = "only a host with sockets keeps bytes")
 )]
 const ROOM: u32 = 1 << 20;
 
 /// The address of anyone, of IPv6 or of IPv4, at `port`.
 #[cfg_attr(
-    not(any(windows, target_os = "linux", test)),
+    not(any(windows, unix, test)),
     expect(dead_code, reason = "only a host with sockets has addresses")
 )]
 fn anyone(ipv6: bool, port: u16) -> SocketAddr {
@@ -100,7 +101,7 @@ fn anyone(ipv6: bool, port: u16) -> SocketAddr {
 /// Where a datagram for `to` goes from a socket for IPv6 (`ipv6`) or for IPv4: a socket for
 /// IPv6 reaches IPv4 too, by addresses that say so.
 #[cfg_attr(
-    not(any(windows, target_os = "linux", test)),
+    not(any(windows, unix, test)),
     expect(dead_code, reason = "only a host with sockets sends")
 )]
 fn reaching(ipv6: bool, to: SocketAddr) -> SocketAddr {
@@ -113,7 +114,7 @@ fn reaching(ipv6: bool, to: SocketAddr) -> SocketAddr {
 /// Has a socket take the address `at` with `have`, or, when the host has given that port away
 /// and the socket is not `wanted` with that one alone, one whose port the host chooses.
 #[cfg_attr(
-    not(any(windows, target_os = "linux", test)),
+    not(any(windows, unix, test)),
     expect(dead_code, reason = "only a host with sockets has addresses")
 )]
 fn take_address(
@@ -129,7 +130,7 @@ fn take_address(
 
 /// The kernel's error number for a network that cannot be reached (`ENETUNREACH`).
 #[cfg_attr(
-    any(windows, target_os = "linux"),
+    any(windows, unix),
     expect(dead_code, reason = "the host says why itself")
 )]
 const UNREACHABLE: i32 = 101;
@@ -144,6 +145,8 @@ struct State {
     /// The host has yet to take the last datagram.
     sending: bool,
     here: SocketAddr,
+    /// The host's programs it heard from, which it may answer.
+    heard: Peers,
     over: bool,
     closed: bool,
 }
@@ -157,7 +160,7 @@ struct Place {
 }
 
 #[cfg_attr(
-    not(any(windows, target_os = "linux")),
+    not(any(windows, unix)),
     expect(dead_code, reason = "only a host with sockets says how it went")
 )]
 impl Place {
@@ -201,11 +204,15 @@ impl Place {
 
 /// The sockets of one kernel.
 #[derive(Default)]
-pub(crate) struct Datagrams(Mutex<BTreeMap<u64, Arc<Place>>>);
+pub(crate) struct Datagrams {
+    places: Mutex<BTreeMap<u64, Arc<Place>>>,
+    /// Keeps the guest from the host's own services, where this process does.
+    pub(crate) guard: Option<Guard>,
+}
 
 impl Datagrams {
     fn places(&self) -> MutexGuard<'_, BTreeMap<u64, Arc<Place>>> {
-        self.0.lock().unwrap_or_else(|held| held.into_inner())
+        self.places.lock().unwrap_or_else(|held| held.into_inner())
     }
 
     fn place(&self, number: u64) -> Option<Arc<Place>> {
@@ -220,6 +227,9 @@ impl Datagrams {
         wanted: Wanted,
     ) -> Result<u64, i32> {
         let (socket, here) = host::Socket::new(socket, at, wanted)?;
+        if let Some(guard) = &self.guard {
+            socket.set(Setting::Group(guard.first_group(at.is_ipv6())));
+        }
         let place = Arc::new(Place {
             number: links.number(),
             links: Arc::downgrade(links),
@@ -228,6 +238,7 @@ impl Datagrams {
                 watching: false,
                 sending: false,
                 here,
+                heard: Peers::default(),
                 over: false,
                 closed: false,
             }),
@@ -236,10 +247,19 @@ impl Datagrams {
         Ok(place.number)
     }
 
+    /// Whether a socket in `state` may send to `to`.
+    fn check(&self, to: Option<SocketAddr>, state: &State) -> Result<(), i32> {
+        match (&self.guard, to) {
+            (Some(guard), Some(to)) => guard.check(to, &state.heard),
+            _ => Ok(()),
+        }
+    }
+
     pub(crate) fn peer(&self, number: u64, to: Option<SocketAddr>) -> Result<(), i32> {
         let place = self.place(number).ok_or(GONE)?;
-        let here = place.socket.peer(to)?;
-        place.state().here = here;
+        let mut state = place.state();
+        self.check(to, &state)?;
+        state.here = place.socket.peer(to)?;
         Ok(())
     }
 
@@ -254,6 +274,7 @@ impl Datagrams {
         if state.sending {
             return Err(AGAIN);
         }
+        self.check(to, &state)?;
         state.sending = !place.socket.send(&place, to, bytes)?;
         Ok(())
     }
@@ -264,6 +285,9 @@ impl Datagrams {
         let place = self.place(number).ok_or(GONE)?;
         let mut state = place.state();
         if let Some(came) = place.socket.receive(to)? {
+            if let Some(guard) = &self.guard {
+                guard.heard(came.1, &mut state.heard);
+            }
             return Ok(came);
         }
         if !state.watching && !state.over {
@@ -287,7 +311,10 @@ impl Datagrams {
 
     pub(crate) fn set(&self, number: u64, setting: Setting) {
         if let Some(place) = self.place(number) {
-            place.socket.set(setting);
+            place.socket.set(match (&self.guard, setting) {
+                (Some(guard), Setting::Group(to)) => Setting::Group(guard.group(to)),
+                (_, setting) => setting,
+            });
         }
     }
 

@@ -14,3 +14,9 @@ pub(crate) fn value(stream: &TcpStream) -> u64 {
 pub(crate) fn signer() -> Box<dyn dsx_proxy::sign::Signer> {
     crate::sign::signer()
 }
+
+/// Whether this process keeps the guest from `_to`: never, as the app container has the host refuse
+/// what goes to the host's own services.
+pub(crate) fn refuses(_to: std::net::SocketAddr) -> bool {
+    false
+}

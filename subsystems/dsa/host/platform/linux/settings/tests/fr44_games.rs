@@ -472,3 +472,43 @@ fn fr44_a_mouse_view_is_listed_with_its_shortcut_and_sensitivity() {
         "2 controls: Space, Mouse view (Ctrl+Shift+M, sensitivity \u{d7}1.5)"
     );
 }
+
+#[test]
+fn fr44_the_default_design_and_each_games_own_go_through_dsa_keymap() {
+    use dsa_host_core::key_map_theme::ThemeId;
+    let mut neon = key_map("com.example.chess", "Chess", true);
+    neon["design"] = json!("neon");
+    let fake = Fake::new(&[
+        (
+            "keymap look --json",
+            json!({"design": "sf", "hints": true, "press_effects": true}),
+        ),
+        (
+            "keymap design arcade --json",
+            json!({"design": "arcade", "hints": true, "press_effects": true}),
+        ),
+        (
+            "keymap hints off --json",
+            json!({"design": "arcade", "hints": false, "press_effects": true}),
+        ),
+        (
+            "keymap design com.example.chess neon --json",
+            json!({"maps": [neon]}),
+        ),
+    ]);
+    let c = client(fake.clone());
+    assert_eq!(c.key_map_look().unwrap().design, ThemeId::Sf);
+    assert_eq!(
+        c.key_map_default_design(ThemeId::Arcade).unwrap().design,
+        ThemeId::Arcade
+    );
+    assert!(!c.key_map_hints(false).unwrap().hints);
+    let maps = c
+        .key_map_design("com.example.chess", Some(ThemeId::Neon))
+        .unwrap();
+    assert_eq!(maps[0].design, "neon");
+    // The design list of a game names the default first, then the six.
+    let names = view::key_map_design_names(ThemeId::Arcade);
+    assert_eq!(names.len(), 7);
+    assert!(names[0].contains(view::key_map_design_name(ThemeId::Arcade)));
+}

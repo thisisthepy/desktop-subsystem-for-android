@@ -229,6 +229,18 @@ pub struct GpuFrame {
     pub width: u32,
     #[prost(uint32, tag = "4")]
     pub height: u32,
+    /// Where the frame differs from the display's frame before it, from its top left (right and
+    /// bottom excluded); without it the whole frame may differ.
+    #[prost(bool, tag = "5")]
+    pub has_damage: bool,
+    #[prost(int32, tag = "6")]
+    pub damage_left: i32,
+    #[prost(int32, tag = "7")]
+    pub damage_top: i32,
+    #[prost(int32, tag = "8")]
+    pub damage_right: i32,
+    #[prost(int32, tag = "9")]
+    pub damage_bottom: i32,
 }
 /// Renderer to window manager (Linux): a frame read back to memory, `width` x `height` RGBA
 /// pixels with rows from the top and no padding, in the memfd that travels with this message.

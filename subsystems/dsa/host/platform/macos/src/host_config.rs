@@ -137,6 +137,10 @@ pub struct MacHostConfig {
     /// Whether the guest kernel keeps its last log on a pstore disk.
     #[serde(default = "default_true")]
     pub pstore: bool,
+    /// Runs Android with its kernel as a program of this Mac instead of in a VM: the kernel's
+    /// program and the kernel it runs. Unset, Android runs in its VM.
+    #[serde(default)]
+    pub kernel_process: Option<KernelProcess>,
     /// The folder the configuration file was read from. Not a key of the file.
     #[serde(skip)]
     pub config_dir: Option<PathBuf>,
@@ -261,6 +265,16 @@ impl HostConfigFile for MacHostConfig {
     }
 }
 
+/// The programs of an Android whose kernel is a program of this Mac.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct KernelProcess {
+    /// `dsx-process-kernel`, with the program of the guest's processes beside it.
+    pub program: PathBuf,
+    /// The kernel it runs, which is this host's own build, never the image's.
+    pub kernel: PathBuf,
+}
+
 /// The ports of the guest the window manager (`dsa-wm`) serves: its graphics streams.
 pub const GRAPHICS_PORTS: [u32; 2] = [
     dsa_host_core::compositor::GRAPHICS_COMMAND_PORT,
@@ -347,6 +361,24 @@ impl UserFolders {
     pub fn socket(&self) -> PathBuf {
         self.root.join("host.sock")
     }
+
+    /// The folder of the sockets the agent serves a guest whose kernel is a program of this Mac
+    /// at.
+    pub fn kernel_links(&self) -> PathBuf {
+        self.root.join("kernel")
+    }
+
+    /// The folder of the uncompressed copies of the image's system disk, which such a kernel
+    /// boots from.
+    pub fn kernel_disks(&self) -> PathBuf {
+        self.root.join("kernel-disks")
+    }
+
+    /// The folder of the user's disk of such a kernel.
+    pub fn kernel_disk(&self) -> PathBuf {
+        self.root.join("kernel-disk")
+    }
+
     /// The folder of the sockets the agent relays the guest's ports to.
     pub fn relay_dir(&self) -> PathBuf {
         self.root.join("vsock")

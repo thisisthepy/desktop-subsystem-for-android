@@ -47,7 +47,7 @@
     <value>Durum</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™, Android'i kendine ait hafif bir sanal makinede çalıştırır ve her uygulamayı kendi penceresinde gösterir.</value>
+    <value>Desktop Subsystem for Android™, Android çekirdeğini bu bilgisayarın bir programı olarak çalıştırır ve her uygulamayı kendi penceresinde gösterir.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Başlat</value>
@@ -79,7 +79,7 @@ Uygulama pencereleri kapanır. Başladıktan sonra uygulamaları yeniden açın.
     <value>Sanallaştırma kapalı olduğu için bu bilgisayar Android'i çalıştıramıyor. Kullanılan Android sürümü korunur. Şu üç noktayı denetleyin, ardından bilgisayarı yeniden başlatın:
 1. Bilgisayarın UEFI/BIOS ayarlarında sanallaştırmayı (Intel VT-x veya AMD-V) açın.
 Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" gösterir.
-2. "Sanal Makine Platformu" Windows özelliğini açın (Windows özelliklerini aç veya kapat).
+2. "Windows Hiper Yönetici Platformu" Windows özelliğini açın (Windows özelliklerini aç veya kapat).
 3. Hipervizör önyükleme yapılandırmasında kapatılmamış olmalıdır.
 bcdedit "hypervisorlaunchtype Off" gösteriyorsa "bcdedit /set hypervisorlaunchtype auto" komutunu yönetici olarak çalıştırın.</value>
   </data>
@@ -95,13 +95,13 @@ bcdedit "hypervisorlaunchtype Off" gösteriyorsa "bcdedit /set hypervisorlauncht
     <value>Sanallaştırma (Intel VT-x veya AMD-V) bilgisayarın UEFI/BIOS ayarlarında kapalı: orada açın. Açıkken Görev Yöneticisi Performans, CPU altında "Sanallaştırma: Etkin" gösterir.</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>"Sanal Makine Platformu" Windows özelliği kapalı. Açın (Windows özelliklerini aç veya kapat).</value>
+    <value>"Windows Hiper Yönetici Platformu" Windows özelliği kapalı. Açın (Windows özelliklerini aç veya kapat).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>Önyükleme yapılandırması hipervizörün başlamasını engelliyor ("hypervisorlaunchtype Off"). "bcdedit /set hypervisorlaunchtype auto" komutunu yönetici olarak çalıştırın.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows, Android'in sanal makinesi için ayarları reddetti. DSA'yı güncelleyin veya yeniden yükleyin.</value>
+    <value>Android'in başladığı ayarlar geçerli değil. DSA'yı güncelleyin veya yeniden yükleyin.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Android'i başlatmak için yeterli bellek yok. Diğer uygulamaları kapatıp yeniden deneyin.</value>
@@ -257,7 +257,7 @@ bcdedit "hypervisorlaunchtype Off" gösteriyorsa "bcdedit /set hypervisorlauncht
     <value>Bu bilgisayarda kullanımda</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>Sanal makinenin, pencere yöneticisinin, grafik işleyicinin, uygulama pencerelerinin ve hizmetin şu anda tuttuğu RAM.</value>
+    <value>Android çekirdeğinin ve süreçlerinin, pencere yöneticisinin, grafik işleyicinin, uygulama pencerelerinin ve hizmetin şu anda tuttuğu RAM.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android çalışmıyor, bu nedenle bu bilgisayarda bellek kullanmıyor.</value>
@@ -281,7 +281,7 @@ bcdedit "hypervisorlaunchtype Off" gösteriyorsa "bcdedit /set hypervisorlauncht
     <value>En büyük işlemler</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Sanal makine (vmmem)</value>
+    <value>Çekirdek ve süreçler (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Pencere yöneticisi</value>
@@ -1935,60 +1935,6 @@ Bunu işlediğini belirtmeyen bir uygulamada Android ekranı durumu koruyarak ye
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Ağ</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Android'in ağı</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Yenile</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Bu bilgisayar üzerinden bağlı (NAT). Android uygulamaları bunu veri ücreti olmayan Wi-Fi olarak görür.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Bu bilgisayarın ağına ayrı bir cihaz olarak bağlı (gelişmiş ağ).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android çalışmıyor, bu nedenle henüz ağı yok.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>DSA hizmeti ağı bildirmiyor. Görmek için DSA'yı güncelleyin.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>Yok</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Bu bilgisayarın çözümleyicisi yanıtlar; bu nedenle hosts dosyası, VPN ve DNS filtreleri Android uygulamalarına da uygulanır.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>Bu bilgisayarın çözümleyicisi yanıt vermiyor, bu nedenle Android ağın DNS sunucularına soruyor: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Adres</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Ağ geçidi</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>Gelişmiş ağ kullanılmıyor</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Gelişmiş</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Gelişmiş ağ</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android bu bilgisayarın ağına ayrı bir cihaz olarak katılır: diğer cihazlar ve Android uygulamaları birbirine ulaşır. Varsayılan: kapalı. Bu bilgisayardaki programlar, yukarıdaki adresten Android'deki bir sunucuya her zaman ulaşabilir.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Uygulamak için Android'i yeniden başlatın</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>Değişiklik, Android bir sonraki başladığında uygulanır. Genel sayfasında Android'i durdurun, ardından bir uygulama açın.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Güvenilen sertifikalar</value>
   </data>
@@ -3021,5 +2967,56 @@ Tetikler {5}, {6}</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>Bir sertifikanın SHA-256 değeri 64 onaltılık basamaktır (0 ile 9 ve A ile F arası), iki noktalı ya da iki noktasız.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Tuş eşleme tasarımı</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Varsayılan tasarım</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Kendi tasarımı olmayan oyunlar bunu kullanır.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>İpuçlarını göster</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Basma efektleri</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Bu uygulamanın tasarımı</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (varsayılan)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Taktik</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Fantastik</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Neon</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Rahat</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Atari</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>PC olarak bildir</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>Varsayılan: bu bilgisayarı izler</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Değiştirildi</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>PC'leri destekleyen uygulamalar fare ve klavye düzenleri, üzerine gelme ve sağ tıklama menüleri sunar.</value>
   </data>
 </root>

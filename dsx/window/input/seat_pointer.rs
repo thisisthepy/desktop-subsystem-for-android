@@ -183,10 +183,70 @@ pub fn window_hit(
     }
 }
 
+/// What `hit` does in a window that keeps `aspect` while its app cannot be resized: it resizes
+/// only from its corners ([`crate::compositor::aspect::grab_resizes`]), so a press on another
+/// edge does not resize it. The top edge is then the title bar's drag area, and the others the
+/// app's. A window of any shape (`None`) keeps every edge.
+pub fn kept_to_corners(
+    hit: WindowHit,
+    aspect: Option<crate::compositor::aspect::Aspect>,
+) -> WindowHit {
+    use crate::compositor::aspect::{grab_resizes, Grab};
+    let WindowHit::Resize(edge) = hit else {
+        return hit;
+    };
+    let bits = edge as u32;
+    let grab = Grab {
+        horizontal: bits & (Edge::Left as u32 | Edge::Right as u32) != 0,
+        vertical: bits & (Edge::Top as u32 | Edge::Bottom as u32) != 0,
+    };
+    if grab_resizes(aspect, grab) {
+        hit
+    } else if edge == Edge::Top {
+        WindowHit::Caption(CaptionHit::Caption)
+    } else {
+        WindowHit::Caption(CaptionHit::Client)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::compositor::caption::CaptionButton;
+
+    #[test]
+    fn fr57_a_window_that_keeps_its_shape_resizes_only_from_its_corners() {
+        let aspect = crate::compositor::aspect::Aspect::of((720, 1280));
+        for edge in [Edge::Left, Edge::Right, Edge::Bottom] {
+            assert_eq!(
+                kept_to_corners(WindowHit::Resize(edge), aspect),
+                WindowHit::Caption(CaptionHit::Client)
+            );
+        }
+        assert_eq!(
+            kept_to_corners(WindowHit::Resize(Edge::Top), aspect),
+            WindowHit::Caption(CaptionHit::Caption)
+        );
+        for corner in [
+            Edge::TopLeft,
+            Edge::TopRight,
+            Edge::BottomLeft,
+            Edge::BottomRight,
+        ] {
+            assert_eq!(
+                kept_to_corners(WindowHit::Resize(corner), aspect),
+                WindowHit::Resize(corner)
+            );
+            assert_eq!(
+                kept_to_corners(WindowHit::Resize(corner), None),
+                WindowHit::Resize(corner)
+            );
+        }
+        assert_eq!(
+            kept_to_corners(WindowHit::Resize(Edge::Left), None),
+            WindowHit::Resize(Edge::Left)
+        );
+    }
 
     #[test]
     fn fr5_mouse_buttons_are_named_as_the_guest_names_them() {

@@ -6,8 +6,11 @@
 
 #[cfg_attr(windows, path = "peer.mingw.rs")]
 #[cfg_attr(target_os = "linux", path = "peer.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "peer.macos.rs")]
 mod host;
 
+#[cfg(target_os = "macos")]
+pub use host::meet;
 use std::io::Result;
 use std::process::Child;
 
@@ -16,6 +19,7 @@ pub struct Peer(host::Peer);
 
 impl Peer {
     /// The process `child` is. The peer stays usable after `child` is waited for or dropped.
+    #[cfg(not(target_os = "macos"))]
     pub fn of(child: &Child) -> Result<Self> {
         host::Peer::of(child).map(Self)
     }
@@ -28,6 +32,14 @@ impl Peer {
     #[cfg(windows)]
     pub fn give(&self, handle: usize) -> Result<usize> {
         self.0.give(handle)
+    }
+
+    /// The process `child` is, which meets this one over Mach once and is answered then with
+    /// `entries`, those of a pool of `len` bytes: no port reaches a process another way. The
+    /// peer's own pages are reached from then on.
+    #[cfg(target_os = "macos")]
+    pub fn meet(child: &Child, entries: &[u32], len: u64) -> Result<Self> {
+        host::Peer::meet(child, entries, len).map(Self)
     }
 
     /// Makes a handle of this process's own to what the peer's `handle` names, with the same

@@ -954,4 +954,76 @@ TEST(fr4_a_cropped_larger_buffer_during_a_pending_shrink_is_not_drawn) {
     EXPECT_TRUE(!drawnAtSize(shrunk, {clipped}, true));
 }
 
+namespace frame_damage_tests {
+
+DamageLayer appLayer(uint32_t buffer, bool newPicture, uint32_t top, uint32_t bottom) {
+    DamageLayer layer;
+    layer.id = 7;
+    layer.frame = Rect{100, 200, 500, 1000};
+    layer.crop = FRect{0, 0, 400, 800};
+    layer.buffer = buffer;
+    layer.newPicture = newPicture;
+    layer.damageKnown = true;
+    layer.damageTop = top;
+    layer.damageBottom = bottom;
+    return layer;
+}
+
+const Rect kTask{100, 200, 500, 1000};
+
+}  // namespace frame_damage_tests
+
+TEST(fr59_the_first_frame_and_a_new_shape_change_the_whole_frame) {
+    using namespace frame_damage_tests;
+    FrameDamage damage;
+    damage.frame(kTask, {appLayer(1, true, 0, 10)});
+    EXPECT_TRUE(damage.pending(kTask) == (Rect{0, 0, 400, 800}));
+    damage.posted();
+    DamageLayer moved = appLayer(2, true, 0, 10);
+    moved.frame = Rect{100, 210, 500, 1010};
+    damage.frame(kTask, {moved});
+    EXPECT_TRUE(damage.pending(kTask) == (Rect{0, 0, 400, 800}));
+}
+
+TEST(fr59_a_new_picture_changes_only_its_damaged_rows) {
+    using namespace frame_damage_tests;
+    FrameDamage damage;
+    damage.frame(kTask, {appLayer(1, true, 0, 800)});
+    damage.posted();
+    damage.frame(kTask, {appLayer(2, true, 100, 120)});
+    EXPECT_TRUE(damage.pending(kTask) == (Rect{0, 100, 400, 120}));
+    // A frame not posted leaves its change for the next.
+    damage.frame(kTask, {appLayer(3, true, 300, 310)});
+    EXPECT_TRUE(damage.pending(kTask) == (Rect{0, 100, 400, 310}));
+    damage.posted();
+    // Nothing new: nothing changed.
+    damage.frame(kTask, {appLayer(3, false, 0, 0)});
+    EXPECT_TRUE(damage.pending(kTask).empty());
+}
+
+TEST(fr59_a_layer_composed_by_surfaceflinger_changes_the_whole_frame) {
+    using namespace frame_damage_tests;
+    FrameDamage damage;
+    damage.frame(kTask, {appLayer(1, true, 0, 800)});
+    damage.posted();
+    DamageLayer client = appLayer(1, false, 0, 0);
+    damage.frame(kTask, {client});
+    damage.posted();
+    client.client = true;
+    damage.frame(kTask, {client});
+    EXPECT_TRUE(damage.pending(kTask) == (Rect{0, 0, 400, 800}));
+}
+
+TEST(fr59_the_damage_trailer_follows_the_layers) {
+    const Rect damage{1, 2, 3, 4};
+    const std::vector<uint8_t> request =
+        buildComposeRequest(0, 9, Rect{0, 0, 10, 10}, {ComposeInput{}}, &damage);
+    EXPECT_EQ(request.size(), sizeof(WireComposeDeviceV2) + sizeof(WireComposeLayer) +
+                                  sizeof(WireComposeDamage));
+    WireComposeDamage trailer{};
+    std::memcpy(&trailer, request.data() + request.size() - sizeof(trailer), sizeof(trailer));
+    EXPECT_EQ(trailer.magic, kComposeDamageMagic);
+    EXPECT_EQ(trailer.rect.bottom, 4);
+}
+
 int main() { return ::dsa::test::runAll(); }

@@ -308,7 +308,44 @@ static void fr26_packed_planes_keep_the_buffers_fingerprint_until_they_change() 
     EXPECT(dsx::packedFingerprint(nullptr, layout) == 0);
 }
 
+static void fr59_a_buffer_gets_every_row_changed_since_its_last_upload() {
+    dsx::LayerDamage damage;
+    // Never uploaded: every row.
+    EXPECT(damage.toUpload(1, 100).top == 0 && damage.toUpload(1, 100).bottom == 100);
+    damage.uploaded(1);
+    damage.uploaded(2);
+    // Nothing changed since: nothing goes up.
+    EXPECT(damage.toUpload(1, 100).empty());
+    // Two pictures, each with its own damage: a buffer lacks both.
+    damage.picture(dsx::RowBand{10, 20}, true);
+    damage.picture(dsx::RowBand{50, 60}, true);
+    EXPECT(damage.toUpload(1, 100).top == 10 && damage.toUpload(1, 100).bottom == 60);
+    damage.uploaded(1);
+    EXPECT(damage.toUpload(1, 100).empty());
+    EXPECT(damage.toUpload(2, 100).top == 10 && damage.toUpload(2, 100).bottom == 60);
+    // A picture whose damage is not known: every row.
+    damage.picture(dsx::RowBand{}, false);
+    EXPECT(damage.toUpload(1, 100).bottom == 100 && damage.toUpload(1, 100).top == 0);
+    // A failed upload forgets what the ColorBuffer holds.
+    damage.uploaded(2);
+    damage.forget(2);
+    EXPECT(damage.toUpload(2, 100).bottom == 100);
+}
+
+static void fr59_only_an_rgb_band_goes_up_alone() {
+    dsx::UploadLayout rgb = dsx::uploadLayout(dsx::uploadFourcc('A', 'B', '2', '4'), 8, 100, true);
+    dsx::SourcePlane source{0, 64};
+    EXPECT(dsx::cutToRows(&rgb, &source, dsx::RowBand{10, 30}));
+    EXPECT(source.offset == 640 && rgb.planes[0].rows == 20 && rgb.callHeight == 20);
+    dsx::UploadLayout yuv = dsx::uploadLayout(kNv12, 8, 100, true);
+    dsx::SourcePlane plane{0, 8};
+    EXPECT(!dsx::cutToRows(&yuv, &plane, dsx::RowBand{10, 30}));
+    EXPECT(plane.offset == 0);
+}
+
 int main() {
+    fr59_a_buffer_gets_every_row_changed_since_its_last_upload();
+    fr59_only_an_rgb_band_goes_up_alone();
     pr4_only_a_buffer_the_cpu_writes_and_the_gpu_does_not_draw_is_copied_up();
     pr4_yuv_planes_go_up_as_the_hosts_image_lays_them_out();
     pr4_rgb_buffers_go_up_at_their_colorbuffers_pixel_size();

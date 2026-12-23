@@ -4,36 +4,51 @@ use std::path::PathBuf;
 use std::time::Duration;
 
 use dsa_host_core::host_config::HostConfigFile;
-use dsa_host_vm::vm_memory::start_mb;
-use dsa_host_windows::host_config::{
-    expand_locations, page_reporting_order_for_build, profile_disk, HostConfig,
-};
-use dsa_host_windows::vm::GuestArch;
+use dsa_host_windows::host_config::{expand_locations, profile_disk, HostConfig};
 
 const MINIMAL: &str = r#"{
   "kernel": "C:\\Program Files\\DSA\\vm\\bzImage",
   "system_image": "C:\\Program Files\\DSA\\vm\\system.vhdx",
-  "data_disk": "C:\\ProgramData\\DSA\\data.vhdx"
+  "data_dir": "C:\\ProgramData\\DSA\\users"
 }"#;
 
 #[test]
 fn fr2_a_minimal_configuration_gets_working_defaults() {
     let config = HostConfig::parse(MINIMAL).unwrap();
     assert_eq!(config.vm_name, "dsa-android");
-    assert_eq!(config.control_port, 5000);
-    assert_eq!(config.log_port, 5001);
     let session = config.session_config();
     assert_eq!(session.connect_timeout, Duration::from_secs(120));
     assert_eq!(session.stop_timeout, Duration::from_secs(45));
-    let vm = config.vm_config(Some("S-1-5-21-1-2-3-1001")).unwrap();
-    assert_eq!(vm.kernel, PathBuf::from(r"C:\Program Files\DSA\vm\bzImage"));
-    // Without memory_mb and without a user limit, the VM starts at its 1.5 GiB default.
-    assert_eq!(vm.memory_mb, start_mb(0));
-    assert_eq!(vm.memory_mb, 1536);
-    assert!([0, 9].contains(&vm.page_reporting_order));
-    assert_eq!(vm.socket_sids, ["S-1-5-21-1-2-3-1001"]);
-    vm.to_hcs_document_for(GuestArch::X86_64)
-        .expect("the defaults make a valid VM");
+    let user = config.user_guest("S-1-5-21-1-2-3-1001").unwrap();
+    assert_eq!(user.name, "dsa-android-S-1-5-21-1-2-3-1001");
+    assert_eq!(user.data_disk_size_gb, 64);
+}
+
+#[test]
+fn b8_the_keys_of_android_in_a_vm_are_read_and_left_unused() {
+    let json = MINIMAL.replace(
+        "\n}",
+        ",\n  \"memory_mb\": 4096,\n  \"control_port\": 5000,\n  \"gpu_paravirtualization\": true\n}",
+    );
+    let config = HostConfig::parse(&json).unwrap();
+    for key in ["memory_mb", "control_port", "gpu_paravirtualization"] {
+        assert!(
+            config.package_notes.iter().any(|note| note.contains(key)),
+            "{key} is said to be unused: {:?}",
+            config.package_notes
+        );
+    }
+    assert!(HostConfig::parse(MINIMAL).unwrap().package_notes.is_empty());
+}
+
+#[test]
+fn b8_without_a_kernel_process_android_does_not_start_and_says_why() {
+    let config = HostConfig::parse(MINIMAL).unwrap();
+    let why = config.kernel_process().unwrap_err();
+    assert!(
+        why.contains("kernel_process") && why.contains("install DSA again"),
+        "{why}"
+    );
 }
 
 #[test]
@@ -41,18 +56,6 @@ fn fr10_android_dozes_after_half_a_minute_without_a_window_and_never_freezes_by_
     let session = HostConfig::parse(MINIMAL).unwrap().session_config();
     assert_eq!(session.doze_delay, Duration::from_secs(30));
     assert_eq!(session.freeze_after, None);
-}
-
-#[test]
-fn nfr1_the_direct_mapped_mode_is_a_host_setting_that_is_off_by_default() {
-    let config = HostConfig::parse(MINIMAL).unwrap();
-    assert!(!config.direct_mapped_images);
-    // A VM configured from the file attaches its disks as SCSI disks; the launcher maps them
-    // at each boot only with the setting on.
-    let vm = config.vm_config(Some("S-1-5-21-1-2-3-1001")).unwrap();
-    assert_eq!(vm.direct_mapped, None);
-    let json = MINIMAL.replace("\n}", ",\n  \"direct_mapped_images\": true\n}");
-    assert!(HostConfig::parse(&json).unwrap().direct_mapped_images);
 }
 
 #[test]
@@ -64,35 +67,6 @@ fn fr10_freezing_after_a_time_in_doze_is_a_setting() {
     let session = HostConfig::parse(&json).unwrap().session_config();
     assert_eq!(session.doze_delay, Duration::from_secs(5));
     assert_eq!(session.freeze_after, Some(Duration::from_secs(3600)));
-}
-
-#[test]
-fn nfr2_free_pages_are_reported_in_the_smallest_pieces_the_host_takes() {
-    assert_eq!(page_reporting_order_for_build(None), 9);
-    assert_eq!(page_reporting_order_for_build(Some((19045, 3392))), 9);
-    assert_eq!(page_reporting_order_for_build(Some((19045, 3393))), 0);
-    assert_eq!(page_reporting_order_for_build(Some((22000, 1969))), 9);
-    assert_eq!(page_reporting_order_for_build(Some((22000, 1970))), 0);
-    // Every free 4 KiB page is reported, not only whole 128 KiB blocks: memory an app frees
-    // goes back without waiting for compaction to gather it.
-    assert_eq!(page_reporting_order_for_build(Some((26300, 0))), 0);
-    let pinned = MINIMAL.replace("\n}", ",\n  \"page_reporting_order\": 9\n}");
-    let config = HostConfig::parse(&pinned).unwrap();
-    let vm = config.vm_config(Some("S-1-5-21-1-2-3-1001")).unwrap();
-    assert_eq!(vm.page_reporting_order, 9);
-}
-
-#[test]
-fn fr2_a_user_named_in_the_file_wins_over_the_running_user() {
-    let json = MINIMAL.replace("\n}", ",\n  \"user_sid\": \"S-1-5-21-9-9-9-1002\"\n}");
-    let config = HostConfig::parse(&json).unwrap();
-    assert_eq!(
-        config
-            .vm_config(Some("S-1-5-21-1-2-3-1001"))
-            .unwrap()
-            .socket_sids,
-        ["S-1-5-21-9-9-9-1002"]
-    );
 }
 
 #[test]
@@ -114,11 +88,15 @@ fn fr2_a_missing_required_path_is_reported() {
 fn fr2_the_example_configuration_is_valid() {
     let path = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dsa-hostd.example.json");
     let config = HostConfig::parse(&std::fs::read_to_string(path).unwrap()).unwrap();
+    assert!(
+        config.package_notes.is_empty(),
+        "{:?}",
+        config.package_notes
+    );
+    assert!(config.kernel_process().is_ok());
     config
-        .vm_config_with(Some("S-1-5-21-1-2-3-1001"), &profiles)
-        .unwrap()
-        .to_hcs_document_for(GuestArch::X86_64)
-        .expect("the example describes a valid VM");
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
+        .expect("the example names a valid Android for a user");
 }
 
 #[test]
@@ -130,10 +108,10 @@ fn fr19_the_example_configuration_keeps_each_users_disk_in_their_profile() {
         "an installation keeps no disks in the machine's folder"
     );
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
         .unwrap();
     assert_eq!(
-        alice.config.data_disk,
+        alice.android_disk,
         PathBuf::from(r"C:\Users\alice\AppData\Local\DSA\android.vhdx")
     );
 }
@@ -159,32 +137,26 @@ const SERVICE: &str = r#"{
 }"#;
 
 #[test]
-fn pr5_each_user_gets_their_own_vm_data_disk_and_socket_access() {
+fn pr5_each_user_gets_their_own_disk() {
     let config = HostConfig::parse(SERVICE).unwrap();
-    let alice = config.user_vm("S-1-5-21-1-2-3-1001").unwrap();
-    let bob = config.user_vm("S-1-5-21-1-2-3-1002").unwrap();
-    assert_eq!(alice.vm_name, "dsa-android-S-1-5-21-1-2-3-1001");
+    let alice = config.user_guest("S-1-5-21-1-2-3-1001").unwrap();
+    let bob = config.user_guest("S-1-5-21-1-2-3-1002").unwrap();
+    assert_eq!(alice.name, "dsa-android-S-1-5-21-1-2-3-1001");
     assert_eq!(
-        alice.config.data_disk,
+        alice.android_disk,
         PathBuf::from(r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1001\data.vhdx")
     );
-    assert_eq!(alice.config.socket_sids, ["S-1-5-21-1-2-3-1001"]);
-    assert_ne!(alice.vm_name, bob.vm_name);
-    assert_ne!(alice.config.data_disk, bob.config.data_disk);
-    assert_eq!(bob.config.socket_sids, ["S-1-5-21-1-2-3-1002"]);
+    assert_ne!(alice.name, bob.name);
+    assert_ne!(alice.android_disk, bob.android_disk);
     assert_eq!(alice.data_disk_size_gb, 64);
     assert!(!alice.disk_in_profile);
-    alice
-        .config
-        .to_hcs_document_for(GuestArch::X86_64)
-        .expect("a valid VM");
 }
 
 #[test]
-fn pr5_a_caller_that_is_not_a_sid_gets_no_vm() {
+fn pr5_a_caller_that_is_not_a_sid_gets_no_android() {
     let config = HostConfig::parse(SERVICE).unwrap();
     for bad in ["", "..", r"S-1-5\..\x", "uid:1000"] {
-        assert!(config.user_vm(bad).is_err(), "{bad:?} must be refused");
+        assert!(config.user_guest(bad).is_err(), "{bad:?} must be refused");
     }
 }
 
@@ -206,23 +178,23 @@ const PROFILES: &str = r#"{
 fn pr5_each_users_disk_is_in_their_own_profile_without_a_data_folder() {
     let config = HostConfig::parse(PROFILES).unwrap();
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
         .unwrap();
     assert_eq!(
-        alice.config.data_disk,
+        alice.android_disk,
         PathBuf::from(r"C:\Users\alice\AppData\Local\DSA\android.vhdx")
     );
     assert!(alice.disk_in_profile);
     let bob = config
-        .user_vm_with("S-1-5-21-1-2-3-1002", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1002", &profiles)
         .unwrap();
     assert_eq!(
-        bob.config.data_disk,
+        bob.android_disk,
         PathBuf::from(r"D:\Profiles\bob\Local\DSA\android.vhdx")
     );
-    // A user Windows has no profile for gets no VM, and is told why.
+    // A user Windows has no profile for gets no Android, and is told why.
     let error = config
-        .user_vm_with("S-1-5-21-1-2-3-1003", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1003", &profiles)
         .unwrap_err()
         .to_string();
     assert!(error.contains("no profile folder"), "{error}");
@@ -233,71 +205,19 @@ fn fr32_the_disks_the_service_writes_are_in_the_machines_folder_not_the_users_pr
     let mut config = HostConfig::parse(PROFILES).unwrap();
     config.machine_root = Some(PathBuf::from(r"C:\ProgramData\DSA"));
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
         .unwrap();
     assert_eq!(
-        alice.config.addon_disk,
-        Some(PathBuf::from(
-            r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1001\addons.vhd"
-        ))
+        alice.addon_disk,
+        PathBuf::from(r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1001\addons.vhd")
     );
-    assert_eq!(
-        alice.config.pstore_disk,
-        Some(PathBuf::from(
-            r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1001\pstore.vhd"
-        ))
-    );
-    // A data folder is the service's own, so they stay beside the disk there.
+    // A data folder is the service's own, so it stays beside the disk there.
     let shared = HostConfig::parse(SERVICE).unwrap();
-    let bob = shared.user_vm("S-1-5-21-1-2-3-1002").unwrap();
+    let bob = shared.user_guest("S-1-5-21-1-2-3-1002").unwrap();
     assert_eq!(
-        bob.config.addon_disk,
-        Some(PathBuf::from(
-            r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1002\addons.vhd"
-        ))
+        bob.addon_disk,
+        PathBuf::from(r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1002\addons.vhd")
     );
-}
-
-#[test]
-fn nfr1_the_zram_backing_disk_is_in_a_folder_only_the_service_writes() {
-    // The service deletes and writes it at every start, as SYSTEM: never in a folder the user
-    // can change.
-    let mut config = HostConfig::parse(PROFILES).unwrap();
-    config.machine_root = Some(PathBuf::from(r"C:\ProgramData\DSA"));
-    let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
-        .unwrap();
-    assert_eq!(
-        alice.config.zram_disk,
-        Some(PathBuf::from(
-            r"C:\ProgramData\DSA\users\S-1-5-21-1-2-3-1001\zram-backing.vhd"
-        ))
-    );
-    let shared = HostConfig::parse(SERVICE).unwrap();
-    let bob = shared.user_vm("S-1-5-21-1-2-3-1002").unwrap();
-    assert_eq!(
-        bob.config.zram_disk,
-        Some(dsa_host_windows::paths::zram_disk_beside(
-            &bob.config.data_disk
-        ))
-    );
-}
-
-#[test]
-fn fr2_one_vm_by_hand_keeps_its_disk_in_the_users_profile_without_a_data_disk() {
-    let config = HostConfig::parse(PROFILES).unwrap();
-    let vm = config
-        .vm_config_with(Some("S-1-5-21-1-2-3-1001"), &profiles)
-        .unwrap();
-    assert_eq!(
-        vm.data_disk,
-        PathBuf::from(r"C:\Users\alice\AppData\Local\DSA\android.vhdx")
-    );
-    let error = config
-        .vm_config_with(None, &profiles)
-        .unwrap_err()
-        .to_string();
-    assert!(error.contains("user_sid"), "{error}");
 }
 
 #[test]
@@ -329,40 +249,24 @@ fn fr14_an_updating_configuration_gets_working_defaults() {
 }
 
 #[test]
-fn fr14_the_vm_boots_the_image_folder_it_is_given() {
+fn fr14_android_boots_the_image_folder_it_is_given_with_the_installed_kernel() {
     let config = HostConfig::parse(UPDATING).unwrap();
     let dir =
         PathBuf::from(env!("CARGO_TARGET_TMPDIR")).join(format!("image-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
-    let files = config.image_files(Some(&dir)).unwrap();
+    let files = config.image_files(&dir).unwrap();
     assert_eq!(files.system_disk, Some(dir.join("system.vhdx")));
-    assert_eq!(files.disk_template, None);
     assert_eq!(
         files.kernel,
-        PathBuf::from(r"C:\Program Files\DSA\vm\bzImage"),
-        "no kernel in the image"
+        PathBuf::from(r"C:\Program Files\DSA\vm\bzImage")
     );
+    // A kernel in the image is a VM's own, which the kernel process does not run.
     std::fs::write(dir.join("bzImage"), b"kernel").unwrap();
-    assert_eq!(
-        config.image_files(Some(&dir)).unwrap().kernel,
-        dir.join("bzImage"),
-        "the image's own kernel"
-    );
-}
-
-#[test]
-fn fr27_an_arm64_image_boots_its_own_kernel_named_image() {
-    let config = HostConfig::parse(UPDATING).unwrap();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("arm64-image-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
     std::fs::write(dir.join("Image"), b"arm64 kernel").unwrap();
     assert_eq!(
-        config.image_files(Some(&dir)).unwrap().kernel,
-        dir.join("Image"),
-        "an arm64 image's kernel is named Image"
+        config.image_files(&dir).unwrap().kernel,
+        PathBuf::from(r"C:\Program Files\DSA\vm\bzImage")
     );
 }
 
@@ -384,63 +288,6 @@ fn fr14_an_untrusted_key_or_a_missing_first_image_is_reported() {
         error.contains("system_image") && error.contains("images_dir"),
         "{error}"
     );
-}
-
-#[test]
-fn fr14_an_image_made_from_aosp_boots_from_one_disk_made_from_its_template() {
-    let config = HostConfig::parse(UPDATING).unwrap();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("aosp-image-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("image.json"),
-        r#"{"version": "17.0.0-16373615", "kernel_cmdline": "androidboot.boot_part_uuid=6b1ad5ad androidboot.fstab_suffix=dsa"}"#,
-    )
-    .unwrap();
-    let files = config.image_files(Some(&dir)).unwrap();
-    assert_eq!(files.system_disk, None, "no separate system disk");
-    assert_eq!(files.disk_template, Some(dir.join("disk.vhdx")));
-    assert_eq!(files.initrd, Some(dir.join("initrd.img")));
-    assert_eq!(
-        files.kernel_cmdline,
-        "androidboot.boot_part_uuid=6b1ad5ad androidboot.fstab_suffix=dsa"
-    );
-
-    let user = config.user_vm("S-1-5-21-1-2-3-1001").unwrap();
-    let mut vm = user.config.clone();
-    vm.system_image = files.system_disk;
-    vm.initrd = files.initrd;
-    vm.kernel_cmdline = files.kernel_cmdline;
-    let document = vm.to_hcs_document_for(GuestArch::X86_64).unwrap();
-    let attachments = &document["VirtualMachine"]["Devices"]["Scsi"]["0"]["Attachments"];
-    // The user's disk, then the pstore disk, the read-only add-on disk and zram's backing disk
-    // every user VM keeps beside it.
-    assert_eq!(
-        attachments.as_object().unwrap().len(),
-        4,
-        "only the user's disk, its pstore disk, its add-on disk and its zram backing disk"
-    );
-    assert_eq!(attachments["2"]["ReadOnly"], true);
-    assert_eq!(attachments["0"]["ReadOnly"], false);
-    assert_eq!(
-        attachments["1"]["Path"].as_str().map(PathBuf::from),
-        user.config.pstore_disk
-    );
-    assert_eq!(attachments["3"]["ReadOnly"], false);
-    assert_eq!(
-        attachments["3"]["Path"].as_str().map(PathBuf::from),
-        user.config.zram_disk
-    );
-    let kernel = &document["VirtualMachine"]["Chipset"]["LinuxKernelDirect"];
-    assert!(kernel["KernelCmdLine"]
-        .as_str()
-        .unwrap()
-        .contains("androidboot.fstab_suffix=dsa"));
-    assert!(kernel["InitRdPath"]
-        .as_str()
-        .unwrap()
-        .ends_with("initrd.img"));
 }
 
 #[test]
@@ -535,39 +382,32 @@ fn fr15_without_a_program_folder_dsa_does_not_update_itself() {
 fn fr2_each_users_console_is_kept_in_the_service_log_folder() {
     let config = HostConfig::parse(SELF_UPDATING).unwrap();
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
         .unwrap();
     assert_eq!(
         alice.console_log,
         PathBuf::from(r"C:\ProgramData\DSA\logs\android-S-1-5-21-1-2-3-1001.log")
     );
-    assert_eq!(
-        alice.config.console_pipe.as_deref(),
-        Some(r"\\.\pipe\dsa-console-dsa-android-S-1-5-21-1-2-3-1001")
-    );
-    assert_eq!(alice.config.image_version.as_deref(), Some("16.0.1"));
     let bob = config
-        .user_vm_with("S-1-5-21-1-2-3-1002", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1002", &profiles)
         .unwrap();
     assert_ne!(alice.console_log, bob.console_log);
-    assert_ne!(alice.config.console_pipe, bob.config.console_pipe);
 }
 
 #[test]
 fn fr2_without_a_service_log_the_console_is_kept_beside_the_users_disk() {
     let config = HostConfig::parse(PROFILES).unwrap();
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &profiles)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &profiles)
         .unwrap();
     assert_eq!(
         alice.console_log,
         PathBuf::from(r"C:\Users\alice\AppData\Local\DSA\android-S-1-5-21-1-2-3-1001.log")
     );
-    assert_eq!(alice.config.image_version, None, "no versioned image");
 }
 
 #[test]
-fn fr1_user_profile_resolution_and_vm_config_leave_wslconfig_untouched() {
+fn fr1_user_profile_resolution_leaves_wslconfig_untouched() {
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
         .join(format!("fr1-wslconfig-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
@@ -593,72 +433,17 @@ processors=4
 
     let config = HostConfig::parse(PROFILES).unwrap();
     let alice = config
-        .user_vm_with("S-1-5-21-1-2-3-1001", &lookup_profile)
+        .user_guest_with("S-1-5-21-1-2-3-1001", &lookup_profile)
         .unwrap();
 
-    assert_eq!(alice.config.data_disk, profile_disk(&local_dir));
+    assert_eq!(alice.android_disk, profile_disk(&local_dir));
     assert!(alice.disk_in_profile);
-
-    let vm = config
-        .vm_config_with(Some("S-1-5-21-1-2-3-1001"), &lookup_profile)
-        .unwrap();
-    assert_eq!(vm.data_disk, profile_disk(&local_dir));
 
     let current = std::fs::read(&wslconfig).unwrap();
     assert_eq!(
         current, original,
         "the user's .wslconfig must remain byte-identical"
     );
-}
-
-#[test]
-fn fr14_an_image_with_two_disks_attaches_system_image_and_data_disk() {
-    let config = HostConfig::parse(UPDATING).unwrap();
-    let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
-        .join(format!("aosp-two-disk-image-{}", std::process::id()));
-    let _ = std::fs::remove_dir_all(&dir);
-    std::fs::create_dir_all(&dir).unwrap();
-    std::fs::write(
-        dir.join("image.json"),
-        r#"{"version": "17.0.0-16373615", "kernel_cmdline": "androidboot.boot_devices=vmbus androidboot.fstab_suffix=dsa", "files": {"system.vhdx": {}, "data.vhdx": {}}}"#,
-    )
-    .unwrap();
-    let files = config.image_files(Some(&dir)).unwrap();
-    assert_eq!(files.system_disk, Some(dir.join("system.vhdx")));
-    assert_eq!(files.disk_template, Some(dir.join("data.vhdx")));
-    assert_eq!(files.initrd, Some(dir.join("initrd.img")));
-    assert_eq!(
-        files.kernel_cmdline,
-        "androidboot.boot_devices=vmbus androidboot.fstab_suffix=dsa"
-    );
-
-    let user = config.user_vm("S-1-5-21-1-2-3-1001").unwrap();
-    let mut vm = user.config.clone();
-    vm.system_image = files.system_disk;
-    vm.initrd = files.initrd;
-    vm.kernel_cmdline = files.kernel_cmdline;
-    let document = vm.to_hcs_document_for(GuestArch::X86_64).unwrap();
-    let attachments = &document["VirtualMachine"]["Devices"]["Scsi"]["0"]["Attachments"];
-    // The system and data disks, then the pstore disk, the read-only add-on disk and zram's
-    // backing disk every user VM keeps.
-    assert_eq!(
-        attachments.as_object().unwrap().len(),
-        5,
-        "both system and data disks, the pstore disk, the add-on disk and the zram backing disk"
-    );
-    assert_eq!(attachments["3"]["ReadOnly"], true);
-    assert_eq!(attachments["4"]["ReadOnly"], false);
-    assert_eq!(attachments["0"]["ReadOnly"], true);
-    assert_eq!(attachments["1"]["ReadOnly"], false);
-    assert_eq!(
-        attachments["2"]["Path"].as_str().map(PathBuf::from),
-        user.config.pstore_disk
-    );
-    let kernel = &document["VirtualMachine"]["Chipset"]["LinuxKernelDirect"];
-    assert!(kernel["KernelCmdLine"]
-        .as_str()
-        .unwrap()
-        .contains("androidboot.boot_devices=vmbus"));
 }
 
 #[test]
@@ -879,26 +664,6 @@ fn fr15_an_upgrade_from_before_the_channels_reads_the_lists_of_both_channels() {
 }
 
 #[test]
-fn pr3_gpu_paravirtualization_is_off_unless_the_file_turns_it_on() {
-    let sid = "S-1-5-21-1-2-3-1001";
-    let config = HostConfig::parse(MINIMAL).unwrap();
-    assert!(!config.gpu_paravirtualization);
-    assert!(!config.vm_config(Some(sid)).unwrap().gpu_paravirtualization);
-    let example = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("dsa-hostd.example.json");
-    let example = HostConfig::parse(&std::fs::read_to_string(example).unwrap()).unwrap();
-    assert!(
-        !example.gpu_paravirtualization,
-        "no installation turns it on"
-    );
-    let json = MINIMAL.replace("\n}", ",\n  \"gpu_paravirtualization\": true\n}");
-    let config = HostConfig::parse(&json).unwrap();
-    assert!(config.gpu_paravirtualization);
-    assert!(config.vm_config(Some(sid)).unwrap().gpu_paravirtualization);
-    let user = config.user_vm_with(sid, &profiles).unwrap();
-    assert!(user.config.gpu_paravirtualization);
-}
-
-#[test]
 fn d9_an_image_of_another_architecture_is_refused_before_boot() {
     let config = HostConfig::parse(UPDATING).unwrap();
     let dir = PathBuf::from(env!("CARGO_TARGET_TMPDIR"))
@@ -911,6 +676,95 @@ fn d9_an_image_of_another_architecture_is_refused_before_boot() {
         "arm64"
     };
     std::fs::write(dir.join("image.json"), format!(r#"{{"arch": "{other}"}}"#)).unwrap();
-    let why = config.image_files(Some(&dir)).unwrap_err();
+    let why = config.image_files(&dir).unwrap_err();
     assert!(why.contains(&format!("is for {other}")), "{why}");
+}
+
+/// What a package with the kernel process installs beside the configuration.
+const KERNEL_PACKAGE: &str = r#"{
+  "first_image": {"version": "17.0.0-5", "android_major": 17, "build": 5},
+  "kernel_process": {
+    "program": "C:\\Program Files\\DSA\\dsa-kernel.exe",
+    "kernel": "C:\\Program Files\\DSA\\kernel\\vmlinux"
+  }
+}"#;
+
+#[test]
+fn fr15_an_upgrade_from_the_vm_runs_android_on_the_installed_kernel_process() {
+    use dsa_host_windows::host_config::{InstalledPackage, KernelProcess};
+    // A configuration an older installer wrote: Android in a VM, with that VM's kernel.
+    let mut config = HostConfig::parse(UPDATING).unwrap();
+    assert_eq!(config.kernel_process, None);
+    let notes = config.apply_package(&InstalledPackage::parse(KERNEL_PACKAGE).unwrap());
+    assert_eq!(
+        config.kernel_process,
+        Some(KernelProcess {
+            program: PathBuf::from(r"C:\Program Files\DSA\dsa-kernel.exe"),
+        })
+    );
+    // Beside the kernel's program. Compared by its parts, since a Windows path is one name on
+    // the Linux and macOS hosts that run these tests too.
+    let kernel_process = config.kernel_process.as_ref().unwrap();
+    let guest = kernel_process.guest_program();
+    assert_eq!(
+        guest.file_name(),
+        Some(std::ffi::OsStr::new("dsa-process.exe"))
+    );
+    assert_eq!(guest.parent(), kernel_process.program.parent());
+    if cfg!(windows) {
+        assert_eq!(
+            guest,
+            PathBuf::from(r"C:\Program Files\DSA\dsa-process.exe")
+        );
+    }
+    assert_eq!(
+        config.kernel,
+        PathBuf::from(r"C:\Program Files\DSA\kernel\vmlinux")
+    );
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("bzImage"), "{notes:?}");
+    assert_eq!(config.package_notes, notes);
+    // The user's own choices in the configuration stay.
+    assert_eq!(
+        config.update.as_ref().unwrap().list_url,
+        "https://example.invalid/dsa/images.json"
+    );
+
+    // Read again after the upgrade, nothing more changes.
+    let mut again = config.clone();
+    again.package_notes.clear();
+    assert!(again
+        .apply_package(&InstalledPackage::parse(KERNEL_PACKAGE).unwrap())
+        .is_empty());
+    assert_eq!(again.kernel_process, config.kernel_process);
+}
+
+#[test]
+fn fr15_a_kernel_process_the_configuration_names_is_kept() {
+    use dsa_host_windows::host_config::{InstalledPackage, KernelProcess};
+    let own = UPDATING.replace(
+        r#""kernel": "C:\\Program Files\\DSA\\vm\\bzImage","#,
+        r#""kernel": "D:\\kernels\\vmlinux",
+  "kernel_process": {"program": "D:\\build\\dsa-kernel.exe"},"#,
+    );
+    let mut config = HostConfig::parse(&own).unwrap();
+    let notes = config.apply_package(&InstalledPackage::parse(KERNEL_PACKAGE).unwrap());
+    assert_eq!(
+        config.kernel_process,
+        Some(KernelProcess {
+            program: PathBuf::from(r"D:\build\dsa-kernel.exe"),
+        })
+    );
+    assert_eq!(config.kernel, PathBuf::from(r"D:\kernels\vmlinux"));
+    assert_eq!(notes.len(), 1, "{notes:?}");
+    assert!(notes[0].contains("keeping"), "{notes:?}");
+
+    // A package without a kernel process leaves the VM's configuration as it is.
+    let mut config = HostConfig::parse(UPDATING).unwrap();
+    config.apply_package(&InstalledPackage::parse(REAL_PACKAGE).unwrap());
+    assert_eq!(config.kernel_process, None);
+    assert_eq!(
+        config.kernel,
+        PathBuf::from(r"C:\Program Files\DSA\vm\bzImage")
+    );
 }

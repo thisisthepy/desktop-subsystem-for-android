@@ -4,9 +4,8 @@ using Dsa.Settings.Core;
 
 namespace Dsa.Settings.Pages;
 
-/// <summary>How Android reaches the network, the root certificates added to this PC that
-/// Android trusts, and developer mode: how adb reaches Android through this PC's loopback
-/// address.</summary>
+/// <summary>The root certificates added to this PC that Android trusts, and developer mode: how
+/// adb reaches Android through this PC's loopback address.</summary>
 public partial class NetworkPage : Page
 {
     private static SettingsViewModel ViewModel => App.Settings;
@@ -19,17 +18,8 @@ public partial class NetworkPage : Page
         // mode, are read again when the watch says the settings changed.
         StatusFollow.Attach(this, StatusFollow.Once(news =>
             news.Kind == StatusNewsKind.Settings ? ViewModel.FollowSettingsAsync() : Task.CompletedTask));
-        Loaded += async (_, _) =>
-        {
-            await ViewModel.LoadAsync();
-            await ViewModel.RefreshNetworkAsync();
-        };
+        Loaded += async (_, _) => await ViewModel.LoadAsync();
     }
-
-    private async void OnRefresh(object sender, RoutedEventArgs e) => await ViewModel.RefreshNetworkAsync();
-
-    private async void OnAdvancedNetworkingToggled(object sender, RoutedEventArgs e) =>
-        await ViewModel.SetAdvancedNetworkingAsync(AdvancedNetworkingSwitch.IsChecked == true);
 
     private async void OnHostCertificatesToggled(object sender, RoutedEventArgs e) =>
         await ViewModel.SetHostCertificatesAsync(HostCertificatesSwitch.IsChecked == true);

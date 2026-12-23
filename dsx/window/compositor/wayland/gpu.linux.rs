@@ -342,6 +342,8 @@ impl State {
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
         };
+        // Counted even when this frame is not shown: the next one carries its change.
+        window.damage.add(frame.damage);
         if !window.is_configured() {
             return;
         }
@@ -399,9 +401,21 @@ impl State {
             layer.hide();
         }
 
+        // The desktop says when this frame reaches the screen, for the guest's vsync.
+        if let Some(presentation) = &self.presentation {
+            let _ = presentation.feedback(&target, &self.qh, task_id);
+        }
         target.set_buffer_scale(1);
         target.attach(Some(&gpu.buffer), 0, 0);
-        target.damage_buffer(0, 0, gpu.size.0 as i32, gpu.size.1 as i32);
+        // Only where the frame changed is composed again; the whole buffer when that is not
+        // known (a first frame, a new size, a frame shown again).
+        match window.damage.take((width, height)) {
+            None => target.damage_buffer(0, 0, gpu.size.0 as i32, gpu.size.1 as i32),
+            Some([left, top, right, bottom]) if right > left && bottom > top => {
+                target.damage_buffer(left, top, right - left, bottom - top)
+            }
+            Some(_) => {}
+        }
         if !in_pip {
             window
                 .xdg_surface()

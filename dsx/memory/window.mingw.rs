@@ -134,6 +134,33 @@ impl Range {
         Ok(())
     }
 
+    /// Each page shown now as a view of a piece whose place in the pool `places` gives by the
+    /// piece's number: its address and its place.
+    pub(crate) fn views(
+        &self,
+        places: &std::collections::HashMap<u64, u64>,
+    ) -> Vec<crate::views::View> {
+        let shown = self.shown.lock().unwrap_or_else(|held| held.into_inner());
+        let mut views = Vec::new();
+        for (word, &bits) in shown.views.iter().enumerate() {
+            let mut bits = bits;
+            while bits != 0 {
+                let index = word * 64 + bits.trailing_zeros() as usize;
+                bits &= bits - 1;
+                // `what`: the piece's number from bit 6, the page in the piece from bit 2.
+                let what = shown.of[index];
+                if let Some(&at) = places.get(&(what >> 6)) {
+                    views.push(crate::views::View {
+                        address: self.base as u64 + index as u64 * PAGE,
+                        length: PAGE,
+                        key: crate::views::Key::Kernel(at + (what >> 2 & 0xF) * PAGE),
+                    });
+                }
+            }
+        }
+        views
+    }
+
     pub(crate) fn hide(&self, at: u64, len: u64) -> Result<()> {
         let mut shown = self.shown.lock().unwrap_or_else(|held| held.into_inner());
         let shown = &mut shown.views;

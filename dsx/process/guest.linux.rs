@@ -746,6 +746,19 @@ struct Process {
 }
 
 impl Process {
+    /// Writes where this process shows the kernel's memory and host files to `pipe`, and closes
+    /// it. Linux counts the pages processes share itself, so the space says none; the answer is
+    /// there so that the kernel asks every host the same way.
+    fn tell_views(&self, pipe: usize) {
+        use std::io::Write;
+        // SAFETY: the kernel's process handed the descriptor over for this alone.
+        let mut pipe = unsafe { crate::names::open(pipe) };
+        let views = (self.held.lock().unwrap_or_else(|held| held.into_inner()))
+            .space
+            .views();
+        let _ = pipe.write_all(&dsx_memory::views::encode(&views));
+    }
+
     fn held(&self) -> MutexGuard<'_, Held> {
         self.held.lock().unwrap_or_else(|held| held.into_inner())
     }
@@ -997,6 +1010,8 @@ fn run(start: Start) -> std::result::Result<Infallible, Failure> {
                 })
             }),
             Some(Reply::Proxy(_)) => threads.handed().map(crate::proxy::answer),
+            // The pipe came over the control's socket just before.
+            Some(Reply::Views(_)) => threads.handed().map(|pipe| process.tell_views(pipe)),
             Some(Reply::Release(at)) => {
                 threads.release(at);
                 control.request(Request::Applied);

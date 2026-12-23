@@ -47,7 +47,7 @@
     <value>狀態</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ 在專屬的輕量虛擬機器中執行 Android，並將每個應用程式顯示在各自的視窗中。</value>
+    <value>Desktop Subsystem for Android™ 將 Android 的核心作為這台電腦的程式執行，並在各自的視窗中顯示每個 App。</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>啟動</value>
@@ -79,7 +79,7 @@
     <value>這台電腦的虛擬化已關閉，因此無法執行 Android。正在使用的 Android 版本會保留。請檢查以下三項，然後重新啟動電腦：
 1. 在電腦的 UEFI/BIOS 設定中開啟虛擬化（Intel VT-x 或 AMD-V）。
 開啟後，工作管理員的「效能」&gt;「CPU」中會顯示「虛擬化: 已啟用」。
-2. 開啟 Windows 功能「虛擬機器平台」（開啟或關閉 Windows 功能）。
+2. 開啟 Windows 功能「Windows Hypervisor 平台」（開啟或關閉 Windows 功能）。
 3. 開機設定中不能關閉 Hypervisor。
 如果 bcdedit 顯示「hypervisorlaunchtype Off」，請以系統管理員身分執行「bcdedit /set hypervisorlaunchtype auto」。</value>
   </data>
@@ -95,13 +95,13 @@
     <value>電腦的 UEFI/BIOS 設定中關閉了虛擬化（Intel VT-x 或 AMD-V）：請在那裡開啟。開啟後，工作管理員的「效能」&gt;「CPU」中會顯示「虛擬化: 已啟用」。</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Windows 功能「虛擬機器平台」已關閉。請開啟它（開啟或關閉 Windows 功能）。</value>
+    <value>Windows 功能「Windows Hypervisor 平台」已關閉。請開啟它（開啟或關閉 Windows 功能）。</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>開機設定阻止了 Hypervisor 啟動（「hypervisorlaunchtype Off」）。請以系統管理員身分執行「bcdedit /set hypervisorlaunchtype auto」。</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows 拒絕了 Android 虛擬機器的設定。請更新或重新安裝 DSA。</value>
+    <value>Android 啟動所用的設定無效。請更新或重新安裝 DSA。</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>記憶體不足，無法啟動 Android。請關閉其他應用程式，然後再試一次。</value>
@@ -257,7 +257,7 @@
     <value>這部電腦上使用中</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>虛擬機器、視窗管理員、圖形轉譯器、應用程式視窗與服務目前佔用的 RAM。</value>
+    <value>Android 的核心及其處理程序、視窗管理員、圖形轉譯器、App 視窗和服務目前占用的 RAM。</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android 未在執行，因此不會佔用這部電腦的記憶體。</value>
@@ -281,7 +281,7 @@
     <value>最大的處理程序</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>虛擬機器 (vmmem)</value>
+    <value>核心和處理程序（dsa-kernel、dsa-process）</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>視窗管理員</value>
@@ -1935,60 +1935,6 @@ DSA 不會隨附或轉發此轉譯器。</value>
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>網路</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Android 的網路</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>重新整理</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>透過這部電腦連線 (NAT)。Android 應用程式會將其視為 Wi-Fi，不會產生數據費用。</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>以獨立裝置的身分連線到這部電腦的網路 (進階網路)。</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android 未在執行，因此尚無網路。</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>DSA 服務未回報網路。請更新 DSA 以查看。</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>無</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>由這部電腦的解析程式回應，因此其 hosts 檔案、VPN 與 DNS 篩選器也會套用到 Android 應用程式。</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>這部電腦的解析程式沒有回應，因此 Android 會詢問網路的 DNS 伺服器：{0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>位址</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>閘道</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>未使用進階網路</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>進階</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>進階網路</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android 會以獨立裝置的身分加入這部電腦的網路：其他裝置可以連到 Android 應用程式，Android 應用程式也能連到它們。預設為關閉。這部電腦上的程式隨時都能透過上方的位址連到 Android 中的伺服器。</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>重新啟動 Android 以套用</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>變更會在下次啟動 Android 時套用。請在「一般」頁面上停止 Android，然後開啟應用程式。</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>受信任的憑證</value>
   </data>
@@ -3021,5 +2967,56 @@ DSA 不會隨附或轉發 Widevine。</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>憑證的 SHA-256 是 64 位十六進位數（0 到 9、A 到 F），可以帶冒號，也可以不帶。</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>按鍵對應設計</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>預設設計</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>沒有自己設計的遊戲會使用此設計。</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>顯示提示</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>按下效果</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>此應用程式的設計</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0}(預設)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>戰術</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>奇幻</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>霓虹</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>休閒</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>街機</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>宣告為 PC</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>預設：跟隨這部電腦</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>已變更</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>支援 PC 的應用程式會提供適合滑鼠和鍵盤的版面配置、游標暫留效果和右鍵選單。</value>
   </data>
 </root>

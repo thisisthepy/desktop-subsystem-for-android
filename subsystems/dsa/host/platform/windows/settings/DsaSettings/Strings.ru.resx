@@ -47,7 +47,7 @@
     <value>Состояние</value>
   </data>
   <data name="GeneralStateCard.Description" xml:space="preserve">
-    <value>Desktop Subsystem for Android™ запускает Android в собственной лёгкой виртуальной машине и показывает каждое приложение в отдельном окне.</value>
+    <value>Desktop Subsystem for Android™ запускает ядро Android как программу этого компьютера и показывает каждое приложение в отдельном окне.</value>
   </data>
   <data name="StartButton.Content" xml:space="preserve">
     <value>Запустить</value>
@@ -79,7 +79,7 @@
     <value>Этот компьютер не может запустить Android, потому что виртуализация выключена. Используемая версия Android сохраняется. Проверьте три пункта и перезагрузите компьютер:
 1. Включите виртуализацию (Intel VT-x или AMD-V) в настройках UEFI/BIOS компьютера.
 Когда она включена, диспетчер задач показывает «Виртуализация: Включено» в разделе «Производительность», «ЦП».
-2. Включите компонент Windows «Платформа виртуальной машины» (Включение или отключение компонентов Windows).
+2. Включите компонент Windows «Платформа низкоуровневой оболочки Windows» (Включение или отключение компонентов Windows).
 3. Гипервизор не должен быть отключён в конфигурации загрузки.
 Если bcdedit показывает «hypervisorlaunchtype Off», выполните «bcdedit /set hypervisorlaunchtype auto» от имени администратора.</value>
   </data>
@@ -95,13 +95,13 @@
     <value>Виртуализация (Intel VT-x или AMD-V) выключена в настройках UEFI/BIOS компьютера: включите её там. Когда она включена, диспетчер задач показывает «Виртуализация: Включено» в разделе «Производительность», «ЦП».</value>
   </data>
   <data name="LastReason_VirtualizationFeature" xml:space="preserve">
-    <value>Компонент Windows «Платформа виртуальной машины» выключен. Включите его (Включение или отключение компонентов Windows).</value>
+    <value>Компонент Windows «Платформа низкоуровневой оболочки Windows» выключен. Включите его (Включение или отключение компонентов Windows).</value>
   </data>
   <data name="LastReason_VirtualizationLaunchOff" xml:space="preserve">
     <value>Конфигурация загрузки не даёт запуститься гипервизору («hypervisorlaunchtype Off»). Выполните «bcdedit /set hypervisorlaunchtype auto» от имени администратора.</value>
   </data>
   <data name="LastReason_InvalidConfiguration" xml:space="preserve">
-    <value>Windows отклонила параметры виртуальной машины Android. Обновите или переустановите DSA.</value>
+    <value>Параметры, с которыми запускается Android, недопустимы. Обновите или переустановите DSA.</value>
   </data>
   <data name="LastReason_OutOfMemory" xml:space="preserve">
     <value>Недостаточно памяти для запуска Android. Закройте другие приложения и повторите попытку.</value>
@@ -257,7 +257,7 @@
     <value>Используется на этом компьютере</value>
   </data>
   <data name="MemoryHostTotalCard.Description" xml:space="preserve">
-    <value>ОЗУ, которое сейчас занимают виртуальная машина, диспетчер окон, графический отрисовщик, окна приложений и служба.</value>
+    <value>ОЗУ, которую сейчас занимают ядро Android и его процессы, диспетчер окон, графический отрисовщик, окна приложений и служба.</value>
   </data>
   <data name="MemoryHostNone.Text" xml:space="preserve">
     <value>Android не запущен, поэтому не занимает память на этом компьютере.</value>
@@ -281,7 +281,7 @@
     <value>Самые крупные процессы</value>
   </data>
   <data name="Role_Vm" xml:space="preserve">
-    <value>Виртуальная машина (vmmem)</value>
+    <value>Ядро и процессы (dsa-kernel, dsa-process)</value>
   </data>
   <data name="Role_WindowManager" xml:space="preserve">
     <value>Диспетчер окон</value>
@@ -1935,60 +1935,6 @@ DSA не поставляет и не передаёт транслятор.</va
   <data name="NetworkTitle.Text" xml:space="preserve">
     <value>Сеть</value>
   </data>
-  <data name="NetworkStatusCard.Header" xml:space="preserve">
-    <value>Сеть Android</value>
-  </data>
-  <data name="NetworkRefreshButton.Content" xml:space="preserve">
-    <value>Обновить</value>
-  </data>
-  <data name="Network_ModeNat" xml:space="preserve">
-    <value>Подключено через этот компьютер (NAT). Приложения Android видят это как Wi-Fi без оплаты трафика.</value>
-  </data>
-  <data name="Network_ModeAdvanced" xml:space="preserve">
-    <value>Подключено к сети этого компьютера как отдельное устройство (расширенная сеть).</value>
-  </data>
-  <data name="Network_ModeOff" xml:space="preserve">
-    <value>Android не запущен, поэтому у него пока нет сети.</value>
-  </data>
-  <data name="Network_ModeUnknown" xml:space="preserve">
-    <value>Служба DSA не сообщает о сети. Обновите DSA, чтобы увидеть сведения.</value>
-  </data>
-  <data name="Network_None" xml:space="preserve">
-    <value>Нет</value>
-  </data>
-  <data name="Network_DnsHost" xml:space="preserve">
-    <value>Отвечает резолвер DNS этого компьютера, поэтому его файл hosts, VPN и фильтры DNS действуют для приложений Android.</value>
-  </data>
-  <data name="Network_DnsFallback" xml:space="preserve">
-    <value>Резолвер DNS этого компьютера не отвечает, поэтому Android обращается к DNS-серверам сети: {0}</value>
-  </data>
-  <data name="NetworkAddressLabel.Text" xml:space="preserve">
-    <value>Адрес</value>
-  </data>
-  <data name="NetworkDnsLabel.Text" xml:space="preserve">
-    <value>DNS</value>
-  </data>
-  <data name="NetworkGatewayLabel.Text" xml:space="preserve">
-    <value>Шлюз</value>
-  </data>
-  <data name="NetworkProblemBar.Title" xml:space="preserve">
-    <value>Расширенная сеть не используется</value>
-  </data>
-  <data name="NetworkAdvancedHeader.Text" xml:space="preserve">
-    <value>Дополнительно</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Header" xml:space="preserve">
-    <value>Расширенная сеть</value>
-  </data>
-  <data name="AdvancedNetworkingCard.Description" xml:space="preserve">
-    <value>Android входит в локальную сеть как отдельное устройство: другие устройства и приложения Android видят друг друга. Выключено по умолчанию. Программы на этом компьютере всегда могут обратиться к серверу в Android по адресу выше.</value>
-  </data>
-  <data name="NetworkRestartBar.Title" xml:space="preserve">
-    <value>Перезапустите Android, чтобы применить</value>
-  </data>
-  <data name="NetworkRestartBar.Message" xml:space="preserve">
-    <value>Изменение применится при следующем запуске Android. Остановите Android на странице «Общие», затем откройте приложение.</value>
-  </data>
   <data name="NetworkCertificatesHeader.Text" xml:space="preserve">
     <value>Доверенные сертификаты</value>
   </data>
@@ -3021,5 +2967,56 @@ DSA не поставляет и не передаёт Widevine.</value>
   </data>
   <data name="Allowlist_BadSha256" xml:space="preserve">
     <value>SHA-256 сертификата состоит из 64 шестнадцатеричных цифр (от 0 до 9 и от A до F), с двоеточиями или без.</value>
+  </data>
+  <data name="GamesDesignHeader.Text" xml:space="preserve">
+    <value>Оформление раскладки клавиш</value>
+  </data>
+  <data name="GamesDesignCard.Header" xml:space="preserve">
+    <value>Оформление по умолчанию</value>
+  </data>
+  <data name="GamesDesignCard.Description" xml:space="preserve">
+    <value>Игры без своего оформления используют это.</value>
+  </data>
+  <data name="GamesHintsCard.Header" xml:space="preserve">
+    <value>Показать подсказки</value>
+  </data>
+  <data name="GamesPressEffectsCard.Header" xml:space="preserve">
+    <value>Эффекты нажатия</value>
+  </data>
+  <data name="GamesKeyMapDesign.Text" xml:space="preserve">
+    <value>Оформление этого приложения</value>
+  </data>
+  <data name="GamesDesign_Default" xml:space="preserve">
+    <value>{0} (по умолчанию)</value>
+  </data>
+  <data name="GamesDesign_sf" xml:space="preserve">
+    <value>SF</value>
+  </data>
+  <data name="GamesDesign_tactical" xml:space="preserve">
+    <value>Тактика</value>
+  </data>
+  <data name="GamesDesign_fantasy" xml:space="preserve">
+    <value>Фэнтези</value>
+  </data>
+  <data name="GamesDesign_neon" xml:space="preserve">
+    <value>Неон</value>
+  </data>
+  <data name="GamesDesign_casual" xml:space="preserve">
+    <value>Уют</value>
+  </data>
+  <data name="GamesDesign_arcade" xml:space="preserve">
+    <value>Аркада</value>
+  </data>
+  <data name="Identity_pc" xml:space="preserve">
+    <value>Объявить как ПК</value>
+  </data>
+  <data name="Identity_PcFollowsComputer" xml:space="preserve">
+    <value>По умолчанию: как у этого компьютера</value>
+  </data>
+  <data name="Identity_Changed" xml:space="preserve">
+    <value>Изменено</value>
+  </data>
+  <data name="Identity_pc_Description" xml:space="preserve">
+    <value>Приложения с поддержкой ПК предлагают макеты для мыши и клавиатуры, наведение и контекстные меню по правому щелчку.</value>
   </data>
 </root>

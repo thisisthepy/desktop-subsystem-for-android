@@ -534,6 +534,14 @@ struct DeviceIdentityPage: View {
             }
             Section(heading: T("IdentityNamesHeader.Text")) {
                 ForEach(vm.names) { IdentityFieldRow(vm: vm, key: $0.key) }
+                // Whether Android declares the device a PC: a switch, saved with the values above.
+                VStack(alignment: .leading, spacing: 4) {
+                    Toggle(isOn: $vm.pc) {
+                        RowLabel(title: vm.pcLabel, detail: vm.pcDetail)
+                    }
+                    .disabled(vm.isBusy)
+                    Text(vm.pcSource).font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section(heading: T("IdentityFingerprintHeader.Text")) {
                 LabeledContent(T("IdentityPreview.Text")) {

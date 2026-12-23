@@ -1,5 +1,5 @@
 //! Where the bytes of the kernel's pages are, as the kernel and its host both read it.
-#![cfg(any(windows, target_os = "linux"))]
+#![cfg(any(windows, target_os = "linux", target_os = "macos"))]
 
 use dsx_kernel::owners::{Owner, Owners};
 use dsx_memory::PAGE;

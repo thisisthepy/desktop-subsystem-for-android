@@ -4,8 +4,10 @@
 // The primary audio module (IModule/default): the shared output, the speaker, which is the
 // host's default output device, an output for each app with a window (app_outputs.h), and
 // one input, the built-in microphone, which is the host's default capture device. Each has
-// one mix port of 48 kHz stereo 16-bit sound, the format the host's audio port carries, so
-// the framework converts everything else on its side. There is no external device.
+// one mix port of 48 kHz 16-bit sound, the format the host's audio port carries, so the
+// framework converts everything else on its side. The outputs play stereo and, when the
+// host's output device has more speakers (up to 7.1), those too; the input is stereo. There
+// is no external device.
 //
 // The framework learns the module's ports and routes from here, builds audio policy from
 // them, and then asks for a configuration of each mix port, a patch from it to its device,
@@ -50,7 +52,8 @@ constexpr int32_t kBurstFrames = 960;
 
 class Module final : public core::BnModule {
    public:
-    Module();
+    // A module whose outputs play `outputLayout`'s speakers (speaker_layout.h) besides stereo.
+    explicit Module(uint32_t outputLayout);
 
     ndk::ScopedAStatus setModuleDebug(const core::ModuleDebug& in_debug) override;
     ndk::ScopedAStatus getTelephony(std::shared_ptr<core::ITelephony>* _aidl_return) override;
@@ -126,6 +129,9 @@ class Module final : public core::BnModule {
     void streamClosed(int32_t portConfigId);
     void inputClosed(int32_t portConfigId);
 
+    // The speakers of the host's output device the outputs play, fixed for the module's life:
+    // audioserver reads the ports once.
+    const uint32_t mOutputLayout;
     std::mutex mLock;
     std::vector<media::AudioPort> mPorts;
     std::vector<core::AudioRoute> mRoutes;

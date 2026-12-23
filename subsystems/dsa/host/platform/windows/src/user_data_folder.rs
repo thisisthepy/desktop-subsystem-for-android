@@ -33,7 +33,7 @@ pub fn prepare(location: &UserDataLocation, sid: &str) -> Result<Option<PathBuf>
     let Some(users) = location.users_dir() else {
         return Ok(None);
     };
-    if !crate::vm::is_sid(sid) {
+    if !crate::paths::is_sid(sid) {
         return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
     }
     let root = location.root_with(sid, &|_| Err(String::new()))?;

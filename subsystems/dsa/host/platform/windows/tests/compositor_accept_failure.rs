@@ -1,6 +1,6 @@
-//! What the compositor's graphics stream listeners do when they cannot listen for the VM: they
-//! say so and sleep until the VM changes, because binding again for the same VM fails the same
-//! way. Nothing tries again on a timer.
+//! What the compositor's graphics stream listeners do when they cannot listen for a start of
+//! Android's kernel: they say so and sleep until the kernel starts again, under a new address,
+//! because binding again for the same start fails the same way. Nothing tries again on a timer.
 #![cfg(windows)]
 
 use std::sync::mpsc;
@@ -17,8 +17,8 @@ use dsa_host_core::session::SessionState;
 use dsa_host_core::tasks::TaskRequestError;
 use dsa_host_windows::compositor::{Compositor, CompositorConfig};
 use dsa_host_windows::guest_address::GuestAddress;
+use dsa_host_windows::guest_listener::BindFn;
 use dsa_host_windows::guid::Guid;
-use dsa_host_windows::vm_listener::BindFn;
 use dsa_transport::local::{self, MemoryLocalConnector, Peer};
 use dsa_transport::{Connection, Connector, TransportError};
 
@@ -110,14 +110,14 @@ impl UserAndroid for FakeAndroid {
     }
 }
 
-/// A bind that always fails, as binding a Hyper-V socket for a VM that cannot be listened for
-/// does, and says each time it was asked, for which stream and which VM.
+/// A bind that always fails, as making the pipes of a kernel's start that cannot be listened for
+/// does, and says each time it was asked, for which stream and which start.
 fn failing_bind(stream: &'static str, asked: mpsc::Sender<(&'static str, GuestAddress)>) -> BindFn {
     Box::new(move |vm| {
         let _ = asked.send((stream, vm));
         Err(TransportError::Io {
             kind: std::io::ErrorKind::AddrNotAvailable,
-            message: "the VM cannot be listened for".into(),
+            message: "the kernel's start cannot be listened for".into(),
         })
     })
 }
@@ -136,12 +136,13 @@ fn binds_within(
 }
 
 #[test]
-fn nfr3_a_graphics_listener_that_cannot_bind_sleeps_until_the_vm_changes() {
-    let vm1 = Guid::new(0x31313131, 0xaaaa, 0xbbbb, [1; 8]);
-    let vm2 = Guid::new(0x32323232, 0xcccc, 0xdddd, [2; 8]);
+fn nfr3_a_graphics_listener_that_cannot_bind_sleeps_until_the_kernel_starts_again() {
+    // Two starts of the kernel, as the service's status names them.
+    let start1 = GuestAddress::Kernel(Guid::new(0x31313131, 0xaaaa, 0xbbbb, [1; 8]), 1);
+    let start2 = GuestAddress::Kernel(Guid::new(0x32323232, 0xcccc, 0xdddd, [2; 8]), 1);
     let android = Arc::new(FakeAndroid::new(
         SessionState::Active,
-        Some(vm1.to_string()),
+        Some(start1.to_string()),
     ));
 
     let (api_listener, api_connector) = local::pair();
@@ -183,12 +184,14 @@ fn nfr3_a_graphics_listener_that_cannot_bind_sleeps_until_the_vm_changes() {
         let _ = ended.send(());
     });
 
-    // Each listener tries the VM once and, refused, waits.
+    // Each listener tries the kernel's start once and, refused, waits.
     let first = [
-        binds.recv_timeout(WAIT).expect("a listener tries the VM"),
         binds
             .recv_timeout(WAIT)
-            .expect("the other listener tries the VM"),
+            .expect("a listener tries the kernel's start"),
+        binds
+            .recv_timeout(WAIT)
+            .expect("the other listener tries the kernel's start"),
     ];
     let mut first: Vec<String> = first
         .iter()
@@ -197,26 +200,32 @@ fn nfr3_a_graphics_listener_that_cannot_bind_sleeps_until_the_vm_changes() {
     first.sort();
     assert_eq!(
         first,
-        [format!("command {vm1}"), format!("process pipe {vm1}")]
+        [
+            format!("command {start1}"),
+            format!("process pipe {start1}")
+        ]
     );
     assert_eq!(
         binds_within(&binds, QUIET),
         Vec::<String>::new(),
-        "nothing changed, so neither listener tries the same VM again"
+        "nothing changed, so neither listener tries the same start again"
     );
 
-    // Another VM is a new address to listen on: each listener tries it at once, once.
-    android.set(SessionState::Active, Some(vm2.to_string()));
+    // The kernel started again, at a new address: each listener tries it at once, once.
+    android.set(SessionState::Active, Some(start2.to_string()));
     let mut second: Vec<String> = (0..2)
         .map(|_| {
-            let (stream, vm) = binds.recv_timeout(WAIT).expect("the new VM is tried");
+            let (stream, vm) = binds.recv_timeout(WAIT).expect("the new start is tried");
             format!("{stream} {vm}")
         })
         .collect();
     second.sort();
     assert_eq!(
         second,
-        [format!("command {vm2}"), format!("process pipe {vm2}")]
+        [
+            format!("command {start2}"),
+            format!("process pipe {start2}")
+        ]
     );
     assert_eq!(binds_within(&binds, QUIET), Vec::<String>::new());
 

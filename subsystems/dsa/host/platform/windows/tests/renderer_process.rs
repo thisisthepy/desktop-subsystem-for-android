@@ -3,8 +3,9 @@
 //! The renderer here is this test program itself, started again as `dsa-gfx` (the window
 //! manager's pipe goes in its environment), so the test runs the same renderer code the
 //! installed `dsa-gfx.exe` does. The test plays the window manager (the renderer client and
-//! its supervisor, a window that holds a shared texture) and the guest (a command stream over
-//! a Hyper-V loopback socket that posts a frame to a display), kills the renderer, and checks
+//! its supervisor, a window that holds a shared texture) and the guest (a command stream that
+//! posts a frame to a display, opened on the window manager's pipe as the guest's kernel opens
+//! it for its graphics driver), kills the renderer, and checks
 //! that the window manager goes on, the window keeps its texture and last frame, the renderer
 //! comes back, the guest registers its process again and makes its gralloc buffer's
 //! ColorBuffer again under the same handle and size, and its next frame reaches the window.
@@ -17,23 +18,31 @@
 
 use std::io::{Read, Write};
 use std::path::PathBuf;
+use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{mpsc, Arc, Mutex, OnceLock};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use dsa_host_core::adb_bridge::BridgeStream;
+use dsa_host_core::android_presence::SharedPresence;
 use dsa_host_core::renderer::{spawn_supervisor, RendererHandler, ADDRESS_VARIABLE};
+use dsa_host_core::vsock_ports::device;
 use dsa_host_windows::compositor::adapter::{DisplayPresenter, DisplaySink};
+use dsa_host_windows::compositor::current_session;
 use dsa_host_windows::compositor::log::CompositorLogger;
 use dsa_host_windows::compositor::present::{Gpu, SharedTexture};
-use dsa_host_windows::guest_address::GuestAddress;
+use dsa_host_windows::guest_address::{pipe_name, GuestAddress};
+use dsa_host_windows::guest_listener::GuestSlot;
 use dsa_host_windows::guid::Guid;
-use dsa_host_windows::hvsocket::connect_stream;
+use dsa_host_windows::pipe::{OwnedHandle, PipeStream};
 use dsa_host_windows::render_gpu::GpuRequest;
 use dsa_host_windows::renderer::client::{ProgramLauncher, RendererClient, RendererProcess};
-use dsa_host_windows::vm_listener::VmIdSlot;
-use windows_sys::Win32::Foundation::CloseHandle;
+use dsa_transport::stream::StreamSocket;
+use windows_sys::Win32::Foundation::{
+    CloseHandle, GetLastError, ERROR_FILE_NOT_FOUND, GENERIC_READ, GENERIC_WRITE,
+    INVALID_HANDLE_VALUE,
+};
+use windows_sys::Win32::Storage::FileSystem::{CreateFileW, FILE_FLAG_OVERLAPPED, OPEN_EXISTING};
 use windows_sys::Win32::System::Threading::{OpenProcess, TerminateProcess, PROCESS_TERMINATE};
 
 const WAIT: Duration = Duration::from_secs(60);
@@ -68,31 +77,17 @@ fn linked() -> Option<&'static dsx_gfx_sys::EntryPoints> {
 /// Reads exactly `buf.len()` bytes from `stream`, giving up after `WAIT`.
 ///
 /// A renderer that takes a stream and never answers would otherwise block the read, and the
-/// test with it, until the job's own limit. After `WAIT` the connection is shut down from a
-/// second handle, so the read returns and the test fails naming `what`.
-fn read_within(stream: &mut Box<dyn BridgeStream>, buf: &mut [u8], what: &str) {
-    let other = stream
-        .try_clone_stream()
-        .expect("a second handle on the stream");
-    let (done, finished) = mpsc::channel::<()>();
-    let timer = thread::spawn(move || {
-        if finished.recv_timeout(WAIT) == Err(mpsc::RecvTimeoutError::Timeout) {
-            other.shutdown_stream();
-            true
-        } else {
-            false
-        }
-    });
-    let read = stream.read_exact(buf);
-    let _ = done.send(());
-    if timer.join().unwrap() {
+/// test with it, until the job's own limit. After `WAIT` the read fails and the test fails
+/// naming `what`.
+fn read_within(stream: &mut PipeStream, buf: &mut [u8], what: &str) {
+    stream.set_read_timeout(Some(WAIT)).unwrap();
+    if let Err(error) = stream.read_exact(buf) {
         panic!(
-            "{what}: no answer within {} s\nwindow manager log (with the renderer's notes):\n{}",
+            "{what}: {error} within {} s\nwindow manager log (with the renderer's notes):\n{}",
             WAIT.as_secs(),
             window_manager_log()
         );
     }
-    read.unwrap_or_else(|error| panic!("{what}: {error}"));
 }
 
 /// Ends this test program, naming the step it was on and printing the window manager's log,
@@ -136,11 +131,15 @@ fn wait_until(what: &str, limit: Duration, mut done: impl FnMut() -> bool) -> bo
     true
 }
 
-/// The vsock ports test `slot`'s renderer takes the guest's streams on, apart from every
-/// other test's and from a real VM's.
-fn ports(slot: u32) -> (u32, u32) {
-    let base = 0x4000_0000 | ((std::process::id() & 0xffff) << 8) | (slot << 1);
-    (base, base + 1)
+/// The guest's kernel of test `slot`, whose pipes are apart from every other test's and from
+/// a real kernel's.
+fn kernel(slot: u32) -> Guid {
+    Guid::new(
+        std::process::id(),
+        slot as u16,
+        0x6773,
+        [0x44, 0x53, 0x41, 0, 0, 0, 0, 1],
+    )
 }
 
 /// Starts this program as the renderer, with gfxstream started when `with_renderer` is set.
@@ -194,7 +193,7 @@ fn window_manager_log() -> String {
         .unwrap_or_else(|| "(none)".into())
 }
 
-/// The window manager under test: the renderer client, its supervisor and the VM slot.
+/// The window manager under test: the renderer client, its supervisor and the guest it follows.
 struct WindowManager {
     client: Arc<RendererClient>,
     stop: dsa_transport::Stop,
@@ -206,7 +205,7 @@ impl WindowManager {
         let process: RendererProcess = Arc::default();
         let client = RendererClient::new(
             GpuRequest::Ranking,
-            ports(slot),
+            (5566, 5567),
             Arc::clone(&process),
             Some(logger),
         );
@@ -218,9 +217,11 @@ impl WindowManager {
             stop.clone(),
         )
         .unwrap();
-        // The guest is this computer, over Hyper-V loopback.
-        let vm = VmIdSlot::with(Some(GuestAddress::Vm(Guid::LOOPBACK)));
-        client.follow_vm(vm);
+        // The guest is the kernel of this test, in this session; the window manager takes its
+        // graphics streams on that kernel's pipes and hands them to the renderer.
+        let vm = GuestSlot::with(Some(GuestAddress::Kernel(kernel(slot), current_session())));
+        client.follow_kernel(vm);
+        client.take_streams(SharedPresence::new());
         WindowManager {
             client,
             stop,
@@ -324,7 +325,7 @@ impl DisplaySink for Window {
     }
 }
 
-/// One guest process over Hyper-V loopback, as the guest's graphics driver is after it has
+/// One guest process, as the guest's graphics driver is after it has
 /// registered with a renderer: its process pipe (kept open, as the process lives) and a command
 /// stream that carries its unique ID, speaking renderControl.
 ///
@@ -334,8 +335,8 @@ impl DisplaySink for Window {
 /// process pipe and ID, and makes the ColorBuffer again under the same handle and size before
 /// it uses it: this is what [`Guest::post_frame`] does each time.
 struct Guest {
-    _pipe: Box<dyn BridgeStream>,
-    stream: Box<dyn BridgeStream>,
+    _pipe: PipeStream,
+    stream: PipeStream,
 }
 
 impl Guest {
@@ -350,32 +351,45 @@ impl Guest {
     /// The gralloc buffer's ColorBuffer handle: buffer 7, with the shared handles' top bit.
     const BUFFER: u32 = 0x8000_0007;
 
-    /// Opens a stream to `port`, trying again every 250 ms while the renderer is not
-    /// listening, as the guest's driver does while the renderer restarts.
-    fn open(port: u32) -> Box<dyn BridgeStream> {
+    /// Opens the stream of the guest's device `device` (`/dev/host-<device>`) of `kernel`'s
+    /// pipe, as the guest's kernel does. The window manager makes the pipe on a thread of its
+    /// own once it follows the guest, so the first open tries again while there is no pipe yet;
+    /// after that the pipe stays, renderer or not.
+    fn open(kernel: Guid, device: &str) -> PipeStream {
+        let path: Vec<u16> = format!(r"\\.\pipe\{}", pipe_name(kernel, device))
+            .encode_utf16()
+            .chain(Some(0))
+            .collect();
         let deadline = Instant::now() + WAIT;
         loop {
-            match connect_stream(
-                Guid::LOOPBACK,
-                Guid::vsock_service(port),
-                Duration::from_secs(2),
-            ) {
-                Ok(stream) => return stream,
-                Err(error) => {
-                    assert!(
-                        Instant::now() < deadline,
-                        "the renderer takes no stream on port {port}: {error}"
-                    );
-                    thread::sleep(Duration::from_millis(250));
-                }
+            // SAFETY: a NUL-terminated name; the handle is owned by the stream made from it.
+            let handle = unsafe {
+                CreateFileW(
+                    path.as_ptr(),
+                    GENERIC_READ | GENERIC_WRITE,
+                    0,
+                    null(),
+                    OPEN_EXISTING,
+                    FILE_FLAG_OVERLAPPED,
+                    null_mut(),
+                )
+            };
+            if handle != INVALID_HANDLE_VALUE {
+                return PipeStream::new(OwnedHandle(handle)).unwrap();
             }
+            // SAFETY: reads this thread's last error.
+            let error = unsafe { GetLastError() };
+            assert!(
+                error == ERROR_FILE_NOT_FOUND && Instant::now() < deadline,
+                "the window manager takes no stream of {device}: error {error}"
+            );
+            thread::sleep(Duration::from_millis(50));
         }
     }
 
-    /// Registers a guest process with the renderer on `ports` (the command stream's, the
-    /// process pipe's) and opens its command stream.
-    fn connect(ports: (u32, u32)) -> Guest {
-        let mut pipe = Guest::open(ports.1);
+    /// Registers a guest process with the renderer of `kernel` and opens its command stream.
+    fn connect(kernel: Guid) -> Guest {
+        let mut pipe = Guest::open(kernel, device::GRAPHICS_PROCESS);
         pipe.write_all(&100i32.to_le_bytes()).unwrap();
         let mut puid = [0u8; 8];
         read_within(
@@ -384,7 +398,7 @@ impl Guest {
             "the renderer gives the process its ID",
         );
         assert_ne!(u64::from_le_bytes(puid), 0);
-        let mut stream = Guest::open(ports.0);
+        let mut stream = Guest::open(kernel, device::GRAPHICS);
         // Every stream starts with the guest's client flags.
         stream.write_all(&0u32.to_le_bytes()).unwrap();
         let mut guest = Guest {
@@ -481,7 +495,7 @@ fn nfr5_killing_the_renderer_keeps_the_window_and_its_frame_and_frames_resume() 
     // The guest draws a frame: the renderer asks the window manager for the window's
     // texture, and, where the GPU can open it, copies the frame into it.
     at("the first frame");
-    let mut guest = Guest::connect(ports(1));
+    let mut guest = Guest::connect(kernel(1));
     guest.post_frame();
     assert!(
         wait_until("the frame's request", WAIT, || window
@@ -525,7 +539,7 @@ fn nfr5_killing_the_renderer_keeps_the_window_and_its_frame_and_frames_resume() 
     // handle and size, and its next frame reaches the same window.
     at("the frame after the restart");
     let asked = window.asked.load(Ordering::SeqCst);
-    let mut guest = Guest::connect(ports(1));
+    let mut guest = Guest::connect(kernel(1));
     guest.post_frame();
     assert!(
         wait_until("the next frame's request", WAIT, || {
@@ -650,7 +664,7 @@ fn nfr3_the_renderer_keeps_a_fixed_set_of_threads_and_sleeps_while_the_guest_is_
     let pid = wm.renderer();
 
     at("the first frame");
-    let mut guest = Guest::connect(ports(2));
+    let mut guest = Guest::connect(kernel(2));
     guest.post_frame();
     assert!(
         wait_until("the frame's request", WAIT, || window

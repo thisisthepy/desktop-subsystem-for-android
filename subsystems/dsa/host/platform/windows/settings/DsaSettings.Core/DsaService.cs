@@ -168,10 +168,6 @@ public sealed partial class DsaService
         Int(json, "memory_limit_mb"),
         Bool(json, "arm_translation", missing: true),
         Bool(json, "stop_without_asking"),
-        Bool(json, "advanced_networking"),
-        json.TryGetProperty("network", out var network) && network.ValueKind == JsonValueKind.Object
-            ? ReadNetwork(network)
-            : null,
         Bool(json, "file_sharing", missing: true),
         json.TryGetProperty("shared_folders", out var shared) && shared.ValueKind == JsonValueKind.Array
             ? Strings(json, "shared_folders")
@@ -260,35 +256,6 @@ public sealed partial class DsaService
                 .Select(item => item.GetString() ?? "")
                 .ToList()
             : Array.Empty<string>();
-
-    /// <summary>The network as <c>dsa network --json</c> and the settings print it.</summary>
-    public static NetworkInfo ReadNetwork(JsonElement json) => new(
-        OptionalString(json, "mode") switch
-        {
-            "nat" => NetworkMode.Nat,
-            "advanced" => NetworkMode.Advanced,
-            "off" => NetworkMode.Off,
-            _ => NetworkMode.Unknown,
-        },
-        Strings(json, "addresses"),
-        Strings(json, "dns_servers"),
-        String(json, "gateway"),
-        OptionalString(json, "problem") is { Length: > 0 } problem ? problem : null,
-        OptionalString(json, "dns_resolver") switch
-        {
-            "host" => DnsResolver.Host,
-            "network" => DnsResolver.Network,
-            _ => DnsResolver.Unknown,
-        });
-
-    /// <summary>Android's network as it stands now.</summary>
-    public async Task<NetworkInfo> NetworkAsync() =>
-        ReadNetwork(await RunJsonAsync("network").ConfigureAwait(true));
-
-    /// <summary>Puts Android on this computer's network, or back behind NAT, from its next
-    /// start.</summary>
-    public Task<SettingsInfo> SetAdvancedNetworkingAsync(bool on) =>
-        SetAsync("advanced-networking", on ? "on" : "off");
 
     /// <summary>Whether Android trusts the root certificates a user or an administrator added to
     /// this computer. It applies at once.</summary>

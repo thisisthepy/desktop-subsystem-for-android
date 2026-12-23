@@ -20,9 +20,13 @@ mod host;
 #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
 #[path = "guest.linux.rs"]
 mod host;
+#[cfg(all(target_os = "macos", target_arch = "aarch64"))]
+#[path = "guest.macosArm64.rs"]
+mod host;
 #[cfg(any(
     all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
-    all(target_os = "linux", target_arch = "x86_64")
+    all(target_os = "linux", target_arch = "x86_64"),
+    all(target_os = "macos", target_arch = "aarch64")
 ))]
 pub use host::*;
 

@@ -3,8 +3,8 @@
 use std::time::Duration;
 
 use dsa_guest_channeld::pressure::{
-    watch, PressureEvents, PressureWake, PressureWatch, Report, ReportRequests, Sample,
-    CALM_STALL_PERCENT, SAMPLE_INTERVAL, STALL_TRIGGER, STALL_TRIGGER_UNPRIVILEGED,
+    watch, PressureEvents, PressureWake, PressureWatch, Report, Sample, CALM_STALL_PERCENT,
+    SAMPLE_INTERVAL, STALL_TRIGGER, STALL_TRIGGER_UNPRIVILEGED,
 };
 use dsa_protocol::control::envelope::Body;
 use dsa_protocol::control::MemoryReportReason;
@@ -176,38 +176,12 @@ fn exit(watch: &mut PressureWatch, sample: Sample) -> Option<(MemoryReportReason
         .map(|r| (r.reason, r.given_back_kb))
 }
 
-/// The thread that gave `mib` back asks for a report, which finds `sample`.
-fn requested(watch: &mut PressureWatch, reason: MemoryReportReason, mib: u64, sample: Sample) {
-    let report = watch
-        .wake(PressureWake::Requested(reason, mib * 1024), || Some(sample))
-        .expect("what gave memory back is always reported");
-    assert_eq!((report.reason, report.given_back_kb), (reason, mib * 1024));
-}
-
 #[test]
-fn nfr1_an_exit_says_what_it_freed_and_not_what_another_report_already_said() {
+fn nfr1_an_exit_says_what_it_freed() {
     let (mut watch, _) = PressureWatch::start(sample(1000, 0.0));
     assert_eq!(
         exit(&mut watch, sample(1300, 0.0)),
         Some((MemoryReportReason::AppExit, 300 * 1024))
-    );
-    // A reclaim gave 500 MiB back and its own report said so. A process that exits right after
-    // it freed nothing of that.
-    requested(
-        &mut watch,
-        MemoryReportReason::Reclaim,
-        500,
-        sample(1800, 0.0),
-    );
-    assert_eq!(exit(&mut watch, sample(1810, 0.0)), None);
-    // The host added 512 MiB to the VM: more to have, and nothing given back.
-    let grown = Sample {
-        mem_total_kb: (4 * 1024 + 512) * 1024,
-        ..sample(1800 + 512, 0.0)
-    };
-    assert_eq!(
-        exit(&mut watch, grown),
-        Some((MemoryReportReason::AppExit, 0))
     );
 }
 
@@ -227,20 +201,6 @@ fn nfr1_what_an_exit_freed_outlives_a_report_that_came_before_the_word_of_it() {
     );
     // Once said, it is not said again.
     assert_eq!(exit(&mut watch, sample(1310, 0.0)), None);
-
-    // Or a pageout's report comes first. It says the 20 MiB the pageout freed, and the exit's
-    // says the rest.
-    let (mut watch, _) = PressureWatch::start(sample(1000, 0.0));
-    requested(
-        &mut watch,
-        MemoryReportReason::Pageout,
-        20,
-        sample(1320, 0.0),
-    );
-    assert_eq!(
-        exit(&mut watch, sample(1320, 0.0)),
-        Some((MemoryReportReason::AppExit, 300 * 1024))
-    );
 }
 
 #[test]
@@ -257,28 +217,16 @@ fn nfr1_small_exits_add_up_until_a_report_says_what_they_freed() {
 
 #[test]
 fn nfr1_the_host_hears_that_a_stall_is_over_whenever_it_heard_of_one() {
-    // Tasks waited on memory for 3% of the last ten seconds and the kernel never said a stall
-    // began, so nothing would say it ended: the report does not say one is under way.
-    let pageout = PressureWake::Requested(MemoryReportReason::Pageout, 5 * 1024);
-    let mut kernel = FakeKernel::new(&[pageout], &[sample(1000, 0.0), sample(1005, 3.0)]);
-    let mut sent = Vec::new();
-    watch(&mut kernel, |r| sent.push(*r));
-    assert!(!sent[1].stalled);
-    assert_eq!(sent[1].given_back_kb, 5 * 1024);
-
-    // The kernel said one began. Every report says so, what another thread gave back too,
-    // until the one that says it is over.
+    // The kernel said one began. Every report says so until the one that says it is over.
     let mut kernel = FakeKernel::new(
         &[
             PressureWake::Stall,
-            pageout,
             PressureWake::Timeout,
             PressureWake::Timeout,
         ],
         &[
             sample(1000, 0.0),
             sample(1000, 0.5),
-            sample(1005, 3.0),
             sample(1005, 2.0),
             sample(1005, 0.5),
         ],
@@ -291,24 +239,10 @@ fn nfr1_the_host_hears_that_a_stall_is_over_whenever_it_heard_of_one() {
         [
             (MemoryReportReason::Started, false),
             (MemoryReportReason::Stall, true),
-            (MemoryReportReason::Pageout, true),
             (MemoryReportReason::Stall, true),
             (MemoryReportReason::StallEnded, false),
         ]
     );
-}
-
-#[test]
-fn nfr1_every_request_to_report_is_kept_until_it_is_answered() {
-    let requests = ReportRequests::new();
-    assert!(!requests.any());
-    assert_eq!(requests.take(), None);
-    requests.ask(MemoryReportReason::Reclaim, 500);
-    requests.ask(MemoryReportReason::Pageout, 20);
-    assert_eq!(requests.take(), Some((MemoryReportReason::Reclaim, 500)));
-    assert!(requests.any());
-    assert_eq!(requests.take(), Some((MemoryReportReason::Pageout, 20)));
-    assert!(!requests.any());
 }
 
 #[test]

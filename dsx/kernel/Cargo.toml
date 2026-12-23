@@ -15,7 +15,7 @@ path = "lib.rs"
 # sides of one map.
 dsx-transport.workspace = true
 
-[target.'cfg(any(windows, target_os = "linux"))'.dependencies]
+[target.'cfg(any(windows, target_os = "linux", target_os = "macos"))'.dependencies]
 # The kernel's physical memory is a pool, so a guest process can be given its pages.
 dsx-memory = { path = "../memory" }
 # The host's folders that the kernel shows as a file system.
@@ -47,7 +47,7 @@ windows-sys = { version = "0.61", features = [
     "Win32_System_Threading",
 ] }
 
-[target.'cfg(target_os = "linux")'.dependencies]
+[target.'cfg(any(target_os = "linux", target_os = "macos"))'.dependencies]
 # The memory the kernel's image and its physical memory are placed in, and the signals its
 # faults arrive as.
 libc = "0.2"

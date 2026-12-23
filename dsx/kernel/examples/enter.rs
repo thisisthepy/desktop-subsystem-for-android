@@ -43,6 +43,7 @@ fn main() -> ExitCode {
         first_files: Vec::new(),
         links: Vec::new(),
         served: Vec::new(),
+        own_addresses: None,
         on_fault: Some(|fault| {
             eprintln!("{fault}");
             std::process::exit(3)

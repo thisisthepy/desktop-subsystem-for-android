@@ -103,4 +103,48 @@ class DocumentBufferTest {
         assertEquals(DocumentBuffer.Step.MORE, buffer.fill(pipe::read))
         assertEquals(DocumentBuffer.Step.TOO_LARGE, buffer.fill(pipe::read))
     }
+
+    /** A link's memory of [size] bytes: one piece of room, given back once. */
+    private class FakeLinkMemory(size: Int) : DocumentMemory {
+        val room: ByteBuffer = ByteBuffer.allocate(size)
+        var released = 0
+
+        override fun room(): ByteBuffer? = room.takeIf { it.hasRemaining() }
+
+        override fun copy(size: Long): ByteArray {
+            val written = room.duplicate()
+            written.flip()
+            return ByteArray(minOf(size, written.remaining().toLong()).toInt()).also { written.get(it) }
+        }
+
+        override fun release() {
+            released += 1
+        }
+    }
+
+    @Test
+    fun fr26_pr7_a_document_is_read_straight_into_its_link_memory() {
+        val memory = FakeLinkMemory(size = 64 * 1024)
+        val buffer = DocumentBuffer.into(memory, HostPrinter.MAX_DOCUMENT_BYTES)
+        val pipe = FakePipe(pieces(pdf, 1000))
+        while (buffer.fill(pipe::read) == DocumentBuffer.Step.MORE) Unit
+        // Every read went into the one memory: no buffer of the agent's own held the document.
+        assertTrue(pipe.targets.all { it === memory.room })
+        assertTrue(buffer.inSlot)
+        assertEquals(pdf.size.toLong(), (buffer.result() as Pdf.InSlot).size)
+        assertArrayEquals(pdf, buffer.copied().bytes)
+        buffer.revoke()
+        buffer.revoke()
+        assertEquals("the memory goes back once", 1, memory.released)
+    }
+
+    @Test
+    fun fr26_a_document_its_link_memory_cannot_hold_is_copied_out_once_and_goes_in_pieces() {
+        val memory = FakeLinkMemory(size = 2048)
+        val buffer = DocumentBuffer.into(memory, HostPrinter.MAX_DOCUMENT_BYTES)
+        val pipe = FakePipe(pieces(pdf, 1000))
+        while (buffer.fill(pipe::read) == DocumentBuffer.Step.MORE) Unit
+        assertFalse(buffer.inSlot)
+        assertArrayEquals(pdf, (buffer.result() as Pdf.Bytes).bytes)
+    }
 }

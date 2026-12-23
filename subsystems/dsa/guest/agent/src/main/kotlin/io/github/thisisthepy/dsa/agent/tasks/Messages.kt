@@ -41,6 +41,7 @@ object Messages {
             },
         )
         update.setStatusBarColor(task.statusBarColor)
+        update.setPrimaryColor(task.primaryColor)
         update.setOrientation(
             when (task.orientation) {
                 TaskOrientation.PORTRAIT -> io.github.thisisthepy.dsa.control.v1.TaskOrientation.TASK_ORIENTATION_PORTRAIT
@@ -68,6 +69,7 @@ object Messages {
         }
         update.setCanGoBack(task.canGoBack)
         update.setHandlesDensityChange(task.handlesDensityChange)
+        update.setNonResizeable(task.nonResizeable)
         update.setForcedDensityAvailable(task.forcedDensityAvailable)
         update.setBelowTitleBar(task.belowTitleBar)
         return Envelope.newBuilder().setTaskUpdated(update).build().toByteArray()

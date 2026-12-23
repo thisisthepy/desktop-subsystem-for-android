@@ -8,8 +8,8 @@ namespace Dsa.Setup
     /// administrator rights. A value it could not read is null.</summary>
     internal sealed class VirtualizationReading
     {
-        /// <summary>Whether a feature that brings the hypervisor (Virtual Machine Platform, or
-        /// Hyper-V's hypervisor) is on.</summary>
+        /// <summary>Whether Windows Hypervisor Platform, the feature that lets dsa-kernel.exe use
+        /// the hypervisor, is on.</summary>
         public bool? FeatureOn { get; set; }
 
         /// <summary>Whether the boot entry Windows started from sets hypervisorlaunchtype Off.
@@ -59,8 +59,43 @@ namespace Dsa.Setup
         public const string No = "0";
 
         /// <summary>The causes, by the names the service and the helper use.</summary>
-        public const string FeatureCause = "vm_platform_feature_off";
+        public const string FeatureCause = "hypervisor_platform_feature_off";
         public const string LaunchCause = "hypervisor_launch_off";
+
+        /// <summary>The Windows feature that lets dsa-kernel.exe use the hypervisor, by its
+        /// name in <c>Win32_OptionalFeature</c>.</summary>
+        public const string FeatureName = "HypervisorPlatform";
+
+        /// <summary>Win32_OptionalFeature.InstallState for a feature that is on, off, or not on
+        /// the computer.</summary>
+        public const uint FeatureEnabled = 1;
+        public const uint FeatureDisabled = 2;
+        public const uint FeatureAbsent = 3;
+
+        /// <summary>The service's rule over the rows WMI gave (name, InstallState): Windows
+        /// Hypervisor Platform on means the feature is not the cause, off or absent means it is,
+        /// and anything else (another feature, an unknown state, no row) says nothing. Virtual
+        /// Machine Platform or Hyper-V on does not stand in for it.</summary>
+        public static bool? FeatureFrom(IEnumerable<KeyValuePair<string, uint>> rows)
+        {
+            bool? found = null;
+            foreach (var row in rows)
+            {
+                if (!string.Equals(row.Key, FeatureName, System.StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+                if (row.Value == FeatureEnabled)
+                {
+                    return true;
+                }
+                if (row.Value == FeatureDisabled || row.Value == FeatureAbsent)
+                {
+                    found = false;
+                }
+            }
+            return found;
+        }
 
         /// <summary>Whether the boot configuration is the likely cause although setup could not
         /// read it: no hypervisor runs, the feature is on, the firmware is not read as off, and

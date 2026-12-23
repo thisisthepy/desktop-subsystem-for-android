@@ -1,28 +1,24 @@
-//! The host's configuration file: where the Android VM's files are and how it runs.
+//! The host's configuration file: where Android's files are and how the service runs it.
 //!
 //! JSON, read by `dsa-hostd`. Unknown keys are an error, so a misspelt setting is reported
 //! rather than silently ignored.
 //!
 //! ```json
 //! {
-//!   "kernel": "C:\\Program Files\\DSA\\vm\\bzImage",
-//!   "system_image": "C:\\Program Files\\DSA\\vm\\system.vhdx",
-//!   "memory_mb": 2048
+//!   "kernel": "C:\\Program Files\\DSA\\kernel\\vmlinux",
+//!   "kernel_process": { "program": "C:\\Program Files\\DSA\\dsa-kernel.exe" },
+//!   "system_image": "C:\\Program Files\\DSA\\images\\16.0.2\\system.vhdx"
 //! }
 //! ```
 //!
-//! Without `memory_mb`, which an installation leaves out, the VM starts at 1.5 GiB and grows to the
-//! limit the user set (`dsa settings set memory-limit <MiB>`), or with none to the computer's
-//! memory less what Windows keeps. It holds only what Android uses.
+//! Android's kernel is a program of this host (`kernel_process`): each user's Android runs as
+//! `dsa-kernel.exe` and its processes, which take the computer's memory and processors only as
+//! Android uses them. A configuration without `kernel_process` starts the service, which says
+//! for each user that Android cannot start until DSA is installed again.
 //!
-//! The service runs one VM per user. Each user's VM is named after the user's SID and lets
-//! only that user (and SYSTEM) use its Hyper-V sockets. Its disk is in the user's own
-//! profile, `%LOCALAPPDATA%\DSA\android.vhdx`, as WSL keeps each user's distributions in
-//! theirs. `data_dir` keeps every user's disk in one protected folder instead, as
-//! `<data_dir>\<SID>\data.vhdx`, and `data_disk` names a single disk, for running one VM
-//! by hand. Both are for tests and development: an installation names neither, and the
-//! service moves a disk the first releases kept in `%ProgramData%\DSA\users` into the
-//! user's profile.
+//! Each user's Android keeps its disk in the user's own profile, below
+//! `%LOCALAPPDATA%\DSA`. `data_dir` keeps every user's disk in one protected folder instead,
+//! below `<data_dir>\<SID>`, for tests and development: an installation names none.
 //!
 //! With `images_dir`, the Android image comes from the update store there instead of
 //! `system_image`: `first_image` names the image the installer put in it, and `update`
@@ -38,6 +34,9 @@
 //! app (`%ProgramData%\DSA\settings` when absent). The settings can turn either kind of
 //! update off; they cannot turn on what this file leaves out.
 //!
+//! A configuration an earlier release wrote by hand may still carry keys of Android in a VM
+//! ([`VM_KEYS`]): they are read and left unused, and the service's log says so.
+//!
 //! The defaults, the update settings and the rules every host shares are in
 //! `dsa_host_core::host_config`; this module adds the keys only Windows has and resolves
 //! the user's profile from the registry.
@@ -49,18 +48,15 @@ use dsa_host_core::image_files::{GuestArch, ImageFiles, ImageRulesOwned};
 use serde::Deserialize;
 
 use dsa_host_core::host_config::{
-    check_image_sources, default_connect_timeout_secs, default_control_port,
-    default_data_disk_size_gb, default_doze_delay_secs, default_log_port, default_processors,
-    default_ready_timeout_secs, default_stop_timeout_secs, default_true, default_vm_name,
-    HostConfigFile,
+    check_image_sources, default_connect_timeout_secs, default_data_disk_size_gb,
+    default_doze_delay_secs, default_ready_timeout_secs, default_stop_timeout_secs, default_true,
+    default_vm_name, HostConfigFile,
 };
 pub use dsa_host_core::host_config::{expand_locations, HostConfigError, UpdateSettings};
 use dsa_host_core::update::policy::InstalledImage;
 use dsa_host_core::update::program_service::ProgramSettings;
-use dsa_host_vm::vm_memory::start_mb;
-pub use dsa_host_vm::vm_memory::DEFAULT_MEMORY_MB;
 
-use crate::vm::{console_pipe_path, is_sid, AndroidVmConfig, SocketPorts};
+use crate::paths::is_sid;
 
 /// `<dir>\<sid>\data.vhdx`. Built as text so it is a Windows path on every platform the
 /// tests run on.
@@ -69,16 +65,24 @@ fn user_data_disk(dir: &std::path::Path, sid: &str) -> PathBuf {
     PathBuf::from(format!("{}\\{sid}\\data.vhdx", dir.trim_end_matches('\\')))
 }
 
-/// One user's VM: its HCS name, its configuration and how large its data disk may grow.
+/// One user's Android: the name the log goes by, where its disks are and how large a new disk
+/// is.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct UserVm {
-    pub vm_name: String,
-    pub config: AndroidVmConfig,
+pub struct UserGuest {
+    /// `<vm_name>-<SID>`.
+    pub name: String,
+    /// The disk Android ran from in a VM before, `android.vhdx` in the user's DSA folder (or
+    /// `data.vhdx` below `data_dir`): its data is carried to the kernel's disk once, and the
+    /// kernel's disk is in a folder beside it (`crate::hosted_disks::user_disk_folder`).
+    pub android_disk: PathBuf,
+    /// The disk of the add-ons the user installed (Google Play, an ARM translator, Widevine).
+    pub addon_disk: PathBuf,
+    /// The size a new data disk of the user's may grow to, in GiB.
     pub data_disk_size_gb: u32,
     /// The disk is in the user's own profile, which already admits only them, SYSTEM and
     /// administrators. A disk under `data_dir` is in a folder the service protects itself.
     pub disk_in_profile: bool,
-    /// Where the VM's console output is kept, `android-<SID>.log`.
+    /// Where the console of the user's kernel is kept, `android-<SID>.log`.
     pub console_log: PathBuf,
 }
 
@@ -105,7 +109,7 @@ pub fn local_app_data(sid: &str) -> Result<PathBuf, String> {
     #[cfg(not(windows))]
     {
         Err(format!(
-            "{sid}'s profile can only be found on Windows; set data_dir or data_disk"
+            "{sid}'s profile can only be found on Windows; set data_dir"
         ))
     }
 }
@@ -115,35 +119,25 @@ pub fn profile_disk(local_app_data: &std::path::Path) -> PathBuf {
     crate::paths::UserRoot::in_local_app_data(local_app_data).android_disk()
 }
 
-fn default_page_reporting_order() -> u8 {
-    page_reporting_order_for_build(windows_build())
-}
-
-/// The free page reporting order for a Windows build and update revision: 0 (4 KiB, one page)
-/// where the VM can have fine-grained memory, which the host backs in 4 KiB pages, and 9
-/// (2 MiB) elsewhere or when the build is unknown. A guest's free memory is scattered, so the
-/// smaller the pieces it may report, the more of it the host gets back and the sooner: a
-/// freed page goes back at once instead of waiting for compaction to gather a whole block.
-/// The host can only take pieces as small as it backs; a Hyper-V that refuses small pieces
-/// makes the guest's balloon driver fall back to 2 MiB by itself. WSL uses 5 (128 KiB).
-pub fn page_reporting_order_for_build(build: Option<(u32, u32)>) -> u8 {
-    match build {
-        Some((build, revision)) if crate::vm::fine_grained_memory_supported(build, revision) => 0,
-        _ => 9,
-    }
-}
-
-/// The build number and update revision of the running Windows, from the registry.
-#[cfg(windows)]
-fn windows_build() -> Option<(u32, u32)> {
-    crate::android_vm::windows_build()
-}
-
-/// Off Windows (in tests) there is no build to read.
-#[cfg(not(windows))]
-fn windows_build() -> Option<(u32, u32)> {
-    None
-}
+/// The keys of a configuration for Android in a VM, which Android on the kernel process does
+/// not use: its memory and processors (the kernel takes the computer's as Android uses them),
+/// its ports and sockets, the memory it shared with the window manager and the renderer, its
+/// GPU, and running one VM by hand. A file that has them still starts the service.
+pub const VM_KEYS: [&str; 13] = [
+    "memory_mb",
+    "processors",
+    "page_reporting_order",
+    "control_port",
+    "log_port",
+    "user_sid",
+    "data_disk",
+    "direct_mapped_images",
+    "video_shared_memory_mb",
+    "print_shared_memory_mb",
+    "graphics_shared_memory_mb",
+    "gpu_paravirtualization",
+    "initrd",
+];
 
 /// The local API's named pipe when the configuration names none. The compositor and the
 /// CLI connect to it too.
@@ -157,27 +151,19 @@ fn default_pipe_name() -> String {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct HostConfig {
-    /// The VM's name in HCS. Must be unique on the machine.
+    /// The name each user's Android goes by, before the user's SID, in the log and the name of
+    /// its console log.
     #[serde(default = "default_vm_name")]
     pub vm_name: String,
+    /// The kernel `kernel_process` runs.
     pub kernel: PathBuf,
-    #[serde(default)]
-    pub initrd: Option<PathBuf>,
     /// Extra kernel command line for the Android image.
     #[serde(default)]
     pub kernel_cmdline: String,
-    /// The VM's memory in MiB. Unset, it is sized to the computer and the user's limit
-    /// ([`start_mb`]); set, it is that, whatever the user's limit, for tests and
-    /// development.
-    #[serde(default)]
-    pub memory_mb: Option<u32>,
-    #[serde(default = "default_processors")]
-    pub processors: u32,
     /// The Android system image, when updates are not used.
     #[serde(default)]
     pub system_image: Option<PathBuf>,
-    /// The update store: `<images_dir>\images\<version>\system.vhdx`, and the
-    /// image's own `bzImage` when it has one.
+    /// The update store: `<images_dir>\images\<version>\system.vhdx`.
     #[serde(default)]
     pub images_dir: Option<PathBuf>,
     /// The image the installer put in `images_dir`.
@@ -190,11 +176,8 @@ pub struct HostConfig {
     /// Where to look for new images.
     #[serde(default)]
     pub update: Option<UpdateSettings>,
-    /// One data disk, for running a single VM by hand.
-    #[serde(default)]
-    pub data_disk: Option<PathBuf>,
-    /// One folder for every user's disk, as `<data_dir>\<SID>\data.vhdx`. Without it each
-    /// user's disk is in their own profile.
+    /// One folder for every user's disks, below `<data_dir>\<SID>`. Without it each user's
+    /// disks are in their own profile.
     #[serde(default)]
     pub data_dir: Option<PathBuf>,
     /// The size a new user's data disk may grow to. It starts empty and grows as used.
@@ -204,7 +187,7 @@ pub struct HostConfig {
     #[serde(default = "default_pipe_name")]
     pub pipe_name: String,
     /// Who may open the pipe, as SDDL. When absent, SYSTEM and interactively signed-in
-    /// users. The service acts on each caller's own VM either way.
+    /// users. The service acts on each caller's own Android either way.
     #[serde(default)]
     pub pipe_sddl: Option<String>,
     /// Where the service writes its log. A service has no console, so without this its
@@ -214,24 +197,6 @@ pub struct HostConfig {
     /// Where the service keeps the settings users change from the settings app.
     #[serde(default)]
     pub settings_dir: Option<PathBuf>,
-    /// The user allowed to use the VM's Hyper-V sockets besides SYSTEM. When absent, the
-    /// user running `dsa-hostd`.
-    #[serde(default)]
-    pub user_sid: Option<String>,
-    /// Free page reporting granularity as a page order: 9 (2 MiB) works on every Windows
-    /// build; 0 (4 KiB) returns every free page on builds that back the VM in small pages.
-    /// By default, 0 on those builds and 9 on the others ([`page_reporting_order_for_build`]).
-    /// Above 0 the guest also compacts its memory, so free pages form whole blocks.
-    #[serde(default = "default_page_reporting_order")]
-    pub page_reporting_order: u8,
-    /// The vsock port the guest's channel daemon connects to.
-    #[serde(default = "default_control_port")]
-    pub control_port: u32,
-    /// The vsock port the guest's channel daemon sends Android's log and diagnostics on, while
-    /// the host asks for them. A port of its own, so a busy log never delays the control
-    /// channel's messages.
-    #[serde(default = "default_log_port")]
-    pub log_port: u32,
     #[serde(default = "default_connect_timeout_secs")]
     pub connect_timeout_secs: u64,
     #[serde(default = "default_stop_timeout_secs")]
@@ -251,56 +216,14 @@ pub struct HostConfig {
     pub doze_delay_secs: u64,
     /// How long Android stays in Doze before it is frozen, for a user who turned freezing on
     /// in their settings (30 minutes when absent). The service freezes only such a user's
-    /// Android: a frozen Android gets no notifications, alarms or widget updates. Run by hand
-    /// (`dsa-hostd <config.json>`), the setting alone turns freezing on.
+    /// Android: a frozen Android gets no notifications, alarms or widget updates.
     #[serde(default)]
     pub freeze_after_minutes: Option<u64>,
-    /// The direct-mapped mode: each boot attaches the image's system disk and the user's
-    /// add-on disk as virtual persistent memory, mapped from their files, instead of SCSI
-    /// disks, so the guest maps the read-only partitions' files rather than keeping a page
-    /// cache of them on top of Windows' (`dsa_host_vm::direct_mapped`). Off until its saving
-    /// is measured; on x86_64 hosts only, and only for images that describe the mode's system
-    /// disk. The service makes that disk (an uncompressed copy of the image's) in the background
-    /// after each image is installed or downloaded, checks it against the image's hash, and keeps
-    /// it in the machine's `direct-mapped` folder; until it is ready, Android boots as without
-    /// the mode.
-    #[serde(default)]
-    pub direct_mapped_images: bool,
-    /// The size in MiB of the memory the VM shares with the window manager for decoded video
-    /// pictures (64 when absent, 0 for none). Decoded pictures go there instead of through the
-    /// video port, a copy each; the size is fixed when the VM is made and only reserved. The
-    /// system's commit limit is charged only for the slots the window manager has written, up
-    /// to the most it used, until the VM stops, and memory is taken only while video plays.
-    #[serde(default)]
-    pub video_shared_memory_mb: Option<u64>,
-    /// The size in MiB of the memory the VM shares with the window manager for the PDFs apps
-    /// print (64 when absent, 0 for none). The agent writes each printed document there and the
-    /// print dialog reads it where it lies, instead of the document crossing the control channel
-    /// in pieces; the size is fixed when the VM is made and only reserved. The system's commit
-    /// limit is charged only for the slots lent, up to the most at once, until the VM stops, and
-    /// memory is taken only while a document is printed.
-    #[serde(default)]
-    pub print_shared_memory_mb: Option<u64>,
-    /// A cap in MiB on the memory the VM shares with the graphics renderer (no cap but the
-    /// host's memory when absent, 0 for none). Apps' Vulkan host-visible memory and gralloc
-    /// buffers' CPU uploads and read backs go there instead of through the graphics stream. It
-    /// grows piece by piece as apps allocate and each piece goes back to the host, its memory
-    /// and its commit, as soon as the app lets go of it, while Android runs; nothing is held
-    /// for an app that is gone. With a cap, what would pass it is copied through the stream.
-    #[serde(default)]
-    pub graphics_shared_memory_mb: Option<u64>,
-    /// Give the Android VM Hyper-V's paravirtualized GPU (GPU-PV, the guest's `/dev/dxg`), as
-    /// WSL gives its own VM, for trying the guest's dxg graphics drivers. Off by default, and
-    /// off in every installation: Android renders through the host renderer either way, and
-    /// only an image built with the dxg drivers uses the GPU. The host's display driver must
-    /// support GPU paravirtualization (WDDM 2.9 or later); one that does not leaves the VM
-    /// without it, which the service logs.
-    #[serde(default)]
-    pub gpu_paravirtualization: bool,
-    /// Run Android with its kernel as a program of this host instead of in a VM. `kernel` is
-    /// then that kernel's image, and each start boots the current image of the update store (or
-    /// the one `system_image` is in) from the host's uncompressed copy of its system disk, with
-    /// the user's disk in their own folder (`dsa_host_core::hosted_boot`).
+    /// The programs that run Android with its kernel as a program of this host. `kernel` is
+    /// that kernel's image, and each start boots the current image of the update store (or the
+    /// one `system_image` is in) from the host's uncompressed copy of its system disk, with the
+    /// user's disk in their own folder (`dsa_host_core::hosted_boot`). Without it Android
+    /// does not start ([`HostConfig::kernel_process`]).
     #[serde(default)]
     pub kernel_process: Option<KernelProcess>,
     /// The machine's DSA folder: the folder the configuration file is in, which `dsa-hostd`
@@ -311,11 +234,15 @@ pub struct HostConfig {
     /// [`INSTALLED_PACKAGE_FILE`]. Not a key of the file.
     #[serde(skip)]
     pub bundled_image: Option<InstalledImage>,
-    /// What [`HostConfig::apply_package`] changed or found, for the service's log. Not a key
-    /// of the file.
+    /// What [`HostConfig::parse`] and [`HostConfig::apply_package`] changed or found, for the
+    /// service's log. Not a key of the file.
     #[serde(skip)]
     pub package_notes: Vec<String>,
 }
+
+/// Why Android cannot start under a configuration without a kernel process.
+pub const NO_KERNEL_PROCESS: &str = "the configuration names no kernel process \
+     (kernel_process), so Android cannot start: install DSA again, which writes it";
 
 /// The file, beside the configuration, in which every installation records what its package
 /// carries. The configuration itself is kept across upgrades, since a user may have edited
@@ -358,6 +285,20 @@ pub struct InstalledPackage {
     /// The release lists the package was built to use.
     #[serde(default)]
     pub update: Option<UpdateSettings>,
+    /// The kernel process the package installed: a configuration an older installation wrote
+    /// runs Android on it from now on ([`HostConfig::apply_package`]).
+    #[serde(default)]
+    pub kernel_process: Option<InstalledKernel>,
+}
+
+/// The kernel process a package installs.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct InstalledKernel {
+    /// `dsa-kernel.exe`, with `dsa-process.exe` beside it.
+    pub program: PathBuf,
+    /// The kernel it runs.
+    pub kernel: PathBuf,
 }
 
 impl InstalledPackage {
@@ -374,10 +315,25 @@ fn is_web_address(location: &str) -> bool {
 }
 
 impl HostConfig {
-    /// Parses the configuration file's contents.
+    /// Parses the configuration file's contents. The keys of Android in a VM ([`VM_KEYS`]) are
+    /// left out, each with a line in `package_notes`.
     pub fn parse(json: &str) -> Result<HostConfig, HostConfigError> {
-        let config: HostConfig =
+        let mut value: serde_json::Value =
             serde_json::from_str(json).map_err(|e| HostConfigError(e.to_string()))?;
+        let mut notes = Vec::new();
+        if let Some(keys) = value.as_object_mut() {
+            for key in VM_KEYS {
+                if keys.remove(key).is_some() {
+                    notes.push(format!(
+                        "the configuration's {key} is for Android in a VM; Android runs on the \
+                         kernel process, which does not use it"
+                    ));
+                }
+            }
+        }
+        let mut config: HostConfig =
+            serde_json::from_value(value).map_err(|e| HostConfigError(e.to_string()))?;
+        config.package_notes = notes;
         check_image_sources(
             config.system_image.as_deref(),
             config.images_dir.as_deref(),
@@ -391,8 +347,9 @@ impl HostConfig {
     /// earlier installation does not know: the image it bundled (booted when newer than the
     /// store's current one), whether it is a test package, and its release lists when the
     /// configuration's are not web addresses (a test package's local mirror, left behind by
-    /// an earlier installation). The user's own choices in the configuration (how often to
-    /// check, how long a first boot may take, updating DSA itself or not) stay. Returns what
+    /// an earlier installation), and its kernel process for a configuration that runs Android in
+    /// a VM. The user's own choices in the configuration (how often to check, how long a first
+    /// boot may take, updating DSA itself or not, a kernel process they named) stay. Returns what
     /// it changed or found, one line each, also kept in `package_notes`.
     pub fn apply_package(&mut self, package: &InstalledPackage) -> Vec<String> {
         let mut notes = Vec::new();
@@ -473,6 +430,33 @@ impl HostConfig {
             }
             _ => {}
         }
+        if let Some(installed) = &package.kernel_process {
+            match &self.kernel_process {
+                // A configuration from before the kernel process ran Android in a VM, whose
+                // kernel this package no longer has.
+                None => {
+                    notes.push(format!(
+                        "the configuration runs Android in a VM with the kernel {:?}; running it \
+                         on the installed kernel process {:?} with the kernel {:?} instead",
+                        self.kernel, installed.program, installed.kernel
+                    ));
+                    self.kernel_process = Some(KernelProcess {
+                        program: installed.program.clone(),
+                    });
+                    self.kernel = installed.kernel.clone();
+                }
+                Some(ours)
+                    if ours.program != installed.program || self.kernel != installed.kernel =>
+                {
+                    notes.push(format!(
+                        "the configuration names the kernel process {:?} with the kernel {:?}, not \
+                         the installed {:?} with {:?}; keeping the configuration's",
+                        ours.program, self.kernel, installed.program, installed.kernel
+                    ));
+                }
+                Some(_) => {}
+            }
+        }
         self.package_notes.extend(notes.iter().cloned());
         notes
     }
@@ -536,86 +520,51 @@ impl HostConfig {
         })
     }
 
-    /// Where the console of `user`'s VM is kept: `android-<user>.log` in the service's log
-    /// folder, or beside the user's disk `data_disk` when the file names no log.
-    pub fn console_log_path(&self, user: &str, data_disk: &std::path::Path) -> PathBuf {
+    /// The kernel process Android runs on, or why there is none.
+    pub fn kernel_process(&self) -> Result<&KernelProcess, String> {
+        self.kernel_process
+            .as_ref()
+            .ok_or_else(|| NO_KERNEL_PROCESS.to_owned())
+    }
+
+    /// Where the console of `user`'s kernel is kept: `android-<user>.log` in the service's log
+    /// folder, or beside the user's disk `disk` when the file names no log.
+    pub fn console_log_path(&self, user: &str, disk: &std::path::Path) -> PathBuf {
         let name = format!("android-{user}.log");
         self.log_file
             .as_deref()
             .and_then(|log| beside(log, &name))
-            .or_else(|| beside(data_disk, &name))
+            .or_else(|| beside(disk, &name))
             .unwrap_or_else(|| PathBuf::from(name))
     }
 
-    /// The VM configuration for running one VM by hand. `fallback_sid` is used when the file
-    /// names no user.
-    pub fn vm_config(
-        &self,
-        fallback_sid: Option<&str>,
-    ) -> Result<AndroidVmConfig, HostConfigError> {
-        self.vm_config_in(fallback_sid, &crate::paths::user_root_of)
+    /// The Android of the user with SID `sid`, as the service runs it.
+    pub fn user_guest(&self, sid: &str) -> Result<UserGuest, HostConfigError> {
+        self.user_guest_in(sid, &crate::paths::user_root_of)
     }
 
-    /// [`vm_config`](Self::vm_config), finding a profile with `local_app_data`.
-    pub fn vm_config_with(
+    /// [`user_guest`](Self::user_guest), finding the user's profile with `local_app_data` and
+    /// their folder at the default place in it.
+    pub fn user_guest_with(
         &self,
-        fallback_sid: Option<&str>,
+        sid: &str,
         local_app_data: LocalAppData,
-    ) -> Result<AndroidVmConfig, HostConfigError> {
-        self.vm_config_in(fallback_sid, &|sid| {
+    ) -> Result<UserGuest, HostConfigError> {
+        self.user_guest_in(sid, &|sid| {
             local_app_data(sid).map(|local| crate::paths::UserRoot::in_local_app_data(&local))
         })
     }
 
-    /// [`vm_config`](Self::vm_config), finding a user's DSA folder with `user_root`.
-    pub fn vm_config_in(
-        &self,
-        fallback_sid: Option<&str>,
-        user_root: FindUserRoot,
-    ) -> Result<AndroidVmConfig, HostConfigError> {
-        let user = self.user_sid.as_deref().or(fallback_sid);
-        let socket_sids = user.map(|sid| vec![sid.to_string()]).unwrap_or_default();
-        let data_disk = match (&self.data_disk, &self.data_dir, user) {
-            (Some(disk), _, _) => disk.clone(),
-            (None, Some(dir), Some(sid)) => user_data_disk(dir, sid),
-            (None, Some(dir), None) => dir.join("data.vhdx"),
-            (None, None, Some(sid)) => user_root(sid).map_err(HostConfigError)?.android_disk(),
-            (None, None, None) => {
-                return Err(HostConfigError(
-                    "no user to keep the disk for; name data_disk, data_dir or user_sid".into(),
-                ))
-            }
-        };
-        self.base_vm_config(&self.vm_name, data_disk, socket_sids)
-    }
-
-    /// The VM of the user with SID `sid`, as the service runs it.
-    pub fn user_vm(&self, sid: &str) -> Result<UserVm, HostConfigError> {
-        self.user_vm_in(sid, &crate::paths::user_root_of)
-    }
-
-    /// [`user_vm`](Self::user_vm), finding the user's profile with `local_app_data` and their
-    /// folder at the default place in it.
-    pub fn user_vm_with(
-        &self,
-        sid: &str,
-        local_app_data: LocalAppData,
-    ) -> Result<UserVm, HostConfigError> {
-        self.user_vm_in(sid, &|sid| {
-            local_app_data(sid).map(|local| crate::paths::UserRoot::in_local_app_data(&local))
-        })
-    }
-
-    /// [`user_vm`](Self::user_vm), finding the user's DSA folder with `user_root`.
-    pub fn user_vm_in(
+    /// [`user_guest`](Self::user_guest), finding the user's DSA folder with `user_root`.
+    pub fn user_guest_in(
         &self,
         sid: &str,
         user_root: FindUserRoot,
-    ) -> Result<UserVm, HostConfigError> {
-        // The SID becomes part of a path and a VM name, so only a well-formed one is used.
+    ) -> Result<UserGuest, HostConfigError> {
+        // The SID becomes part of a path and a name, so only a well-formed one is used.
         if !is_sid(sid) {
             return Err(HostConfigError(format!(
-                "{sid:?} is not a Windows SID, so no VM is made for it"
+                "{sid:?} is not a Windows SID, so no Android is made for it"
             )));
         }
         let (disk, disk_in_profile) = match &self.data_dir {
@@ -625,36 +574,30 @@ impl HostConfig {
                 true,
             ),
         };
-        let vm_name = format!("{}-{sid}", self.vm_name);
-        let console_log = self.console_log_path(sid, &disk);
-        let mut config = self.base_vm_config(&vm_name, disk, vec![sid.into()])?;
-        // The service writes the add-on and pstore disks as SYSTEM, so a user whose Android
-        // disk is in their own profile, which they can change, has those two in the machine's
-        // folder for them, which only SYSTEM and Administrators write. A `data_dir` folder is
-        // the service's own, so they stay beside the disk there.
-        if disk_in_profile {
-            let machine = self.machine_root();
-            config.addon_disk = Some(machine.user_addon_disk(sid));
-            config.pstore_disk = Some(machine.user_pstore_disk(sid));
-            config.zram_disk = Some(machine.user_zram_disk(sid));
-        }
-        Ok(UserVm {
-            vm_name,
-            config,
+        // The service writes the add-on disk as SYSTEM, so a user whose Android disk is in their
+        // own profile, which they can change, has it in the machine's folder for them, which
+        // only SYSTEM and Administrators write. A `data_dir` folder is the service's own, so it
+        // stays beside the disk there.
+        let addon_disk = match disk_in_profile {
+            true => self.machine_root().user_addon_disk(sid),
+            false => crate::paths::addon_disk_beside(&disk),
+        };
+        Ok(UserGuest {
+            name: format!("{}-{sid}", self.vm_name),
+            console_log: self.console_log_path(sid, &disk),
+            android_disk: disk,
+            addon_disk,
             data_disk_size_gb: self.data_disk_size_gb,
             disk_in_profile,
-            console_log,
         })
     }
 
-    /// The rules this host reads an image by: the kernel names it boots, the one disk format
-    /// it attaches, the architecture it runs, and the kernel and command line its own
-    /// configuration supplies.
+    /// The rules this host reads an image by: the one disk format it reads, the architecture
+    /// it runs, and the kernel and command line its own configuration supplies. The kernel is
+    /// always the configuration's: an image's own kernel is a VM's.
     pub fn image_rules(&self) -> ImageRulesOwned {
         ImageRulesOwned {
-            // An x86_64 image names its kernel bzImage; an arm64 one, Image, the name the
-            // arm64 kernel build gives it.
-            kernel_names: vec!["bzImage".into(), "Image".into()],
+            kernel_names: Vec::new(),
             disk_extensions: vec!["vhdx".into()],
             arch: Some(GuestArch::HOST),
             fallback_kernel: Some(self.kernel.clone()),
@@ -662,102 +605,19 @@ impl HostConfig {
         }
     }
 
-    /// What to boot from `image_dir`, an image folder of the update store. Without a
-    /// folder, the first image's folder, or `system_image` when updates are not used.
-    ///
-    /// An image made from the published AOSP builds carries `image.json`, `initrd.img` and
-    /// `disk.vhdx`, the template of a user's Android disk; its kernel command line comes from
-    /// `image.json`. An older image carries `system.vhdx`, attached beside the user's disk.
-    /// The image's own kernel (`bzImage`, or `Image` for arm64) wins over `kernel` either way,
-    /// and an older image without an `initrd.img` boots the configuration's.
-    ///
-    /// The rules are [`HostConfig::image_rules`].
-    pub fn image_files(&self, image_dir: Option<&std::path::Path>) -> Result<ImageFiles, String> {
-        let dir = image_dir.map(std::path::Path::to_path_buf).or_else(|| {
-            match (&self.system_image, &self.images_dir, &self.first_image) {
-                (None, Some(root), Some(first)) => Some(root.join("images").join(&first.version)),
-                _ => None,
-            }
-        });
-        let Some(dir) = dir else {
-            return Ok(ImageFiles {
-                kernel: self.kernel.clone(),
-                initrd: self.initrd.clone(),
-                kernel_cmdline: self.kernel_cmdline.clone(),
-                system_disk: self.system_image.clone(),
-                disk_template: None,
-            });
-        };
-        let mut files = self.image_rules().read(&dir)?;
-        self.fill_initrd(&mut files);
-        Ok(files)
+    /// The folder of the image the configuration names without an update store: the one
+    /// `system_image` is in.
+    pub fn configured_image_dir(&self) -> Option<PathBuf> {
+        self.system_image
+            .as_deref()
+            .and_then(std::path::Path::parent)
+            .map(std::path::Path::to_path_buf)
     }
 
-    /// An older image without an `initrd.img` boots the configuration's.
-    pub fn fill_initrd(&self, files: &mut ImageFiles) {
-        if files.initrd.is_none() {
-            files.initrd = self.initrd.clone();
-        }
-    }
-
-    fn base_vm_config(
-        &self,
-        vm_name: &str,
-        data_disk: PathBuf,
-        socket_sids: Vec<String>,
-    ) -> Result<AndroidVmConfig, HostConfigError> {
-        let files = self.image_files(None).map_err(HostConfigError)?;
-        let pstore_disk = Some(crate::paths::pstore_disk_beside(&data_disk));
-        let addon_disk = Some(crate::paths::addon_disk_beside(&data_disk));
-        let zram_disk = Some(crate::paths::zram_disk_beside(&data_disk));
-        // The section is named after the user the VM belongs to, who may map it.
-        let picture_region = crate::picture_region::picture_region(
-            socket_sids.first().map(String::as_str),
-            self.video_shared_memory_mb,
-        );
-        let graphics_region = crate::graphics_region::graphics_region(
-            socket_sids.first().map(String::as_str),
-            self.graphics_shared_memory_mb,
-            host_memory_bytes(),
-        );
-        let print_region = crate::print_section::print_region(
-            socket_sids.first().map(String::as_str),
-            self.print_shared_memory_mb,
-        );
-        Ok(AndroidVmConfig {
-            owner: format!("DSA ({vm_name})"),
-            kernel: files.kernel,
-            initrd: files.initrd,
-            kernel_cmdline: files.kernel_cmdline,
-            memory_mb: self.memory_mb.unwrap_or_else(|| start_mb(0)),
-            processors: self.processors,
-            system_image: files.system_disk,
-            data_disk,
-            pstore_disk,
-            addon_disk,
-            zram_disk,
-            socket_sids,
-            socket_ports: SocketPorts {
-                control_port: self.control_port,
-                log_port: self.log_port,
-                service_sid: service_account_unless_system(),
-            },
-            page_reporting_order: self.page_reporting_order,
-            console_pipe: Some(console_pipe_path(vm_name)),
-            image_version: match (&self.system_image, &self.first_image) {
-                (None, Some(first)) => Some(first.version.clone()),
-                _ => None,
-            },
-            hosting_process_name_suffix: None,
-            fine_grained_memory: false,
-            always_allow_sparse_files: true,
-            network_adapter: None,
-            direct_mapped: None,
-            picture_region,
-            graphics_region,
-            print_region,
-            gpu_paravirtualization: self.gpu_paravirtualization,
-        })
+    /// What to boot from `image_dir`, an image folder of the update store, by
+    /// [`HostConfig::image_rules`].
+    pub fn image_files(&self, image_dir: &std::path::Path) -> Result<ImageFiles, String> {
+        self.image_rules().read(image_dir)
     }
 }
 
@@ -790,37 +650,3 @@ impl HostConfigFile for HostConfig {
         self.freeze_after_minutes
     }
 }
-
-/// The host's physical memory in bytes, which the graphics memory's window is as large as when
-/// the settings set no cap; 0 when Windows cannot say.
-fn host_memory_bytes() -> u64 {
-    #[cfg(windows)]
-    {
-        crate::power::read_memory().map_or(0, |(total_kb, _)| total_kb * 1024)
-    }
-    #[cfg(not(windows))]
-    {
-        0
-    }
-}
-
-/// The SID of the account this process runs as, unless it is SYSTEM (`S-1-5-18`), the account
-/// the installed service runs as. Someone running `dsa-hostd` by hand serves the service's
-/// Hyper-V socket ports from their own account, so the VM lets that account listen on them
-/// too. `None` when the account cannot be read, which leaves those ports to SYSTEM alone.
-fn service_account_unless_system() -> Option<String> {
-    #[cfg(windows)]
-    {
-        crate::account::current_user_sid()
-            .ok()
-            .filter(|sid| sid != LOCAL_SYSTEM_SID)
-    }
-    #[cfg(not(windows))]
-    {
-        None
-    }
-}
-
-/// The SID of the LocalSystem account.
-#[cfg(windows)]
-const LOCAL_SYSTEM_SID: &str = "S-1-5-18";

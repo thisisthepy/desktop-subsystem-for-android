@@ -617,24 +617,9 @@ DROPPED_PROPS = {"persist.adb.tcp.port", "service.adb.tcp.port", "traced.relay_p
 # Shared memory goes through memfd: libcutils falls back to /dev/ashmem unless this is
 # set, and DSA's kernel has no ashmem driver (its memfds answer the ashmem ioctls).
 #
-# The guest swaps to zram (fstab.dsa, dsa-memory.rc): idle apps' memory is kept compressed
-# rather than resident, so the host gets more of it back. lmkd decides from memory pressure
-# (PSI), and with swap it must also watch how full the swap is: once the swap is 90% of what
-# is swappable and free memory is under the low watermark, it kills cached apps instead of
-# letting the guest thrash through a full zram. Thrashing past 30% of the time reclaiming
-# counts as pressure too, as on Android Go devices, which have the same small-memory,
-# zram-backed shape.
-#
-# swap_free_low_percentage is 0, which turns lmkd's "swap is low" off. In lmkd's
-# mp_event_psi (system/memory/lmkd, lmkd.cpp), swap_is_low feeds two kills: LOW_SWAP_AND_THRASHING
-# ("swap_is_low && thrashing > thrashing_limit_pct"), which never looks at free memory, and
-# LOW_MEM_AND_SWAP ("swap_is_low && wmark < WMARK_HIGH"). The first killed cached apps in a guest
-# with 1.4 GiB free whose zram, sized at boot, was full. Every kill that is left needs free memory
-# under a watermark (LOW_MEM_AND_SWAP_UTIL, LOW_MEM_AND_THRASHING, LOW_MEM) or the guest stalled
-# (PSI critical, direct reclaim and thrashing), so a guest really short still kills: LOW_MEM_AND_SWAP's
-# case falls to LOW_MEM_AND_SWAP_UTIL with a full swap, or to LOW_MEM, which kills cached apps
-# whenever the high watermark is breached. The second zram device for memory added after boot
-# (dsa-memory.rc) keeps the swap from filling while memory is free in the first place.
+# lmkd decides from memory pressure (PSI). Thrashing past 30% of the time reclaiming counts as
+# pressure too, as on Android Go devices. The guest has no swap, so lmkd's swap settings are
+# left at their defaults.
 #
 # ART keeps little free space in each process's heap: the heap is 90% full after a
 # collection, where a phone keeps it 75% full (60% on Cuttlefish's 4 GiB phone), with between
@@ -666,8 +651,6 @@ MEMORY_PROPS = {
     "sys.use_memfd": "true",
     "ro.lmk.use_psi": "true",
     "ro.lmk.use_minfree_levels": "false",
-    "ro.lmk.swap_free_low_percentage": "0",
-    "ro.lmk.swap_util_max": "90",
     "ro.lmk.thrashing_limit": "30",
     "dalvik.vm.heaptargetutilization": "0.9",
     "dalvik.vm.heapminfree": "256k",
@@ -814,20 +797,14 @@ OPENGLES_VERSION = 0x30002
 # Buffers the app streams to the device (DYNAMIC_DRAW, STREAM_DRAW) and glReadPixels' staging
 # still prefer coherence, and ANGLE has no switch for them.
 #
-# One more switch is not about memory: supportsAndroidNativeFenceSync off. Without a virtio-gpu
-# device or a goldfish sync device, the guest Vulkan driver has no way to make a sync fd the
-# host signals, so vkGetFenceFdKHR and vkGetSemaphoreFdKHR succeed and give back -1. ANGLE
-# offered EGL_ANDROID_native_fence_sync on top of that, and every eglDupNativeFenceFDANDROID
-# returned EGL_NO_NATIVE_FENCE_FD_ANDROID with no error: SurfaceFlinger logged "failed to dup
-# EGL native fence sync: 0x3000" for each frame it composed itself (thousands an hour), and
-# GLConsumer's release fence failed outright. With no fd, RenderEngine waits for the GPU on the
-# CPU before handing the frame on, which is what it does without the extension too, so turning
-# it off changes nothing but the noise; GLConsumer moves to EGL_KHR_fence_sync. Upstream ANGLE
-# turns it off on Lavapipe for the same reason.
+# supportsAndroidNativeFenceSync stays on: the guest driver exports each fence as a sync file that
+# /dev/dsa_sync makes and the host's work signals. Turned off, ANGLE leaves
+# EGL_ANDROID_native_fence_sync out, but an app may use it all the same: the ANGLE Chrome brings
+# along assumes it on every Android from 7.0 on, since Android's libEGL does not list it. Each
+# eglCreateSyncKHR then failed, and Chrome handed SurfaceFlinger its buffers with no fence, before
+# the GPU had drawn them.
 ANGLE_MEMORY_PROPS = {
-    "debug.angle.feature_overrides_disabled": (
-        "preferDeviceLocalMemoryHostVisible:supportsAndroidNativeFenceSync"
-    ),
+    "debug.angle.feature_overrides_disabled": "preferDeviceLocalMemoryHostVisible",
     "debug.angle.feature_overrides_enabled": "preferCachedNoncoherentForDynamicStreamBufferUsage",
 }
 
@@ -3477,6 +3454,9 @@ IDENTITY_IMPORTS = [
     *(f"ro.{p}.build.fingerprint" for p in IDENTITY_PARTITIONS),
     # Build.SOC_MANUFACTURER and Build.SOC_MODEL: the computer's CPU.
     "ro.soc.*",
+    # The pc vendor SKU, set only when the user's device identity says PC: SystemConfig then
+    # reads the PC feature from vendor/etc/permissions/sku_pc (PC_FEATURE).
+    "ro.boot.product.vendor.sku",
 ]
 # Read only for DSA's identity, not for the rest of what edit_props sets: the dlkm partitions'
 # files and the generic ramdisk's, which first stage init hands the second stage.
@@ -3817,11 +3797,73 @@ DIRECT_MAPPED_FSTAB_HEADER = """\
 """
 
 
+# The mount table of a boot whose kernel is a program of the host. The kernel reads the same
+# uncompressed copy of the system disk as the direct-mapped mode, so its logical partitions mount
+# the same way: with dax=always and without dm-verity, odm with dm-verity. It differs in what the
+# guest's memory is. A program of the host has the host's memory, which the host compresses and
+# pages out itself: a zram in the guest would keep a second, compressed copy of what the host
+# already manages, and pin it. So this table has no swap entry.
+#
+# /data differs too. The kernel's /data is its hosted_data file system: an ext4 on the user's disk
+# keeps the names, owners, labels and lengths of the files, and what each regular file holds is
+# a file of its own in a folder of the host's, stored as ext4 stores it (encrypted by the file's
+# own key), so a file's bytes are on the host once and the disk holds none of them. So userdata's
+# ext4 mounts at HOSTED_DATA_LOWER, with every option and flag fstab.dsa gives /data (the checks,
+# quotas, reserved room, checkpoint and file encryption are ext4's), and hosted_data mounts over
+# it at /data, naming the folder of contents (HOSTED_DATA_CONTENTS, the host's user disk folder
+# and the folder beside its disk). Its file encryption flag tells vold how /data is encrypted;
+# the requests that set the keys and rules go through to the ext4. Nothing mounts the ext4 with
+# inlinecrypt, which hosted_data cannot pass through. The mount point is under /mnt/vendor, which
+# vold's sweep of /mnt leaves alone; fs_mgr makes it when it mounts.
+HOSTED_DATA_LOWER = "/mnt/vendor/dsa-data"
+HOSTED_DATA_CONTENTS = "user/contents"
+HOSTED_FSTAB_SUFFIX = "dsa_hosted"
+HOSTED_FSTAB = f"fstab.{HOSTED_FSTAB_SUFFIX}"
+HOSTED_FSTAB_HEADER = """\
+# The guest's mount table for a boot whose kernel is a program of the host. Made from fstab.dsa by
+# make-image.py: the logical partitions mount as in the direct-mapped mode's table (dax=always and
+# without dm-verity, but odm, which keeps dm-verity so first stage init checks the verified boot
+# data), and there is no swap: the guest's memory is the host's, which the host compresses itself.
+# /data is the kernel's hosted_data over userdata's ext4, which mounts at /mnt/vendor/dsa-data with
+# fstab.dsa's options for /data: what each file holds is in a folder of the host's, not on the disk.
+"""
+
+
+def hosted_data_entries(fields):
+    """The two entries of a boot on the kernel process for fstab.dsa's /data entry `fields`: userdata's
+    ext4 at HOSTED_DATA_LOWER, as fstab.dsa mounts it at /data, then hosted_data over it at /data."""
+    device, _, kind, options, flags = fields
+    if "inlinecrypt" in options.split(","):
+        raise ValueError("fstab.dsa mounts /data with inlinecrypt, which hosted_data cannot pass through")
+    encryption = [f for f in flags.split(",") if f.split("=", 1)[0] == "fileencryption"]
+    own = [o for o in options.split(",") if o in ("nodev", "noatime", "nosuid")]
+    data_flags = ["latemount"] + encryption
+    return [f"{device} {HOSTED_DATA_LOWER} {kind} {options} {flags}\n",
+            f"{HOSTED_DATA_LOWER} /data hosted_data {','.join(own + ['contents=' + HOSTED_DATA_CONTENTS])} "
+            f"{','.join(data_flags)}\n"]
+
+
+def hosted_fstab(text):
+    """The mount table for a boot whose kernel is a program of the host, from `text`, fstab.dsa."""
+    lines = [HOSTED_FSTAB_HEADER]
+    mapped = direct_mapped_fstab(text)[len(DIRECT_MAPPED_FSTAB_HEADER):]
+    for line in mapped.splitlines(keepends=True):
+        fields = line.split()
+        if line.startswith("#") or len(fields) < 3:
+            lines.append(line)
+        elif fields[1] == "/data" and len(fields) == 5:
+            lines.extend(hosted_data_entries(fields))
+        elif fields[2] != "swap":
+            lines.append(line)
+    return "".join(lines)
+
+
 def direct_mapped_entry(uncompressed_erofs):
-    """image.json's "direct_mapped": the mount table the host names for that mode, and whether
-    the read-only partitions were built uncompressed."""
+    """image.json's "direct_mapped": the mount table the host names for that mode, the one a boot
+    on the kernel process names, and whether the read-only partitions were built uncompressed."""
     return {"fstab_suffix": DIRECT_MAPPED_FSTAB_SUFFIX, "uncompressed_erofs": bool(uncompressed_erofs),
-            "verified_partitions": list(DIRECT_MAPPED_VERIFIED)}
+            "verified_partitions": list(DIRECT_MAPPED_VERIFIED),
+            "hosted_fstab_suffix": HOSTED_FSTAB_SUFFIX}
 
 
 # What dsa-release direct-mapped adds to image.json's "direct_mapped": the host's copy of the
@@ -3865,7 +3907,8 @@ MISC_INFO = "META/misc_info.txt"
 def direct_mapped_problems(names, read, entry):
     """The problems with an image's direct-mapped mode, given the names in its target files, a
     function that reads one, and image.json's "direct_mapped": each fstab.dsa has the mapped
-    table beside it, made from it, and image.json says so; an image that says its read-only
+    table and the kernel process's table beside it, made from it, and image.json says so; the
+    kernel process's table does not swap; an image that says its read-only
     partitions are uncompressed was built from a misc_info.txt that compresses nothing."""
     described = {k: v for k, v in entry.items() if k != "system_disk"} if isinstance(entry, dict) else entry
     if described != direct_mapped_entry(entry.get("uncompressed_erofs") if isinstance(entry, dict) else False):
@@ -3902,6 +3945,22 @@ def direct_mapped_problems(names, read, entry):
                 problems.append(f"{mapped} mounts {fields[1]} without {DIRECT_MAPPED_MOUNT_OPTION}")
             if any(f.split("=", 1)[0] in VERITY_FLAGS for f in fields[4].split(",")):
                 problems.append(f"{mapped} sets up dm-verity for {fields[1]}, which cannot be mapped")
+    for directory in FSTAB_DIRS:
+        normal, hosted = directory + "fstab.dsa", directory + HOSTED_FSTAB
+        if normal not in names:
+            continue
+        if hosted not in names:
+            problems.append(f"{hosted} is missing, so a boot on the kernel process finds no mount table")
+        elif read(hosted).decode(errors="replace") != hosted_fstab(read(normal).decode(errors="replace")):
+            problems.append(f"{hosted} is not the kernel process's table made from {normal}")
+        else:
+            entries = [line.split() for line in read(hosted).decode(errors="replace").splitlines()
+                       if len(line.split()) > 2 and not line.startswith("#")]
+            if any(e[2] == "swap" for e in entries):
+                problems.append(f"{hosted} swaps, which keeps a second copy of the host's memory")
+            if [e[2] for e in entries if e[1] == "/data"] != ["hosted_data"]:
+                problems.append(f"{hosted} does not mount /data as hosted_data, so every file's bytes "
+                                "would be kept in the user's disk")
     if MISC_INFO in names:
         info = read(MISC_INFO).decode(errors="replace").splitlines()
         settings = dict(line.split("=", 1) for line in info if "=" in line)
@@ -4149,7 +4208,7 @@ DISPLAY_BOOTCONFIG = {
     "display_dpi": DISPLAY_DPI,
 }
 
-# Turns on the zram swap fstab.dsa declares, and tunes the kernel for it.
+# The guest's memory settings, and the memory the host shares with the kernel's drivers.
 MEMORY_RC = "VENDOR/etc/init/dsa-memory.rc"
 # Sets the density SurfaceFlinger starts at from the boot's androidboot.lcd_density.
 DISPLAY_RC = "VENDOR/etc/init/dsa-display.rc"
@@ -5516,17 +5575,13 @@ GAPPS_COMPILE_PROPERTY_CONTEXTS = {
     GAPPS_COMPILE_PROPERTY: f"{GAPPS_COMPILE_PROPERTY} u:object_r:dsa_gapps_compile_prop:s0 exact string",
     GAPPS_IMAGE_FORMAT_PROPERTY: f"{GAPPS_IMAGE_FORMAT_PROPERTY} u:object_r:dsa_gapps_compile_prop:s0 exact string",
 }
-# The agent's requests for the memory of the apps the user uses (dsa-app-memory.rc): a trim
-# and a compaction of an app no window of which the user can see (app-trim.sh), and the way
-# back, once, for an app an earlier version compiled with speed (app-compile.sh). Both scripts
-# run as the shell, which may ask the activity manager and the package manager for them; the
-# agent sets the request properties (sepolicy/app-memory.cil).
+# The agent's request for the apps the user uses (dsa-app-memory.rc): the way back, once, for an
+# app an earlier version compiled with speed (app-compile.sh). The script runs as the shell,
+# which may ask the package manager for it; the agent sets the request property
+# (sepolicy/app-memory.cil).
 APP_MEMORY_RC = "SYSTEM/etc/init/dsa-app-memory.rc"
-APP_TRIM_SCRIPT = "SYSTEM/etc/dsa/app-trim.sh"
 APP_COMPILE_SCRIPT = "SYSTEM/etc/dsa/app-compile.sh"
 APP_MEMORY_PROPERTIES = [
-    "vendor.dsa.app.trim",
-    "vendor.dsa.app.trim.done",
     "vendor.dsa.app.compile",
 ]
 APP_MEMORY_PROPERTY_CONTEXTS = {
@@ -5534,7 +5589,6 @@ APP_MEMORY_PROPERTY_CONTEXTS = {
 }
 APP_MEMORY_FS_CONFIG = [
     "system/etc/init/dsa-app-memory.rc 0 0 644 capabilities=0x0",
-    "system/etc/dsa/app-trim.sh 0 0 644 capabilities=0x0",
     "system/etc/dsa/app-compile.sh 0 0 644 capabilities=0x0",
 ]
 APP_MEMORY_POLICY_FILE = "sepolicy/app-memory.cil"
@@ -5582,57 +5636,13 @@ def add_gapps_import(text):
     import goes after it (add_arm_translation_import), as the last line."""
     lines = [line for line in text.splitlines() if line.strip() != GAPPS_IMPORT]
     return "\n".join(lines + [GAPPS_IMPORT]) + "\n"
-# The property dsa-channeld sets to have init drop the caches and compact memory, so free
-# page reporting hands idle memory back to the host. vendor_property_contexts gives it the
-# type the daemon's policy lets it set.
+# The daemon's properties get the types its policy lets it set in vendor_property_contexts.
 VENDOR_PROPERTY_CONTEXTS = "VENDOR/etc/selinux/vendor_property_contexts"
-RECLAIM_PROPERTY = "vendor.dsa.memory.reclaim"
-RECLAIM_PROPERTY_CONTEXT = f"{RECLAIM_PROPERTY} u:object_r:dsa_memory_prop:s0 exact bool"
-# How many MiB each of the idle reclaim's four zram steps takes; the daemon sets it before the
-# reclaim property.
-RECLAIM_STEP_PROPERTY = "vendor.dsa.memory.reclaim_step"
-RECLAIM_STEP_PROPERTY_CONTEXT = f"{RECLAIM_STEP_PROPERTY} u:object_r:dsa_memory_prop:s0 exact int"
-# The gentler property for the gradual trim while apps are open: init reclaims the coldest pages,
-# mostly page cache.
-TRIM_PROPERTY = "vendor.dsa.memory.trim"
-TRIM_PROPERTY_CONTEXT = f"{TRIM_PROPERTY} u:object_r:dsa_memory_prop:s0 exact bool"
-# How many MiB the next gradual trim takes; the daemon sets it before the trim property.
-TRIM_SIZE_PROPERTY = "vendor.dsa.memory.trim_size"
-TRIM_SIZE_PROPERTY_CONTEXT = f"{TRIM_SIZE_PROPERTY} u:object_r:dsa_memory_prop:s0 exact int"
-# The swappiness the next gradual trim passes to memory.reclaim (0 while a window is shown, so the
-# shown app's memory stays out of zram); the daemon sets it before the trim property.
-TRIM_SWAPPINESS_PROPERTY = "vendor.dsa.memory.trim_swappiness"
-TRIM_SWAPPINESS_PROPERTY_CONTEXT = f"{TRIM_SWAPPINESS_PROPERTY} u:object_r:dsa_memory_prop:s0 exact int"
 # The kernel memory report for the host's diagnostics: dsa-channeld sets this to the time, in
 # seconds since 1970, as a collection starts, and dsa-channeld.rc runs the report as root, in
 # developer mode or not. Only the daemon and init's own scripts may set dsa_memory_prop.
 MEMORY_REPORT_PROPERTY = "vendor.dsa.memory.report"
 MEMORY_REPORT_PROPERTY_CONTEXT = f"{MEMORY_REPORT_PROPERTY} u:object_r:dsa_memory_prop:s0 exact int"
-# The zram writeback (dsa-channeld.rc): the daemon sets the run's budget, in 4 KiB pages, and
-# its age, in seconds, and then the property that has init start the helper, which sets it back
-# to 0 when the run is over. init sets how long no app must be open before a writeback and the
-# shortest age a page must reach before it is written (dsa-memory.rc), from the boot's
-# androidboot values or the defaults, and the daemon reads them. The daemon keeps what it wrote
-# today in the persistent property, so a restart of Android does not start a new day's budget.
-WRITEBACK_PROPERTY_CONTEXTS = {
-    # The run itself has a type of its own, which the run's helper may set back to 0; it may set
-    # no other memory property.
-    "vendor.dsa.memory.writeback": "vendor.dsa.memory.writeback u:object_r:dsa_memory_writeback_prop:s0 exact bool",
-    "vendor.dsa.memory.writeback_pages":
-        "vendor.dsa.memory.writeback_pages u:object_r:dsa_memory_prop:s0 exact int",
-    "vendor.dsa.memory.writeback_run_age":
-        "vendor.dsa.memory.writeback_run_age u:object_r:dsa_memory_prop:s0 exact int",
-    "vendor.dsa.memory.writeback_after":
-        "vendor.dsa.memory.writeback_after u:object_r:dsa_memory_prop:s0 exact int",
-    # The MiB of the second zram device for memory added after boot (dsa-memory.rc); the
-    # daemon sets it, and the helper init starts reads it.
-    "vendor.dsa.memory.zram_extra":
-        "vendor.dsa.memory.zram_extra u:object_r:dsa_memory_prop:s0 exact int",
-    "vendor.dsa.memory.writeback_age":
-        "vendor.dsa.memory.writeback_age u:object_r:dsa_memory_prop:s0 exact int",
-    "persist.vendor.dsa.memory.writeback_day":
-        "persist.vendor.dsa.memory.writeback_day u:object_r:dsa_memory_prop:s0 exact string",
-}
 # init sets this when Android has finished booting, and the daemon tells the host.
 BOOT_PROPERTY = "vendor.dsa.boot_completed"
 BOOT_PROPERTY_CONTEXT = f"{BOOT_PROPERTY} u:object_r:dsa_boot_prop:s0 exact bool"
@@ -5718,6 +5728,11 @@ HOST_PROGRAM_DEVICES = {
     "sensors": ("dsa_host_sensors_device", "0600 system system"),
     # Android's whole file tree, served to the host by its storage's owner (files.cil).
     "files": ("dsa_host_files_device", "0600 media_rw media_rw"),
+    # The memory of each PDF an app prints, which the agent makes on connections of its own and
+    # the window manager takes. The agent runs as an app's user of its own, so every user may open
+    # the node, and the policy keeps it to the agent's domain (memory.cil), as with the memory a VM
+    # shares for print documents.
+    "print": ("dsa_host_print_device", "0666 system system"),
 }
 HOST_PROGRAM_CONTEXTS = [f"/dev/host-{name} u:object_r:{label}:s0"
                          for name, (label, _) in HOST_PROGRAM_DEVICES.items()]
@@ -5728,6 +5743,9 @@ SYNC_DEVICE_CONTEXT = "/dev/dsa_sync u:object_r:gpu_device:s0"
 # why /dev/dsa_graphics_memory could not be opened (dsx_graphics_memory_device.h).
 VULKAN_DRIVER_PAGEMAP_TEXT = b"process made dumpable for the open"
 VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT = b"/dev/dsa_graphics_memory could not be opened (No such device"
+# Text the driver carries only when it makes the sync files of exported fences at /dev/dsa_sync. One
+# without it answers -1 for each, which ANGLE passes on as EGL_ANDROID_native_fence_sync's fence.
+VULKAN_DRIVER_SYNC_DEVICE_TEXT = b"cannot open /dev/dsa_sync"
 
 
 def graphics_memory_access_problems(plat_sepolicy, vendor_file_contexts, vendor_property_contexts,
@@ -5764,6 +5782,9 @@ def graphics_memory_access_problems(plat_sepolicy, vendor_file_contexts, vendor_
         if VULKAN_DRIVER_GRAPHICS_DEVICE_TEXT not in vulkan_driver:
             problems.append("the Vulkan driver predates the graphics memory fixes for apps (it does not "
                             "say why /dev/dsa_graphics_memory could not be opened)")
+        if VULKAN_DRIVER_SYNC_DEVICE_TEXT not in vulkan_driver:
+            problems.append("the Vulkan driver makes no sync file at /dev/dsa_sync for a fence an app "
+                            "exports, so apps show buffers the GPU has not drawn yet")
     return problems
 
 
@@ -5776,163 +5797,6 @@ PLAT_FILE_CONTEXTS = "SYSTEM/etc/selinux/plat_file_contexts"
 SU_CLIENT_BINARY = "SYSTEM/bin/su"
 SU_CLIENT_PATH = "/system/bin/su"
 SU_CLIENT_CONTEXT = f"{SU_CLIENT_PATH} u:object_r:dsa_su_exec:s0"
-# The folder zram's backing file was in, /data/per_boot, until zram got a disk of its own.
-# Android's init.rc still removes and makes the folder when each boot completes, and a folder an
-# earlier image left behind carries this label: without the type and the label (memory.cil),
-# toolbox's rm could not remove that folder, and init.rc's mkdir, finding it with an earlier
-# boot's key, would ask for a wipe of the user's data. memory.cil is in every image, so the label
-# is too.
-ZRAM_BACKING_PATH = "/data/per_boot(/.*)?"
-ZRAM_BACKING_CONTEXT = f"{ZRAM_BACKING_PATH} u:object_r:dsa_zram_backing_file:s0"
-# zram's backing device: the dm-crypt mapping dsa-channeld --zram-backing lays over the host's
-# disk for it (sepolicy/memory.cil). ueventd labels a device-mapper node with the best match
-# among its own path (/dev/block/dm-N, dm_device) and its link /dev/block/mapper/<name>, which
-# is how apexd's mappings get apex_dm_device, so this exact line gives this one mapping a type
-# of its own. The helper may then open it and no other mapping: dm_device is every mapping,
-# /data's and the system partitions' among them.
-ZRAM_BACKING_DEVICE_PATH = "/dev/block/mapper/dsa-zram-backing"
-ZRAM_BACKING_DEVICE_CONTEXT = f"{ZRAM_BACKING_DEVICE_PATH} u:object_r:dsa_zram_backing_device:s0"
-
-# Where the zram backing path's files are, and the type each has on the guest, so the table
-# below names the types the image's policy really gives them. A sysfs or proc file's type is
-# its genfscon with the longest path that begins its own (zram_backing_label_problems checks
-# each against the image's policy):
-# - /sys/class/block is sysfs_block on Android 17, and so is each of its entries, a link into
-#   /sys/devices ("genfscon sysfs /class/block u:object_r:sysfs_block:s0"). An image whose policy
-#   had the helper read it as plain sysfs refused the listing: "avc: denied { read } ...
-#   name="block" ... tcontext=u:object_r:sysfs_block:s0" (1.0.1-dev.45). Android 16 has no
-#   sysfs_block type and no genfscon for the folder, so there it is plain sysfs, and a rule that
-#   names sysfs_block stops its policy compiling ("Failed to resolve allow statement", the first
-#   1.0.1 release run). The helper's rules and the checks use the type the image's own policy
-#   gives the folder (class_block_type); the table below holds Android 17's.
-# - What a link leads to, the disk's folder under /sys/devices/platform/vmbus and its uevent and
-#   size, has no genfscon of its own: plain sysfs.
-# - /sys/devices/virtual/block itself is plain sysfs too: Android labels "/devices/virtual/block/"
-#   with its slash, which only the folder's entries begin with.
-CLASS_BLOCK = "/class/block"
-CLASS_BLOCK_TYPE = "sysfs_block"
-ZRAM_BACKING_LABELS = {
-    ("sysfs", CLASS_BLOCK): CLASS_BLOCK_TYPE,
-    ("sysfs", f"{CLASS_BLOCK}/sdb1"): CLASS_BLOCK_TYPE,
-    ("sysfs", "/devices/platform/vmbus/fd1d2cbd-ce7c-535c-966b-eb5f811c95f0/host0/target0:0:0/"
-              "0:0:0:1/block/sdb/sdb1/uevent"): "sysfs",
-    ("sysfs", "/devices/virtual/block"): "sysfs",
-    ("sysfs", "/devices/virtual/block/zram0/backing_dev"): "sysfs_zram",
-    ("sysfs", "/module/page_reporting/parameters/rereport"): "dsa_sysfs_page_reporting",
-    ("proc", "/swaps"): "proc_swaps",
-    ("proc", "/diskstats"): "proc_diskstats",
-}
-
-# What the vendor's file_contexts gives the disks' folders in sysfs, which ueventd applies over
-# the genfscon label as each device appears. Cuttlefish, which the image is made from, labels a
-# virtio-blk disk's folder sysfs_devices_block on both architectures and on Android 16 and 17
-# ("/sys/devices/pci0000:00/0000:00:[0-9a-fA-F]{2}\.[0-7]/virtio[0-9]+/(block|ndbus[0-9]+)(/.*)?"
-# on x86_64, the same under /sys/devices/platform/10000.pci on arm64), and leaves Hyper-V's
-# vmbus disks alone. The paths are the zram disk's on crosvm (PCI slot 14, Linux and macOS
-# hosts) and on Hyper-V. The helper read the virtio ones as plain sysfs until the Image test on
-# Linux found zram without a backing device at every boot.
-ZRAM_BACKING_FILE_LABELS = {
-    "/sys/devices/pci0000:00/0000:00:14.0/virtio6/block/vdf/vdf1/uevent": "sysfs_devices_block",
-    "/sys/devices/platform/10000.pci/pci0000:00/0000:00:14.0/virtio6/block/vdf/vdf1/uevent":
-        "sysfs_devices_block",
-    "/sys/devices/platform/vmbus/fd1d2cbd-ce7c-535c-966b-eb5f811c95f0/host0/target0:0:0/"
-    "0:0:0:1/block/sdb/sdb1/uevent": "sysfs",
-}
-
-# Every access zram's backing device and its writeback runs make, in order, as (domain, type,
-# class, permissions, what): the image check refuses a policy that lacks one, so a rule that is
-# missing fails the build instead of a boot on the owner's PC. Rules Android's own policy gives
-# every domain (searching /dev and /sys, using init's descriptors) are not listed.
-ZRAM_BACKING_ACCESS = [
-    # init runs the helper (dsa-memory.rc) in its domain, from the daemon's binary.
-    ("init", "dsa_zram_backing", "process", "transition", "init starts dsa-channeld --zram-backing"),
-    ("dsa_zram_backing", "dsa_channeld_exec", "file", "entrypoint read open execute map getattr",
-     "/vendor/bin/dsa-channeld"),
-    ("dsa_zram_backing", "kmsg_device", "chr_file", "write", "its log, stdio_to_kmsg"),
-    # The setup finds the host's disk for zram by its partition's name.
-    ("dsa_zram_backing", "sysfs_block", "dir", "search read open", "listing /sys/class/block"),
-    ("dsa_zram_backing", "sysfs_block", "lnk_file", "read", "/sys/class/block/<name>, a link into /sys/devices"),
-    ("dsa_zram_backing", "sysfs", "dir", "search", "/sys/devices/platform/vmbus/... on the way to each disk"),
-    ("dsa_zram_backing", "sysfs", "file", "read open getattr", "each block device's uevent and size"),
-    # On a Linux or macOS host the disks are virtio-blk on PCI, whose folders the vendor's
-    # file_contexts labels sysfs_devices_block (ZRAM_BACKING_FILE_LABELS).
-    ("dsa_zram_backing", "sysfs_devices_block", "dir", "search",
-     "/sys/devices/pci0000:00/.../virtio<n>/block/... on the way to each virtio disk"),
-    ("dsa_zram_backing", "sysfs_devices_block", "file", "read open getattr",
-     "each virtio block device's uevent and size"),
-    # It reads zram's state and makes the dm-crypt mapping: DM_DEV_CREATE, DM_TABLE_LOAD and
-    # DM_DEV_SUSPEND (and DM_DEV_REMOVE on a failure) on the control device, which the kernel
-    # allows only with CAP_SYS_ADMIN. The key comes from getrandom(), which opens nothing.
-    ("dsa_zram_backing", "sysfs_zram", "dir", "search", "/sys/devices/virtual/block/zram0"),
-    ("dsa_zram_backing", "sysfs_zram", "file", "read write open getattr",
-     "zram0's backing_dev, disksize, idle, writeback_limit, writeback, bd_stat, mm_stat, compact"),
-    ("dsa_zram_backing", "dm_device", "chr_file", "read write open ioctl", "/dev/device-mapper"),
-    ("dsa_zram_backing", "self", "capability", "sys_admin", "the device-mapper's calls, pagemap's swap offsets"),
-    # It waits for ueventd to make the mapping's node, and names it zram's backing device: the
-    # kernel opens the node as the process that wrote backing_dev, for reading and writing.
-    ("dsa_zram_backing", "block_device", "dir", "search", "/dev/block"),
-    ("dsa_zram_backing", "dsa_zram_backing_device", "blk_file", "getattr read write open",
-     "/dev/block/dm-N, the mapping, once ueventd made it"),
-    # A writeback run: its budget and age, and the end of the run.
-    ("dsa_zram_backing", "dsa_memory_prop", "file", "read open getattr map", "the run's properties"),
-    ("dsa_zram_backing", "dsa_memory_writeback_prop", "file", "read open getattr map", "vendor.dsa.memory.writeback"),
-    ("dsa_zram_backing", "dsa_memory_writeback_prop", "property_service", "set", "vendor.dsa.memory.writeback=0"),
-    ("dsa_zram_backing", "property_socket", "sock_file", "write", "setting a property"),
-    ("dsa_zram_backing", "init", "unix_stream_socket", "connectto", "setting a property"),
-    # Google Play services' swapped pages stay in zram: the processes, their command lines,
-    # maps and pagemaps, and their slots of zram0, read with O_DIRECT.
-    ("dsa_zram_backing", "proc", "dir", "search read open", "listing /proc"),
-    ("dsa_zram_backing", "domain", "dir", "search", "/proc/<pid>"),
-    ("dsa_zram_backing", "domain", "file", "read open", "/proc/<pid>/cmdline, maps and pagemap"),
-    ("dsa_zram_backing", "self", "capability", "sys_ptrace", "another user's maps and pagemap"),
-    ("dsa_zram_backing", "self", "capability", "dac_read_search",
-     "pagemap is mode 0400 and belongs to the app's own user"),
-    ("dsa_zram_backing", "proc_swaps", "file", "read open", "/proc/swaps"),
-    ("dsa_zram_backing", "swap_block_device", "blk_file", "read open", "/dev/block/zram0"),
-    # The end of a run: the backing device's reads, and the free page report.
-    ("dsa_zram_backing", "proc_diskstats", "file", "read open", "/proc/diskstats"),
-    ("dsa_zram_backing", "dsa_sysfs_page_reporting", "file", "write open",
-     "/sys/module/page_reporting/parameters/rereport"),
-    # init turns the budget limit on once the swap is on (dsa-memory.rc).
-    ("vendor_init", "sysfs_zram", "file", "write open", "zram0's writeback_limit_enable"),
-    # The daemon decides when a run is due: it reads zram's state and starts the run.
-    ("dsa_channeld", "sysfs_zram", "dir", "search", "/sys/devices/virtual/block/zram0"),
-    ("dsa_channeld", "sysfs_zram", "file", "read open getattr", "zram0's backing_dev, mm_stat and bd_stat"),
-    ("dsa_channeld", "dsa_memory_prop", "property_service", "set", "the run's budget and age"),
-    ("dsa_channeld", "dsa_memory_writeback_prop", "property_service", "set", "the run's start"),
-]
-
-# What Android's policy forbids the helper (domain.te's neverallow rules), and the one grant
-# that would open every mapping, as (domain, type, class, permissions, why). The image's
-# secilc compile and init's at boot both skip neverallow checks (-N), so this is the guard.
-ZRAM_BACKING_FORBIDDEN = [
-    ("dsa_zram_backing", "block_device", "blk_file", "open read write",
-     "neverallow { domain -kernel -init -recovery } block_device:blk_file { open read write }; "
-     "dm-crypt opens the host's disk inside the kernel, by its numbers"),
-    ("dsa_zram_backing", "self", "capability", "dac_override",
-     "neverallow ~dac_override_allowed self:global_capability_class_set dac_override; the helper "
-     "writes only what is root's, and reads other users' pagemaps with dac_read_search"),
-    ("dsa_zram_backing", "self", "capability", "mknod",
-     "neverallow { domain -kernel -init -ueventd -vold -apexd } self:global_capability_class_set "
-     "mknod; ueventd makes the mapping's node"),
-    ("dsa_zram_backing", "dm_device", "blk_file", "open read write",
-     "dm_device is every mapping, /data's among them; the helper's own has dsa_zram_backing_device"),
-    ("dsa_zram_backing", "dsa_memory_prop", "property_service", "set",
-     "the helper only ends its own run (dsa_memory_writeback_prop); the reclaim, the trim and the "
-     "memory report are the daemon's and init's to ask for"),
-]
-
-
-def _allowed(policy, domain, target, cls):
-    """The permissions `policy` (CIL) allows `domain` on `target` of `cls`, rule by rule."""
-    granted = set()
-    rule = re.compile(r"\(allow\s+(\S+)\s+(\S+)\s+\(\s*(\w+)\s+\(([^()]*)\)\s*\)\s*\)")
-    for source, kind, klass, perms in rule.findall(policy):
-        if (source, kind, klass) == (domain, target, cls):
-            granted.update(perms.split())
-    return granted
-
-
 def genfs_label(policy, fs, path):
     """The type `policy` (CIL) gives `path` on the file system `fs` (sysfs, proc), as the kernel
     picks it: the genfscon with the longest path that begins `path`."""
@@ -5942,90 +5806,6 @@ def genfs_label(policy, fs, path):
         if path.startswith(prefix) and (best is None or len(prefix) > len(best[0])):
             best = (prefix, kind)
     return best[1] if best else None
-
-
-def class_block_type(policy):
-    """The type `policy` (CIL) gives /sys/class/block: sysfs_block on Android 17, plain sysfs on
-    Android 16, which labels the folder with nothing of its own."""
-    return genfs_label(policy, "sysfs", CLASS_BLOCK) or "sysfs"
-
-
-def memory_policy(plat_policy):
-    """sepolicy/memory.cil as the image with the policy `plat_policy` loads it: the helper's
-    rules for /sys/class/block name the type that policy gives the folder, since a rule naming a
-    type the policy does not declare stops it compiling."""
-    text = MEMORY_POLICY.read_text()
-    block = class_block_type(plat_policy)
-    if block != CLASS_BLOCK_TYPE:
-        text = text.replace(f"(allow dsa_zram_backing {CLASS_BLOCK_TYPE} ", f"(allow dsa_zram_backing {block} ")
-    return text
-
-
-def zram_backing_policy_problems(policy):
-    """What `policy` (the image's plat_sepolicy.cil, DSA's rules among it) lacks or must not have
-    for zram's backing device and its writeback runs to work on an enforcing guest."""
-    problems = []
-    block = class_block_type(policy)
-    for domain, target, cls, perms, what in ZRAM_BACKING_ACCESS:
-        if target == CLASS_BLOCK_TYPE:
-            target = block
-        missing = sorted(set(perms.split()) - _allowed(policy, domain, target, cls))
-        if missing:
-            problems.append(f"the SELinux policy does not let {domain} {' '.join(missing)} {target} "
-                            f"({cls}) for {what}, so zram's backing device does not work")
-    for domain, target, cls, perms, why in ZRAM_BACKING_FORBIDDEN:
-        found = sorted(set(perms.split()) & _allowed(policy, domain, target, cls))
-        if found:
-            problems.append(f"the SELinux policy lets {domain} {' '.join(found)} {target} ({cls}), "
-                            f"which it must not: {why}")
-    if not re.search(r"\(typeattributeset\s+dev_type\s+\([^)]*\bdsa_zram_backing_device\b", policy):
-        problems.append("dsa_zram_backing_device is not a dev_type, so ueventd may not make the "
-                        "zram backing mapping's node with it")
-    return problems
-
-
-def file_context_label(file_contexts, path):
-    """The type the file_contexts text `file_contexts` gives `path`, or None when no line
-    matches it. As libselinux does, the line whose expression has the longest fixed start wins,
-    and of equally specific lines the last."""
-    found, best = None, -1
-    for line in file_contexts.splitlines():
-        words = line.split()
-        if len(words) < 2 or words[0].startswith("#") or words[-1].count(":") < 3:
-            continue
-        try:
-            matched = re.fullmatch(words[0], path)
-        except re.error:
-            continue
-        if matched:
-            stem = len(re.split(r"[\.^$?*+|\[({]", words[0], maxsplit=1)[0])
-            if stem >= best:
-                found, best = words[-1].split(":")[2], stem
-    return found
-
-
-def zram_backing_label_problems(policy, file_contexts=""):
-    """Where the image's policy labels a file of zram's backing path otherwise than
-    ZRAM_BACKING_LABELS says, or its file_contexts (`file_contexts`, the system's and the
-    vendor's) label a disk's folder otherwise than ZRAM_BACKING_FILE_LABELS says, so the rules in
-    ZRAM_BACKING_ACCESS would name the wrong type."""
-    problems = []
-    if file_contexts:
-        for path, expected in ZRAM_BACKING_FILE_LABELS.items():
-            # A folder no line names keeps its genfscon label, plain sysfs for these.
-            found = file_context_label(file_contexts, path) or "sysfs"
-            if found != expected:
-                problems.append(f"the file contexts label {path} {found}, where the zram backing "
-                                f"rules expect {expected}: give the helper's rules the type it has")
-    block = class_block_type(policy)
-    for (fs, path), expected in ZRAM_BACKING_LABELS.items():
-        if expected == CLASS_BLOCK_TYPE:
-            expected = block
-        found = genfs_label(policy, fs, path) or fs
-        if found != expected:
-            problems.append(f"the SELinux policy labels {fs} {path} {found}, where the zram backing "
-                            f"rules expect {expected}: give the helper's rules the type it has")
-    return problems
 # The userdebug target_files build ships AOSP's own setuid su at /system/xbin/su (mode 04750,
 # root:shell). Even when the kernel's su guard hides its inode in LSM hooks, generic VFS
 # permission checks run DAC (generic_permission) before security_inode_permission, so an
@@ -6043,6 +5823,13 @@ SU_SOCKET_CONTEXTS = [
 ]
 # Features the VM lacks; SystemConfig drops them wherever else they are declared.
 UNAVAILABLE_FEATURES = "VENDOR/etc/permissions/dsa-unavailable-features.xml"
+# The PC feature (android.hardware.type.pc), declared only when the user's device identity says
+# the device is a PC. SystemConfig reads vendor/etc/permissions/sku_<sku> when the boot sets
+# ro.boot.product.vendor.sku, and the host's boot properties set it to `pc` for a PC, so the
+# choice needs no file written at boot and no change to the framework.
+PC_FEATURE_SKU = "pc"
+PC_FEATURE_DIR = f"VENDOR/etc/permissions/sku_{PC_FEATURE_SKU}"
+PC_FEATURE = f"{PC_FEATURE_DIR}/dsa-pc-feature.xml"
 
 # The guest's control channel daemon, its init script, and the policy that gives it a domain
 # of its own: the one that may read the boot's secret from /proc/bootconfig.
@@ -6455,9 +6242,8 @@ FRAMEWORK_OVERLAY_PACKAGE = "io.github.thisisthepy.dsa.overlay.framework"
 # WebView into its own memory and locks them there with mlock: up to 60 MiB of the home app's
 # APK and 20 MiB of WebView's, each with its odex, vdex and app image on top, which only a
 # global limit of a tenth of the guest's memory bounds. It is meant to keep a phone's launcher
-# and WebView quick to start under memory pressure. Locked pages are neither reclaimed nor
-# compressed into zram, so the idle reclaim could not hand them back and the host kept them
-# for the whole session, and they counted in system_server's PSS. Unlocked, they are page
+# and WebView quick to start under memory pressure. Locked pages are never reclaimed, so the
+# host kept them for the whole session, and they counted in system_server's PSS. Unlocked, they are page
 # cache like any app's code: read back from the disk in a few milliseconds when the agent or
 # a WebView needs them again, and given back while Android idles. The global limit at 0 keeps
 # anything else (the camera or assistant pins a device may turn on) from pinning either.
@@ -7281,21 +7067,8 @@ def update_vendor_service_contexts(text, codec2=False, channeld=True, camera=Fal
 def update_vendor_property_contexts(text):
     """Gives the daemon's properties their types in vendor_property_contexts if they have none."""
     lines = text.splitlines()
-    if not any(line.split()[:1] == [RECLAIM_PROPERTY] for line in lines):
-        lines.append(RECLAIM_PROPERTY_CONTEXT)
-    if not any(line.split()[:1] == [RECLAIM_STEP_PROPERTY] for line in lines):
-        lines.append(RECLAIM_STEP_PROPERTY_CONTEXT)
-    if not any(line.split()[:1] == [TRIM_PROPERTY] for line in lines):
-        lines.append(TRIM_PROPERTY_CONTEXT)
-    if not any(line.split()[:1] == [TRIM_SIZE_PROPERTY] for line in lines):
-        lines.append(TRIM_SIZE_PROPERTY_CONTEXT)
-    if not any(line.split()[:1] == [TRIM_SWAPPINESS_PROPERTY] for line in lines):
-        lines.append(TRIM_SWAPPINESS_PROPERTY_CONTEXT)
     if not any(line.split()[:1] == [MEMORY_REPORT_PROPERTY] for line in lines):
         lines.append(MEMORY_REPORT_PROPERTY_CONTEXT)
-    for name, context in WRITEBACK_PROPERTY_CONTEXTS.items():
-        if not any(line.split()[:1] == [name] for line in lines):
-            lines.append(context)
     if not any(line.split()[:1] == [BOOT_PROPERTY] for line in lines):
         lines.append(BOOT_PROPERTY_CONTEXT)
     if not any(line.split()[:1] == [ADB_PROPERTY] for line in lines):
@@ -7323,16 +7096,6 @@ def update_vendor_property_contexts(text):
     for name, context in {**GAPPS_COMPILE_PROPERTY_CONTEXTS, **APP_MEMORY_PROPERTY_CONTEXTS}.items():
         if not any(line.split()[:1] == [name] for line in lines):
             lines.append(context)
-    return "\n".join(lines) + "\n"
-
-
-def with_zram_backing_context(fc_text):
-    """Labels zram's old backing folder (ZRAM_BACKING_CONTEXT) and its backing device's mapping
-    (ZRAM_BACKING_DEVICE_CONTEXT) in plat_file_contexts. A line the build already has for either
-    path goes: a second specification for it would conflict."""
-    paths = [ZRAM_BACKING_PATH, ZRAM_BACKING_DEVICE_PATH]
-    lines = [line for line in fc_text.splitlines() if line.split()[:1] not in [[p] for p in paths]]
-    lines += [ZRAM_BACKING_CONTEXT, ZRAM_BACKING_DEVICE_CONTEXT]
     return "\n".join(lines) + "\n"
 
 
@@ -7410,6 +7173,10 @@ def update_vendor_filesystem_config(fs_config_text, channeld=False, hwcomposer=F
          "vendor/etc/selinux/vendor_service_contexts 0 0 644 capabilities=0x0"),
         ("vendor/etc/permissions/dsa-unavailable-features.xml",
          "vendor/etc/permissions/dsa-unavailable-features.xml 0 0 644 capabilities=0x0"),
+        ("vendor/etc/permissions/sku_pc",
+         "vendor/etc/permissions/sku_pc 0 2000 755 capabilities=0x0"),
+        ("vendor/etc/permissions/sku_pc/dsa-pc-feature.xml",
+         "vendor/etc/permissions/sku_pc/dsa-pc-feature.xml 0 0 644 capabilities=0x0"),
     ]
     if channeld:
         entries += [
@@ -7455,6 +7222,7 @@ GFXSTREAM_ALLOWED_PERMS = {
 }
 SEPOLICY_FRAGMENT = HERE / "sepolicy/graphics-vsock.cil"
 CHANNELD_POLICY = HERE / "sepolicy/channeld.cil"
+DATA_FILL_POLICY = HERE / "sepolicy/data-fill.cil"
 FILES_POLICY = HERE / "sepolicy/files.cil"
 POWER_POLICY = HERE / "sepolicy/power.cil"
 GNSS_POLICY = HERE / "sepolicy/gnss.cil"
@@ -7486,6 +7254,7 @@ GRAPHICS_MEMORY_POLICY = HERE / "sepolicy/graphics-memory.cil"
 AUDIO_POLICY = HERE / "sepolicy/audio.cil"
 ADB_POLICY = HERE / "sepolicy/adb.cil"
 KERNEL_POLICY = HERE / "sepolicy/kernel.cil"
+HOSTED_DATA_POLICY = HERE / "sepolicy/hosted-data.cil"
 POWER_OFF_POLICY = HERE / "sepolicy/power-off.cil"
 ARM_TRANSLATION_POLICY = HERE / "sepolicy/arm-translation.cil"
 GAPPS_POLICY = HERE / "sepolicy/gapps.cil"
@@ -8030,7 +7799,8 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
     names to their APKs. An image for `arch` x86_64 (the default) gets the empty folders, the
     empty file and the links a translation package is reached through; every image gets the
     folders the Google apps are laid over that the build lacks. Every image gets the mount table
-    of the host's direct-mapped mode beside fstab.dsa (DIRECT_MAPPED_FSTAB); with
+    of the host's direct-mapped mode beside fstab.dsa (DIRECT_MAPPED_FSTAB), and the one of a
+    boot on the kernel process (HOSTED_FSTAB); with
     `uncompressed_erofs` the read-only partitions are built uncompressed, so that mode maps
     every file (UNCOMPRESSED_EROFS_PROPS). With `dxg_drivers`, the folder of the dxg graphics
     drivers (DXG_DRIVER_FILES), the image carries them for a boot that asks for them. With
@@ -8056,6 +7826,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             raise ValueError(f"{', '.join(unknown)} is not where apps.json puts a default app")
     fstab = (HERE / "fstab.dsa").read_bytes()
     mapped_fstab = direct_mapped_fstab(fstab.decode()).encode()
+    kernel_fstab = hosted_fstab(fstab.decode()).encode()
     dxg_payloads = checked_dxg_drivers(dxg_drivers, arch or DEFAULT_ARCH) if dxg_drivers else None
     default_translator = (Path(arm_translation) / ARM_TRANSLATION_IMAGE).read_bytes() if arm_translation else None
     graphics_payload = Path(graphics_library).read_bytes() if graphics_library else None
@@ -8199,7 +7970,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             plat_orig = cil_map["SYSTEM/etc/selinux/plat_sepolicy.cil"].decode()
             plat_patched = patch_plat_sepolicy(plat_orig, fragment_text)
             # The memory controls the vendor scripts write, and the reclaim property.
-            plat_patched += "\n" + memory_policy(plat_orig)
+            plat_patched += "\n" + MEMORY_POLICY.read_text()
             # The Vulkan driver asking the kernel which pages of its copies an app wrote.
             plat_patched += "\n" + GRAPHICS_MEMORY_POLICY.read_text()
             plat_patched += userfaultfd_getattr_rules(plat_orig)
@@ -8207,12 +7978,14 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             plat_patched += "\n" + ADB_POLICY.read_text()
             # The kernel thread whose devtmpfs nodes nothing uses.
             plat_patched += "\n" + KERNEL_POLICY.read_text()
+            # /data on the kernel process: hosted_data labeled as ext4, over the ext4's folder.
+            plat_patched += "\n" + HOSTED_DATA_POLICY.read_text()
             plat_patched += "\n" + POWER_OFF_POLICY.read_text()
             # init mounting a user's ARM translation package over /system.
             plat_patched += "\n" + ARM_TRANSLATION_POLICY.read_text()
             # init laying a user's Google apps over /product and /system_ext.
             plat_patched += "\n" + GAPPS_POLICY.read_text()
-            # The agent's trim, compaction and compile requests for the apps the user uses.
+            # The agent's compile requests for the apps the user uses.
             plat_patched += "\n" + APP_MEMORY_POLICY.read_text()
             # init mounting the user's add-on disk, which those images are on.
             plat_patched += "\n" + ADDONS_POLICY.read_text()
@@ -8227,6 +8000,8 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             if channeld_payload is not None:
                 # Its rules name the domain they declare, so they go in whole.
                 plat_patched += "\n" + CHANNELD_POLICY.read_text()
+                # Its helper that grows /data's ext4 to its partition when nothing else does.
+                plat_patched += "\n" + DATA_FILL_POLICY.read_text()
                 # The daemon's file sharing jobs, which name its program's label.
                 plat_patched += "\n" + FILES_POLICY.read_text()
                 # Root elevation: the su client, and the elevation helper, which is the
@@ -8298,8 +8073,6 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
         file_contexts = []
         for name in PARTITION_FILE_CONTEXTS:
             text = zin.read(name).decode() if name in names else ""
-            if name == PLAT_FILE_CONTEXTS:
-                text = with_zram_backing_context(text)
             if name == PLAT_FILE_CONTEXTS and channeld_payload is not None:
                 text = update_plat_file_contexts(text)
             if name == "VENDOR/etc/selinux/vendor_file_contexts":
@@ -8496,6 +8269,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
                                 prefix = directory.lower()
                             text += f"{prefix}fstab.dsa 0 0 644 capabilities=0x0\n"
                             text += f"{prefix}{DIRECT_MAPPED_FSTAB} 0 0 644 capabilities=0x0\n"
+                            text += f"{prefix}{HOSTED_FSTAB} 0 0 644 capabilities=0x0\n"
                     if name == "META/vendor_filesystem_config.txt":
                         text = update_vendor_filesystem_config(text, channeld_payload is not None, has_hwcomposer,
                                                                has_power, codec2=has_codec2, audio=has_audio, gnss=has_gnss, sensors=has_sensors, camera=has_camera, keymint=has_keymint, bluetooth=has_bluetooth)
@@ -8514,7 +8288,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
                 elif name == MISC_INFO and uncompressed_erofs:
                     data = uncompressed_erofs_misc_info(data.decode()).encode()
                 elif name == PLAT_FILE_CONTEXTS:
-                    text = with_zram_backing_context(data.decode())
+                    text = data.decode()
                     if channeld_payload is not None:
                         text = update_plat_file_contexts(text)
                     data = text.encode()
@@ -8546,6 +8320,7 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
         for directory in FSTAB_DIRS:
             zout.writestr(directory + "fstab.dsa", fstab)
             zout.writestr(directory + DIRECT_MAPPED_FSTAB, mapped_fstab)
+            zout.writestr(directory + HOSTED_FSTAB, kernel_fstab)
         zout.writestr(MEMORY_RC, (HERE / "dsa-memory.rc").read_bytes())
         if data_template is not None:
             zout.writestr(DATA_TEMPLATE, data_template)
@@ -8576,13 +8351,15 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             zout.writestr(target, source_file.read_bytes())
         zout.writestr(GAPPS_COMPILE_SCRIPT, (HERE / "gapps-compile.sh").read_bytes())
         zout.writestr(APP_MEMORY_RC, (HERE / "dsa-app-memory.rc").read_bytes())
-        zout.writestr(APP_TRIM_SCRIPT, (HERE / "app-trim.sh").read_bytes())
         zout.writestr(APP_COMPILE_SCRIPT, (HERE / "app-compile.sh").read_bytes())
         for folder in added_gapps_folders:
             zout.writestr(directory_entry(folder + "/"), b"")
         if VENDOR_PROPERTY_CONTEXTS not in names:
             zout.writestr(VENDOR_PROPERTY_CONTEXTS, update_vendor_property_contexts(""))
         zout.writestr(UNAVAILABLE_FEATURES, unavailable_features(has_bluetooth, fingerprint=has_power))
+        if PC_FEATURE_DIR + "/" not in names:
+            zout.writestr(directory_entry(PC_FEATURE_DIR + "/"), b"")
+        zout.writestr(PC_FEATURE, (HERE / "pc-feature.xml").read_bytes())
         if has_hwcomposer:
             zout.writestr(HWCOMPOSER_BINARY, hwcomposer_payload)
             zout.writestr(HWCOMPOSER_RC, (HWCOMPOSER_DIR / "dsa-hwcomposer.rc").read_bytes())
@@ -8799,8 +8576,10 @@ EDITED_APPS = [SETTINGS_APP]
 # format and name, ART's instruction set and its variant, and the ELF machine number of a
 # binary built for the guest. arm64 is 64-bit only: the guest runs no 32-bit ARM code.
 ARCHES = {
-    "x86_64": {"kernel": "bzImage", "isa": "x86_64", "isa_variant": "x86_64", "elf_machine": 62},
-    "arm64": {"kernel": "Image", "isa": "arm64", "isa_variant": "generic", "elf_machine": 183},
+    "x86_64": {"kernel": "bzImage", "isa": "x86_64", "isa_variant": "x86_64", "elf_machine": 62,
+               "abi": "x86_64"},
+    "arm64": {"kernel": "Image", "isa": "arm64", "isa_variant": "generic", "elf_machine": 183,
+              "abi": "arm64-v8a"},
 }
 DEFAULT_ARCH = "x86_64"
 # The binaries DSA builds for the guest, where the image keeps them.
@@ -9974,6 +9753,122 @@ def edit_apex_apks(data, name, edit, otatools, work):
     return result
 
 
+def apk_native_libraries(infos):
+    """The native libraries of an APK by the ABI it carries them for: {abi: {file name}}, of its
+    zip entries `infos`. Android reads them from lib/<abi>/ alone."""
+    libraries = {}
+    for info in infos:
+        parts = info.filename.split("/")
+        if len(parts) == 3 and parts[0] == "lib" and parts[2].endswith(".so"):
+            libraries.setdefault(parts[1], set()).add(parts[2])
+    return libraries
+
+
+def with_published_native_libraries(built, published, name):
+    """The APK `built` from dsa/apps with the native libraries of `published`, the APK it takes
+    the place of (`name` in the image).
+
+    The Framework build makes each app once, in the x86_64 tree, for the images of every
+    architecture. Its dex and resources are the same for all of them, but a native library a
+    dependency brings (Android 17's Bluetooth app carries DataStore's) is built for x86_64 alone,
+    and Android refuses to install an app whose libraries are all for another processor. The
+    published app is of the same commit and of the image's own architecture, so its libraries
+    are the ones that belong there. An app without any is returned as it is; one with a library
+    the published app lacks is refused, as nothing has that library for this image."""
+    with zipfile.ZipFile(io.BytesIO(built)) as ours:
+        wanted = apk_native_libraries(ours.infolist())
+        if not wanted:
+            return built
+        with zipfile.ZipFile(io.BytesIO(published)) as theirs:
+            have = apk_native_libraries(theirs.infolist())
+            missing = sorted(set.union(*wanted.values())
+                             - (set.intersection(*have.values()) if have else set()))
+            if missing:
+                raise ValueError(f"{name} built from dsa/apps has {', '.join(missing)} for "
+                                 f"{', '.join(sorted(wanted))}, which the published app does not have, "
+                                 "so there is none for the image's own processor")
+            out = io.BytesIO()
+            # Each entry keeps its compression; signing aligns the stored ones again.
+            with zipfile.ZipFile(out, "w") as mixed:
+                for info in ours.infolist():
+                    if not info.filename.startswith("lib/"):
+                        mixed.writestr(info, ours.read(info))
+                for info in theirs.infolist():
+                    if info.filename.startswith("lib/") and not info.is_dir():
+                        mixed.writestr(info, theirs.read(info))
+    print(f"{name} keeps the published app's native libraries for {', '.join(sorted(have))}", flush=True)
+    return out.getvalue()
+
+
+def apk_processor_problems(data, name, arch):
+    """What keeps the APK `data` (`name` in the image) from running on an `arch` guest: native
+    libraries for other processors alone, which makes the package manager refuse the app, or a
+    library that is not of the processor its folder names."""
+    abi = ARCHES[arch]["abi"]
+    machines = {a["abi"]: a["elf_machine"] for a in ARCHES.values()}
+    problems = []
+    with zipfile.ZipFile(io.BytesIO(data)) as apk:
+        libraries = apk_native_libraries(apk.infolist())
+        if libraries and abi not in libraries:
+            problems.append(f"{name} has native libraries for {', '.join(sorted(libraries))} and none for "
+                            f"{abi}, so Android refuses to install it")
+        for folder, files in sorted(libraries.items()):
+            for file in sorted(files):
+                with apk.open(f"lib/{folder}/{file}") as library:
+                    machine = elf_machine(library.read(20))
+                if folder in machines and machine != machines[folder]:
+                    problems.append(f"{name}:lib/{folder}/{file} is not a library for {folder}")
+    return problems
+
+
+# The e_machine of the programs each processor family runs, 32-bit and 64-bit. A guest is
+# 64-bit only, so it runs the one ARCHES names and none of the others.
+PROCESSOR_MACHINES = {3: "32-bit x86", 62: "x86_64", 40: "32-bit ARM", 183: "arm64"}
+
+
+def program_processor_problems(head, name, arch):
+    """The problem of a file that starts with `head`, when it is a program or a library for
+    another processor than `arch`'s. Other ELF files (the BPF programs the kernel loads) are
+    not for a processor."""
+    if len(head) < 20 or head[:4] != b"\x7fELF":
+        return []
+    machine = int.from_bytes(head[18:20], "little")
+    if machine not in PROCESSOR_MACHINES or machine == ARCHES[arch]["elf_machine"]:
+        return []
+    return [f"{name} is built for {PROCESSOR_MACHINES[machine]}, not {arch}"]
+
+
+def processor_problems(signed, arch, otatools, work, env):
+    """Everything in a signed target_files that is for another processor than `arch`'s: each
+    app, program and library of every partition, and those inside every APEX. An image is made
+    from several builds, and one file for the wrong processor can stop its boot: 1.1.1's arm64
+    image of Android 17 had an x86_64 Bluetooth app, and system_server ended again and again
+    without its service."""
+    problems = []
+    with zipfile.ZipFile(signed) as z:
+        for info in z.infolist():
+            name = info.filename
+            if info.is_dir() or name.split("/", 1)[0] not in PARTITION_DIRS:
+                continue
+            if name.endswith(".apk"):
+                problems += apk_processor_problems(z.read(info), name, arch)
+            elif name.endswith((".apex", ".capex")):
+                folder = Path(work).resolve() / "apex-processor-check"
+                _, payload = apex_payload(z.read(info), name, otatools, folder, env)
+                for path in sorted(p for p in payload.rglob("*") if p.is_file() and not p.is_symlink()):
+                    inner = f"{name}:{path.relative_to(payload).as_posix()}"
+                    if path.suffix == ".apk":
+                        problems += apk_processor_problems(path.read_bytes(), inner, arch)
+                    else:
+                        with path.open("rb") as file:
+                            problems += program_processor_problems(file.read(20), inner, arch)
+                shutil.rmtree(folder, ignore_errors=True)
+            else:
+                with z.open(info) as file:
+                    problems += program_processor_problems(file.read(20), name, arch)
+    return problems
+
+
 def edit_permission_apex(data, name, otatools, work, replacement=None):
     """The permission APEX with PermissionController's lists edited (see
     permission_controller_edits), and with `replacement`, PermissionController built from
@@ -9988,7 +9883,7 @@ def edit_permission_apex(data, name, otatools, work, replacement=None):
             return apk
         if replacement is not None:
             print(f"replacing {apk_name} with the app built from apps/", flush=True)
-            apk = replacement
+            apk = with_published_native_libraries(replacement, apk, apk_name)
         return edit_permission_controller_apk(apk, apk_name)
 
     return edit_apex_apks(data, name, edit, otatools, work)
@@ -10009,7 +9904,7 @@ def edit_apex_app(data, name, app, otatools, work, replacement):
         if not apk_name.endswith("/" + apk_file):
             return apk
         print(f"replacing {apk_name} with the app built from apps/", flush=True)
-        return replacement
+        return with_published_native_libraries(replacement, apk, apk_name)
 
     return edit_apex_apks(data, name, edit, otatools, work)
 
@@ -10827,6 +10722,9 @@ def main():
     # Signing packs the permission APEX once more as it signs the apps in it; what it packed
     # must still carry the edit.
     problems = permission_controller_problems(signed, otatools, work, env)
+    # Nothing boots the arm64 image before a release, so a file for the wrong processor has to
+    # stop the image here.
+    problems += processor_problems(signed, args.arch, otatools, work, env)
     if problems:
         raise ValueError("; ".join(problems))
     compile_apps(signed, inputs / spec["files"]["dexpreopt_tools"]["name"], otatools, work, env,

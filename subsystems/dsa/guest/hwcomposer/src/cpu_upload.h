@@ -17,6 +17,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <vector>
 
@@ -52,19 +53,30 @@ class CpuUploads {
    public:
     // Copies the buffer up to `colorBuffer` if `fresh` (the layer's buffer changed, so it is a
     // new picture) or its fingerprint changed. Returns false when the buffer could not be read
-    // or the host refused it; true when it was copied or did not need to be.
-    bool upload(HostRenderer& host, uint32_t colorBuffer, const BufferRef& buffer, bool fresh);
+    // or the host refused it; true when it was copied or did not need to be. `damage` is
+    // where a fresh picture of layer `layer` differs from the one before it, when `damageKnown`:
+    // an RGB buffer then gets only the rows its ColorBuffer lacks (dsx::LayerDamage).
+    bool upload(HostRenderer& host, uint32_t colorBuffer, const BufferRef& buffer, bool fresh,
+                int64_t layer, dsx::RowBand damage, bool damageKnown);
+    // Layer `layer` is gone: what is kept of its damage goes with it.
+    void forgetLayer(int64_t layer) { mDamage.erase(layer); }
     CpuUploads();
     void forget(uint32_t bufferId) {
         mTracker.forget(bufferId);
         mMappings.forget(bufferId);
+        for (auto& [layer, damage] : mDamage) {
+            damage.forget(bufferId);
+        }
     }
     // Whether a layer of `buffer` may be shown from its ColorBuffer: it is not written by a
     // CPU, or its last copy up succeeded. A CPU-written buffer (a video's pictures) whose copy
     // failed or never happened holds zeros, solid green for YUV, or an older picture.
     bool holdsPicture(HostRenderer& host, const BufferRef& buffer) const;
     // A new host connection: its ColorBuffers hold nothing yet.
-    void clear() { mTracker = dsx::UploadTracker{}; }
+    void clear() {
+        mTracker = dsx::UploadTracker{};
+        mDamage.clear();
+    }
 
    private:
     // The planes of the buffer `buffer` as the CPU wrote them: its lasting mapping where it
@@ -73,6 +85,8 @@ class CpuUploads {
                     int* result);
 
     dsx::UploadTracker mTracker;
+    // Each layer's damage since each of its buffers was last uploaded.
+    std::map<int64_t, dsx::LayerDamage> mDamage;
     // The buffers' lasting mappings, kept until SurfaceFlinger can no longer show them.
     BufferMappings mMappings;
     std::vector<uint8_t> mStaging;

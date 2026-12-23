@@ -33,6 +33,8 @@ pub struct Guest {
     /// then answers the thread; the thread applies what is queued before its code runs.
     pub changes: Changes,
     peer: Peer,
+    /// The host's number of the process.
+    pid: u32,
     /// Where the process's own pages are: the page at byte `at` of the pool is at `own_at + at`.
     own_at: u64,
     /// The pieces of the pool the process was given ([`Guest::give_piece`]): where each is, and
@@ -49,9 +51,6 @@ pub struct Guest {
     watch: Watch,
     /// How long each step of its start took ([`crate::guests::Process::start_steps`]).
     steps: String,
-    /// The host's number of the process, for what a test build says of it.
-    #[cfg(feature = "settle-dump")]
-    id: u32,
 }
 
 /// The time each step of a start takes, as one line of text.
@@ -198,8 +197,7 @@ impl Guest {
             .creation_flags(DETACHED_PROCESS)
             .spawn()?;
         steps.done("host process");
-        #[cfg(feature = "settle-dump")]
-        let id = child.id();
+        let pid = child.id();
         let line = (&*channel, &*control, &stops);
         // The tie comes before the process is told what it is: it runs nothing of a guest
         // that it could go on with alone.
@@ -226,14 +224,13 @@ impl Guest {
             channel,
             changes: Changes::new(pool.clone(), changes_at, changes_pages),
             peer,
+            pid,
             own_at,
             pieces: Mutex::new(BTreeMap::from([queue_piece])),
             _tie: tie,
             control: Control::new(control),
             stops,
             watch,
-            #[cfg(feature = "settle-dump")]
-            id,
         })
     }
 
@@ -386,6 +383,18 @@ impl Guest {
         Ok(ours)
     }
 
+    /// Has the process write where it shows the kernel's memory and host files
+    /// (`dsx_memory::views`), and returns the kernel's end of the pipe it writes them to. The
+    /// process closes its end once written.
+    pub fn views(&self) -> Result<OwnedHandle> {
+        let (ours, theirs) = names::pair()?;
+        let pipe = self.peer.give(names::value(&theirs))?;
+        if !self.control.ask(Reply::Views(pipe)) {
+            return Err(std::io::ErrorKind::BrokenPipe.into());
+        }
+        Ok(ours)
+    }
+
     /// A handle of this process's own to what the process has as `handle`.
     pub fn fetch(&self, handle: usize) -> Result<usize> {
         self.peer.fetch(handle)
@@ -422,7 +431,7 @@ impl crate::guests::Process for Guest {
 
     #[cfg(feature = "settle-dump")]
     fn host_id(&self) -> u32 {
-        self.id
+        self.pid
     }
 
     fn stop(&self, place: u32) {
@@ -488,6 +497,12 @@ impl crate::guests::Process for Guest {
 
     fn proxy(&self) -> Result<usize> {
         Ok(Guest::proxy(self)?.into_raw_handle() as usize)
+    }
+
+    fn views(&self) -> (u32, Result<Vec<dsx_memory::views::View>>) {
+        let views = Guest::views(self)
+            .and_then(|pipe| dsx_memory::views::decode(&mut std::fs::File::from(pipe)));
+        (self.pid, views)
     }
 
     fn fetch(&self, handle: usize) -> Result<usize> {

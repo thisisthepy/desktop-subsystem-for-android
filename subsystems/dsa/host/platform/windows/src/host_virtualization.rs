@@ -24,9 +24,11 @@
 //! - The feature: WMI's `Win32_OptionalFeature`, Windows' own view of its optional features,
 //!   the same state DISM and "Turn Windows features on or off" show. The DISM API reads the
 //!   same state, but holds a servicing session that can wait behind Windows Update and may be
-//!   opened only once per process; `dism.exe` would be a process for one value. Virtual Machine
-//!   Platform is what DSA asks for; Hyper-V's hypervisor brings the same hypervisor, so either
-//!   one on means the feature is not the cause.
+//!   opened only once per process; `dism.exe` would be a process for one value. Windows
+//!   Hypervisor Platform is what DSA asks for: dsa-kernel.exe runs Android's processes through
+//!   its API, which no other feature brings. Hyper-V's own hypervisor, or Virtual Machine
+//!   Platform, starts the hypervisor but does not let a program use it, so neither stands in for
+//!   it.
 //! - The boot configuration: the BCD WMI provider (`BcdStore` in `root\WMI`), asked for the
 //!   boot entry the running system started from (`{current}`). The BCD registry hive
 //!   (`HKLM\BCD00000000`) holds the same entries, but its layout is not documented and it
@@ -39,9 +41,9 @@
 
 use dsa_host_core::host_virtualization::{HostVirtualization, HypervisorLaunch, Reading};
 
-/// The optional features that bring the hypervisor, by their names in Windows.
-pub const HYPERVISOR_FEATURES: [&str; 2] =
-    ["VirtualMachinePlatform", "Microsoft-Hyper-V-Hypervisor"];
+/// The optional feature that lets a program use the hypervisor, by its name in Windows: Windows
+/// Hypervisor Platform, whose API dsa-kernel.exe runs Android's processes through.
+pub const HYPERVISOR_FEATURES: [&str; 1] = ["HypervisorPlatform"];
 
 /// `Win32_OptionalFeature.InstallState`: the feature is on.
 pub const FEATURE_ENABLED: u32 = 1;
@@ -97,12 +99,14 @@ pub fn interpret(raw: &RawReadings) -> HostVirtualization {
     let vm_platform_feature = match &raw.features {
         Err(_) => Reading::Unknown,
         Ok(found) => {
-            if found.iter().any(|(_, state)| *state == FEATURE_ENABLED) {
+            let ours = |state: &dyn Fn(u32) -> bool| {
+                found.iter().any(|(name, value)| {
+                    name.eq_ignore_ascii_case(HYPERVISOR_FEATURES[0]) && state(*value)
+                })
+            };
+            if ours(&|state| state == FEATURE_ENABLED) {
                 Reading::Known(true)
-            } else if found.iter().any(|(name, state)| {
-                name.eq_ignore_ascii_case(HYPERVISOR_FEATURES[0])
-                    && matches!(*state, FEATURE_DISABLED | FEATURE_ABSENT)
-            }) {
+            } else if ours(&|state| matches!(state, FEATURE_DISABLED | FEATURE_ABSENT)) {
                 Reading::Known(false)
             } else {
                 Reading::Unknown
