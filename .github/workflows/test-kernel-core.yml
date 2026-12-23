@@ -416,6 +416,9 @@ jobs:
       - name: Make the disk and the first files for the first program
         run: bash dsx/kernel/linux/tests/disk.sh "$DSX_KERNEL_OUT/test-init/init" "$DSX_KERNEL_OUT/disk.erofs" "$DSX_KERNEL_OUT/first.cpio" "$DSX_KERNEL_OUT/data.img" "$DATA_KEY"
 
+      - name: Make the data of a VM's user for the kernel to receive
+        run: bash subsystems/dsa/guest/moved-data-test/make.sh "$DSX_KERNEL_OUT/moved"
+
       # The same image is run on Linux and on Windows by the jobs below.
       - name: Upload the kernel
         uses: actions/upload-artifact@v4
@@ -426,6 +429,7 @@ jobs:
             .scratch/kernel-core/out-arm64/disk.erofs
             .scratch/kernel-core/out-arm64/first.cpio
             .scratch/kernel-core/out-arm64/data.img
+            .scratch/kernel-core/out-arm64/moved
           if-no-files-found: error
           retention-days: 3
 
@@ -863,6 +867,18 @@ jobs:
             fi
           done
 
+      # What a VM user's data is after it moved: the last version of DSA with a VM makes it, and
+      # checks against the same example files that it does. The kernel here mounts it as
+      # Android's boot does, and every name, attribute and byte is as it was in the VM.
+      - name: Receive the data of a VM's user
+        working-directory: dsx
+        run: |
+          if ! target/debug/examples/hypervisor.exe; then
+            echo "::notice::the data was not received: this runner's hypervisor makes no compartments"
+            exit 0
+          fi
+          bash ../subsystems/dsa/guest/moved-data-test/run.sh target/debug/dsx-process-kernel.exe ../.scratch/kernel-core/out-arm64/vmlinux ../.scratch/kernel-core/out-arm64/moved
+
       - name: Drop what the cache does not need
         if: ${{ !cancelled() && steps.cargo.outputs.cache-hit != 'true' }}
         run: |
@@ -985,7 +1001,7 @@ jobs:
       - name: Install the build tools
         run: |
           bash "$GITHUB_WORKSPACE/.github/scripts/ci/apt-update.sh" -q
-          sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache
+          sudo apt-get install -y -q clang lld llvm flex bison bc libelf-dev pahole ccache cpio
 
       - name: Take the kernel's source from the cache
         uses: actions/cache@v4
@@ -1020,11 +1036,16 @@ jobs:
           bash .github/scripts/kernel/core-build.sh build
           llvm-size "$DSX_KERNEL_OUT/vmlinux"
 
+      - name: Make the data of a VM's user for the kernel to receive
+        run: bash subsystems/dsa/guest/moved-data-test/make.sh "$DSX_KERNEL_OUT/moved"
+
       - name: Upload the kernel with Android's options
         uses: actions/upload-artifact@v4
         with:
           name: core-kernel-android-image
-          path: .scratch/kernel-core/out-android/vmlinux
+          path: |
+            .scratch/kernel-core/out-android/vmlinux
+            .scratch/kernel-core/out-android/moved
           if-no-files-found: error
           retention-days: 3
 
@@ -1623,6 +1644,14 @@ jobs:
             echo "the program did not say how long a call took" >&2
             exit 1
           fi
+
+      # What a VM user's data is after it moved: the last version of DSA with a VM makes it, and
+      # checks against the same example files that it does. The kernel here mounts it as
+      # Android's boot does, and every name, attribute and byte is as it was in the VM.
+      - name: Receive the data of a VM's user
+        working-directory: dsx
+        run: |
+          bash ../subsystems/dsa/guest/moved-data-test/run.sh target/release/dsx-process-kernel.exe ../.scratch/kernel-core/out-android/vmlinux ../.scratch/kernel-core/out-android/moved
 
       # The programs and test executables that the build linked are made again by the next run
       # in seconds and are the large part of the folder; the compiled dependencies stay.
