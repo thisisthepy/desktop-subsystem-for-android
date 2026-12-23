@@ -12,11 +12,19 @@ namespace Dsa.Settings.Core.Tests;
 /// on. Refreshes that came while one ran piled up behind it. These tests hold the fixes: the
 /// rows stay the same objects, refreshes do not overlap, and window changes queue at most one
 /// trim.</summary>
-public class Nfr1SettingsAppHangTests
+public sealed class Nfr1SettingsAppHangTests : IDisposable
 {
+    private readonly CultureInfo _previousCulture;
+
     public Nfr1SettingsAppHangTests()
     {
+        _previousCulture = CultureInfo.CurrentCulture;
         CultureInfo.CurrentCulture = CultureInfo.InvariantCulture;
+    }
+
+    public void Dispose()
+    {
+        CultureInfo.CurrentCulture = _previousCulture;
     }
 
     private static string Report(ulong vmKb, int processes)
