@@ -805,7 +805,13 @@ impl RendererHandler for RendererClient {
         let fallback_note = {
             let mut state = self.lock();
             state.failures += 1;
-            state.gpu.on_start_failed()
+            // WARP is only exposed through Dozen, so respect an explicit `native` setting
+            // instead of requesting a software adapter that native Vulkan drivers cannot match.
+            if self.vulkan == VulkanDriverSetting::Native {
+                None
+            } else {
+                state.gpu.on_start_failed()
+            }
         };
         if let Some(note) = fallback_note {
             self.log_line(&note);
@@ -986,7 +992,8 @@ mod tests {
             VulkanDriverSetting::Dozen
         );
 
-        // An explicit `native` Vulkan driver setting is kept even when the GPU request falls back.
+        // An explicit `native` Vulkan driver setting never uses Dozen, so WARP fallback stays off
+        // and the configured GPU request is kept.
         let native_client = RendererClient::with_vulkan(
             GpuRequest::Discrete,
             VulkanDriverSetting::Native,
@@ -1000,7 +1007,7 @@ mod tests {
         let native_after_two = RendererHandler::start(&*native_client);
         assert_eq!(
             super::super::request_of(&native_after_two),
-            GpuRequest::Named(crate::render_gpu::SOFTWARE_FALLBACK_GPU.into())
+            GpuRequest::Discrete
         );
         assert_eq!(
             super::super::vulkan_driver_of(&native_after_two),
