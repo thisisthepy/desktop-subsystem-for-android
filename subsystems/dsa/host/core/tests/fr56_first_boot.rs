@@ -95,10 +95,9 @@ impl Rig {
                 agent_connected: false,
             }),
         );
-        assert!(
-            heard.wait_timeout(WAIT),
-            "the session never heard the guest"
-        );
+        let mut rung = 0;
+        heard.wait_until(&mut rung, Some(Instant::now() + WAIT));
+        assert_ne!(rung, 0, "the session never heard the guest");
     }
 
     /// Starts Android until its agent is connected.

@@ -331,6 +331,7 @@ pub fn create_user_android(
             updates,
             power,
             guest_files,
+            user_disks: None,
         };
         return create_kernel_android(host, process, images);
     }
