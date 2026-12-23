@@ -7,21 +7,19 @@
 //! The connection then stays open as the lease: a new rate goes over it, and its end has the
 //! service turn the buffer off.
 //!
-//! Each frame is a 4-byte little-endian length and the bytes, as the service's every
-//! connection has them, and the handshake and the messages are the service's own protocol.
+//! The frames are those of every connection that carries descriptors
+//! ([`dsx_transport::fd_frames`]), and the handshake and the messages are the service's own
+//! protocol.
 
-use std::collections::VecDeque;
-use std::io;
-use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dsx_protocol::host_api::types::{
     envelope::Body, Envelope, OpenSensorBuffer, Role, SetSensorBufferRate,
 };
-use dsx_transport::stream::shut_down_both_ways;
-use dsx_transport::{check_frame_len, Closer, Connection, TransportError};
+use dsx_transport::fd_frames::FdConnection;
+use dsx_transport::Connection;
 
 use super::{BufferLease, BufferLender, LentBuffer};
 
@@ -57,7 +55,9 @@ impl BufferLender for SocketLender {
             .ok_or_else(|| format!("{} is not an IIO device", device.display()))?;
         let stream = UnixStream::connect(socket)
             .map_err(|e| format!("cannot reach the service at {}: {e}", socket.display()))?;
-        let mut connection = FdConnection::new(stream);
+        // The device node, with the answer.
+        let mut connection = FdConnection::taking(stream, 1)
+            .map_err(|e| format!("cannot use the service's socket: {e}"))?;
         let hello = dsx_protocol::host_api::local_hello(Role::Client, &self.build);
         dsx_protocol::host_api::client_connect(&mut connection, &hello, ANSWER_TIME)
             .map_err(|e| format!("the service did not take the connection: {e:?}"))?;
@@ -69,7 +69,9 @@ impl BufferLender for SocketLender {
         match lend_answer(&frame) {
             LendAnswer::Opened => {
                 let node = connection
-                    .fds
+                    .fds()
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
                     .pop_front()
                     .ok_or("the service said the buffer is open but sent no device node")?;
                 Ok(LentBuffer {
@@ -140,150 +142,11 @@ pub fn interval_us(interval: Duration) -> u32 {
     interval.as_micros().clamp(1, u128::from(u32::MAX)) as u32
 }
 
-/// Frames over the service's socket, keeping the descriptors that arrive with them, oldest
-/// first.
-struct FdConnection {
-    stream: UnixStream,
-    pending: Vec<u8>,
-    fds: VecDeque<OwnedFd>,
-}
-
-impl FdConnection {
-    fn new(stream: UnixStream) -> FdConnection {
-        FdConnection {
-            stream,
-            pending: Vec::new(),
-            fds: VecDeque::new(),
-        }
-    }
-
-    /// A whole frame from what has arrived, if one is there.
-    fn take_frame(&mut self) -> Result<Option<Vec<u8>>, TransportError> {
-        let Some(head) = self.pending.first_chunk::<4>() else {
-            return Ok(None);
-        };
-        let len = u32::from_le_bytes(*head) as usize;
-        check_frame_len(len)?;
-        if self.pending.len() < 4 + len {
-            return Ok(None);
-        }
-        let frame = self.pending[4..4 + len].to_vec();
-        self.pending.drain(..4 + len);
-        Ok(Some(frame))
-    }
-
-    /// Reads what has arrived, waiting at most `wait`, and keeps the descriptors that came with
-    /// it. False when nothing came in time.
-    fn read_some(&mut self, wait: Option<Duration>) -> Result<bool, TransportError> {
-        let fd = self.stream.as_raw_fd();
-        let mut poll = libc::pollfd {
-            fd,
-            events: libc::POLLIN,
-            revents: 0,
-        };
-        let millis = wait.map_or(-1, |wait| wait.as_millis().min(i32::MAX as u128) as i32);
-        // SAFETY: one valid pollfd.
-        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
-        if ready == 0 {
-            return Ok(false);
-        }
-        if ready < 0 {
-            let error = io::Error::last_os_error();
-            return if error.kind() == io::ErrorKind::Interrupted {
-                Ok(true)
-            } else {
-                Err(error.into())
-            };
-        }
-        let mut buffer = [0u8; 4096];
-        let mut iov = libc::iovec {
-            iov_base: buffer.as_mut_ptr().cast(),
-            iov_len: buffer.len(),
-        };
-        let mut control = [0u64; 16];
-        // SAFETY: a zeroed msghdr is valid; its fields are set below.
-        let mut message: libc::msghdr = unsafe { std::mem::zeroed() };
-        message.msg_iov = &mut iov;
-        message.msg_iovlen = 1 as _;
-        message.msg_control = control.as_mut_ptr().cast();
-        message.msg_controllen = std::mem::size_of_val(&control) as _;
-        // SAFETY: a message whose buffers outlive the call; a descriptor that arrives is
-        // close-on-exec at once.
-        let read = unsafe { libc::recvmsg(fd, &mut message, libc::MSG_CMSG_CLOEXEC) };
-        if read < 0 {
-            let error = io::Error::last_os_error();
-            return if error.kind() == io::ErrorKind::Interrupted {
-                Ok(true)
-            } else {
-                Err(error.into())
-            };
-        }
-        // The descriptors first: they belong to the bytes that came with them.
-        // SAFETY: walks the control messages the kernel wrote into `control`.
-        unsafe {
-            let mut header = libc::CMSG_FIRSTHDR(&message);
-            while !header.is_null() {
-                if (*header).cmsg_level == libc::SOL_SOCKET
-                    && (*header).cmsg_type == libc::SCM_RIGHTS
-                {
-                    let data = libc::CMSG_DATA(header).cast::<RawFd>();
-                    let bytes = (*header).cmsg_len as usize - (data as usize - header as usize);
-                    for index in 0..bytes / std::mem::size_of::<RawFd>() {
-                        let raw = std::ptr::read_unaligned(data.add(index));
-                        self.fds.push_back(OwnedFd::from_raw_fd(raw));
-                    }
-                }
-                header = libc::CMSG_NXTHDR(&message, header);
-            }
-        }
-        if read == 0 {
-            return Err(TransportError::Closed);
-        }
-        self.pending.extend_from_slice(&buffer[..read as usize]);
-        Ok(true)
-    }
-}
-
-impl Connection for FdConnection {
-    fn send(&mut self, frame: &[u8]) -> Result<(), TransportError> {
-        use std::io::Write;
-        check_frame_len(frame.len())?;
-        let mut data = Vec::with_capacity(4 + frame.len());
-        data.extend_from_slice(&(frame.len() as u32).to_le_bytes());
-        data.extend_from_slice(frame);
-        self.stream.write_all(&data).map_err(TransportError::from)
-    }
-
-    fn recv(&mut self, timeout: Option<Duration>) -> Result<Vec<u8>, TransportError> {
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
-        loop {
-            if let Some(frame) = self.take_frame()? {
-                return Ok(frame);
-            }
-            let wait = deadline.map(|deadline| deadline.saturating_duration_since(Instant::now()));
-            if !self.read_some(wait)? && wait.is_some() {
-                return Err(TransportError::Timeout);
-            }
-        }
-    }
-
-    fn close(&mut self) {
-        shut_down_both_ways(|how| self.stream.shutdown(how));
-    }
-
-    /// Shuts a second handle on the socket down, which wakes the `poll` a `recv` waits in.
-    fn closer(&self) -> Result<Closer, TransportError> {
-        let second = self.stream.try_clone()?;
-        Ok(Closer::new(move || {
-            shut_down_both_ways(|how| second.shutdown(how));
-        }))
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use std::os::fd::AsFd;
+    use std::os::unix::net::UnixListener;
 
     #[test]
     fn fr49_a_buffer_is_asked_for_by_its_device_folders_name() {
@@ -314,38 +177,49 @@ mod tests {
             .is_err());
     }
 
+    /// Whether the lender takes the answer of a service that sends `nodes` descriptors with it.
+    fn borrowed(name: &str, nodes: usize) -> Result<(), String> {
+        let socket =
+            std::env::temp_dir().join(format!("dsx-lend-{name}-{}.sock", std::process::id()));
+        let _ = std::fs::remove_file(&socket);
+        let listener = UnixListener::bind(&socket).unwrap();
+        let service = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut connection = FdConnection::new(stream).unwrap();
+            let hello = dsx_protocol::host_api::local_hello(Role::Service, "test");
+            dsx_protocol::host_api::service_accept(&mut connection, &hello, ANSWER_TIME).unwrap();
+            connection.recv(Some(ANSWER_TIME)).unwrap();
+            let opened = dsx_protocol::host_api::encode(&Envelope {
+                body: Some(Body::SensorBufferOpened(Default::default())),
+            });
+            let node = std::fs::File::open("/dev/null").unwrap();
+            connection
+                .sender()
+                .send_with_fds(&opened, &vec![node.as_fd(); nodes])
+                .unwrap();
+            // Until the lender is done with the answer.
+            let _ = connection.recv(Some(ANSWER_TIME));
+        });
+        let lent = SocketLender::new(Some(socket.clone()), "test".into()).borrow(
+            Path::new("/sys/bus/iio/devices/iio:device0"),
+            &["in_angl0"],
+            Duration::from_millis(100),
+        );
+        let _ = std::fs::remove_file(&socket);
+        // The lease ends the connection, which the service waits for.
+        let lent = lent.map(drop);
+        service.join().unwrap();
+        lent
+    }
+
     #[test]
     fn fr49_the_node_comes_with_the_frame_that_says_the_buffer_is_open() {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        let mut connection = FdConnection::new(ours);
-        let opened = dsx_protocol::host_api::encode(&Envelope {
-            body: Some(Body::SensorBufferOpened(Default::default())),
-        });
-        let mut data = (opened.len() as u32).to_le_bytes().to_vec();
-        data.extend_from_slice(&opened);
-        let node = std::fs::File::open("/dev/null").unwrap();
-        let raw = node.as_fd().as_raw_fd();
-        let mut iov = libc::iovec {
-            iov_base: data.as_mut_ptr().cast(),
-            iov_len: data.len(),
-        };
-        let mut control = [0u64; 4];
-        // SAFETY: a message whose buffers outlive the call, with room for one descriptor.
-        unsafe {
-            let mut message: libc::msghdr = std::mem::zeroed();
-            message.msg_iov = &mut iov;
-            message.msg_iovlen = 1 as _;
-            message.msg_control = control.as_mut_ptr().cast();
-            message.msg_controllen = libc::CMSG_SPACE(4) as _;
-            let header = libc::CMSG_FIRSTHDR(&message);
-            (*header).cmsg_level = libc::SOL_SOCKET;
-            (*header).cmsg_type = libc::SCM_RIGHTS;
-            (*header).cmsg_len = libc::CMSG_LEN(4) as _;
-            std::ptr::write_unaligned(libc::CMSG_DATA(header).cast::<RawFd>(), raw);
-            assert!(libc::sendmsg(theirs.as_raw_fd(), &message, 0) > 0);
-        }
-        let frame = connection.recv(Some(ANSWER_TIME)).unwrap();
-        assert_eq!(lend_answer(&frame), LendAnswer::Opened);
-        assert_eq!(connection.fds.len(), 1);
+        borrowed("one", 1).unwrap();
+    }
+
+    #[test]
+    fn nfr5_an_answer_with_other_descriptors_than_the_node_is_refused() {
+        assert!(borrowed("none", 0).is_err());
+        assert!(borrowed("two", 2).is_err());
     }
 }

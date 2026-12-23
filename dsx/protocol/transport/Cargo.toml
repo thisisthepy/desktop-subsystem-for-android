@@ -19,8 +19,9 @@ bytes = "1.9"
 # The transport conformance suite, for the crates that implement a real transport.
 conformance = []
 
-[target.'cfg(any(target_os = "linux", target_os = "android"))'.dependencies]
-# The eventfd and poll(2) a listener's wait is made of.
+[target.'cfg(unix)'.dependencies]
+# The eventfd and poll(2) a listener's wait is made of, and the messages a socket's descriptors
+# come with.
 libc = "0.2"
 
 [dev-dependencies]

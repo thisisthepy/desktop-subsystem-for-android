@@ -1,15 +1,14 @@
-//! Frames over a Unix socket that can carry file descriptors with them (`SCM_RIGHTS`): the
-//! connection between the window manager and its graphics renderer process.
+//! Frames over a Unix socket that can carry file descriptors with them (`SCM_RIGHTS`), such as
+//! the connection between a window manager and its graphics renderer process, or the one a
+//! service lends an open device node over.
 //!
-//! The window manager makes a socket pair and hands one end to the renderer it starts. Each
-//! frame is a 4-byte little-endian length and the bytes; a frame sent with descriptors carries
-//! them on its first byte, so they arrive with it. The receiving side keeps every descriptor
-//! that arrives, in order, in its [`FdQueue`], and the code that reads a message that says it
-//! carries one takes it from there before it receives the next. Who receives says how many
-//! descriptors a frame may bring, which is none unless said ([`FdConnection::taking`]): one
-//! that brings more, or a descriptor nobody took, ends the connection and closes them all, so
-//! the peer never fills this process's descriptors. The renderer on Linux sends each GPU image's dmabuf, and
-//! each frame read back in a memfd, this way.
+//! Each frame is a 4-byte little-endian length and the bytes; a frame sent with descriptors
+//! carries them on its first byte, so they arrive with it. The receiving side keeps every
+//! descriptor that arrives, in order, in its [`FdQueue`], and the code that reads a message that
+//! says it carries one takes it from there before it receives the next. Who receives says how
+//! many descriptors a frame may bring, which is none unless said ([`FdConnection::taking`]): one
+//! that brings more, or a descriptor nobody took, ends the connection and closes them all, so the
+//! peer never fills this process's descriptors.
 //!
 //! Both ends implement the transport's [`Connection`], so the handshake and the messages are
 //! the same as on every other connection. Several threads may send at once: every sender of
@@ -22,8 +21,8 @@ use std::os::unix::net::UnixStream;
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
-use dsa_transport::stream::shut_down_both_ways;
-use dsa_transport::{check_frame_len, Closer, Connection, FrameSender, TransportError};
+use crate::stream::shut_down_both_ways;
+use crate::{check_frame_len, Closer, Connection, FrameSender, TransportError};
 
 /// The most descriptors one frame carries.
 pub const MAX_FDS: usize = 8;
@@ -53,11 +52,16 @@ pub struct FdConnection {
     fds: FdQueue,
 }
 
-#[cfg(target_os = "linux")]
+// macOS has neither flag: its programs ignore SIGPIPE, and a descriptor that arrives is marked
+// close-on-exec right after.
+#[cfg(any(target_os = "linux", target_os = "android"))]
 const SEND_FLAGS: libc::c_int = libc::MSG_NOSIGNAL;
-// macOS has no MSG_NOSIGNAL; its programs ignore SIGPIPE instead.
-#[cfg(not(target_os = "linux"))]
+#[cfg(any(target_os = "linux", target_os = "android"))]
+const RECV_FLAGS: libc::c_int = libc::MSG_CMSG_CLOEXEC;
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
 const SEND_FLAGS: libc::c_int = 0;
+#[cfg(not(any(target_os = "linux", target_os = "android")))]
+const RECV_FLAGS: libc::c_int = 0;
 
 fn would_retry(error: &io::Error) -> bool {
     matches!(
@@ -284,7 +288,7 @@ impl FdConnection {
         message.msg_control = control.as_mut_ptr().cast();
         message.msg_controllen = std::mem::size_of_val(&control) as _;
         // SAFETY: a message whose buffers outlive the call.
-        let read = unsafe { libc::recvmsg(fd, &mut message, 0) };
+        let read = unsafe { libc::recvmsg(fd, &mut message, RECV_FLAGS) };
         if read < 0 {
             let error = io::Error::last_os_error();
             if would_retry(&error) {

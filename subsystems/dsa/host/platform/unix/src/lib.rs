@@ -39,10 +39,10 @@
 pub mod backup_folder;
 #[cfg(unix)]
 pub mod device_socket;
+#[cfg(unix)]
+pub use dsa_transport::fd_frames;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 pub use dsx_hal::dns::host as dns_resolver;
-#[cfg(unix)]
-pub mod fd_frames;
 pub mod fetch;
 pub mod https_get;
 #[cfg(unix)]

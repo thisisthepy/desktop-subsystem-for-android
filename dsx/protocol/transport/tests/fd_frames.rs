@@ -8,8 +8,8 @@ use std::os::fd::AsFd;
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use dsa_host_unix::fd_frames::{FdConnection, MAX_FDS};
-use dsa_transport::{Connection, TransportError};
+use dsx_transport::fd_frames::{FdConnection, MAX_FDS};
+use dsx_transport::{Connection, TransportError};
 
 const WAIT: Duration = Duration::from_secs(5);
 

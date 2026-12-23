@@ -25,6 +25,10 @@ use std::time::Duration;
 pub use bytes::Bytes;
 
 pub mod accept_wait;
+// Frames that carry descriptors, which only a Unix socket can.
+#[cfg(unix)]
+#[path = "fd_frames.posix.rs"]
+pub mod fd_frames;
 // The wait a listener on Linux or Android sleeps in, ended by an eventfd.
 #[cfg(any(target_os = "linux", target_os = "android"))]
 #[path = "listen_wake.linux.rs"]

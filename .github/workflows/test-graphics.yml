@@ -263,7 +263,7 @@ jobs:
         run: |
           icd="$(ls /usr/share/vulkan/icd.d/lvp_icd*.json | head -n 1)"
           export VK_ICD_FILENAMES="$icd" VK_DRIVER_FILES="$icd"
-          cargo test -p dsa-host-unix --test fd_frames
+          cargo test --manifest-path ../../dsx/Cargo.toml -p dsx-transport --test fd_frames
           DSX_GFX_BACKEND_DIR="$GITHUB_WORKSPACE/.scratch/build-host/dist/lib" \
             cargo test -p dsa-host-linux --features gfxstream --test renderer_process -- --nocapture
 
