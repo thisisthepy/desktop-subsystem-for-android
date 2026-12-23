@@ -97,7 +97,7 @@
                             <TextBlock Text="{l:Text ImageAutoRestartCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="AutoRestartSwitch" IsChecked="{Binding ImageAutoRestart, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="AutoRestartSwitch" IsChecked="{Binding ImageAutoRestart, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnAutoRestartToggled"
                                      AutomationProperties.Name="{l:Text ImageAutoRestartCard.Header}" />
                 </ui:CardControl>
@@ -117,7 +117,7 @@
                                    Visibility="{Binding ImageUpdatesNeedAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnImageAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=ImageUpdatesCard.Header}" />
-                        <ui:ToggleSwitch x:Name="ImageSwitch" IsChecked="{Binding ImageUpdates, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="ImageSwitch" IsChecked="{Binding ImageUpdates, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangeImageUpdates, Mode=OneWay}" Click="OnImageToggled"
                                          AutomationProperties.Name="{l:Text ImageUpdatesCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />
@@ -188,7 +188,7 @@
                                    Visibility="{Binding ProgramUpdatesNeedAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnProgramAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=ProgramUpdatesCard.Header}" />
-                        <ui:ToggleSwitch x:Name="ProgramSwitch" IsChecked="{Binding ProgramUpdates, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="ProgramSwitch" IsChecked="{Binding ProgramUpdates, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangeProgramUpdates, Mode=OneWay}" Click="OnProgramToggled"
                                          AutomationProperties.Name="{l:Text ProgramUpdatesCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />
@@ -210,7 +210,7 @@
                                    Visibility="{Binding PrereleaseUpdatesNeedAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnPrereleaseAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=PrereleaseUpdatesCard.Header}" />
-                        <ui:ToggleSwitch x:Name="PrereleaseSwitch" IsChecked="{Binding PrereleaseUpdates, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="PrereleaseSwitch" IsChecked="{Binding PrereleaseUpdates, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangePrereleaseUpdates, Mode=OneWay}" Click="OnPrereleaseToggled"
                                          AutomationProperties.Name="{l:Text PrereleaseUpdatesCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />

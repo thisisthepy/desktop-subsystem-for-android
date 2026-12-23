@@ -26,7 +26,7 @@
                             <TextBlock Text="{l:Text ClipboardCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="ClipboardSwitch" IsChecked="{Binding Clipboard, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="ClipboardSwitch" IsChecked="{Binding Clipboard, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnClipboardToggled"
                                      AutomationProperties.Name="{l:Text ClipboardCard.Header}" />
                 </ui:CardControl>
@@ -39,7 +39,7 @@
                             <TextBlock Text="{l:Text FileSharingCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="FileSharingSwitch" IsChecked="{Binding FileSharing, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="FileSharingSwitch" IsChecked="{Binding FileSharing, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnFileSharingToggled"
                                      AutomationProperties.Name="{l:Text FileSharingCard.Header}" />
                 </ui:CardControl>
@@ -49,22 +49,22 @@
                             <TextBlock Text="{l:Text SharedFoldersCard.Header}" Style="{StaticResource CardTitle}" />
                             <TextBlock Text="{l:Text SharedFoldersCard.Description}" Style="{StaticResource CardDescription}" />
                             <WrapPanel Margin="0,6,0,0">
-                                <CheckBox x:Name="ShareDocumentsBox" Tag="Documents" Content="{l:Text Folder_Documents}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="ShareDocumentsBox" Tag="Documents" Content="{l:Text Folder_Documents}" Margin="0,0,16,4"
                                           IsChecked="{Binding ShareDocuments, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
-                                <CheckBox x:Name="ShareDownloadsBox" Tag="Downloads" Content="{l:Text Folder_Downloads}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="ShareDownloadsBox" Tag="Downloads" Content="{l:Text Folder_Downloads}" Margin="0,0,16,4"
                                           IsChecked="{Binding ShareDownloads, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
-                                <CheckBox x:Name="SharePicturesBox" Tag="Pictures" Content="{l:Text Folder_Pictures}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="SharePicturesBox" Tag="Pictures" Content="{l:Text Folder_Pictures}" Margin="0,0,16,4"
                                           IsChecked="{Binding SharePictures, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
-                                <CheckBox x:Name="ShareMusicBox" Tag="Music" Content="{l:Text Folder_Music}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="ShareMusicBox" Tag="Music" Content="{l:Text Folder_Music}" Margin="0,0,16,4"
                                           IsChecked="{Binding ShareMusic, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
-                                <CheckBox x:Name="ShareVideosBox" Tag="Videos" Content="{l:Text Folder_Videos}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="ShareVideosBox" Tag="Videos" Content="{l:Text Folder_Videos}" Margin="0,0,16,4"
                                           IsChecked="{Binding ShareVideos, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
-                                <CheckBox x:Name="ShareDesktopBox" Tag="Desktop" Content="{l:Text Folder_Desktop}" Margin="0,0,16,4"
+                                <l:SettingCheckBox x:Name="ShareDesktopBox" Tag="Desktop" Content="{l:Text Folder_Desktop}" Margin="0,0,16,4"
                                           IsChecked="{Binding ShareDesktop, Mode=OneWay}" IsEnabled="{Binding CanChooseFolders, Mode=OneWay}"
                                           Click="OnFolderToggled" />
                             </WrapPanel>
@@ -96,7 +96,7 @@
                             <TextBlock Text="{l:Text FreezeCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="FreezeSwitch" IsChecked="{Binding Freeze, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="FreezeSwitch" IsChecked="{Binding Freeze, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnFreezeToggled"
                                      AutomationProperties.Name="{l:Text FreezeCard.Header}" />
                 </ui:CardControl>
@@ -108,7 +108,7 @@
                             <TextBlock Text="{l:Text LinksCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="LinksSwitch" IsChecked="{Binding LinksInAndroid, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="LinksSwitch" IsChecked="{Binding LinksInAndroid, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnLinksToggled"
                                      AutomationProperties.Name="{l:Text LinksCard.Header}" />
                 </ui:CardControl>
@@ -129,7 +129,7 @@
                                        Visibility="{Binding HasBackupOffNote, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="BackupSwitch" IsChecked="{Binding BackupEnabled, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="BackupSwitch" IsChecked="{Binding BackupEnabled, Mode=OneWay}"
                                      IsEnabled="{Binding CanToggleBackup, Mode=OneWay}" Click="OnBackupToggled"
                                      AutomationProperties.Name="{l:Text BackupSwitchCard.Header}" />
                 </ui:CardControl>
@@ -250,7 +250,7 @@
                             <TextBlock Text="{l:Text ArmCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="ArmTranslationSwitch" IsChecked="{Binding ArmTranslation, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="ArmTranslationSwitch" IsChecked="{Binding ArmTranslation, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnArmTranslationToggled"
                                      AutomationProperties.Name="{l:Text ArmCard.Header}" />
                 </ui:CardControl>
@@ -488,7 +488,7 @@
                                    Visibility="{Binding RootElevationNeedsAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnRootElevationAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=RootElevationCard.Header}" />
-                        <ui:ToggleSwitch x:Name="RootElevationSwitch" IsChecked="{Binding RootElevation, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="RootElevationSwitch" IsChecked="{Binding RootElevation, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangeRootElevation, Mode=OneWay}" Click="OnRootElevationToggled"
                                          AutomationProperties.Name="{l:Text RootElevationCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />
@@ -551,7 +551,7 @@
                                 <TextBlock Text="{l:Text Managed_ByOrganization}" Style="{StaticResource CardDescription}" />
                             </StackPanel>
                             <StackPanel Margin="0,8,0,0">
-                                <RadioButton x:Name="InstallPolicyOpenButton" GroupName="InstallPolicy" Tag="open" Margin="0,0,0,6"
+                                <l:SettingRadioButton x:Name="InstallPolicyOpenButton" GroupName="InstallPolicy" Tag="open" Margin="0,0,0,6"
                                              IsChecked="{Binding InstallPolicyOpen, Mode=OneWay}"
                                              IsEnabled="{Binding CanChangeInstallPolicy, Mode=OneWay}" Click="OnInstallPolicyChosen"
                                              AutomationProperties.Name="{l:Text InstallPolicy_Open}"
@@ -560,8 +560,8 @@
                                         <TextBlock Text="{l:Text InstallPolicy_Open}" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="{l:Text InstallPolicy_OpenDescription}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
-                                </RadioButton>
-                                <RadioButton x:Name="InstallPolicyNoSideloadButton" GroupName="InstallPolicy" Tag="no-sideload" Margin="0,0,0,6"
+                                </l:SettingRadioButton>
+                                <l:SettingRadioButton x:Name="InstallPolicyNoSideloadButton" GroupName="InstallPolicy" Tag="no-sideload" Margin="0,0,0,6"
                                              IsChecked="{Binding InstallPolicyNoSideload, Mode=OneWay}"
                                              IsEnabled="{Binding CanChangeInstallPolicy, Mode=OneWay}" Click="OnInstallPolicyChosen"
                                              AutomationProperties.Name="{l:Text InstallPolicy_NoSideload}"
@@ -570,8 +570,8 @@
                                         <TextBlock Text="{l:Text InstallPolicy_NoSideload}" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="{l:Text InstallPolicy_NoSideloadDescription}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
-                                </RadioButton>
-                                <RadioButton x:Name="InstallPolicyAllowlistButton" GroupName="InstallPolicy" Tag="allowlist"
+                                </l:SettingRadioButton>
+                                <l:SettingRadioButton x:Name="InstallPolicyAllowlistButton" GroupName="InstallPolicy" Tag="allowlist"
                                              IsChecked="{Binding InstallPolicyAllowlist, Mode=OneWay}"
                                              IsEnabled="{Binding CanChangeInstallPolicy, Mode=OneWay}" Click="OnInstallPolicyChosen"
                                              AutomationProperties.Name="{l:Text InstallPolicy_Allowlist}"
@@ -580,7 +580,7 @@
                                         <TextBlock Text="{l:Text InstallPolicy_Allowlist}" Style="{StaticResource CardTitle}" />
                                         <TextBlock Text="{l:Text InstallPolicy_AllowlistDescription}" Style="{StaticResource CardDescription}" />
                                     </StackPanel>
-                                </RadioButton>
+                                </l:SettingRadioButton>
                             </StackPanel>
                         </StackPanel>
                     </ui:CardControl.Header>
@@ -660,7 +660,7 @@
                                    Visibility="{Binding TracesNeedAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnInputTraceAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=InputTraceCard.Header}" />
-                        <ui:ToggleSwitch x:Name="InputTraceSwitch" IsChecked="{Binding InputTrace, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="InputTraceSwitch" IsChecked="{Binding InputTrace, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangeTraces, Mode=OneWay}" Click="OnInputTraceToggled"
                                          AutomationProperties.Name="{l:Text InputTraceCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />
@@ -682,7 +682,7 @@
                                    Visibility="{Binding TracesNeedAdministrator, Converter={StaticResource Visible}}"
                                    Click="OnResizeTraceAsAdministrator"
                                    AutomationProperties.Name="{l:ItemName ChangeAsAdmin.Content, Item=ResizeTraceCard.Header}" />
-                        <ui:ToggleSwitch x:Name="ResizeTraceSwitch" IsChecked="{Binding ResizeTrace, Mode=OneWay}"
+                        <l:SettingSwitch x:Name="ResizeTraceSwitch" IsChecked="{Binding ResizeTrace, Mode=OneWay}"
                                          IsEnabled="{Binding CanChangeTraces, Mode=OneWay}" Click="OnResizeTraceToggled"
                                          AutomationProperties.Name="{l:Text ResizeTraceCard.Header}"
                                          AutomationProperties.HelpText="{l:Text AdminShield.ToolTip}" />

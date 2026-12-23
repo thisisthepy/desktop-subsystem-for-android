@@ -111,7 +111,7 @@
                             <TextBlock Text="{l:Text AppTopEdgeRevealCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="AppTopEdgeRevealSwitch" IsChecked="{Binding AppTopEdgeReveal, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="AppTopEdgeRevealSwitch" IsChecked="{Binding AppTopEdgeReveal, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnAppTopEdgeRevealToggled"
                                      AutomationProperties.Name="{l:Text AppTopEdgeRevealCard.Header}"
                                      AutomationProperties.HelpText="{l:Text AppTopEdgeRevealCard.Description}" />
@@ -131,7 +131,7 @@
                                                 Visibility="{Binding TouchGesturesFailed, Converter={StaticResource Visible}}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="TouchGesturesSwitch" IsChecked="{Binding TouchGesturesOff, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="TouchGesturesSwitch" IsChecked="{Binding TouchGesturesOff, Mode=OneWay}"
                                      IsEnabled="{Binding CanChangeTouchGestures, Mode=OneWay}" Click="OnTouchGesturesToggled"
                                      AutomationProperties.Name="{l:Text TouchGesturesCard.Header}" />
                 </ui:CardControl>

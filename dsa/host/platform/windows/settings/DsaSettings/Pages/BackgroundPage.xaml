@@ -73,7 +73,7 @@
                             <TextBlock Text="{l:Text BackgroundAskCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch IsChecked="{Binding AskBeforeStop, Mode=OneWay}" Click="OnAskChanged"
+                    <l:SettingSwitch IsChecked="{Binding AskBeforeStop, Mode=OneWay}" Click="OnAskChanged"
                                      IsEnabled="{Binding IsIdle, Mode=OneWay}"
                                      AutomationProperties.Name="{l:Text BackgroundAskCard.Header}" />
                 </ui:CardControl>

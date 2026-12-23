@@ -1336,7 +1336,7 @@ jobs:
             Wait-Call 'app-window com.example.notes*--start-size 412x915*'
             Wait-AppsIdle $window
             # Turning Resizable off keeps the app's windows at one size.
-            # Automation's toggle raises no Click, which is what the row listens to: the mouse.
+            # The mouse turns this one, and UI Automation the next.
             $switch = Find-RowControl $window 'Notes' 'Resizable'
             $on = $switch.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Current.ToggleState
             if ($on -ne [System.Windows.Automation.ToggleState]::On) { throw "the Notes row says its windows cannot be resized before anybody said so ($on)" }
@@ -1348,6 +1348,13 @@ jobs:
             [Dsa.RowInput]::mouse_event(4, 0, 0, 0, [System.UIntPtr]::Zero)
             Wait-Call 'app-window com.example.notes*--fixed-size on*'
             Wait-AppsIdle $window
+            # A screen reader turns a switch through UI Automation: that saves it too, and once.
+            $below = Find-RowControl $window 'Notes' 'Start below the title bar'
+            $below.GetCurrentPattern([System.Windows.Automation.TogglePattern]::Pattern).Toggle()
+            Wait-Call 'app-window com.example.notes*--below-title-bar on*'
+            Wait-AppsIdle $window
+            $saved = @(Get-Content $calls | Where-Object { $_ -like 'app-window com.example.notes*--below-title-bar*' })
+            if ($saved.Count -ne 1) { throw "turning a switch through UI Automation saved $($saved.Count) times: $($saved -join '; ')" }
 
             # Uninstall asks first, then runs; an app that is part of Android cannot be removed.
             Set-Search $window ''

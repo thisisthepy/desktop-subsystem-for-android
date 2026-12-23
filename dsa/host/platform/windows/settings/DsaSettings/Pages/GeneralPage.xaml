@@ -45,7 +45,7 @@
                             <TextBlock Text="{l:Text StartAtSignInCard.Description}" Style="{StaticResource CardDescription}" />
                         </StackPanel>
                     </ui:CardControl.Header>
-                    <ui:ToggleSwitch x:Name="StartAtSignInSwitch" IsChecked="{Binding StartAtSignIn, Mode=OneWay}"
+                    <l:SettingSwitch x:Name="StartAtSignInSwitch" IsChecked="{Binding StartAtSignIn, Mode=OneWay}"
                                      IsEnabled="{Binding CanChange, Mode=OneWay}" Click="OnStartAtSignInToggled"
                                      AutomationProperties.Name="{l:Text StartAtSignInCard.Header}" />
                 </ui:CardControl>
