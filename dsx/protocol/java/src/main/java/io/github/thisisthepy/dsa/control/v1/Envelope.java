@@ -285,6 +285,8 @@ public  final class Envelope extends
     USER_AUTH_REQUEST(902),
     USER_AUTH_RESULT(903),
     FINGERPRINT_TOUCH(904),
+    CHECK_DATA(905),
+    DATA_CHECKED(906),
     BODY_NOT_SET(0);
     private final int value;
     private BodyCase(int value) {
@@ -565,6 +567,8 @@ public  final class Envelope extends
         case 902: return USER_AUTH_REQUEST;
         case 903: return USER_AUTH_RESULT;
         case 904: return FINGERPRINT_TOUCH;
+        case 905: return CHECK_DATA;
+        case 906: return DATA_CHECKED;
         case 0: return BODY_NOT_SET;
         default: return null;
       }
@@ -13836,6 +13840,106 @@ public  final class Envelope extends
     }
   }
 
+  public static final int CHECK_DATA_FIELD_NUMBER = 905;
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   */
+  @java.lang.Override
+  public boolean hasCheckData() {
+    return bodyCase_ == 905;
+  }
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CheckData getCheckData() {
+    if (bodyCase_ == 905) {
+       return (io.github.thisisthepy.dsa.control.v1.CheckData) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CheckData.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   */
+  private void setCheckData(io.github.thisisthepy.dsa.control.v1.CheckData value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 905;
+  }
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   */
+  private void mergeCheckData(io.github.thisisthepy.dsa.control.v1.CheckData value) {
+    value.getClass();
+  if (bodyCase_ == 905 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CheckData.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CheckData.newBuilder((io.github.thisisthepy.dsa.control.v1.CheckData) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 905;
+  }
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   */
+  private void clearCheckData() {
+    if (bodyCase_ == 905) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int DATA_CHECKED_FIELD_NUMBER = 906;
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   */
+  @java.lang.Override
+  public boolean hasDataChecked() {
+    return bodyCase_ == 906;
+  }
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.DataChecked getDataChecked() {
+    if (bodyCase_ == 906) {
+       return (io.github.thisisthepy.dsa.control.v1.DataChecked) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.DataChecked.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   */
+  private void setDataChecked(io.github.thisisthepy.dsa.control.v1.DataChecked value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 906;
+  }
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   */
+  private void mergeDataChecked(io.github.thisisthepy.dsa.control.v1.DataChecked value) {
+    value.getClass();
+  if (bodyCase_ == 906 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.DataChecked.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.DataChecked.newBuilder((io.github.thisisthepy.dsa.control.v1.DataChecked) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 906;
+  }
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   */
+  private void clearDataChecked() {
+    if (bodyCase_ == 906) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
   public static io.github.thisisthepy.dsa.control.v1.Envelope parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -26667,6 +26771,102 @@ public  final class Envelope extends
       return this;
     }
 
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    @java.lang.Override
+    public boolean hasCheckData() {
+      return instance.hasCheckData();
+    }
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CheckData getCheckData() {
+      return instance.getCheckData();
+    }
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    public Builder setCheckData(io.github.thisisthepy.dsa.control.v1.CheckData value) {
+      copyOnWrite();
+      instance.setCheckData(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    public Builder setCheckData(
+        io.github.thisisthepy.dsa.control.v1.CheckData.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCheckData(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    public Builder mergeCheckData(io.github.thisisthepy.dsa.control.v1.CheckData value) {
+      copyOnWrite();
+      instance.mergeCheckData(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+     */
+    public Builder clearCheckData() {
+      copyOnWrite();
+      instance.clearCheckData();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    @java.lang.Override
+    public boolean hasDataChecked() {
+      return instance.hasDataChecked();
+    }
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.DataChecked getDataChecked() {
+      return instance.getDataChecked();
+    }
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    public Builder setDataChecked(io.github.thisisthepy.dsa.control.v1.DataChecked value) {
+      copyOnWrite();
+      instance.setDataChecked(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    public Builder setDataChecked(
+        io.github.thisisthepy.dsa.control.v1.DataChecked.Builder builderForValue) {
+      copyOnWrite();
+      instance.setDataChecked(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    public Builder mergeDataChecked(io.github.thisisthepy.dsa.control.v1.DataChecked value) {
+      copyOnWrite();
+      instance.mergeDataChecked(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+     */
+    public Builder clearDataChecked() {
+      copyOnWrite();
+      instance.clearDataChecked();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dsa.control.v1.Envelope)
   }
   @java.lang.Override
@@ -26950,9 +27150,11 @@ public  final class Envelope extends
             io.github.thisisthepy.dsa.control.v1.UserAuthRequest.class,
             io.github.thisisthepy.dsa.control.v1.UserAuthResult.class,
             io.github.thisisthepy.dsa.control.v1.FingerprintTouch.class,
+            io.github.thisisthepy.dsa.control.v1.CheckData.class,
+            io.github.thisisthepy.dsa.control.v1.DataChecked.class,
           };
           java.lang.String info =
-              "\u0000\u0109\u0001\u0000\u0001\u0388\u0109\u0000\u0000\u0000\u0001<\u0000\u0002<" +
+              "\u0000\u010b\u0001\u0000\u0001\u038a\u010b\u0000\u0000\u0000\u0001<\u0000\u0002<" +
               "\u0000\u0003<\u0000\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000" +
               "\t<\u0000\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000\u000f<\u0000\u0010" +
               "<\u0000\u0011<\u0000\u0012<\u0000\u0013<\u0000\u0014<\u0000\u0015<\u0000\u0016<\u0000" +
@@ -26989,7 +27191,8 @@ public  final class Envelope extends
               "\u0332<\u0000\u0333<\u0000\u0334<\u0000\u0335<\u0000\u0336<\u0000\u0337<\u0000\u0338" +
               "<\u0000\u0339<\u0000\u033a<\u0000\u033b<\u0000\u033c<\u0000\u033d<\u0000\u033e<\u0000" +
               "\u033f<\u0000\u0340<\u0000\u0341<\u0000\u0342<\u0000\u0343<\u0000\u0344<\u0000\u0384" +
-              "<\u0000\u0385<\u0000\u0386<\u0000\u0387<\u0000\u0388<\u0000";
+              "<\u0000\u0385<\u0000\u0386<\u0000\u0387<\u0000\u0388<\u0000\u0389<\u0000\u038a<\u0000" +
+              "";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

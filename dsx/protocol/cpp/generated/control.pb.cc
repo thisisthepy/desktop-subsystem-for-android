@@ -1483,6 +1483,33 @@ struct GoogleDeviceIdDefaultTypeInternal {
   };
 };
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 GoogleDeviceIdDefaultTypeInternal _GoogleDeviceId_default_instance_;
+PROTOBUF_CONSTEXPR CheckData::CheckData(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_._cached_size_)*/{}} {}
+struct CheckDataDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CheckDataDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CheckDataDefaultTypeInternal() {}
+  union {
+    CheckData _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CheckDataDefaultTypeInternal _CheckData_default_instance_;
+PROTOBUF_CONSTEXPR DataChecked::DataChecked(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.problem_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.file_system_)*/uint64_t{0u}
+  , /*decltype(_impl_.apps_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct DataCheckedDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR DataCheckedDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~DataCheckedDefaultTypeInternal() {}
+  union {
+    DataChecked _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 DataCheckedDefaultTypeInternal _DataChecked_default_instance_;
 PROTOBUF_CONSTEXPR RootApp::RootApp(
     ::_pbi::ConstantInitialized): _impl_{
     /*decltype(_impl_.package_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
@@ -33834,6 +33861,419 @@ void GoogleDeviceId::InternalSwap(GoogleDeviceId* other) {
 
 std::string GoogleDeviceId::GetTypeName() const {
   return "dsa.control.v1.GoogleDeviceId";
+}
+
+
+// ===================================================================
+
+class CheckData::_Internal {
+ public:
+};
+
+CheckData::CheckData(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CheckData)
+}
+CheckData::CheckData(const CheckData& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CheckData* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CheckData)
+}
+
+inline void CheckData::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+CheckData::~CheckData() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CheckData)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CheckData::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void CheckData::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CheckData::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CheckData)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CheckData::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CheckData::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CheckData)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CheckData)
+  return target;
+}
+
+size_t CheckData::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CheckData)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CheckData::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CheckData*>(
+      &from));
+}
+
+void CheckData::MergeFrom(const CheckData& from) {
+  CheckData* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CheckData)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CheckData::CopyFrom(const CheckData& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CheckData)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CheckData::IsInitialized() const {
+  return true;
+}
+
+void CheckData::InternalSwap(CheckData* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+}
+
+std::string CheckData::GetTypeName() const {
+  return "dsa.control.v1.CheckData";
+}
+
+
+// ===================================================================
+
+class DataChecked::_Internal {
+ public:
+};
+
+DataChecked::DataChecked(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.DataChecked)
+}
+DataChecked::DataChecked(const DataChecked& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  DataChecked* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.problem_){}
+    , decltype(_impl_.file_system_){}
+    , decltype(_impl_.apps_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _impl_.problem_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.problem_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_problem().empty()) {
+    _this->_impl_.problem_.Set(from._internal_problem(), 
+      _this->GetArenaForAllocation());
+  }
+  ::memcpy(&_impl_.file_system_, &from._impl_.file_system_,
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.apps_) -
+    reinterpret_cast<char*>(&_impl_.file_system_)) + sizeof(_impl_.apps_));
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.DataChecked)
+}
+
+inline void DataChecked::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.problem_){}
+    , decltype(_impl_.file_system_){uint64_t{0u}}
+    , decltype(_impl_.apps_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+  _impl_.problem_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.problem_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+}
+
+DataChecked::~DataChecked() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.DataChecked)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void DataChecked::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+  _impl_.problem_.Destroy();
+}
+
+void DataChecked::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void DataChecked::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.DataChecked)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.problem_.ClearToEmpty();
+  ::memset(&_impl_.file_system_, 0, static_cast<size_t>(
+      reinterpret_cast<char*>(&_impl_.apps_) -
+      reinterpret_cast<char*>(&_impl_.file_system_)) + sizeof(_impl_.apps_));
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* DataChecked::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // fixed64 file_system = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 9)) {
+          _impl_.file_system_ = ::PROTOBUF_NAMESPACE_ID::internal::UnalignedLoad<uint64_t>(ptr);
+          ptr += sizeof(uint64_t);
+        } else
+          goto handle_unusual;
+        continue;
+      // uint32 apps = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 16)) {
+          _impl_.apps_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // string problem = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 26)) {
+          auto str = _internal_mutable_problem();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* DataChecked::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.DataChecked)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // fixed64 file_system = 1;
+  if (this->_internal_file_system() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteFixed64ToArray(1, this->_internal_file_system(), target);
+  }
+
+  // uint32 apps = 2;
+  if (this->_internal_apps() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(2, this->_internal_apps(), target);
+  }
+
+  // string problem = 3;
+  if (!this->_internal_problem().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_problem().data(), static_cast<int>(this->_internal_problem().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.DataChecked.problem");
+    target = stream->WriteStringMaybeAliased(
+        3, this->_internal_problem(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.DataChecked)
+  return target;
+}
+
+size_t DataChecked::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.DataChecked)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // string problem = 3;
+  if (!this->_internal_problem().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_problem());
+  }
+
+  // fixed64 file_system = 1;
+  if (this->_internal_file_system() != 0) {
+    total_size += 1 + 8;
+  }
+
+  // uint32 apps = 2;
+  if (this->_internal_apps() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_apps());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void DataChecked::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const DataChecked*>(
+      &from));
+}
+
+void DataChecked::MergeFrom(const DataChecked& from) {
+  DataChecked* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.DataChecked)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_problem().empty()) {
+    _this->_internal_set_problem(from._internal_problem());
+  }
+  if (from._internal_file_system() != 0) {
+    _this->_internal_set_file_system(from._internal_file_system());
+  }
+  if (from._internal_apps() != 0) {
+    _this->_internal_set_apps(from._internal_apps());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void DataChecked::CopyFrom(const DataChecked& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.DataChecked)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool DataChecked::IsInitialized() const {
+  return true;
+}
+
+void DataChecked::InternalSwap(DataChecked* other) {
+  using std::swap;
+  auto* lhs_arena = GetArenaForAllocation();
+  auto* rhs_arena = other->GetArenaForAllocation();
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.problem_, lhs_arena,
+      &other->_impl_.problem_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(DataChecked, _impl_.apps_)
+      + sizeof(DataChecked::_impl_.apps_)
+      - PROTOBUF_FIELD_OFFSET(DataChecked, _impl_.file_system_)>(
+          reinterpret_cast<char*>(&_impl_.file_system_),
+          reinterpret_cast<char*>(&other->_impl_.file_system_));
+}
+
+std::string DataChecked::GetTypeName() const {
+  return "dsa.control.v1.DataChecked";
 }
 
 
@@ -92586,6 +93026,8 @@ class Envelope::_Internal {
   static const ::dsa::control::v1::UserAuthRequest& user_auth_request(const Envelope* msg);
   static const ::dsa::control::v1::UserAuthResult& user_auth_result(const Envelope* msg);
   static const ::dsa::control::v1::FingerprintTouch& fingerprint_touch(const Envelope* msg);
+  static const ::dsa::control::v1::CheckData& check_data(const Envelope* msg);
+  static const ::dsa::control::v1::DataChecked& data_checked(const Envelope* msg);
 };
 
 const ::dsa::control::v1::Hello&
@@ -93647,6 +94089,14 @@ Envelope::_Internal::user_auth_result(const Envelope* msg) {
 const ::dsa::control::v1::FingerprintTouch&
 Envelope::_Internal::fingerprint_touch(const Envelope* msg) {
   return *msg->_impl_.body_.fingerprint_touch_;
+}
+const ::dsa::control::v1::CheckData&
+Envelope::_Internal::check_data(const Envelope* msg) {
+  return *msg->_impl_.body_.check_data_;
+}
+const ::dsa::control::v1::DataChecked&
+Envelope::_Internal::data_checked(const Envelope* msg) {
+  return *msg->_impl_.body_.data_checked_;
 }
 void Envelope::set_allocated_hello(::dsa::control::v1::Hello* hello) {
   ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
@@ -97623,6 +98073,36 @@ void Envelope::set_allocated_fingerprint_touch(::dsa::control::v1::FingerprintTo
   }
   // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.fingerprint_touch)
 }
+void Envelope::set_allocated_check_data(::dsa::control::v1::CheckData* check_data) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (check_data) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(check_data);
+    if (message_arena != submessage_arena) {
+      check_data = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, check_data, submessage_arena);
+    }
+    set_has_check_data();
+    _impl_.body_.check_data_ = check_data;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.check_data)
+}
+void Envelope::set_allocated_data_checked(::dsa::control::v1::DataChecked* data_checked) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (data_checked) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(data_checked);
+    if (message_arena != submessage_arena) {
+      data_checked = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, data_checked, submessage_arena);
+    }
+    set_has_data_checked();
+    _impl_.body_.data_checked_ = data_checked;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.data_checked)
+}
 Envelope::Envelope(::PROTOBUF_NAMESPACE_ID::Arena* arena,
                          bool is_message_owned)
   : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
@@ -98963,6 +99443,16 @@ Envelope::Envelope(const Envelope& from)
     case kFingerprintTouch: {
       _this->_internal_mutable_fingerprint_touch()->::dsa::control::v1::FingerprintTouch::MergeFrom(
           from._internal_fingerprint_touch());
+      break;
+    }
+    case kCheckData: {
+      _this->_internal_mutable_check_data()->::dsa::control::v1::CheckData::MergeFrom(
+          from._internal_check_data());
+      break;
+    }
+    case kDataChecked: {
+      _this->_internal_mutable_data_checked()->::dsa::control::v1::DataChecked::MergeFrom(
+          from._internal_data_checked());
       break;
     }
     case BODY_NOT_SET: {
@@ -100594,6 +101084,18 @@ void Envelope::clear_body() {
     case kFingerprintTouch: {
       if (GetArenaForAllocation() == nullptr) {
         delete _impl_.body_.fingerprint_touch_;
+      }
+      break;
+    }
+    case kCheckData: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.check_data_;
+      }
+      break;
+    }
+    case kDataChecked: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.data_checked_;
       }
       break;
     }
@@ -102741,6 +103243,22 @@ const char* Envelope::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx)
         } else
           goto handle_unusual;
         continue;
+      // .dsa.control.v1.CheckData check_data = 905;
+      case 905:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 74)) {
+          ptr = ctx->ParseMessage(_internal_mutable_check_data(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.DataChecked data_checked = 906;
+      case 906:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 82)) {
+          ptr = ctx->ParseMessage(_internal_mutable_data_checked(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -104625,6 +105143,20 @@ uint8_t* Envelope::_InternalSerialize(
         _Internal::fingerprint_touch(this).GetCachedSize(), target, stream);
   }
 
+  // .dsa.control.v1.CheckData check_data = 905;
+  if (_internal_has_check_data()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(905, _Internal::check_data(this),
+        _Internal::check_data(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.DataChecked data_checked = 906;
+  if (_internal_has_data_checked()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(906, _Internal::data_checked(this),
+        _Internal::data_checked(this).GetCachedSize(), target, stream);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -106497,6 +107029,20 @@ size_t Envelope::ByteSizeLong() const {
           *_impl_.body_.fingerprint_touch_);
       break;
     }
+    // .dsa.control.v1.CheckData check_data = 905;
+    case kCheckData: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.check_data_);
+      break;
+    }
+    // .dsa.control.v1.DataChecked data_checked = 906;
+    case kDataChecked: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.data_checked_);
+      break;
+    }
     case BODY_NOT_SET: {
       break;
     }
@@ -107848,6 +108394,16 @@ void Envelope::MergeFrom(const Envelope& from) {
           from._internal_fingerprint_touch());
       break;
     }
+    case kCheckData: {
+      _this->_internal_mutable_check_data()->::dsa::control::v1::CheckData::MergeFrom(
+          from._internal_check_data());
+      break;
+    }
+    case kDataChecked: {
+      _this->_internal_mutable_data_checked()->::dsa::control::v1::DataChecked::MergeFrom(
+          from._internal_data_checked());
+      break;
+    }
     case BODY_NOT_SET: {
       break;
     }
@@ -108258,6 +108814,14 @@ Arena::CreateMaybeMessage< ::dsa::control::v1::GoogleDeviceIdQuery >(Arena* aren
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::GoogleDeviceId*
 Arena::CreateMaybeMessage< ::dsa::control::v1::GoogleDeviceId >(Arena* arena) {
   return Arena::CreateMessageInternal< ::dsa::control::v1::GoogleDeviceId >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CheckData*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CheckData >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CheckData >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::DataChecked*
+Arena::CreateMaybeMessage< ::dsa::control::v1::DataChecked >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::DataChecked >(arena);
 }
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::RootApp*
 Arena::CreateMaybeMessage< ::dsa::control::v1::RootApp >(Arena* arena) {

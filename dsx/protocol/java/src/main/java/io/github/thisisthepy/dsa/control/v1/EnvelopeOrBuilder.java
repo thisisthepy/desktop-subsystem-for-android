@@ -2922,5 +2922,27 @@ public interface EnvelopeOrBuilder extends
    */
   io.github.thisisthepy.dsa.control.v1.FingerprintTouch getFingerprintTouch();
 
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   * @return Whether the checkData field is set.
+   */
+  boolean hasCheckData();
+  /**
+   * <code>.dsa.control.v1.CheckData check_data = 905;</code>
+   * @return The checkData.
+   */
+  io.github.thisisthepy.dsa.control.v1.CheckData getCheckData();
+
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   * @return Whether the dataChecked field is set.
+   */
+  boolean hasDataChecked();
+  /**
+   * <code>.dsa.control.v1.DataChecked data_checked = 906;</code>
+   * @return The dataChecked.
+   */
+  io.github.thisisthepy.dsa.control.v1.DataChecked getDataChecked();
+
   public io.github.thisisthepy.dsa.control.v1.Envelope.BodyCase getBodyCase();
 }
