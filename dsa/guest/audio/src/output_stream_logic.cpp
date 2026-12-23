@@ -103,10 +103,12 @@ bool OutputStreamLogic::burst(int32_t bytes, PcmSource& source, Reply* out) {
         if (n == 0) break;
         got += n;
     }
-    got = got / mFormat.frameBytes * mFormat.frameBytes;
-    if (got > 0) {
-        mSink.pcm(mWritten, data.data(), got);
-        mWritten += got / mFormat.frameBytes;
+    if (frameBytes > 0) {
+        got = got / frameBytes * frameBytes;
+        if (got > 0) {
+            mSink.pcm(mWritten, data.data(), got);
+            mWritten += got / frameBytes;
+        }
     }
     if (active && mWritten > mAnchorFrames + mFormat.bufferFrames) {
         const uint64_t ahead = mWritten - mFormat.bufferFrames - mAnchorFrames;
