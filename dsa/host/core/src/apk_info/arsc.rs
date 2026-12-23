@@ -119,13 +119,15 @@ impl ResourceTable {
                 .checked_add(offset)
                 .ok_or("a resource entry is damaged")?;
             let entry_size = u16_at(data, at)?;
-            let entry_flags = u16_at(data, at + 2)?;
+            let flags_at = at.checked_add(2).ok_or("a resource entry is damaged")?;
+            let entry_flags = u16_at(data, flags_at)?;
             let value = if entry_flags & ENTRY_COMPACT != 0 {
                 // A compact entry keeps its key in the first field, the value's type in the
                 // high byte of its flags and the value's data in place of the key.
+                let data_at = at.checked_add(4).ok_or("a resource entry is damaged")?;
                 Value {
                     kind: (entry_flags >> 8) as u8,
-                    data: u32_at(data, at + 4)?,
+                    data: u32_at(data, data_at)?,
                 }
             } else if entry_flags & ENTRY_COMPLEX != 0 {
                 continue;
@@ -133,11 +135,17 @@ impl ResourceTable {
                 let value_at = at
                     .checked_add(usize::from(entry_size))
                     .ok_or("a resource entry is damaged")?;
+                let kind_at = value_at
+                    .checked_add(3)
+                    .ok_or("a resource entry is damaged")?;
+                let data_at = value_at
+                    .checked_add(4)
+                    .ok_or("a resource entry is damaged")?;
                 Value {
                     kind: *data
-                        .get(value_at + 3)
+                        .get(kind_at)
                         .ok_or("a resource entry is damaged")?,
-                    data: u32_at(data, value_at + 4)?,
+                    data: u32_at(data, data_at)?,
                 }
             };
             let id = (package << 24) | (type_id << 16) | (index & 0xffff);
