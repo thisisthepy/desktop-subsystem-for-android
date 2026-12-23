@@ -5,18 +5,18 @@
        are those of tray-16.svg on this grid. -->
   <defs>
     <clipPath id="cut">
-      <path clip-rule="evenodd" d="M0 0h20v20H0zM14.5 9a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11z"/>
+      <path clip-rule="evenodd" d="M0 0h20v20H0zM15.5 10a5.5 5.5 0 1 0 0 11 5.5 5.5 0 1 0 0-11z"/>
     </clipPath>
   </defs>
   <g id="glyph" clip-path="url(#cut)" fill="none" stroke="#000000" stroke-width="1" stroke-linecap="round" stroke-linejoin="round">
-    <path d="M6.5 5.5 5.5 2.5M13.5 5.5 14.5 2.5"/>
-    <rect x="1.5" y="5.5" width="17" height="12" rx="2.5"/>
-    <path d="M1.5 9.5h17"/>
+    <path d="M6 5.5 4.5 1M14 5.5 15.5 1"/>
+    <rect x="0.5" y="5.5" width="19" height="14" rx="2.5"/>
+    <path d="M0.5 10.5h19"/>
   </g>
   <g id="badge-stopped">
-    <path fill="#000000" fill-rule="evenodd" d="M14.5 10a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM13 13h3v3h-3z"/>
+    <path fill="#000000" fill-rule="evenodd" d="M15.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM14 14h3v3h-3z"/>
   </g>
   <g id="badge-attention">
-    <path fill="#000000" fill-rule="evenodd" d="M14.5 10a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM14 11h1v3h-1zM14 15h1v1h-1z"/>
+    <path fill="#000000" fill-rule="evenodd" d="M15.5 11a4.5 4.5 0 1 0 0 9 4.5 4.5 0 1 0 0-9zM15 12h1v3h-1zM15 16h1v1h-1z"/>
   </g>
 </svg>
