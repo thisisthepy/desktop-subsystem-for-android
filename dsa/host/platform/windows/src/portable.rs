@@ -238,7 +238,7 @@ fn repoint(layout: &PortableLayout) -> Result<(), String> {
     let was_running = scm::stop_and_wait(scm::SERVICE_NAME, Duration::from_secs(60))?;
     scm::register_or_update_service(
         scm::SERVICE_NAME,
-        "Desktop Subsystem for Android Service",
+        dsa_exe_resources::names::SERVICE,
         &binary,
         scm::StartType::Automatic,
     )?;

@@ -53,7 +53,7 @@ fi
 grep -Fq 'DSA_TEST_GPU_NAME=apple' "$workflow"
 # The renderer process is killed while a guest draws, on every host, and the windows stay
 # (NFR-5); the installer carries dsa-gfx.exe with its name.
-grep -Fq "'Graphics renderer for Android'" "$workflow"
+grep -Fq "'Graphics renderer for Android™'" "$workflow"
 # gfxstream is linked into dsa-gfx on every host: the renderer tests link it into the test
 # program, dsa-gfx is checked to hold it and to load no gfxstream library, and the installer
 # the Windows job builds carries no library beside dsa-gfx.exe.

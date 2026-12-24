@@ -407,7 +407,7 @@ jobs:
           $info = (Get-Item $exe).VersionInfo
           Write-Host "DsaSettings.exe: $($info.FileDescription) | $($info.ProductName) | $($info.CompanyName) | $($info.ProductVersion)"
           if ($info.FileDescription -cne 'DSA Settings') { throw "DsaSettings.exe calls itself '$($info.FileDescription)'" }
-          if ($info.ProductName -cne 'Desktop Subsystem for Android') { throw "DsaSettings.exe names its product '$($info.ProductName)'" }
+          if ($info.ProductName -cne 'Desktop Subsystem for Android™') { throw "DsaSettings.exe names its product '$($info.ProductName)'" }
           if ($info.ProductVersion -notlike '0.0.9*') { throw "DsaSettings.exe says it is version '$($info.ProductVersion)', not 0.0.9" }
           $shortcut = "$env:ProgramData\Microsoft\Windows\Start Menu\Programs\DSA Settings.lnk"
           if (-not (Test-Path $shortcut)) { throw "there is no Start menu shortcut $shortcut" }
@@ -1405,22 +1405,22 @@ jobs:
       - name: fr3_every_program_carries_its_name_and_version
         run: |
           $expected = [ordered]@{
-            'dsa-hostd.exe' = 'Desktop Subsystem for Android Service'
+            'dsa-hostd.exe' = 'Desktop Subsystem for Android™ Service'
             'dsa-wm.exe' = 'DSA Window Manager'
-            'dsa-gfx.exe' = 'Graphics renderer for Android'
-            'dsa.exe' = 'Desktop Subsystem for Android command line'
+            'dsa-gfx.exe' = 'Graphics renderer for Android™'
+            'dsa.exe' = 'Desktop Subsystem for Android™ command line'
             'dsa-app-window.exe' = 'DSA app window'
           }
           foreach ($name in $expected.Keys) {
             $info = (Get-Item "$env:PROGRAM_DIR\$name").VersionInfo
             Write-Host "$name : $($info.FileDescription) | $($info.ProductName) | $($info.CompanyName) | $($info.ProductVersion)"
             if ($info.FileDescription -cne $expected[$name]) { throw "$name calls itself '$($info.FileDescription)', not '$($expected[$name])'" }
-            if ($info.ProductName -cne 'Desktop Subsystem for Android') { throw "$name names its product '$($info.ProductName)'" }
+            if ($info.ProductName -cne 'Desktop Subsystem for Android™') { throw "$name names its product '$($info.ProductName)'" }
             if ($info.CompanyName -cne 'ThisIsThePy') { throw "$name names its company '$($info.CompanyName)'" }
             if ($info.ProductVersion -cne '0.0.9') { throw "$name says it is version '$($info.ProductVersion)', not 0.0.9" }
           }
           $display = (Get-Service DsaHost).DisplayName
-          if ($display -cne 'Desktop Subsystem for Android Service') { throw "the service is called '$display'" }
+          if ($display -cne 'Desktop Subsystem for Android™ Service') { throw "the service is called '$display'" }
 
       - name: fr3_window_manager_installed_and_registered
         run: |
@@ -1793,6 +1793,9 @@ jobs:
           # error exit. The upgrade must add it.
           sc.exe failureflag DsaHost 0 | Out-Host
           if ($LASTEXITCODE -ne 0) { throw "clearing the service's failure flag failed" }
+          # The service under the name an earlier package gave it. The upgrade must rename it.
+          sc.exe config DsaHost displayname= "Desktop Subsystem for Android Service" | Out-Host
+          if ($LASTEXITCODE -ne 0) { throw "giving the service its earlier name failed" }
           Copy-Item .scratch\update-staged\program.json, .scratch\update-staged\program.json.sig $env:MIRROR
           $out = & "$env:PROGRAM_DIR\dsa.exe" update --wait --timeout 600 2>&1
           $code = $LASTEXITCODE
@@ -1819,6 +1822,9 @@ jobs:
           if (-not ($out -match 'Update: DSA was updated to 0\.0\.10')) { throw "the user was not told about the update" }
           $service = Get-Service DsaHost
           if ($service.Status -ne 'Running') { throw "DsaHost is $($service.Status) after the update" }
+          if ($service.DisplayName -cne 'Desktop Subsystem for Android™ Service') {
+            throw "after the upgrade the service is called '$($service.DisplayName)'"
+          }
           $log = Get-Content "$env:DATA_DIR\logs\dsa-hostd.log"
           if (-not ($log -match '^dsa-hostd 0\.0\.10:')) { throw "the service did not restart as 0.0.10" }
           $flag = sc.exe qfailureflag DsaHost | Out-String

@@ -575,7 +575,7 @@ jobs:
           if (-not $renderer -or -not $wm -or $renderer.DirectoryName -ne $wm.DirectoryName) {
             throw "dsa-gfx.exe is not packaged beside dsa-wm.exe"
           }
-          if ($renderer.VersionInfo.FileDescription -cne 'Graphics renderer for Android') {
+          if ($renderer.VersionInfo.FileDescription -cne 'Graphics renderer for Android™') {
             throw "dsa-gfx.exe calls itself '$($renderer.VersionInfo.FileDescription)'"
           }
           $lic = Get-ChildItem -Recurse msi-extracted -Filter "gfxstream.txt"
