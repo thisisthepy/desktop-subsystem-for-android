@@ -140,48 +140,24 @@ pub fn host_logs_of(config: &HostConfig, sid: &str) -> Vec<HostFile> {
     };
     if let Some(log) = &config.log_file {
         for (name, path) in with_old_copy("host/dsa-hostd.log", log.clone()) {
-            files.push(HostFile {
-                name,
-                path,
-                only_user: Some(sid.to_string()),
-            });
+            files.push(HostFile::open(name, &path, Some(sid.to_string())));
         }
     }
     let user_root = crate::paths::user_root_of(sid).ok();
-    // A log in the user's own folder is checked as the user (and never through a link or a
-    // hard link), so the service does not open what the user pointed a link at.
-    let plain_in_user_root = |path: &Path| -> bool {
-        let Some(root) = user_root
-            .as_ref()
-            .filter(|root| crate::safe_fs::is_below(path, root.dir()))
-        else {
-            return true;
-        };
-        if std::fs::symlink_metadata(root.dir()).is_err() {
-            return true;
-        }
-        let check = || -> bool {
-            if crate::safe_fs::guard_below(root.dir(), root.dir()).is_err() {
-                return false;
-            }
-            if let Some(folder) = path.parent() {
-                if std::fs::symlink_metadata(folder).is_err() {
-                    return true;
-                }
-            }
-            crate::safe_fs::guard_files(root.dir(), &[path]).is_ok()
-        };
-        crate::safe_fs::as_user(sid, check).unwrap_or_else(|_| check())
+    let theirs = |path: &Path| {
+        (user_root.as_ref()).is_some_and(|root| crate::safe_fs::is_below(path, root.dir()))
+    };
+    let open = |name: String, path: &Path| match theirs(path) {
+        true => HostFile {
+            name,
+            file: open_as(sid, path),
+            only_user: None,
+        },
+        false => HostFile::open(name, path, None),
     };
     if let Ok(user) = config.user_vm(sid) {
         for (name, path) in dsa_host_core::console_log::diagnostic_files(&user.console_log) {
-            if plain_in_user_root(&path) {
-                files.push(HostFile {
-                    name: name.into(),
-                    path,
-                    only_user: None,
-                });
-            }
+            files.push(open(name.into(), &path));
         }
     }
     if let Some(root) = &user_root {
@@ -196,16 +172,32 @@ pub fn host_logs_of(config: &HostConfig, sid: &str) -> Vec<HostFile> {
                 root.renderer_color_buffers(),
             )]);
         for (name, path) in logs {
-            if plain_in_user_root(&path) {
-                files.push(HostFile {
-                    name,
-                    path,
-                    only_user: None,
-                });
-            }
+            files.push(open(name, &path));
         }
     }
     files
+}
+
+/// Opens the file at `path`, in the folder of the user `sid`, to read it for them: with their own
+/// rights, or one they may read when they are not signed in. A link or a file with another name is
+/// refused.
+fn open_as(sid: &str, path: &Path) -> std::io::Result<std::fs::File> {
+    use windows_sys::Win32::Storage::FileSystem::FILE_READ_DATA;
+    let open = || crate::safe_fs::open_to_read(path);
+    let opened = crate::safe_fs::as_user(sid, open).unwrap_or_else(|_| {
+        let Some(file) = open()? else {
+            return Ok(None);
+        };
+        match crate::user_rights::Rights::of(sid)?.allow(&file, FILE_READ_DATA)? {
+            true => Ok(Some(file)),
+            false => Err(format!("{sid} may not read {}", path.display())),
+        }
+    });
+    match opened {
+        Ok(Some(file)) => Ok(file),
+        Ok(None) => Err(std::io::ErrorKind::NotFound.into()),
+        Err(why) => Err(std::io::Error::other(why)),
+    }
 }
 
 /// The network of each user's VM, by SID, which the settings report.
@@ -1570,4 +1562,26 @@ fn installer_preset_dir() -> Option<std::path::PathBuf> {
     std::env::current_exe()
         .ok()
         .and_then(|exe| exe.parent().map(std::path::Path::to_path_buf))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn nfr5_a_log_of_a_user_is_only_opened_when_it_is_a_plain_file_they_may_read() {
+        let me = crate::pipe::current_user_sid().unwrap();
+        let dir = std::env::temp_dir().join(format!("dsa-service-logs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let (log, linked) = (dir.join("dsa-wm.log"), dir.join("linked.log"));
+        std::fs::write(&log, "wm: started").unwrap();
+        let text = std::io::read_to_string(open_as(&me, &log).unwrap()).unwrap();
+        assert_eq!(text, "wm: started");
+        let missing = open_as(&me, &dir.join("missing.log")).unwrap_err();
+        assert_eq!(missing.kind(), std::io::ErrorKind::NotFound);
+        std::fs::hard_link(&log, &linked).unwrap();
+        assert!(open_as(&me, &linked).is_err());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

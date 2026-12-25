@@ -7796,7 +7796,7 @@ fn user_tmp() -> Result<std::path::PathBuf, String> {
         dsa_host_windows::paths::UserRoot::current()
             .map(|root| root.tmp())
             .ok_or_else(|| {
-                "neither LOCALAPPDATA nor USERPROFILE is set, so DSA has no folder of yours".into()
+                "Windows did not say where your folders are, so DSA has no folder of yours".into()
             })
     }
     #[cfg(unix)]

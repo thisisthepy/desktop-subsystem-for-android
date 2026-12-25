@@ -435,21 +435,16 @@ impl AndroidVmLauncher {
                 Some(root) => crate::safe_fs::guard_files(root, &[&zram]).map(Some),
                 None => Ok(None),
             };
-            match guard {
-                Ok(_guard) => match std::fs::remove_file(&zram) {
-                    Ok(()) => {}
-                    Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-                    Err(e) => eprintln!(
-                        "{}: zram's backing disk {} stays until the next start: {e}",
-                        self.id,
-                        zram.display()
-                    ),
-                },
-                Err(why) => eprintln!(
+            let removed = match guard {
+                Ok(_guard) => crate::safe_fs::remove_plain_file(&zram).map(|_| ()),
+                Err(why) => Err(why),
+            };
+            if let Err(why) = removed {
+                eprintln!(
                     "{}: zram's backing disk {} stays until the next start: {why}",
                     self.id,
                     zram.display()
-                ),
+                );
             }
         }
     }
@@ -843,17 +838,22 @@ impl AndroidVmLauncher {
         let (Some(pipe), Some(path)) = (&config.console_pipe, &self.console_log) else {
             return None;
         };
+        // Held until the log is open.
+        let mut _guard = Vec::new();
         if let Some(root) = self
             .user_root
             .as_deref()
             .filter(|root| crate::safe_fs::is_below(path, root))
         {
             let old = crate::console_log::old_copy_path(path);
-            if let Err(why) = crate::safe_fs::guard_files(root, &[path, &old]) {
-                let why = format!("the Android console is not kept for this boot: {why}");
-                eprintln!("{}: {why}", self.id);
-                self.console_report = Some(why);
-                return None;
+            match crate::safe_fs::guard_files(root, &[path, &old]) {
+                Ok(guard) => _guard = guard,
+                Err(why) => {
+                    let why = format!("the Android console is not kept for this boot: {why}");
+                    eprintln!("{}: {why}", self.id);
+                    self.console_report = Some(why);
+                    return None;
+                }
             }
         }
         let header = boot_header(

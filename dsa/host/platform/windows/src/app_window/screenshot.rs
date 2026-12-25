@@ -250,23 +250,31 @@ fn save(png: &[u8], prefix: &str) -> Result<(), String> {
     dsa_host_core::screenshot::save_new(&folder, prefix, &local_time(), png).map(|_| ())
 }
 
-/// The user's Screenshots folder, made when it is missing: the known folder Windows keeps for
-/// screenshots, else Pictures\Screenshots.
+/// The user's Screenshots folder, made when it is missing.
 fn screenshots_folder() -> Result<PathBuf, String> {
-    use windows_sys::Win32::UI::Shell::{FOLDERID_Pictures, FOLDERID_Screenshots, KF_FLAG_CREATE};
-    if let Some(folder) = known_folder(&FOLDERID_Screenshots, KF_FLAG_CREATE) {
+    use crate::user_folders::{own_folder, UserFolder};
+    use windows_sys::Win32::UI::Shell::{
+        FOLDERID_Screenshots, KF_FLAG_CREATE, KF_FLAG_DONT_VERIFY,
+    };
+    let folder = own_folder(UserFolder::Screenshots)?;
+    if folder.is_dir() {
         return Ok(folder);
     }
-    let pictures = known_folder(&FOLDERID_Pictures, KF_FLAG_CREATE)
-        .ok_or("the user has no Pictures folder")?;
-    let folder = pictures.join("Screenshots");
+    // Windows makes it with its icon and its name in the user's language, if it has the same
+    // folder in mind: it goes by this process's environment.
+    let windows = known_folder(&FOLDERID_Screenshots, KF_FLAG_DONT_VERIFY);
+    if windows.as_ref() == Some(&folder)
+        && known_folder(&FOLDERID_Screenshots, KF_FLAG_CREATE).is_some()
+    {
+        return Ok(folder);
+    }
     std::fs::create_dir_all(&folder)
         .map_err(|e| format!("could not make {}: {e}", folder.display()))?;
     Ok(folder)
 }
 
-/// The path of the known folder `id`, for this process's user.
-pub(crate) fn known_folder(id: &windows_sys::core::GUID, flags: i32) -> Option<PathBuf> {
+/// The path of the known folder `id`, as Windows finds it for this process.
+fn known_folder(id: &windows_sys::core::GUID, flags: i32) -> Option<PathBuf> {
     use windows_sys::Win32::System::Com::CoTaskMemFree;
     use windows_sys::Win32::UI::Shell::SHGetKnownFolderPath;
     let mut path = std::ptr::null_mut();

@@ -15,7 +15,7 @@
 //! it is tested on every platform.
 
 use std::collections::VecDeque;
-use std::fs::{File, OpenOptions};
+use std::fs::File;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
@@ -189,7 +189,7 @@ impl ConsoleLog {
                 std::fs::create_dir_all(folder)?;
             }
             rotate_if_large(path, ROTATE_AT_BYTES)?;
-            let mut file = OpenOptions::new().create(true).append(true).open(path)?;
+            let mut file = open_to_append(path)?;
             // A boot that ended in the middle of a line still starts the header on its own.
             let ends_open = std::fs::metadata(path)
                 .map(|m| m.len() > 0)
@@ -286,6 +286,20 @@ impl ConsoleLog {
     pub fn failure_report(&self) -> String {
         failure_report(&self.path, &self.tail(), self.write_error())
     }
+}
+
+/// Opens the log at `path` itself: a link there, or a file with another name, is refused.
+#[cfg(windows)]
+fn open_to_append(path: &Path) -> io::Result<File> {
+    crate::safe_fs::open_to_append(path)
+}
+
+#[cfg(not(windows))]
+fn open_to_append(path: &Path) -> io::Result<File> {
+    std::fs::OpenOptions::new()
+        .create(true)
+        .append(true)
+        .open(path)
 }
 
 fn last_byte_is_newline(path: &Path) -> bool {

@@ -10,10 +10,22 @@
 //! When the installer records another location, the service moves each user's folder there as
 //! it starts, before any Android runs ([`apply_change`]). The location it last applied is kept
 //! in the machine's settings, so the move happens once.
+//!
+//! The folders on both sides are held while the service works in them ([`HeldFolder`]), and
+//! nothing goes from or to a place that the user it belongs to may not change themselves.
 
+use std::ffi::{OsStr, OsString};
 use std::path::{Path, PathBuf};
 
+use windows_sys::Win32::Storage::FileSystem::{
+    DELETE, FILE_ADD_FILE, FILE_ADD_SUBDIRECTORY, FILE_DELETE_CHILD, READ_CONTROL,
+};
+
+use crate::folder_owner::{is_ours, of_others, take, ADMINISTRATORS};
+use crate::held_folder::{kind, remove_open, rename_open, shown, HeldFolder, Kind, Reach};
 use crate::paths::{MachineRoot, UserDataLocation, UserRoot};
+use crate::safe_fs::{is_below, same_path};
+use crate::user_rights::Rights;
 
 /// The shared location's `users` folder: SYSTEM and Administrators write it; every user may
 /// pass through it to their own folder but not list it; nothing inherited from above, and
@@ -37,12 +49,63 @@ pub fn prepare(location: &UserDataLocation, sid: &str) -> Result<Option<PathBuf>
         return Err(format!("{sid:?} is not a Windows SID, so it has no folder"));
     }
     let root = location.root_with(sid, &|_| Err(String::new()))?;
-    std::fs::create_dir_all(&users).map_err(|e| format!("creating {}: {e}", users.display()))?;
-    crate::user_disk::protect_folder_as(&users, USERS_DIR_SDDL)?;
-    std::fs::create_dir_all(root.dir())
-        .map_err(|e| format!("creating {}: {e}", root.dir().display()))?;
+    // Held until both have their access lists.
+    let held = HeldFolder::make(&users, Reach::Shares)?;
+    let mut others = Vec::new();
+    if !is_ours(&held)? {
+        take(&held, ADMINISTRATORS, USERS_DIR_SDDL)?;
+        others = of_others(&held, None)?;
+    }
+    if others.is_empty() {
+        crate::user_disk::protect_folder_as(&users, USERS_DIR_SDDL)?;
+    } else {
+        eprintln!(
+            "{} is the service's now; files of others in it stay theirs: {}",
+            users.display(),
+            listed(&others)
+        );
+    }
+    let theirs = held.make_below(OsStr::new(sid))?;
+    if !is_ours(&theirs)? {
+        no_others_files(&theirs, sid)?;
+        take(&theirs, ADMINISTRATORS, &user_dir_sddl(sid))?;
+        if let Err(why) = no_others_files(&theirs, sid) {
+            drop(theirs);
+            return Err(match set_aside(&held, sid) {
+                Ok(()) => why,
+                Err(stays) => format!("{why}; {stays}"),
+            });
+        }
+    }
     crate::user_disk::protect_folder_as(root.dir(), &user_dir_sddl(sid))?;
     Ok(Some(root.dir().to_path_buf()))
+}
+
+fn listed(paths: &[PathBuf]) -> String {
+    let paths: Vec<String> = paths.iter().map(|path| shown(path)).collect();
+    paths.join(", ")
+}
+
+/// Refuses `folder`, the one of the user with SID `sid`, when files of another user are in it.
+/// Those files stay theirs.
+fn no_others_files(folder: &HeldFolder, sid: &str) -> Result<(), String> {
+    match of_others(folder, Some(sid))? {
+        others if others.is_empty() => Ok(()),
+        others => Err(format!(
+            "{} has files of another user in it: {}. An administrator has to move them away",
+            shown(folder.path()),
+            listed(&others)
+        )),
+    }
+}
+
+/// Gives the folder of `sid` in `users` another name.
+fn set_aside(users: &HeldFolder, sid: &str) -> Result<(), String> {
+    let Some(folder) = users.open_entry(OsStr::new(sid), DELETE)? else {
+        return Ok(());
+    };
+    let aside = users.path().join(format!("{sid}.not-used"));
+    rename_open(&folder, &aside).map_err(|why| format!("moving it to {}: {why}", shown(&aside)))
 }
 
 /// Where the service keeps the location it last applied.
@@ -95,7 +158,11 @@ pub fn apply_change(
             complete = false;
             continue;
         }
-        let left = move_root(&old, &new);
+        let reach = |location: &UserDataLocation| match location.users_dir() {
+            Some(_) => Reach::Shares,
+            None => Reach::ThisComputer,
+        };
+        let left = move_root(sid, (&old, reach(&previous)), (&new, reach(current)));
         if left.is_empty() {
             notes.push(format!(
                 "{sid}: moved the DSA folder from {} to {}",
@@ -118,107 +185,158 @@ pub fn apply_change(
     notes
 }
 
-/// Moves everything in the user's folder `old` into `new`. Nothing in `new` is replaced: an
-/// entry there already wins, and the one in `old` stays. A link or a file with a second name
-/// stays where it is, so the service never moves what a link leads to. Returns what stays, and
-/// why; `old` is removed once it is empty.
-pub fn move_root(old: &UserRoot, new: &UserRoot) -> Vec<String> {
-    let mut left = Vec::new();
-    // The user's folder stays the folder it is checked to be while things move out of it.
-    let _guard = match crate::safe_fs::guard_below(old.dir(), old.dir()) {
-        Ok(guard) => guard,
+/// Moves everything in the folder `old` of the user with SID `sid` into `new`, each with how far
+/// its path may lead. Nothing in `new` is replaced: an entry there already wins, and the one in
+/// `old` stays. A link or a file with a second name stays where it is. Returns what stays, and why;
+/// `old` is removed once it is empty.
+pub fn move_root(
+    sid: &str,
+    (old, old_reach): (&UserRoot, Reach),
+    (new, new_reach): (&UserRoot, Reach),
+) -> Vec<String> {
+    let held = (|| -> Result<_, String> {
+        let Some(from) = HeldFolder::open(old.dir(), old_reach)? else {
+            return Ok(None);
+        };
+        let rights = Rights::of(sid)?;
+        if !rights.allow(&from.itself(READ_CONTROL)?, FILE_DELETE_CHILD)? {
+            return Err(format!("{sid} may not move what is in it"));
+        }
+        may_be_made(&rights, new.dir(), new_reach)?;
+        Ok(Some((from, HeldFolder::make(new.dir(), new_reach)?)))
+    })();
+    let (from, to) = match held {
+        Ok(Some(held)) => held,
+        Ok(None) => return Vec::new(),
         Err(why) => return vec![format!("{} stays: {why}", old.dir().display())],
     };
-    move_dir(old.dir(), new.dir(), &mut left);
+    let mut left = Vec::new();
+    move_dir(&from, &to, to.path(), 0, &mut left);
+    if !is_below(to.path(), from.path()) {
+        // Only an empty folder goes.
+        let _ = from.remove_if_empty();
+    }
     left
 }
 
-fn move_dir(old: &Path, new: &Path, left: &mut Vec<String>) {
-    if let Err(why) = std::fs::create_dir_all(new) {
-        left.push(format!(
-            "{} stays: creating {}: {why}",
-            old.display(),
-            new.display()
-        ));
-        return;
+/// Refuses `new` when the user whose `rights` these are could not make it, or what is in it,
+/// themselves.
+fn may_be_made(rights: &Rights, new: &Path, reach: Reach) -> Result<(), String> {
+    for (above, folder) in new.ancestors().enumerate() {
+        let Some(there) = HeldFolder::open(folder, reach)? else {
+            continue;
+        };
+        let wanted = if above == 0 {
+            FILE_ADD_FILE
+        } else {
+            FILE_ADD_SUBDIRECTORY
+        };
+        return if rights.allow(&there.itself(READ_CONTROL)?, wanted)? {
+            Ok(())
+        } else {
+            Err(format!("its user may not write in {}", shown(there.path())))
+        };
     }
-    let entries = match std::fs::read_dir(old) {
-        Ok(entries) => entries,
+    Err(format!("{} is on no drive", new.display()))
+}
+
+/// How deep folders may lie in each other.
+const DEEPEST: usize = 256;
+
+/// Moves what is in `from` into `to`. `new_root` is the folder everything goes to, which can lie
+/// in the old one.
+fn move_dir(
+    from: &HeldFolder,
+    to: &HeldFolder,
+    new_root: &Path,
+    depth: usize,
+    left: &mut Vec<String>,
+) {
+    let names = match from.names() {
+        Ok(names) => names,
         Err(why) => {
-            left.push(format!("{} stays: {why}", old.display()));
+            left.push(format!("{} stays: {why}", shown(from.path())));
             return;
         }
     };
-    for entry in entries.filter_map(Result::ok) {
-        let from = entry.path();
-        let to = new.join(entry.file_name());
-        let Ok(meta) = std::fs::symlink_metadata(&from) else {
+    for name in names {
+        let path = from.path().join(&name);
+        if same_path(&path, new_root) {
             continue;
-        };
-        if is_link(&meta) {
-            left.push(format!("{} stays: it is a link", from.display()));
-        } else if meta.is_dir() {
-            move_dir(&from, &to, left);
-        } else if let Err(why) = move_file(&from, &to) {
-            left.push(why);
+        }
+        let moved = (|| -> Result<(), String> {
+            let Some(entry) = from.open_entry(&name, 0)? else {
+                return Ok(());
+            };
+            let what = kind(&entry).map_err(|e| e.to_string())?;
+            drop(entry);
+            match what {
+                Kind::Link => Err("it is a link".into()),
+                Kind::File => move_file(from, to, &name),
+                Kind::Folder if depth == DEEPEST => Err("it lies too deep".into()),
+                Kind::Folder => {
+                    let Some(inner) = from.below(&name)? else {
+                        return Ok(());
+                    };
+                    let target = to.make_below(&name)?;
+                    move_dir(&inner, &target, new_root, depth + 1, left);
+                    if !is_below(new_root, &path) {
+                        let _ = inner.remove_if_empty();
+                    }
+                    Ok(())
+                }
+            }
+        })();
+        if let Err(why) = moved {
+            left.push(format!("{} stays: {why}", shown(&path)));
         }
     }
-    // Only an empty folder goes.
-    let _ = std::fs::remove_dir(old);
-}
-
-fn is_link(meta: &std::fs::Metadata) -> bool {
-    use std::os::windows::fs::MetadataExt;
-    const FILE_ATTRIBUTE_REPARSE_POINT: u32 = 0x400;
-    meta.file_type().is_symlink() || meta.file_attributes() & FILE_ATTRIBUTE_REPARSE_POINT != 0
 }
 
 /// Moves one plain file: renamed on the same volume, otherwise copied under a partial name,
-/// renamed into place, and only then removed through the handle it was checked by.
-fn move_file(old: &Path, new: &Path) -> Result<(), String> {
+/// renamed into place, and only then removed. The file and its copy are each moved and removed
+/// through the one handle they were opened by.
+fn move_file(from: &HeldFolder, to: &HeldFolder, name: &OsStr) -> Result<(), String> {
     crate::scm::report_start_progress();
-    if std::fs::symlink_metadata(new).is_ok() {
-        return Err(format!(
-            "{} stays: {} already exists",
-            old.display(),
-            new.display()
-        ));
+    let target = to.path().join(name);
+    if to.open_entry(name, 0)?.is_some() {
+        return Err(format!("{} already exists", shown(&target)));
     }
-    let mut file = match crate::safe_fs::open_existing(old) {
-        Ok(Some(file)) => file,
-        Ok(None) => return Ok(()),
-        Err(why) => return Err(format!("{} stays: {why}", old.display())),
+    let Some(mut file) = crate::safe_fs::open_existing(&from.path().join(name))? else {
+        return Ok(());
     };
-    // Closed first, so the rename is not refused for the handle.
-    drop(file);
-    if std::fs::rename(old, new).is_ok() {
+    if rename_open(&file, &target).is_ok() {
         return Ok(());
     }
-    file = match crate::safe_fs::open_existing(old) {
-        Ok(Some(file)) => file,
-        Ok(None) => return Ok(()),
-        Err(why) => return Err(format!("{} stays: {why}", old.display())),
-    };
-    let mut partial = new.as_os_str().to_os_string();
-    partial.push(".part");
-    let partial = PathBuf::from(partial);
+    copy_file(&mut file, to, name)
+        .map_err(|why| format!("copying it to {}: {why}", shown(&target)))?;
+    crate::safe_fs::delete_open(&file)
+        .map_err(|why| format!("it is copied, and the old copy cannot go: {why}"))
+}
+
+/// Copies `file` to `name` in `to`, where nothing is. The name is there only once the whole file
+/// is, and on the disk when this returns.
+fn copy_file(file: &mut std::fs::File, to: &HeldFolder, name: &OsStr) -> Result<(), String> {
+    let mut partial = OsString::from(name);
+    partial.push(".dsa-moving");
+    // What a move that was cut short left. The file it was copied from is still whole.
+    if let Some(cut_short) = to.open_entry(&partial, DELETE)? {
+        if kind(&cut_short).map_err(|e| e.to_string())? == Kind::Folder {
+            return Err(format!("{partial:?} there is a folder"));
+        }
+        remove_open(&cut_short).map_err(|e| e.to_string())?;
+    }
+    let mut copy = to.create(&partial)?;
     let copied = (|| -> std::io::Result<()> {
-        let mut out = std::fs::File::create(&partial)?;
-        copy_reporting(&mut file, &mut out)?;
-        out.sync_all()?;
-        drop(out);
-        std::fs::rename(&partial, new)
+        copy_reporting(file, &mut copy)?;
+        copy.sync_all()?;
+        rename_open(&copy, &to.path().join(name))
     })();
     if let Err(why) = copied {
-        let _ = std::fs::remove_file(&partial);
-        return Err(format!(
-            "{} stays: copying it to {}: {why}",
-            old.display(),
-            new.display()
-        ));
+        let _ = remove_open(&copy);
+        return Err(why.to_string());
     }
-    crate::safe_fs::delete_open(&file)
-        .map_err(|why| format!("{} is copied, and the old copy stays: {why}", old.display()))
+    crate::safe_fs::flush_folder(to.path())
 }
 
 /// Copies `from` to `to`, telling the service manager the start goes on after every 64 MiB,
@@ -274,6 +392,24 @@ mod tests {
     }
 
     #[test]
+    fn nfr5_a_folder_with_another_users_files_is_not_a_users_folder() {
+        let dir = scratch("others");
+        fs::create_dir_all(dir.join("users").join(me())).unwrap();
+        fs::write(dir.join("users").join(me()).join("android.vhdx"), b"disk").unwrap();
+        let users = HeldFolder::open(&dir.join("users"), Reach::ThisComputer);
+        let users = users.unwrap().unwrap();
+        let theirs = users.below(OsStr::new(&me())).unwrap().unwrap();
+        no_others_files(&theirs, &me()).unwrap();
+        drop(theirs);
+        set_aside(&users, &me()).unwrap();
+        let aside = users.path().join(format!("{}.not-used", me()));
+        assert_eq!(fs::read(aside.join("android.vhdx")).unwrap(), b"disk");
+        assert!(!users.path().join(me()).exists());
+        drop(users);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
     fn fr19_user_data_folder_change_moves_each_users_folder_and_replaces_nothing() {
         let dir = scratch("move");
         let sid = crate::pipe::current_user_sid().unwrap();
@@ -318,6 +454,149 @@ mod tests {
         assert!(notes.iter().all(|n| !n.contains("stays")), "{notes:?}");
         assert_eq!(applied(&machine), current);
         assert!(apply_change(&machine, &current, &[sid], &variable).is_empty());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    fn me() -> String {
+        crate::pipe::current_user_sid().unwrap()
+    }
+
+    fn junction(link: &Path, to: &Path) {
+        let made = std::process::Command::new("cmd")
+            .args(["/D", "/C", "mklink", "/J"])
+            .arg(link)
+            .arg(to)
+            .output()
+            .unwrap();
+        assert!(made.status.success(), "{made:?}");
+    }
+
+    fn move_here(sid: &str, old: &Path, new: &Path) -> Vec<String> {
+        move_root(
+            sid,
+            (&UserRoot::from_dir(old), Reach::ThisComputer),
+            (&UserRoot::from_dir(new), Reach::ThisComputer),
+        )
+    }
+
+    #[test]
+    fn nfr5_a_link_on_either_side_of_a_move_is_reported_and_nothing_goes_through_it() {
+        let dir = scratch("links");
+        let (old, new, other) = (dir.join("old"), dir.join("new"), dir.join("other"));
+        fs::create_dir_all(old.join("logs")).unwrap();
+        fs::create_dir_all(old.join("apps")).unwrap();
+        fs::create_dir_all(&new).unwrap();
+        fs::create_dir_all(&other).unwrap();
+        fs::write(old.join("android.vhdx"), b"disk").unwrap();
+        fs::write(old.join("logs").join("a.log"), b"log").unwrap();
+        fs::write(other.join("kept"), b"kept").unwrap();
+        junction(&old.join("apps").join("link"), &other);
+        junction(&new.join("logs"), &other);
+
+        let left = move_here(&me(), &old, &new);
+        assert_eq!(left.len(), 2, "{left:?}");
+        assert_eq!(fs::read(new.join("android.vhdx")).unwrap(), b"disk");
+        assert_eq!(fs::read(old.join("logs").join("a.log")).unwrap(), b"log");
+        assert!(old.join("apps").join("link").exists(), "the link stays");
+        let there: Vec<_> = fs::read_dir(&other).unwrap().collect();
+        assert_eq!(there.len(), 1, "nothing came through a link: {there:?}");
+
+        // The folders themselves, and one above them.
+        for (from, to) in [
+            (dir.join("old-link"), dir.join("new2")),
+            (old.clone(), dir.join("new-link")),
+            (old.clone(), dir.join("new-link").join("DSA")),
+        ] {
+            let _ = fs::remove_dir(dir.join("old-link"));
+            let _ = fs::remove_dir(dir.join("new-link"));
+            junction(&dir.join("old-link"), &other);
+            junction(&dir.join("new-link"), &other);
+            let left = move_here(&me(), &from, &to);
+            assert_eq!(left.len(), 1, "{left:?}");
+            assert!(left[0].contains("link to somewhere else"), "{left:?}");
+        }
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 1);
+        assert_eq!(fs::read(other.join("kept")).unwrap(), b"kept");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nfr5_nothing_moves_from_or_to_a_place_its_user_may_not_change() {
+        let dir = scratch("rights");
+        let (old, new) = (dir.join("old"), dir.join("new"));
+        fs::create_dir_all(&old).unwrap();
+        fs::write(old.join("android.vhdx"), b"disk").unwrap();
+        let nobody = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+        let left = move_here(nobody, &old, &new);
+        assert_eq!(left.len(), 1, "{left:?}");
+        assert!(left[0].contains("may not"), "{left:?}");
+        assert!(!new.exists());
+        let rights = Rights::of(nobody).unwrap();
+        assert!(may_be_made(&rights, &new, Reach::ThisComputer).is_err());
+        assert!(may_be_made(&rights, &old, Reach::ThisComputer).is_err());
+        let rights = Rights::of(&me()).unwrap();
+        may_be_made(&rights, &new, Reach::ThisComputer).unwrap();
+        may_be_made(&rights, &old, Reach::ThisComputer).unwrap();
+        assert_eq!(fs::read(old.join("android.vhdx")).unwrap(), b"disk");
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr19_a_folder_moves_whole_and_the_old_one_goes() {
+        let dir = scratch("whole");
+        let (old, new) = (dir.join("old"), dir.join("a").join("b").join("DSA"));
+        fs::create_dir_all(old.join("keys")).unwrap();
+        fs::create_dir_all(old.join("empty")).unwrap();
+        fs::write(old.join("keys").join("sealed"), b"sealed").unwrap();
+        fs::write(old.join("android.vhdx"), b"disk").unwrap();
+        assert_eq!(move_here(&me(), &old, &new), Vec::<String>::new());
+        assert!(!old.exists());
+        assert_eq!(
+            fs::read(new.join("keys").join("sealed")).unwrap(),
+            b"sealed"
+        );
+        assert_eq!(fs::read(new.join("android.vhdx")).unwrap(), b"disk");
+        assert!(new.join("empty").is_dir());
+        assert_eq!(fs::read_dir(&new).unwrap().count(), 3);
+        // Nothing there any more, so nothing to move.
+        assert_eq!(move_here(&me(), &old, &new), Vec::<String>::new());
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr19_a_folder_moves_into_a_place_inside_the_old_one() {
+        let dir = scratch("inside");
+        let new = dir.join("apps").join("DSA");
+        fs::create_dir_all(dir.join("apps")).unwrap();
+        fs::write(dir.join("android.vhdx"), b"disk").unwrap();
+        fs::write(dir.join("apps").join("app.exe"), b"exe").unwrap();
+        assert_eq!(move_here(&me(), &dir, &new), Vec::<String>::new());
+        assert_eq!(fs::read(new.join("android.vhdx")).unwrap(), b"disk");
+        assert_eq!(fs::read(new.join("apps").join("app.exe")).unwrap(), b"exe");
+        assert_eq!(fs::read_dir(&new).unwrap().count(), 2);
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr19_a_copy_has_its_name_only_once_it_is_whole_and_replaces_nothing() {
+        let dir = scratch("copy");
+        let from = dir.join("android.vhdx");
+        fs::write(&from, b"the whole disk").unwrap();
+        fs::create_dir(dir.join("new")).unwrap();
+        fs::write(dir.join("new").join("android.vhdx.dsa-moving"), b"the wh").unwrap();
+        let to = HeldFolder::make(&dir.join("new"), Reach::ThisComputer).unwrap();
+        let name = OsStr::new("android.vhdx");
+        let open = || crate::safe_fs::open_existing(&from).unwrap().unwrap();
+        copy_file(&mut open(), &to, name).unwrap();
+        let copy = dir.join("new").join("android.vhdx");
+        assert_eq!(fs::read(&copy).unwrap(), b"the whole disk");
+
+        fs::write(&copy, b"another").unwrap();
+        assert!(copy_file(&mut open(), &to, name).is_err());
+        assert_eq!(fs::read(&copy).unwrap(), b"another");
+        assert_eq!(to.names().unwrap(), ["android.vhdx"], "no partial copy");
+        assert_eq!(fs::read(&from).unwrap(), b"the whole disk");
+        drop(to);
         let _ = fs::remove_dir_all(&dir);
     }
 }

@@ -265,16 +265,8 @@ fn fr21_the_archive_is_a_zip_of_the_guest_and_host_files() {
         None,
         vec![("host/android-recent.log".into(), b"recent".to_vec())],
         &[
-            HostFile {
-                name: "host/dsa-hostd.log".into(),
-                path: host_log,
-                only_user: None,
-            },
-            HostFile {
-                name: "host/missing.log".into(),
-                path: folder.join("missing.log"),
-                only_user: None,
-            },
+            HostFile::open("host/dsa-hostd.log", &host_log, None),
+            HostFile::open("host/missing.log", &folder.join("missing.log"), None),
         ],
         SystemTime::now(),
     )
@@ -768,26 +760,10 @@ fn nfr1_the_memory_snapshot_keeps_the_latest_memory_lines_and_channelds_kernel_l
     )
     .unwrap();
     let files = memory_files(&[
-        HostFile {
-            name: "host/dsa-wm.log".into(),
-            path: wm,
-            only_user: None,
-        },
-        HostFile {
-            name: "host/android-console.log".into(),
-            path: console,
-            only_user: None,
-        },
-        HostFile {
-            name: "host/dsa-hostd.log".into(),
-            path: hostd,
-            only_user: Some("S-1-5-21-1".into()),
-        },
-        HostFile {
-            name: "host/missing.log".into(),
-            path: dir.join("missing.log"),
-            only_user: None,
-        },
+        HostFile::open("host/dsa-wm.log", &wm, None),
+        HostFile::open("host/android-console.log", &console, None),
+        HostFile::open("host/dsa-hostd.log", &hostd, Some("S-1-5-21-1".into())),
+        HostFile::open("host/missing.log", &dir.join("missing.log"), None),
     ]);
     let text = |name: &str| {
         let (_, data) = files.iter().find(|(n, _)| n == name).unwrap();
@@ -806,6 +782,35 @@ fn nfr1_the_memory_snapshot_keeps_the_latest_memory_lines_and_channelds_kernel_l
     assert!(!memory.contains("host 900 MiB"), "{memory}");
     let channeld = text("host/channeld-kernel-log.txt");
     assert_eq!(channeld, "[  2.0] dsa-channeld: reclaim: trimmed 120 MiB\n");
+}
+
+/// The archive reads a log twice: whole, and for its lines about memory.
+#[test]
+fn fr21_a_host_log_is_read_whole_each_time_from_the_file_that_was_opened() {
+    use dsa_host_core::diagnostics::memory_files;
+    let dir = std::env::temp_dir().join(format!("dsa-host-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("dsa-wm.log");
+    std::fs::write(&path, "wm: memory: private 147 MiB\n").unwrap();
+    let log = [HostFile::open("host/dsa-wm.log", &path, None)];
+    for _ in 0..2 {
+        let (_, lines) = &memory_files(&log)[0];
+        let lines = String::from_utf8(lines.clone()).unwrap();
+        assert!(lines.contains("private 147 MiB"), "{lines}");
+    }
+    let (archive, _) = write_archive(
+        Vec::new(),
+        "test archive",
+        None,
+        Some("not running".into()),
+        Vec::new(),
+        &log,
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert_eq!(unzip(&archive)[0].1, b"wm: memory: private 147 MiB\n");
+    drop(log);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A session whose guest daemon connected with a protocol definition of another release.
