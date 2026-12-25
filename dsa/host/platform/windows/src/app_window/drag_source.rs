@@ -601,11 +601,18 @@ fn descriptor_name(name: &str) -> Vec<u16> {
     if units.len() <= limit {
         return units;
     }
-    let extension: Vec<u16> = match name.rfind('.') {
-        Some(dot) if name.len() - dot <= 16 => name[dot..].encode_utf16().collect(),
-        _ => Vec::new(),
+    let (stem_str, extension): (&str, Vec<u16>) = match name.rfind('.') {
+        Some(dot) => {
+            let ext: Vec<u16> = name[dot..].encode_utf16().collect();
+            if ext.len() <= 16 {
+                (&name[..dot], ext)
+            } else {
+                (name, Vec::new())
+            }
+        }
+        None => (name, Vec::new()),
     };
-    let mut stem: Vec<u16> = name[..name.len() - extension.len().min(name.len())]
+    let mut stem: Vec<u16> = stem_str
         .encode_utf16()
         .take(limit - extension.len())
         .collect();
@@ -665,6 +672,21 @@ mod tests {
         let name = name_of(&bytes, 0);
         assert_eq!(name.len(), NAME_CHARS - 1);
         assert!(name.ends_with(".jpg"));
+    }
+
+    #[test]
+    fn fr29_a_long_dragged_name_with_a_non_ascii_extension_fits_the_descriptor() {
+        let long_cjk = format!("{}.日本語", "a".repeat(300));
+        let bytes = file_group_descriptor(&[(&long_cjk, None)]);
+        let name = name_of(&bytes, 0);
+        assert_eq!(name.encode_utf16().count(), NAME_CHARS - 1);
+        assert!(name.ends_with(".日本語"));
+
+        let long_surrogate = format!("{}.🎉", "🎉".repeat(200));
+        let bytes = file_group_descriptor(&[(&long_surrogate, None)]);
+        let name = name_of(&bytes, 0);
+        assert!(name.encode_utf16().count() < NAME_CHARS);
+        assert!(name.ends_with(".🎉"));
     }
 
     /// Connects to the in-memory local API as one user.

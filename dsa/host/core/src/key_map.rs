@@ -3601,6 +3601,8 @@ impl KeyMapEditor {
             .push((std::mem::replace(&mut self.map, map), self.selected));
         self.selected = selected.filter(|index| *index < self.map.controls.len());
         self.drag = None;
+        self.naming = None;
+        self.composing.clear();
         self.recording_step = false;
         true
     }
@@ -3614,6 +3616,8 @@ impl KeyMapEditor {
             .push((std::mem::replace(&mut self.map, map), self.selected));
         self.selected = selected.filter(|index| *index < self.map.controls.len());
         self.drag = None;
+        self.naming = None;
+        self.composing.clear();
         self.recording_step = false;
         true
     }
@@ -3621,6 +3625,7 @@ impl KeyMapEditor {
     /// The left button went down at `point`: the control there is selected and its drag
     /// begins, or nothing is selected.
     pub fn press(&mut self, point: (f32, f32), size: (f32, f32), scale: f32) {
+        self.end_naming();
         self.recording_step = false;
         match editor_hit(&self.map, size, point, scale) {
             Some((index, part)) => {
@@ -3672,11 +3677,13 @@ impl KeyMapEditor {
         }
         if kind.is_view() {
             if let Some(index) = self.map.view_control() {
+                self.end_naming();
                 self.selected = Some(index);
                 self.drag = None;
                 return false;
             }
         }
+        self.end_naming();
         self.changing();
         let mut control = KeyControl::new(kind, point.0 / size.0, point.1 / size.1);
         // A swipe keeps its end inside the window.
@@ -3703,12 +3710,17 @@ impl KeyMapEditor {
         let Some(index) = self.selected else {
             return false;
         };
-        let Some(control) = self.map.controls.get(index).cloned() else {
-            return false;
-        };
-        if control.kind.is_view() || self.map.controls.len() >= MAX_CONTROLS {
+        if self
+            .map
+            .controls
+            .get(index)
+            .is_none_or(|control| control.kind.is_view())
+            || self.map.controls.len() >= MAX_CONTROLS
+        {
             return false;
         }
+        self.end_naming();
+        let control = self.map.controls[index].clone();
         self.changing();
         let mut copy = control;
         copy.x = (copy.x + 0.04).min(1.0);
@@ -3731,6 +3743,7 @@ impl KeyMapEditor {
         if self.map.controls.is_empty() {
             return false;
         }
+        self.end_naming();
         self.changing();
         self.map.controls.clear();
         self.selected = None;
@@ -3743,6 +3756,7 @@ impl KeyMapEditor {
     /// to undo ([`KeyMap::with_imported`]).
     pub fn import(&mut self, imported: &KeyMap) -> Result<(), String> {
         let map = self.map.with_imported(imported)?;
+        self.end_naming();
         self.changing();
         self.map = map;
         self.selected = None;
@@ -3761,6 +3775,7 @@ impl KeyMapEditor {
 
     /// Removes the control at `index`.
     pub fn delete(&mut self, index: usize) {
+        self.end_naming();
         if index < self.map.controls.len() {
             self.changing();
             self.map.controls.remove(index);
@@ -4098,23 +4113,26 @@ impl KeyMapEditor {
 
     /// Makes the profile `name` current, as one change to undo.
     pub fn switch_profile(&mut self, name: &str) -> bool {
-        match self.map.switched(name) {
-            Ok(map) if map != self.map => {
-                self.changing();
-                self.map = map;
-                self.selected = None;
-                true
-            }
-            _ => false,
+        if !self.map.switched(name).is_ok_and(|map| map != self.map) {
+            return false;
         }
+        self.end_naming();
+        let Ok(map) = self.map.switched(name) else {
+            return false;
+        };
+        self.changing();
+        self.map = map;
+        self.selected = None;
+        true
     }
 
     /// Makes the next profile current ([`KeyMap::next_profile`]).
     pub fn next_profile(&mut self) -> bool {
-        let next = self.map.next_profile();
-        if next == self.map {
+        if self.map.next_profile() == self.map {
             return false;
         }
+        self.end_naming();
+        let next = self.map.next_profile();
         self.changing();
         self.map = next;
         self.selected = None;
@@ -4127,12 +4145,13 @@ impl KeyMapEditor {
         let Some(name) = self.map.profile_names().get(index).cloned() else {
             return false;
         };
+        if !self.map.switched(&name).is_ok_and(|next| next != self.map) {
+            return false;
+        }
+        self.end_naming();
         let Ok(next) = self.map.switched(&name) else {
             return false;
         };
-        if next == self.map {
-            return false;
-        }
         self.changing();
         self.map = next;
         self.selected = None;
@@ -4153,15 +4172,17 @@ impl KeyMapEditor {
             name = format!("{label} {number}");
             number += 1;
         }
-        match self.map.with_profile(&name, preset) {
-            Ok(map) => {
-                self.changing();
-                self.map = map;
-                self.selected = None;
-                true
-            }
-            Err(_) => false,
+        if self.map.with_profile(&name, preset).is_err() {
+            return false;
         }
+        self.end_naming();
+        let Ok(map) = self.map.with_profile(&name, preset) else {
+            return false;
+        };
+        self.changing();
+        self.map = map;
+        self.selected = None;
+        true
     }
 
     /// A key pressed while the editor is open: Esc cancels the edits and closes it (or, while
@@ -5327,6 +5348,47 @@ mod tests {
         let mut long = map;
         long.controls[0].name = "x".repeat(MAX_NAME + 1);
         assert!(long.checked().is_err());
+    }
+
+    #[test]
+    fn fr44_naming_ends_cleanly_across_press_undo_and_delete() {
+        let size = (1000.0, 500.0);
+        let mut editor = KeyMapEditor::new(KeyMap::empty("com.example.game"));
+        assert!(editor.add(ControlKind::Tap, (250.0, 250.0), size));
+        assert!(editor.add(ControlKind::Tap, (750.0, 250.0), size));
+
+        // Clicking another control commits the active IME composition and ends naming.
+        editor.press((250.0, 250.0), size, 1.0);
+        editor.release();
+        assert!(editor.name());
+        assert!(editor.compose("あ"));
+        editor.press((750.0, 250.0), size, 1.0);
+        editor.release();
+        assert!(!editor.naming());
+        assert_eq!(editor.composing(), "");
+        assert_eq!(editor.map.controls[0].name, "あ");
+        // Clicking the first control again does not resurrect naming or stale composition.
+        editor.press((250.0, 250.0), size, 1.0);
+        editor.release();
+        assert!(!editor.naming());
+        assert_eq!(editor.composing(), "");
+
+        // Undoing while naming exits naming and clears uncommitted composition.
+        assert!(editor.name());
+        assert!(editor.compose("い"));
+        assert!(editor.undo());
+        assert!(!editor.naming());
+        assert_eq!(editor.composing(), "");
+
+        // Deleting a control while naming it clears naming so a new control at index 0 stays clean.
+        assert!(editor.name());
+        assert!(editor.compose("う"));
+        editor.delete(0);
+        assert!(!editor.naming());
+        editor.press((750.0, 250.0), size, 1.0);
+        editor.release();
+        assert!(!editor.naming());
+        assert_eq!(editor.composing(), "");
     }
 
     #[test]

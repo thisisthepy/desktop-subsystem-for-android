@@ -458,7 +458,6 @@ impl UserDataLocation {
     /// own; any other folder as it is.
     pub fn for_picked_folder(picked: &str, own: &[(&str, &Path)]) -> String {
         let picked = picked.trim().trim_end_matches(['\\', '/']);
-        let lower = picked.to_lowercase();
         let mut best: Option<(usize, String)> = None;
         for (variable, value) in own {
             let value = value.to_string_lossy();
@@ -466,18 +465,16 @@ impl UserDataLocation {
             if value.is_empty() {
                 continue;
             }
-            let prefix = value.to_lowercase();
-            let inside = lower == prefix
-                || (lower.starts_with(&prefix)
-                    && matches!(lower.as_bytes().get(prefix.len()), Some(b'\\' | b'/')));
-            if inside && best.as_ref().is_none_or(|(len, _)| prefix.len() > *len) {
-                let rest = picked[value.len()..].trim_start_matches(['\\', '/']);
-                let text = if rest.is_empty() {
-                    format!("%{}%", variable.to_ascii_uppercase())
-                } else {
-                    format!("%{}%\\{rest}", variable.to_ascii_uppercase())
-                };
-                best = Some((prefix.len(), text));
+            if let Some((matched_len, rest)) = strip_case_insensitive_path_prefix(picked, value) {
+                if best.as_ref().is_none_or(|(len, _)| matched_len > *len) {
+                    let rest = rest.trim_start_matches(['\\', '/']);
+                    let text = if rest.is_empty() {
+                        format!("%{}%", variable.to_ascii_uppercase())
+                    } else {
+                        format!("%{}%\\{rest}", variable.to_ascii_uppercase())
+                    };
+                    best = Some((matched_len, text));
+                }
             }
         }
         best.map(|(_, text)| text)
@@ -602,6 +599,44 @@ pub const SID_FOLDER_SUFFIX: &str = r"\%USERSID%";
 fn strip_suffix_ignore_case<'a>(text: &'a str, suffix: &str) -> Option<&'a str> {
     let at = text.len().checked_sub(suffix.len())?;
     (text.is_char_boundary(at) && text[at..].eq_ignore_ascii_case(suffix)).then(|| &text[..at])
+}
+
+/// Strips `value` from the start of `picked` by path component, comparing case-insensitively
+/// without assuming that case folding preserves UTF-8 byte lengths. Returns a specificity score
+/// and the un-lowercased remainder of `picked`.
+fn strip_case_insensitive_path_prefix<'a>(
+    picked: &'a str,
+    value: &str,
+) -> Option<(usize, &'a str)> {
+    let picked_unc = picked.starts_with("\\\\") || picked.starts_with("//");
+    let value_unc = value.starts_with("\\\\") || value.starts_with("//");
+    if picked_unc != value_unc {
+        return None;
+    }
+    let mut pos = 0;
+    let mut matched_len = 0;
+    for expected in value.split(['\\', '/']).filter(|part| !part.is_empty()) {
+        while let Some(b'\\' | b'/') = picked.as_bytes().get(pos) {
+            pos += 1;
+        }
+        if pos >= picked.len() {
+            return None;
+        }
+        let start = pos;
+        while pos < picked.len() && !matches!(picked.as_bytes()[pos], b'\\' | b'/') {
+            pos += 1;
+        }
+        let actual = &picked[start..pos];
+        let expected_lower = expected.to_lowercase();
+        if actual.to_lowercase() != expected_lower {
+            return None;
+        }
+        matched_len += expected_lower.len() + 1;
+    }
+    if matched_len == 0 {
+        return None;
+    }
+    Some((matched_len, &picked[pos..]))
 }
 
 /// Refuses what is not a full path to a folder: a drive and a folder, or a network share.

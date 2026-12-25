@@ -131,5 +131,21 @@ mod user_data_folder {
         assert_eq!(pick(r"C:\Users\alice\Android\"), r"%USERPROFILE%\Android");
         assert_eq!(pick(r"C:\Users\alicex\DSA"), r"C:\Users\alicex\DSA");
         assert_eq!(pick(r"D:\DSA-data"), r"D:\DSA-data");
+
+        // Case folding that changes UTF-8 byte length must not panic or slice mid-codepoint.
+        let kelvin = PathBuf::from("C:\\Users\\\u{212A}");
+        let dotted_i = PathBuf::from("C:\\Users\\\u{0130}");
+        let unicode_own = [
+            ("USERPROFILE", kelvin.as_path()),
+            ("LOCALAPPDATA", dotted_i.as_path()),
+        ];
+        assert_eq!(
+            UserDataLocation::for_picked_folder(r"C:\Users\k", &unicode_own),
+            "%USERPROFILE%"
+        );
+        assert_eq!(
+            UserDataLocation::for_picked_folder("C:\\Users\\i\u{0307}\\DSA", &unicode_own),
+            r"%LOCALAPPDATA%\DSA"
+        );
     }
 }

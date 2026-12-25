@@ -646,10 +646,16 @@ pub unsafe fn intercept(message: &MSG) -> bool {
             // While the editor types a control's name, the key also makes its character,
             // which comes back as WM_CHAR. A key the map does not take is translated by the
             // window's loop, as any other.
-            let naming =
-                down && with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false);
+            let naming = with_state(|state| state.host.naming(hwnd as isize)).unwrap_or(false);
+            if ime_handles_key_while_naming(naming, message.wParam as u16) {
+                if down {
+                    // SAFETY: `message` is this thread's, as the caller says.
+                    unsafe { TranslateMessage(message) };
+                }
+                return true;
+            }
             let taken = key_message(hwnd, message.wParam, message.lParam, down);
-            if naming && taken {
+            if down && naming && taken {
                 // SAFETY: `message` is this thread's, as the caller says.
                 unsafe { TranslateMessage(message) };
             }
@@ -725,6 +731,12 @@ pub unsafe fn intercept(message: &MSG) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a key message belongs to the input method while naming a control, and must not
+/// be unmasked from `VK_PROCESSKEY` into an editor action such as Backspace, Escape or Enter.
+fn ime_handles_key_while_naming(naming: bool, vk: u16) -> bool {
+    naming && vk == VK_PROCESSKEY
 }
 
 /// The guest's key code of a key message, with the key under an input method's
@@ -1996,5 +2008,12 @@ mod tests {
         for item in super::super::system_menu::ALL {
             assert_ne!(super::super::system_menu::command(item), MENU_COMMAND);
         }
+    }
+
+    #[test]
+    fn fr44_ime_process_key_stays_with_the_ime_while_naming_a_control() {
+        assert!(ime_handles_key_while_naming(true, VK_PROCESSKEY));
+        assert!(!ime_handles_key_while_naming(false, VK_PROCESSKEY));
+        assert!(!ime_handles_key_while_naming(true, VK_CONTROL));
     }
 }
