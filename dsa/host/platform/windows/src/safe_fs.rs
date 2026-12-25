@@ -305,6 +305,19 @@ pub fn open_existing(path: &Path) -> Result<Option<File>, String> {
     }
 }
 
+/// Opens the plain file at `path` to read it, checked as [`check_plain_file`] checks, and so
+/// that nobody writes, moves or removes it while it is open. `None` when it is not there.
+pub fn open_to_read(path: &Path) -> Result<Option<File>, String> {
+    match open_itself(path, GENERIC_READ | SYNCHRONIZE, FILE_SHARE_READ) {
+        Ok(file) => {
+            check(&file, path, false)?;
+            Ok(Some(file))
+        }
+        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(None),
+        Err(e) => Err(format!("opening {}: {e}", path.display())),
+    }
+}
+
 /// Reads the plain file at `path`, at most `most` bytes of it, checked as [`check_plain_file`]
 /// checks and read through the handle checked. `None` when it is not there.
 pub fn read_plain_file(path: &Path, most: u64) -> Result<Option<Vec<u8>>, String> {

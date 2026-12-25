@@ -1,6 +1,6 @@
 //! A file's inode and where its blocks are: what ext4 keeps of a file, read from its disk.
 
-use crate::{u16_at, u32_at, Group, Layout, ReadDevice};
+use crate::{crc32c, u16_at, u32_at, Checksum, Group, Layout, ReadDevice};
 
 /// `i_flags`: the file's blocks are in an extent tree.
 pub const INODE_EXTENTS: u32 = 0x0008_0000;
@@ -10,15 +10,21 @@ pub const INODE_EA: u32 = 0x0020_0000;
 pub const INODE_INLINE: u32 = 0x1000_0000;
 /// `i_flags`: the file has fs-verity, whose tree and descriptor follow its end.
 pub const INODE_VERITY: u32 = 0x0010_0000;
+/// `i_flags`: what the file holds is encrypted, fs-verity's part of it as well.
+pub const INODE_ENCRYPT: u32 = 0x0000_0800;
+/// `i_flags`: `i_blocks` counts the file system's blocks, not 512-byte sectors.
+pub const INODE_HUGE_FILE: u32 = 0x0004_0000;
 /// `i_mode`'s type of a regular file.
 pub const TYPE_FILE: u16 = 0x8;
-const EXTENT_MAGIC: u16 = 0xF30A;
+pub(crate) const EXTENT_MAGIC: u16 = 0xF30A;
 /// The deepest an extent tree is.
-const EXTENT_DEPTH: u16 = 5;
+pub(crate) const EXTENT_DEPTH: u16 = 5;
 /// An extent longer than this is one of this many fewer blocks that were never written.
-const EXTENT_UNWRITTEN: u64 = 32768;
+pub(crate) const EXTENT_UNWRITTEN: u64 = 32768;
 /// The most extents one file is read with: far more than a disk of Android's has.
 const MOST_EXTENTS: usize = 1 << 20;
+/// The bytes of an inode the first ext2 had, after which `i_extra_isize` counts.
+const OLD_INODE_BYTES: usize = 128;
 
 /// A file's inode, as its table holds it.
 #[derive(Debug, Clone, Copy)]
@@ -59,6 +65,28 @@ pub struct Extent {
     pub len: u64,
     /// Whether the blocks were written: blocks kept for a file and never written read as zeros.
     pub written: bool,
+}
+
+/// Makes the checksum of inode number `number`, whose bytes are `raw`, again.
+pub fn set_inode_checksum(layout: &Layout, number: u64, raw: &mut [u8]) {
+    let Checksum::Crc32c(seed) = layout.checksum else {
+        return;
+    };
+    let seed = crc32c(
+        crc32c(seed, &(number as u32).to_le_bytes()),
+        &raw[0x64..0x68],
+    );
+    let high =
+        raw.len() > OLD_INODE_BYTES && OLD_INODE_BYTES + usize::from(u16_at(raw, 0x80)) >= 0x84;
+    raw[0x7C..0x7E].fill(0);
+    if high {
+        raw[0x82..0x84].fill(0);
+    }
+    let sum = crc32c(seed, raw);
+    raw[0x7C..0x7E].copy_from_slice(&(sum as u16).to_le_bytes());
+    if high {
+        raw[0x82..0x84].copy_from_slice(&((sum >> 16) as u16).to_le_bytes());
+    }
 }
 
 /// Where inode number `number` is on the device: its group's table, then its place in it.

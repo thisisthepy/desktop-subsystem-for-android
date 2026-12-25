@@ -528,6 +528,89 @@ Android и его приложения продолжат работать.</val
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>Установить новейшую версию сейчас?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>Новая DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>Доступна DSA {0}</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>Изменилось устройство программы. DSA {0} запускает Android без виртуальной машины, поэтому занимает меньше памяти, а приложения открываются сразу.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>Приложения и данные переносятся вместе с вами. Старые данные удаляются только после того, как DSA {0} откроет перенесённые. Если это не удастся, вернётся эта версия, и всё останется как было.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Это займёт время. Все данные Android копируются один раз, поэтому перенос длится примерно столько же, сколько копирование такого объёма на этом диске. До его окончания пользоваться Android нельзя.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Эта версия будет поддерживаться ещё около года. Можно остаться на ней и обновиться на этой странице в любое время.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>Нужно свободного места на {0}: {1} (свободно {2})</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>На {0} не хватает {1} свободного места.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Данные Android других учётных записей этого компьютера тоже переносятся: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Вы решили выбрать позже. Через некоторое время DSA спросит снова.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Вы решили остаться на этой версии. DSA больше не спросит.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>Сейчас обновление начать нельзя</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Обновить сейчас</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Позже</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Остаться на этой версии</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Сначала создать файл резервной копии?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>Когда DSA {0} откроет ваши данные, копия этой версии будет удалена. После этого вернуть данные этой версии сможет только файл резервной копии.
+
+В копии содержатся все данные Android вашей учётной записи. Эта версия может восстановить их на этом компьютере и с этой учётной записью.
+
+Обновление останавливает Android и закрывает его приложения.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Создать копию</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Без копии</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Обновить без резервной копии?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>Это действие нельзя отменить. Когда DSA {0} откроет ваши данные, вернуться к данным этой версии будет невозможно.
+
+Если обновление не удастся до этого, эта версия всё равно вернётся, и всё останется как было.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Обновить без копии</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Обновить и для других учётных записей?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA общая для всех учётных записей этого компьютера, поэтому их Android тоже остановится, а их данные тоже будут перенесены: {0}.
+
+В вашей резервной копии их данных нет. Каждый может создать копию из своей учётной записи до обновления.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Обновить для всех</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA остановит Android всех пользователей и установит новейшую версию.
 
@@ -553,6 +636,12 @@ Android и его приложения продолжат работать.</val
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>Остановка Android для установки DSA {0}</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Резервное копирование данных Android</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Перенос приложений и данных в DSA {0}</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>Установка DSA {0}</value>
@@ -2173,6 +2262,56 @@ DSA не поставляет и не передаёт транслятор.</va
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Не удалось открыть ключи Android</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>Файл резервной копии</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Готово</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Сохранить все данные Android в файл</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Записывает приложения, учётные записи и данные приложений в один файл в выбранном месте. Сначала Android останавливается, а его приложения закрываются. Восстановить файл можно только на этом компьютере с этой учётной записью.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>Сохранить в файл</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Восстановить из файла резервной копии</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Заменяет все данные Android данными из файла. Сначала проверяется весь файл, поэтому повреждённый ничего не изменит.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Выбрать файл</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Заменить данные Android резервной копией?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Восстановить</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>Приложения, учётные записи и данные новее резервной копии будут потеряны. Это действие нельзя отменить.
+
+Сначала Android останавливается, а его приложения закрываются.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>Копия сохранена в {0} ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Данные Android соответствуют резервной копии от {0}</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Сохранение резервной копии данных Android</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Выбор резервной копии данных Android</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>Резервная копия DSA</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Сброс</value>

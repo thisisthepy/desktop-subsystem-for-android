@@ -40,6 +40,8 @@ pub enum Subject {
     Android,
     /// DSA itself.
     Program,
+    /// The next major version of DSA, which the user chooses ([`super::next_version`]).
+    Next,
 }
 
 impl Subject {
@@ -47,11 +49,12 @@ impl Subject {
         match self {
             Subject::Android => "android",
             Subject::Program => "program",
+            Subject::Next => "next",
         }
     }
 
     fn of_word(word: &str) -> Option<Subject> {
-        [Subject::Android, Subject::Program]
+        [Subject::Android, Subject::Program, Subject::Next]
             .into_iter()
             .find(|subject| subject.word() == word)
     }
@@ -71,6 +74,8 @@ pub enum AlertKind {
     Applied,
     /// It was not applied; the previous version is still in use.
     Failed,
+    /// The next major version is there to choose. A click opens its explanation.
+    Offered,
 }
 
 impl AlertKind {
@@ -80,6 +85,7 @@ impl AlertKind {
             AlertKind::Restart => "restart",
             AlertKind::Applied => "applied",
             AlertKind::Failed => "failed",
+            AlertKind::Offered => "offered",
         }
     }
 
@@ -89,6 +95,7 @@ impl AlertKind {
             AlertKind::Restart,
             AlertKind::Applied,
             AlertKind::Failed,
+            AlertKind::Offered,
         ]
         .into_iter()
         .find(|kind| kind.word() == word)
@@ -222,6 +229,9 @@ impl UpdateAlert {
     pub fn text(&self, lang: UiLanguage) -> (String, String) {
         let words = alert_words(lang);
         let (title, text) = match (self.subject, self.kind) {
+            (Subject::Next, AlertKind::Failed) => words.next_failed,
+            // Only the next version is offered; nothing else about it is raised.
+            (Subject::Next, _) | (_, AlertKind::Offered) => words.next_offered,
             (Subject::Android, AlertKind::Ready) => words.android_ready,
             (Subject::Android, AlertKind::Restart) => words.android_restart,
             (Subject::Android, AlertKind::Applied) => words.android_applied,
@@ -261,6 +271,8 @@ struct AlertWords {
     program_restart: (&'static str, &'static str),
     program_applied: (&'static str, &'static str),
     program_failed: (&'static str, &'static str),
+    next_offered: (&'static str, &'static str),
+    next_failed: (&'static str, &'static str),
     /// What comes between a failure's sentence and why it failed.
     why: &'static str,
     restart_now: &'static str,
@@ -291,6 +303,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "DSA update failed",
                 "DSA {v} was not installed; the previous version is still in use.",
+            ),
+            next_offered: (
+                "The next DSA is here",
+                "DSA {v} is built a new way, and your apps and data move with you. Choose this to read what changes and decide.",
+            ),
+            next_failed: (
+                "DSA is back to this version",
+                "DSA {v} did not start with your apps and data, so this version was put back. Nothing was lost.",
             ),
             why: " Why: ",
             restart_now: "Restart now",
@@ -328,6 +348,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
                 "DSA 업데이트에 실패했습니다",
                 "DSA {v}을(를) 설치하지 못했습니다. 이전 버전을 그대로 씁니다.",
             ),
+            next_offered: (
+                "새로운 DSA가 나왔습니다",
+                "DSA {v}은(는) 구조가 새로 바뀌었으며, 앱과 데이터도 함께 옮겨집니다. 눌러서 바뀌는 점을 읽고 선택하세요.",
+            ),
+            next_failed: (
+                "DSA를 이 버전으로 되돌렸습니다",
+                "DSA {v}이(가) 앱과 데이터로 시작되지 않아 이 버전으로 되돌렸습니다. 잃어버린 데이터는 없습니다.",
+            ),
             why: " 이유: ",
             restart_now: "지금 다시 시작",
             later: "나중에",
@@ -364,6 +392,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
                 "DSA の更新に失敗しました",
                 "DSA {v} をインストールできませんでした。以前のバージョンを引き続き使用します。",
             ),
+            next_offered: (
+                "新しい DSA が公開されました",
+                "DSA {v} は構造が新しくなり、アプリとデータも一緒に移行します。選択して変更点を確認し、更新するかどうかを決めてください。",
+            ),
+            next_failed: (
+                "DSA をこのバージョンに戻しました",
+                "DSA {v} がアプリとデータで起動しなかったため、このバージョンに戻しました。失われたデータはありません。",
+            ),
             why: "理由: ",
             restart_now: "今すぐ再起動",
             later: "後で",
@@ -387,6 +423,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_restart: ("DSA 更新已就绪", "已下载 DSA {v}。"),
             program_applied: ("DSA 已更新", "已安装 DSA {v}。"),
             program_failed: ("DSA 更新失败", "未能安装 DSA {v}，仍在使用之前的版本。"),
+            next_offered: (
+                "新一代 DSA 已发布",
+                "DSA {v} 采用全新结构，您的应用和数据会一起迁移。点击查看变化并作出选择。",
+            ),
+            next_failed: (
+                "DSA 已恢复到此版本",
+                "DSA {v} 未能使用您的应用和数据启动，因此已恢复此版本。没有数据丢失。",
+            ),
             why: "原因：",
             restart_now: "立即重启",
             later: "稍后",
@@ -410,6 +454,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_restart: ("DSA 更新已就緒", "已下載 DSA {v}。"),
             program_applied: ("DSA 已更新", "已安裝 DSA {v}。"),
             program_failed: ("DSA 更新失敗", "無法安裝 DSA {v}，仍在使用先前的版本。"),
+            next_offered: (
+                "新一代 DSA 已推出",
+                "DSA {v} 採用全新結構，您的應用程式和資料會一併移轉。按一下即可查看變更並作出選擇。",
+            ),
+            next_failed: (
+                "DSA 已還原為此版本",
+                "DSA {v} 無法使用您的應用程式和資料啟動，因此已還原此版本。沒有遺失任何資料。",
+            ),
             why: "原因：",
             restart_now: "立即重新啟動",
             later: "稍後",
@@ -439,6 +491,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "Error al actualizar DSA",
                 "No se instaló DSA {v}; se sigue usando la versión anterior.",
+            ),
+            next_offered: (
+                "Ya está disponible el nuevo DSA",
+                "DSA {v} tiene una estructura nueva, y sus aplicaciones y datos se trasladan con usted. Selecciónelo para leer qué cambia y decidir.",
+            ),
+            next_failed: (
+                "DSA volvió a esta versión",
+                "DSA {v} no se inició con sus aplicaciones y datos, así que se restauró esta versión. No se perdió nada.",
             ),
             why: " Motivo: ",
             restart_now: "Reiniciar ahora",
@@ -474,6 +534,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "Échec de la mise à jour de DSA",
                 "DSA {v} n'a pas été installé ; la version précédente est toujours utilisée.",
+            ),
+            next_offered: (
+                "Le nouveau DSA est disponible",
+                "DSA {v} a une nouvelle structure ; vos applications et vos données vous suivent. Sélectionnez pour lire ce qui change et décider.",
+            ),
+            next_failed: (
+                "DSA est revenu à cette version",
+                "DSA {v} n'a pas démarré avec vos applications et vos données ; cette version a donc été rétablie. Rien n'a été perdu.",
             ),
             why: " Raison : ",
             restart_now: "Redémarrer maintenant",
@@ -511,6 +579,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
                 "DSA {v} wurde nicht installiert; die vorherige Version wird weiterhin \
                  verwendet.",
             ),
+            next_offered: (
+                "Das neue DSA ist da",
+                "DSA {v} ist neu aufgebaut, und Ihre Apps und Daten ziehen mit um. Wählen Sie dies aus, um die Änderungen zu lesen und zu entscheiden.",
+            ),
+            next_failed: (
+                "DSA ist wieder auf dieser Version",
+                "DSA {v} ist mit Ihren Apps und Daten nicht gestartet, daher wurde diese Version wiederhergestellt. Es ging nichts verloren.",
+            ),
             why: " Grund: ",
             restart_now: "Jetzt neu starten",
             later: "Später",
@@ -545,6 +621,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
                 "Falha na atualização do DSA",
                 "O DSA {v} não foi instalado; a versão anterior continua em uso.",
             ),
+            next_offered: (
+                "O novo DSA chegou",
+                "O DSA {v} tem uma nova estrutura, e seus apps e dados vão junto. Selecione para ler o que muda e decidir.",
+            ),
+            next_failed: (
+                "O DSA voltou para esta versão",
+                "O DSA {v} não iniciou com seus apps e dados, então esta versão foi restaurada. Nada foi perdido.",
+            ),
             why: " Motivo: ",
             restart_now: "Reiniciar agora",
             later: "Mais tarde",
@@ -574,6 +658,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "Не удалось обновить DSA",
                 "DSA {v} не установлен; по-прежнему используется предыдущая версия.",
+            ),
+            next_offered: (
+                "Вышла новая DSA",
+                "DSA {v} устроена по-новому, а ваши приложения и данные переносятся вместе с вами. Нажмите, чтобы узнать об изменениях и сделать выбор.",
+            ),
+            next_failed: (
+                "DSA возвращена к этой версии",
+                "DSA {v} не запустилась с вашими приложениями и данными, поэтому эта версия восстановлена. Ничего не потеряно.",
             ),
             why: " Причина: ",
             restart_now: "Перезапустить сейчас",
@@ -607,6 +699,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "Aggiornamento di DSA non riuscito",
                 "DSA {v} non è stato installato; è ancora in uso la versione precedente.",
+            ),
+            next_offered: (
+                "Il nuovo DSA è disponibile",
+                "DSA {v} ha una nuova struttura e le app e i dati si spostano con te. Seleziona per leggere cosa cambia e decidere.",
+            ),
+            next_failed: (
+                "DSA è tornato a questa versione",
+                "DSA {v} non si è avviato con le app e i dati, quindi è stata ripristinata questa versione. Nulla è andato perso.",
             ),
             why: " Motivo: ",
             restart_now: "Riavvia ora",
@@ -642,6 +742,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
                 "Cập nhật DSA không thành công",
                 "Không cài đặt được DSA {v}; phiên bản trước vẫn đang được sử dụng.",
             ),
+            next_offered: (
+                "DSA mới đã có",
+                "DSA {v} có cấu trúc mới, ứng dụng và dữ liệu của bạn sẽ được chuyển theo. Chọn để đọc những thay đổi và quyết định.",
+            ),
+            next_failed: (
+                "DSA đã trở lại phiên bản này",
+                "DSA {v} không khởi động được với ứng dụng và dữ liệu của bạn nên phiên bản này đã được khôi phục. Không mất dữ liệu nào.",
+            ),
             why: " Lý do: ",
             restart_now: "Khởi động lại ngay",
             later: "Để sau",
@@ -671,6 +779,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "Pembaruan DSA gagal",
                 "DSA {v} tidak diinstal; versi sebelumnya masih digunakan.",
+            ),
+            next_offered: (
+                "DSA baru sudah tersedia",
+                "DSA {v} memiliki struktur baru, dan aplikasi serta data Anda ikut dipindahkan. Pilih untuk membaca perubahannya dan memutuskan.",
+            ),
+            next_failed: (
+                "DSA kembali ke versi ini",
+                "DSA {v} tidak dapat dimulai dengan aplikasi dan data Anda, jadi versi ini dipulihkan. Tidak ada yang hilang.",
             ),
             why: " Alasan: ",
             restart_now: "Mulai ulang sekarang",
@@ -704,6 +820,14 @@ fn alert_words(lang: UiLanguage) -> AlertWords {
             program_failed: (
                 "DSA güncellemesi başarısız oldu",
                 "DSA {v} yüklenemedi; önceki sürüm kullanılmaya devam ediyor.",
+            ),
+            next_offered: (
+                "Yeni DSA yayımlandı",
+                "DSA {v} yeni bir yapıya sahip; uygulamalarınız ve verileriniz de sizinle taşınır. Nelerin değiştiğini okuyup karar vermek için seçin.",
+            ),
+            next_failed: (
+                "DSA bu sürüme geri döndü",
+                "DSA {v} uygulamalarınız ve verilerinizle başlatılamadı, bu yüzden bu sürüm geri yüklendi. Hiçbir şey kaybolmadı.",
             ),
             why: " Neden: ",
             restart_now: "Şimdi yeniden başlat",
@@ -895,7 +1019,20 @@ mod tests {
                 });
             }
         }
+        for kind in [AlertKind::Offered, AlertKind::Failed] {
+            out.push(UpdateAlert {
+                detail: "setup ended with 1603".into(),
+                ..UpdateAlert::new(Subject::Next, kind, "16.0.3-1234")
+            });
+        }
         out
+    }
+
+    #[test]
+    fn fr55_a_click_on_the_offer_opens_the_page_with_its_explanation() {
+        let offered = UpdateAlert::new(Subject::Next, AlertKind::Offered, "2.0.0").key();
+        assert!(is_update_key(&offered));
+        assert!(is_update_key(&thread_of(&offered).unwrap()));
     }
 
     /// Every alert reads in every interface language: a title and a text, none empty and none
@@ -917,7 +1054,7 @@ mod tests {
                 assert!(text.contains("16.0.3-1234"), "{lang:?}: {text}");
                 let named = match alert.subject {
                     Subject::Android => "Android",
-                    Subject::Program => "DSA",
+                    Subject::Program | Subject::Next => "DSA",
                 };
                 assert!(text.contains(named), "{lang:?}: {text}");
                 assert_eq!(

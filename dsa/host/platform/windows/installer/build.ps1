@@ -42,6 +42,9 @@
 # is updated by hand. It is the stable channel's list; -PrereleaseProgramListUrl names the
 # pre-release channel's, which a computer that takes pre-releases reads beside it.
 #
+# -NextProgramListUrl names the signed list that offers the next major version, which moves
+# Android's data and is therefore offered to the user rather than installed.
+#
 # -Channel is the release channel this installer is published on, stable or prerelease. A
 # computer whose settings record no channel yet starts on it; upgrades keep the channel the
 # computer has. Without it the version decides: below 1.0 every release is a pre-release.
@@ -69,6 +72,7 @@ param(
     [string[]]$TrustedKey = @(),
     [string]$ProgramListUrl,
     [string]$PrereleaseProgramListUrl,
+    [string]$NextProgramListUrl,
     [ValidateSet("", "stable", "prerelease")]
     [string]$Channel = "",
     [string]$PipeSddl,
@@ -276,6 +280,10 @@ if ($ProgramListUrl) {
 if ($PrereleaseProgramListUrl) {
     if (-not $ProgramListUrl) { throw "-PrereleaseProgramListUrl needs -ProgramListUrl" }
     $config.update.prerelease_program_list_url = $PrereleaseProgramListUrl
+}
+if ($NextProgramListUrl) {
+    if (-not $ProgramListUrl) { throw "-NextProgramListUrl needs -ProgramListUrl" }
+    $config.update.next_program_list_url = $NextProgramListUrl
 }
 if ($Channel) {
     if (-not $ProgramListUrl) { throw "-Channel needs -ProgramListUrl" }

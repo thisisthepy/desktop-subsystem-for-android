@@ -23,7 +23,8 @@ public class TextLengthTests
         "ArmGoogle_Notice", "Widevine_Notice", "Backup_DeleteQuestion", "Backup_RestoreWarning",
         "ResetData_Warning", "AppsRunAsArmEraseBody", "AppsUninstallConfirmBody", "IdentityResetConfirmBody",
         "RestartWindowManagerBody", "AndroidRestartConfirm.Body", "Android_DownWarning", "AndroidUpConfirm.Body",
-        "UpdateNowBody", "FolderMissingBody", "RestartConfirm.Body",
+        "UpdateNowBody", "FolderMissingBody", "RestartConfirm.Body", "DataRestore_Warning",
+        "NextVersion_BackupBody", "NextVersion_NoBackupBody", "NextVersion_OthersBody",
     };
 
     private static Dictionary<string, string> Strings(string file) => StringTables.Load(file);

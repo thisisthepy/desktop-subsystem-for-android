@@ -272,6 +272,15 @@ pub enum Carry {
     Carried(Carried),
 }
 
+/// Where ext4's superblock keeps the file system's UUID, from the partition's start.
+const EXT4_UUID: u64 = 1024 + 0x68;
+
+/// The ID Linux gives an ext4 of this UUID: its two halves, each little endian, combined.
+fn file_system_id(uuid: &[u8; 16]) -> u64 {
+    let half = |at: usize| u64::from_le_bytes(uuid[at..at + 8].try_into().unwrap());
+    half(0) ^ half(8)
+}
+
 /// What was carried.
 #[derive(Debug, PartialEq, Eq)]
 pub struct Carried {
@@ -281,6 +290,8 @@ pub struct Carried {
     pub userdata: u64,
     /// The kernel's disk's size.
     pub disk_bytes: u64,
+    /// The ID Linux gives the file system the data is on (`f_fsid`), which a mount of it shows.
+    pub file_system: u64,
     /// The bytes written: what Android wrote, the rest being holes.
     pub written: u64,
     /// Whether the VM's disk had a log, which was replayed as it was read.
@@ -404,6 +415,15 @@ pub fn carry_for_v2<R: Read + Seek>(
         }
     }
     let first = MISC_BYTES + METADATA_BYTES;
+    let file_system = {
+        let mut uuid = [0u8; 16];
+        let mut stream = Stream::new(&mut disk);
+        stream
+            .seek(SeekFrom::Start(userdata.start + EXT4_UUID))
+            .and_then(|_| stream.read_exact(&mut uuid))
+            .map_err(read)?;
+        file_system_id(&uuid)
+    };
     let disk_bytes = from
         .disk_bytes
         .max(first + userdata.len.next_multiple_of(PAGE));
@@ -487,7 +507,7 @@ pub fn carry_for_v2<R: Read + Seek>(
     // The version first, so a whole disk always has it beside it.
     let carried_version = version_file(&data);
     match &version {
-        Some(version) => fs::write(&carried_version, version)
+        Some(version) => write_flushed(&carried_version, version.as_bytes())
             .map_err(|why| format!("writing {}: {why}", carried_version.display()))?,
         None => match fs::remove_file(&carried_version) {
             Err(why) if why.kind() != io::ErrorKind::NotFound => {
@@ -502,7 +522,7 @@ pub fn carry_for_v2<R: Read + Seek>(
     let vm_record = unverified_boot_record(from.vm_disk);
     let carried_record = unverified_boot_record(&data);
     match fs::read(&vm_record) {
-        Ok(record) => fs::write(&carried_record, record)
+        Ok(record) => write_flushed(&carried_record, &record)
             .map_err(|why| format!("writing {}: {why}", carried_record.display()))?,
         Err(why) if why.kind() == io::ErrorKind::NotFound => {
             match fs::remove_file(&carried_record) {
@@ -530,6 +550,7 @@ pub fn carry_for_v2<R: Read + Seek>(
         metadata: metadata.len,
         userdata: userdata.len,
         disk_bytes,
+        file_system,
         written,
         replayed_log,
         files: found.files,
@@ -542,6 +563,13 @@ pub fn carry_for_v2<R: Read + Seek>(
         version,
         took: started.elapsed(),
     }))
+}
+
+/// Writes the small file `path` and flushes it to the host's disk.
+fn write_flushed(path: &Path, bytes: &[u8]) -> io::Result<()> {
+    let mut file = File::create(path)?;
+    file.write_all(bytes)?;
+    file.sync_all()
 }
 
 /// Removes `folder` and what it holds, if it is there.

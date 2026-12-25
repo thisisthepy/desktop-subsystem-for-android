@@ -1,2 +1,2 @@
-# Example files the carry to 2.0 must produce, compared byte for byte.
+# Example files the carry to 2.0 is checked against, byte for byte.
 * -text

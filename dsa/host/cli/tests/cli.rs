@@ -5000,6 +5000,133 @@ fn fr31_dsa_reset_data_says_what_is_lost_and_resets_only_with_yes() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// The files of one user: a disk the test writes.
+struct DiskOf(std::path::PathBuf, String);
+
+impl dsa_host_core::v2_update::UpdateHost for DiskOf {
+    fn users(&self) -> Result<Vec<dsa_host_core::v2_move::MovingUser>, String> {
+        Ok(vec![dsa_host_core::v2_move::MovingUser {
+            id: self.1.clone(),
+            disk: self.0.clone(),
+        }])
+    }
+    fn name_of(&self, user: &dsa_host_core::v2_move::MovingUser) -> String {
+        user.id.clone()
+    }
+    fn obstacle(&self, _: &dsa_host_core::v2_move::MovingUser) -> Option<String> {
+        None
+    }
+    fn carry_need(
+        &self,
+        user: &dsa_host_core::v2_move::MovingUser,
+    ) -> Result<dsa_host_core::v2_move::Need, String> {
+        self.backup_need(user, &self.0)
+    }
+    fn backup_need(
+        &self,
+        _: &dsa_host_core::v2_move::MovingUser,
+        _: &std::path::Path,
+    ) -> Result<dsa_host_core::v2_move::Need, String> {
+        Ok(dsa_host_core::v2_move::Need {
+            volume: "C".into(),
+            needed: 1,
+            free: 2,
+        })
+    }
+    fn setup_need(
+        &self,
+        _: &dsa_host_core::update::next_version::NextManifest,
+    ) -> Result<dsa_host_core::v2_move::Need, String> {
+        unreachable!("no next version is offered")
+    }
+    fn back_up(
+        &self,
+        _: &dsa_host_core::v2_move::MovingUser,
+        target: &std::path::Path,
+    ) -> Result<dsa_host_core::data_backup::Header, String> {
+        std::fs::copy(&self.0, target).map_err(|e| e.to_string())?;
+        Ok(backup_header())
+    }
+    fn restore(
+        &self,
+        _: &str,
+        source: &std::path::Path,
+    ) -> Result<dsa_host_core::data_backup::Header, String> {
+        std::fs::copy(source, &self.0).map_err(|e| e.to_string())?;
+        Ok(backup_header())
+    }
+    fn move_to(
+        &self,
+        _: &dsa_host_core::update::next_version::NextManifest,
+        _: Vec<dsa_host_core::v2_move::MovingUser>,
+        _: &dyn Fn(dsa_host_core::host_api::ProgramPhase),
+    ) -> Result<(), String> {
+        unreachable!("no next version is offered")
+    }
+}
+
+fn backup_header() -> dsa_host_core::data_backup::Header {
+    dsa_host_core::data_backup::Header {
+        format: dsa_host_core::data_backup::FORMAT,
+        made_at: 7,
+        dsa_version: "1.2.6".into(),
+        image_version: None,
+        parts: vec![dsa_host_core::data_backup::Part {
+            name: "disk".into(),
+            size: 4,
+        }],
+    }
+}
+
+#[test]
+fn fr56_dsa_data_backup_writes_one_file_and_restores_it_only_with_yes() {
+    use dsa_host_core::host_api::HostApiService;
+    let ((listener, _, user), endpoint) = local_pair();
+    let dir = std::env::temp_dir().join(format!("dsa-cli-backup-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(&dir).unwrap();
+    let disk = dir.join("disk");
+    std::fs::write(&disk, b"data").unwrap();
+    let androids = Arc::new(FakeAndroids::default());
+    let update = dsa_host_core::v2_update::V2Update::new(
+        Arc::new(DiskOf(disk.clone(), user)),
+        androids.clone(),
+        Arc::new(dsa_host_core::update::program_service::ProgramStatus::default()),
+    );
+    let service = HostApiService::new(androids, "test service").with_v2_update(Arc::new(update));
+    let _service = RunningService::start_service(listener, service);
+    let run = |words: &[&str]| {
+        Command::new(env!("CARGO_BIN_EXE_dsa"))
+            .args(words)
+            .args([endpoint_flag(), &endpoint])
+            .current_dir(&dir)
+            .output()
+            .expect("running dsa")
+    };
+
+    // A relative name is meant from the folder dsa runs in, not from the service's.
+    let saved = json_of(&run(&["data-backup", "one.dsabackup", "--json"]));
+    assert_eq!(saved["bytes"], 4);
+    assert_eq!(saved["made_at"], 7);
+    assert_eq!(std::fs::read(dir.join("one.dsabackup")).unwrap(), b"data");
+
+    std::fs::write(&disk, b"newer").unwrap();
+    let asked = run(&["data-backup", "restore", "one.dsabackup"]);
+    assert!(!asked.status.success());
+    assert!(stderr(&asked).contains("--yes"), "{}", stderr(&asked));
+    assert_eq!(std::fs::read(&disk).unwrap(), b"newer");
+    let restored = run(&["data-backup", "restore", "one.dsabackup", "--yes"]);
+    assert!(restored.status.success(), "{}", stderr(&restored));
+    assert_eq!(std::fs::read(&disk).unwrap(), b"data");
+
+    // Nothing is offered until there is a next major version.
+    let next = json_of(&run(&["next-version", "--json"]));
+    assert_eq!(next["version"], serde_json::Value::Null);
+    let started = run(&["next-version", "update", "--without-backup"]);
+    assert!(!started.status.success());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 #[test]
 fn fr29_android_files_open_as_a_dav_location_on_linux() {
     assert_eq!(

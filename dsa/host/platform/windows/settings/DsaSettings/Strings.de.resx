@@ -528,6 +528,89 @@ Android und seine Apps laufen weiter.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>Neueste Version jetzt installieren?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>Neues DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} ist verfügbar</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>Der Aufbau ist neu. DSA {0} führt Android ohne virtuelle Maschine aus. Es braucht daher weniger Arbeitsspeicher, und Apps öffnen sich sofort.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>Ihre Apps und Daten ziehen mit um. Die alten Daten werden erst gelöscht, wenn DSA {0} die übertragenen Daten geöffnet hat. Schlägt das fehl, kehrt diese Version zurück, und alles ist wie zuvor.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Es dauert eine Weile. Alle Android-Daten werden einmal kopiert, die Übertragung dauert also etwa so lange wie das Kopieren dieser Datenmenge auf diesem Laufwerk. Bis dahin können Sie Android nicht verwenden.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Diese Version wird noch etwa ein Jahr lang unterstützt. Sie können bei ihr bleiben und jederzeit auf dieser Seite aktualisieren.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>Benötigter freier Speicherplatz auf {0}: {1} ({2} frei)</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>Auf {0} fehlen {1} freier Speicherplatz.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Auch die Android-Daten dieser anderen Konten auf diesem PC werden übertragen: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Sie haben sich für später entschieden. DSA fragt nach einiger Zeit erneut.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Sie haben sich entschieden, bei dieser Version zu bleiben. DSA fragt nicht erneut.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>Die Aktualisierung kann jetzt nicht beginnen</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Jetzt aktualisieren</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Später</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Bei dieser Version bleiben</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Zuerst eine Sicherungsdatei erstellen?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>Sobald DSA {0} Ihre Daten geöffnet hat, wird die Kopie dieser Version gelöscht. Danach kann nur eine Sicherungsdatei die Daten dieser Version zurückbringen.
+
+Die Sicherung enthält alle Android-Daten Ihres Kontos. Diese Version kann sie auf diesem PC und mit diesem Konto wiederherstellen.
+
+Die Aktualisierung beendet Android und schließt seine Apps.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Sicherung erstellen</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Ohne Sicherung</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Ohne Sicherung aktualisieren?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>Dies kann nicht rückgängig gemacht werden. Sobald DSA {0} Ihre Daten geöffnet hat, führt kein Weg zurück zu den Daten dieser Version.
+
+Schlägt die Aktualisierung vorher fehl, kehrt diese Version trotzdem zurück, und alles ist wie zuvor.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Ohne Sicherung aktualisieren</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Auch für andere Konten aktualisieren?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA wird von allen Konten auf diesem PC gemeinsam verwendet. Daher wird auch deren Android beendet, und ihre Daten werden übertragen: {0}.
+
+Ihre Sicherungsdatei enthält deren Daten nicht. Jedes Konto kann vor der Aktualisierung selbst eine Sicherung erstellen.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Für alle aktualisieren</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA beendet Android für alle Benutzer und installiert die neueste Version.
 
@@ -553,6 +636,12 @@ Der DSA-Dienst startet nach dem Setup neu.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>Android wird beendet, um DSA {0} zu installieren</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Die Android-Daten werden gesichert</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Ihre Apps und Daten werden zu DSA {0} übertragen</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>DSA {0} wird installiert</value>
@@ -2173,6 +2262,56 @@ Sollen sie samt Schlüssel gelöscht oder für eine spätere Wiederherstellung b
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Die Schlüssel von Android konnten nicht geöffnet werden</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>Sicherungsdatei</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Fertig</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Alle Android-Daten in einer Datei sichern</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Schreibt Ihre Apps, Konten und App-Daten in eine Datei an einem Ort Ihrer Wahl. Android wird zuvor beendet, und seine Apps werden geschlossen. Die Datei lässt sich nur auf diesem PC mit diesem Konto wiederherstellen.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>In Datei sichern</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Aus einer Sicherungsdatei wiederherstellen</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Ersetzt alle Android-Daten durch die der Datei. Zuerst wird die ganze Datei geprüft, eine beschädigte ändert also nichts.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Datei auswählen</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Android-Daten durch die Sicherung ersetzen?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Wiederherstellen</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>Apps, Konten und Daten, die neuer als die Sicherung sind, gehen verloren. Dies kann nicht rückgängig gemacht werden.
+
+Android wird zuvor beendet, und seine Apps werden geschlossen.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>Gesichert in {0} ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Die Android-Daten entsprechen der Sicherung vom {0}</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Sicherung der Android-Daten speichern</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Sicherung der Android-Daten auswählen</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>DSA-Sicherung</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Zurücksetzen</value>

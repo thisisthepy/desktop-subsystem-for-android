@@ -528,6 +528,89 @@ Android とアプリは実行を続けます。</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>最新バージョンを今すぐインストールしますか?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>新しい DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} を利用できます</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>構造が新しくなります。DSA {0} は仮想マシンを使わずに Android を実行するため、メモリの使用量が減り、アプリがすぐに開きます。</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>アプリとデータも一緒に移ります。古いデータは、DSA {0} が移したデータを開いた後にだけ削除されます。失敗した場合は、すべて元のままこのバージョンに戻ります。</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>時間がかかります。Android のすべてのデータを一度コピーするため、このドライブで同じ量をコピーするのと同じくらいの時間がかかります。終わるまで Android は使えません。</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>このバージョンのサポートは、あと約 1 年続きます。このまま使い続け、好きなときにこのページから更新できます。</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>{0} に必要な空き容量: {1} (空き {2})</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>{0} の空き容量が {1} 足りません。</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>この PC の次のアカウントの Android データも移ります: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>後で決めることを選びました。DSA はしばらくしてからもう一度確認します。</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>このバージョンを使い続けることを選びました。DSA はもう確認しません。</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>今は更新を始められません</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>今すぐ更新</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>後で</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>このバージョンを使い続ける</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>先にバックアップ ファイルを作成しますか?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>DSA {0} がデータを開くと、このバージョンのデータは削除されます。その後にこのバージョンのデータを戻せるのは、バックアップ ファイルだけです。
+
+バックアップには、お使いのアカウントの Android データがすべて含まれます。このバージョンは、この PC とこのアカウントでそれを復元できます。
+
+更新すると Android が停止し、アプリが閉じます。</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>バックアップを作成</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>バックアップなし</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>バックアップなしで更新しますか?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>この操作は元に戻せません。DSA {0} がデータを開いた後は、このバージョンのデータに戻る方法はありません。
+
+その前に更新が失敗した場合は、すべて元のままこのバージョンに戻ります。</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>バックアップなしで更新</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>他のアカウントも更新しますか?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA はこの PC のすべてのアカウントで共有されているため、次のアカウントの Android も停止し、データも移ります: {0}。
+
+お使いのバックアップ ファイルには、それらのデータは含まれません。更新の前に、各アカウントで自分のバックアップを作成できます。</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>全員分を更新</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA はすべてのユーザーの Android を停止し、最新バージョンをインストールします。
 
@@ -553,6 +636,12 @@ Android とアプリは実行を続けます。</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>DSA {0} をインストールするために Android を停止しています</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Android のデータをバックアップしています</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>アプリとデータを DSA {0} に移しています</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>DSA {0} をインストールしています</value>
@@ -2173,6 +2262,56 @@ Android の次回起動時から適用されます。</value>
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Android のキーを開けませんでした</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>バックアップ ファイル</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>完了</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Android のすべてのデータをファイルにバックアップ</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>アプリ、アカウント、アプリのデータを、選んだ場所の 1 つのファイルに書き出します。先に Android が停止し、アプリが閉じます。このファイルは、この PC とこのアカウントでだけ復元できます。</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>ファイルに保存</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>バックアップ ファイルから復元</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Android のすべてのデータをファイルのデータに置き換えます。先にファイル全体を確認するため、壊れたファイルでは何も変わりません。</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>ファイルを選択</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Android のデータをバックアップに置き換えますか?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>復元</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>バックアップより新しいアプリ、アカウント、データは失われます。この操作は元に戻せません。
+
+先に Android が停止し、アプリが閉じます。</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>{0} にバックアップしました ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Android のデータは {0} に作成したバックアップの状態になりました</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Android データのバックアップを保存</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Android データのバックアップを選択</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>DSA バックアップ</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>リセット</value>

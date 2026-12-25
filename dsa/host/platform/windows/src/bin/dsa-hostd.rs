@@ -35,6 +35,8 @@
 //!                                  from the old files, and starts the service and the window
 //!                                  managers again (the service runs it to restart into files
 //!                                  setup replaced under it)
+//! dsa-hostd v2-move <data folder>  moves this computer to the next major version, or back (the
+//!                                  service registers a copy of this program to run it)
 //! dsa-hostd install-image <folder> [<config.json>]
 //!                                  installs the Android image in <folder> (a signed
 //!                                  images.json and its files) through the update checks, for
@@ -116,6 +118,7 @@ mod windows_host {
                          dsa-hostd stop-programs <folder> | dsa-hostd start-window-managers | \
                          dsa-hostd hold-service | dsa-hostd release-service [--start] | \
                          dsa-hostd restart-service | dsa-hostd remove-hvsocket-registrations | \
+                         dsa-hostd v2-move <data folder> | \
                          dsa-hostd install-image <folder> [<config.json>] | \
                          dsa-hostd check-setup <folder> [<config.json>]";
 
@@ -250,6 +253,7 @@ mod windows_host {
                 }
                 Ok(())
             }
+            [mode, root] if mode == dsa_host_windows::v2_move::HELPER_MODE => run_move_helper(root),
             [mode] if mode == "hold-service" => hold_service(),
             [mode] if mode == "release-service" => release_service(false),
             [mode, start] if mode == "release-service" && start == "--start" => {
@@ -352,6 +356,17 @@ mod windows_host {
             image.version
         );
         Ok(())
+    }
+
+    /// The helper of the move to the next major version, as a Windows service.
+    fn run_move_helper(root: &str) -> Result<(), String> {
+        let machine = dsa_host_windows::paths::MachineRoot::at(root);
+        let log = machine.logs().join(dsa_host_windows::v2_move::HELPER_LOG);
+        if let Err(error) = redirect_stderr(&log) {
+            // The move goes on: only its log is lost.
+            eprintln!("logging to {}: {error}", log.display());
+        }
+        dsa_host_windows::v2_move::run_helper(machine)
     }
 
     /// The service the installer registers.

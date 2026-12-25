@@ -116,6 +116,8 @@ pub mod disk_return;
 #[cfg(windows)]
 pub mod dns_resolver;
 #[cfg(windows)]
+pub mod durable_files;
+#[cfg(windows)]
 pub mod file_share;
 #[cfg(windows)]
 mod folder_owner;
@@ -209,6 +211,10 @@ pub mod user_registry;
 mod user_rights;
 #[cfg(windows)]
 pub mod v2_carry;
+#[cfg(windows)]
+pub mod v2_move;
+#[cfg(windows)]
+pub mod v2_update;
 pub mod video_decoder;
 pub mod virtualization_fix;
 pub mod vm;

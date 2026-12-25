@@ -678,6 +678,12 @@ pub use self::os::{
     hello_enrolled, run_helper, screen_reader_running, UacPrompt, WindowsOwnerKeys,
 };
 
+/// The account with SID `sid` as `DOMAIN\name`; empty when Windows cannot name it.
+#[cfg(windows)]
+pub fn account_name(sid: &str) -> String {
+    os::account_name(sid)
+}
+
 #[cfg(windows)]
 mod os {
     use std::path::{Path, PathBuf};

@@ -249,6 +249,26 @@ public partial class AdvancedPage : Page
         }
     }
 
+    /// <summary>Backs up all of Android's data to the file the user picks.</summary>
+    private async void OnSaveData(object sender, RoutedEventArgs e)
+    {
+        if (DataBackupFile.PickToSave(this) is { } path)
+        {
+            await ViewModel.SaveDataAsync(path);
+        }
+    }
+
+    /// <summary>Picks a backup, asks saying what is lost, then restores it.</summary>
+    private async void OnRestoreData(object sender, RoutedEventArgs e)
+    {
+        if (DataBackupFile.PickToOpen(this) is { } path
+            && await Shell.Confirm(App.Text.Get("DataRestoreConfirm.Title"), ViewModel.DataRestoreWarning,
+                App.Text.Get("DataRestoreConfirm.Action")))
+        {
+            await ViewModel.RestoreDataAsync(path);
+        }
+    }
+
     /// <summary>Asks first, saying what is lost, then resets Android's data.</summary>
     private async void OnResetData(object sender, RoutedEventArgs e)
     {

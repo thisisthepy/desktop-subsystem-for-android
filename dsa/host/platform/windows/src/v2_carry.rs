@@ -66,7 +66,8 @@ pub fn bytes_short_for_carry(vm_disk: &Path) -> Result<u64, String> {
 /// Carries the Android data of the VM's user disk `vm_disk`, the user `sid`'s, into the shape
 /// 2.0 boots from, in the folder beside it (`kernel_disk_folder`). `image_major` is the Android
 /// of the 2.0 image the data goes to, when the update knows it. The disk is as large as its
-/// volume; the VM's disk is read, never written, and stays.
+/// volume; the VM's disk is read, never written, and stays. The files are made with the user's
+/// own rights: they are in a folder the user can change, and 2.0 opens them as the user.
 pub fn carry_vm_data_for_v2(
     vm_disk: &Path,
     sid: &str,
@@ -74,18 +75,22 @@ pub fn carry_vm_data_for_v2(
 ) -> Result<Carry, String> {
     let folder = kernel_disk_folder(vm_disk);
     let volume_bytes = crate::disk_return::volume(vm_disk)?.total_bytes;
-    carry_for_v2(
-        &VmData {
-            vm_disk,
-            folder: &folder,
-            disk_bytes: disk_bytes_for_volume(volume_bytes),
-            image_major,
-            journal_bytes: DATA_JOURNAL_BYTES,
-        },
-        open_vm_disk,
-        || user_data_disk_key(sid),
-        crate::disk_return::make_sparse,
-    )
+    // The service opens the key; what it makes the disk with is handed over.
+    let key = user_data_disk_key(sid)?;
+    crate::safe_fs::as_user(sid, || {
+        carry_for_v2(
+            &VmData {
+                vm_disk,
+                folder: &folder,
+                disk_bytes: disk_bytes_for_volume(volume_bytes),
+                image_major,
+                journal_bytes: DATA_JOURNAL_BYTES,
+            },
+            open_vm_disk,
+            || Ok(key),
+            crate::disk_return::make_sparse,
+        )
+    })?
 }
 
 #[cfg(test)]

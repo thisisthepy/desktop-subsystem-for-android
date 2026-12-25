@@ -1737,6 +1737,7 @@ jobs:
           preset-majors: ${{ needs.list.outputs.preset_majors || needs.published.outputs.preset_majors }}
           program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-stable.json
           prerelease-program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-prerelease.json
+          next-program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-next.json
           channel: ${{ needs.channel.outputs.channel }}
           avb-key: ${{ needs.channel.outputs.avb_key }}
           require-avb-key: "true"
@@ -1905,6 +1906,7 @@ jobs:
           android-major: ${{ needs.published.outputs.newest_major }}
           program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-stable.json
           prerelease-program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-prerelease.json
+          next-program-list-url: https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-next.json
           channel: ${{ needs.channel.outputs.channel }}
           avb-key: ${{ needs.channel.outputs.avb_key }}
 
@@ -2104,6 +2106,7 @@ jobs:
           -PresetMajors ([int[]]@($env:PRESET_MAJORS -split ' ' | Where-Object { $_ }))
           -ProgramListUrl https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-stable-arm64.json
           -PrereleaseProgramListUrl https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-prerelease-arm64.json
+          -NextProgramListUrl https://github.com/${{ env.OFFICIAL_REPOSITORY }}/releases/download/images/program-next-arm64.json
           -Channel $env:CHANNEL
 
       - name: Add the ARM64 installer to the release

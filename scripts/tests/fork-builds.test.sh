@@ -165,7 +165,7 @@ if 'release-branch-channel.sh --development "$REF"' not in code:
 # and the releases its image revision has to be newer than.
 dev_installer = next(j for j in jobs(workflows / "release-image.yml") if j["name"] == "dev-installer")
 build = next(s for s in dev_installer["steps"] if "windows-installer" in s)
-for key in ("list-url", "program-list-url", "prerelease-program-list-url"):
+for key in ("list-url", "program-list-url", "prerelease-program-list-url", "next-program-list-url"):
     match = re.search(rf"^\s*{key}: (.*)$", build, re.M)
     if not match or "${{ env.OFFICIAL_REPOSITORY }}" not in match.group(1):
         errors.append(f"the Development build's installer takes {key} from somewhere other than the official repository")

@@ -15,7 +15,7 @@ public sealed partial class SettingsViewModel
     /// <summary>Whether the last reset finished, so the page can say the data is gone.</summary>
     public bool ResetDone => _resetDone;
 
-    public bool CanResetData => !_busy && !_resetting;
+    public bool CanResetData => !_busy && !_resetting && !_savingData && !_restoringData;
 
     /// <summary>Erases Android's data through the service. The page asks the user first, with
     /// <see cref="ResetWarning"/>; this does not ask again.</summary>

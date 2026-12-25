@@ -43,6 +43,7 @@ use dsa_host_core::power::PowerHub;
 use dsa_host_core::session::Session;
 use dsa_host_core::settings::SettingsStore;
 use dsa_host_core::update::current::current_image;
+use dsa_host_core::update::next_version::NextVersion;
 use dsa_host_core::update::program_service::{
     ProgramStatus, ProgramUpdates, Timing, WithProgramStatus,
 };
@@ -52,6 +53,7 @@ use dsa_host_core::update::service::{
     UpdatingAndroid, WAITING_IMAGE_CHECK,
 };
 use dsa_host_core::update::store::ImageStore;
+use dsa_host_core::v2_update::V2Update;
 use dsa_host_core::window_manager::WindowManagerKeeper;
 use dsa_transport::{Listener, Stop};
 
@@ -1138,7 +1140,12 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
     for note in &config.package_notes {
         eprintln!("{build}: {note}");
     }
-    move_user_data_folders(&config, build);
+    let program_status = Arc::new(ProgramStatus::default());
+    // First: while the data is being moved to the next major version, nothing here touches it.
+    if go_on_with_the_move(&config, build, &program_status) {
+        crate::v2_update::finish_restores(&config, build);
+        move_user_data_folders(&config, build);
+    }
     prepare_machine_tmp(&config, build);
     let store = service_settings_store(&config, build);
     // Group Policy wins over what users choose, and is followed without a restart.
@@ -1237,7 +1244,6 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
             Arc::new(move || store.installed_version())
                 as dsa_host_core::host_api::AndroidVersionSource
         });
-    let program_status = Arc::new(ProgramStatus::default());
     // Every user's Android follows the computer's power.
     let power = Arc::new(PowerHub::new());
     // The memory log writes a line for each report of a guest's memory, and none while
@@ -1267,7 +1273,7 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
     let reset_images = updates.as_ref().map(|updates| Arc::clone(&updates.store));
     let factory_config = config.clone();
     let factory_build = build.to_string();
-    let factory_status = program.as_ref().map(|_| Arc::clone(&program_status));
+    let factory_status = Arc::clone(&program_status);
     let factory_store = Arc::clone(&store);
     let version_store = updates.as_ref().map(|updates| StoreVersions {
         store: Arc::clone(&updates.store),
@@ -1340,16 +1346,14 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
             }
             Err(why) => eprintln!("{factory_build}: no Android for {sid}: {why}"),
         }
-        // Tells about updates of DSA itself, and holds starts back while setup runs.
-        match &factory_status {
-            Some(status) => android.map(|android| {
-                Arc::new(WithProgramStatus {
-                    android,
-                    status: Arc::clone(status),
-                }) as Arc<dyn UserAndroid>
-            }),
-            None => android,
-        }
+        // Tells about updates of DSA itself, and holds starts back while setup runs or the
+        // user's data is backed up, replaced or moved.
+        android.map(|android| {
+            Arc::new(WithProgramStatus {
+                android,
+                status: Arc::clone(&factory_status),
+            }) as Arc<dyn UserAndroid>
+        })
     }));
     // Android's files at the address Explorer's navigation pane keeps: open for as long as the
     // service runs, whether or not anyone's Android is.
@@ -1370,13 +1374,36 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
         }
     };
     take_old_trace_markers(&config, &*store, build);
-    move_user_disks(&config, build);
+    if program_status.installing().is_none() {
+        move_user_disks(&config, build);
+    }
+    // The next major version, offered and never installed by itself.
+    match config.next_version_settings(crate::VERSION) {
+        Ok(None) => {}
+        Ok(Some(settings)) => {
+            match NextVersion::open(settings, Box::new(dsa_host_core::update::next_version::now)) {
+                Ok(next) => program_status.offer_next(Arc::new(next)),
+                Err(why) => eprintln!("{build}: the next major version is not offered: {why}"),
+            }
+        }
+        Err(why) => eprintln!("{build}: the next major version is not offered: {why}"),
+    }
+    let v2_update = V2Update::new(
+        Arc::new(crate::v2_update::WindowsUpdate::new(
+            config.clone(),
+            reset_images.clone(),
+            build,
+        )),
+        androids.clone(),
+        Arc::clone(&program_status),
+    );
     let host_memory: Arc<dyn HostMemory> = Arc::new(WindowsHostMemory);
     let mut service = HostApiService::new(androids.clone(), build)
         .with_data_reset(Arc::new(crate::data_reset::windows_data_reset(
             config.clone(),
             reset_images,
         )))
+        .with_v2_update(Arc::new(v2_update))
         .with_settings(Arc::clone(&store), facts)
         .with_organization_policy(Arc::clone(&org_policy))
         .with_host_memory(Arc::clone(&host_memory))
@@ -1554,6 +1581,58 @@ fn serve_local_api(config: HostConfig, build: &str, stop_signal: Stop) -> Result
                 .collect::<Vec<_>>()
                 .join(", ")
         ))
+    }
+}
+
+/// Looks at the move to the next major version as this service starts: cleans up one that was
+/// cut short, holds every Android back while the helper is at it, and tells the users when this
+/// version came back. Says whether the users' data is this service's to touch.
+fn go_on_with_the_move(config: &HostConfig, build: &str, status: &Arc<ProgramStatus>) -> bool {
+    use dsa_host_core::v2_move::AtStart;
+    let move_of = |build: String| {
+        crate::v2_move::WindowsMove::new(config.machine_root(), Stop::new(), move |line| {
+            eprintln!("{build}: {line}")
+        })
+    };
+    let work = move_of(build.to_string());
+    match work.as_move().at_service_start() {
+        Ok(AtStart::Free(note)) => {
+            if let Some(note) = note {
+                eprintln!("{build}: {note}");
+            }
+            true
+        }
+        Ok(AtStart::Held(next)) => {
+            eprintln!(
+                "{build}: Android's data is on its way to DSA {next}; no Android starts here \
+                 until that is over"
+            );
+            status.hold_starts(Some(next));
+            false
+        }
+        Ok(AtStart::Returned { next, why }) => {
+            eprintln!("{build}: DSA {next} did not work out, and this version is back: {why}");
+            let told_build = build.to_string();
+            status.returned_from(
+                &next,
+                &why,
+                Box::new(move || {
+                    if let Err(why) = work.as_move().returned_is_told() {
+                        eprintln!("{told_build}: cleaning up after the return: {why}");
+                    }
+                }),
+            );
+            true
+        }
+        // The disks may be on their way: starting Android now could make new, empty ones.
+        Err(why) => {
+            eprintln!("{build}: how far the move to the next major version is: {why}");
+            status.hold_for(&format!(
+                "Android does not start, because how far the move to the next major version of \
+                 DSA is cannot be read ({why}); restart the computer to try again"
+            ));
+            false
+        }
     }
 }
 

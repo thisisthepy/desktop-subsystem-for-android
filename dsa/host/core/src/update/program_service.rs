@@ -41,6 +41,7 @@ use sha2::{Digest, Sha256};
 
 use super::alerts::{AlertKind, Subject, UpdateAlert};
 use super::manifest::is_plain_name;
+use super::next_version::NextVersion;
 use super::program::{
     self, ProgramDecision, ProgramError, ProgramManifest, ReleaseChannel, Version,
 };
@@ -242,13 +243,100 @@ pub enum CheckOutcome {
 pub struct ProgramStatus {
     pub notices: UpdateNotices,
     installing: Mutex<Option<String>>,
+    /// Why starts are held back, when it is not an installation: what is done with the data.
+    held_for: Mutex<Option<String>>,
     /// Rung when `installing` or `progress` changes.
     installing_bells: crate::queue::Bells,
     /// How far the update under way, or the last one, has got.
     progress: Mutex<Option<ProgramProgress>>,
+    /// The next major version, once this computer may be offered it.
+    next: OnceLock<Arc<NextVersion>>,
+    /// Done once a user was told that the next major version did not work out.
+    when_return_told: Mutex<Option<Box<dyn FnOnce() + Send>>>,
 }
 
 impl ProgramStatus {
+    /// Tells the users about `next` beside the program's own updates.
+    pub fn offer_next(&self, next: Arc<NextVersion>) {
+        let _ = self.next.set(next);
+    }
+
+    /// Tells every user that DSA `next` did not work out and this version is back, for `why`.
+    /// `told` is done once a user was told, so that a service that ends before it tells them
+    /// again.
+    pub fn returned_from(&self, next: &str, why: &str, told: Box<dyn FnOnce() + Send>) {
+        *self
+            .when_return_told
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(told);
+        self.notices
+            .raise(UpdateAlert::failed(Subject::Next, next, why));
+    }
+
+    fn told_of_return(&self, alert: &UpdateAlert) {
+        if alert.subject != Subject::Next || alert.kind != AlertKind::Failed {
+            return;
+        }
+        let told = self
+            .when_return_told
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .take();
+        if let Some(told) = told {
+            told();
+        }
+    }
+
+    /// The next major version, if this computer may be offered it.
+    pub fn next(&self) -> Option<&Arc<NextVersion>> {
+        self.next.get()
+    }
+
+    /// Holds back every start of Android, and every update of DSA, for `version`, unless they
+    /// are held back already. Says whether it did; [`ProgramStatus::hold_starts`] with `None`
+    /// ends it.
+    pub fn hold(&self, version: &str) -> bool {
+        let mut installing = self.installing.lock().unwrap_or_else(|e| e.into_inner());
+        if installing.is_some() {
+            return false;
+        }
+        *installing = Some(version.to_string());
+        drop(installing);
+        self.installing_bells.ring();
+        true
+    }
+
+    /// [`ProgramStatus::hold`], for work on a user's data, which `why` says in a sentence that
+    /// the user reads.
+    pub fn hold_for(&self, why: &str) -> bool {
+        // The sentence first: whoever finds starts held back reads it.
+        let mut held_for = self.held_for.lock().unwrap_or_else(|e| e.into_inner());
+        if !self.hold(why) {
+            return false;
+        }
+        *held_for = Some(why.to_string());
+        true
+    }
+
+    /// Why Android does not start now, in words for the user; `None` when it may.
+    pub fn held_because(&self) -> Option<String> {
+        let held_for = self.held_for.lock().unwrap_or_else(|e| e.into_inner());
+        let version = self.installing()?;
+        Some(held_for.clone().unwrap_or_else(|| {
+            format!(
+                "DSA {version} is being installed; start Android again when the service has \
+                 restarted"
+            )
+        }))
+    }
+
+    /// Holds back every start of Android while `version` is prepared or installed; `None` lets
+    /// them start again.
+    pub fn hold_starts(&self, version: Option<String>) {
+        *self.held_for.lock().unwrap_or_else(|e| e.into_inner()) = None;
+        self.set_installing(version);
+    }
+
     /// Where an update of DSA stands: under way, just installed, or failed. `None` when no
     /// update has run since the service started.
     pub fn progress(&self) -> Option<ProgramProgress> {
@@ -257,12 +345,14 @@ impl ProgramStatus {
             .unwrap_or_else(|e| e.into_inner())
             .clone()
     }
-    fn set_progress(&self, phase: ProgramPhase, version: &str) {
+    /// Says how far an update has got.
+    pub fn set_progress(&self, phase: ProgramPhase, version: &str) {
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) =
             Some(ProgramProgress::new(phase, version));
         self.installing_bells.ring();
     }
-    fn clear_progress(&self) {
+    /// Nothing is under way any more.
+    pub fn clear_progress(&self) {
         *self.progress.lock().unwrap_or_else(|e| e.into_inner()) = None;
         self.installing_bells.ring();
     }
@@ -948,7 +1038,10 @@ impl ProgramUpdates {
             return Ok(None);
         };
         // Starts are refused from here on, so none can slip in between the look and setup.
-        self.status.set_installing(Some(pending.version.clone()));
+        // Held already, the data is being moved to the next major version, or backed up.
+        if !self.status.hold(&pending.version) {
+            return Ok(None);
+        }
         if !self.androids.running().is_empty() {
             self.status.set_installing(None);
             return Ok(None);
@@ -982,7 +1075,11 @@ impl ProgramUpdates {
                 })?,
             },
         };
-        self.status.set_installing(Some(pending.version.clone()));
+        if !self.status.hold(&pending.version) {
+            return Err(ProgramError::Refused(
+                "Android's data is being moved or backed up; try again after it".into(),
+            ));
+        }
         self.status
             .set_progress(ProgramPhase::StoppingAndroid, &pending.version);
         let not_stopped = self.androids.stop_all(self.settings.stop_timeout);
@@ -1128,6 +1225,18 @@ impl ProgramUpdates {
         }
     }
 
+    /// Reads the next major version's list, when this computer may be offered it. There is no
+    /// such list until that version is published, so not finding it is only logged.
+    pub fn check_next(&self) {
+        let Some(next) = self.status.next() else {
+            return;
+        };
+        match next.check(&*self.fetch) {
+            Ok(list) => self.log(&format!("DSA {} is there to choose", list.version)),
+            Err(error) => self.log(&format!("checking for the next major version: {error}")),
+        }
+    }
+
     /// Checks at `timing` and installs a downloaded update whenever no Android is
     /// running, until `stop` is set.
     pub fn run(&self, stop: &AtomicBool, timing: Timing) {
@@ -1145,8 +1254,10 @@ impl ProgramUpdates {
                 self.restart_if_replaced();
             }
             // A service that asked to restart stops on its own soon and installs nothing
-            // meanwhile.
-            let active = updates_on && !self.restarting.load(Ordering::Relaxed);
+            // meanwhile, and neither does one that is moving to the next major version.
+            let active = updates_on
+                && !self.restarting.load(Ordering::Relaxed)
+                && self.status.installing().is_none();
             if active && now >= next_check {
                 if self.switched_off() {
                     next_check = Instant::now() + timing.retry;
@@ -1161,6 +1272,7 @@ impl ProgramUpdates {
                         )),
                         Err(error) => self.log(&format!("checking for a new version: {error}")),
                     }
+                    self.check_next();
                     next_check = Instant::now() + timing.check_interval;
                 }
             }
@@ -1197,11 +1309,8 @@ impl UserAndroid for WithProgramStatus {
         self.android.state()
     }
     fn last_reason(&self) -> Option<String> {
-        match self.status.installing() {
-            Some(version) if self.android.state() == SessionState::Stopped => Some(format!(
-                "DSA {version} is being installed; start Android again when the service has \
-                 restarted"
-            )),
+        match self.status.held_because() {
+            Some(why) if self.android.state() == SessionState::Stopped => Some(why),
             _ => self.android.last_reason(),
         }
     }
@@ -1234,15 +1343,28 @@ impl UserAndroid for WithProgramStatus {
     fn untold_update_alerts(&self, user: &str) -> Vec<UpdateAlert> {
         let mut alerts = self.android.untold_update_alerts(user);
         alerts.extend(self.status.notices.alerts().untold(user));
+        // Not while it is being prepared or installed: the user has chosen by then.
+        if self.status.installing().is_none() {
+            alerts.extend(self.status.next().and_then(|next| next.untold(user)));
+        }
         alerts
     }
     fn update_alert_told(&self, user: &str, alert: &UpdateAlert) {
         self.android.update_alert_told(user, alert);
         self.status.notices.alerts().told(user, alert);
+        self.status.told_of_return(alert);
+        if let Some(next) = self.status.next() {
+            if let Err(why) = next.told(user, alert) {
+                eprintln!("recording that {user} was told about the next version: {why}");
+            }
+        }
     }
     fn ring_on_update_alerts(&self, bell: &crate::queue::Bell) {
         self.android.ring_on_update_alerts(bell);
         self.status.notices.alerts().ring_on(bell);
+        if let Some(next) = self.status.next() {
+            next.ring_on(bell);
+        }
     }
     fn image_auto_restart(&self, on: bool) {
         self.android.image_auto_restart(on)
@@ -1253,11 +1375,8 @@ impl UserAndroid for WithProgramStatus {
     fn restart_for_update(&self) -> Result<Option<String>, String> {
         // Setup stops every Android and starts the service again; Android starts from the
         // newest image afterwards anyway.
-        if let Some(version) = self.status.installing() {
-            return Err(format!(
-                "DSA {version} is being installed; Android starts with the newest image once \
-                 the service has restarted"
-            ));
+        if let Some(why) = self.status.held_because() {
+            return Err(why);
         }
         self.android.restart_for_update()
     }

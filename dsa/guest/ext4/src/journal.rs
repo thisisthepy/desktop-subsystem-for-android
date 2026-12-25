@@ -11,7 +11,9 @@
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, HashMap};
 
-use crate::files::{extent_tree, extents, inode_offset, Extent, Inode};
+use crate::files::{
+    extent_tree, extents, inode_offset, set_inode_checksum, Extent, Inode, INODE_HUGE_FILE,
+};
 use crate::{
     crc32c, u32_at, Checksum, Group, Layout, ReadDevice, BG_BLOCK_UNINIT, DESC_CHECKSUM,
     SB_CHECKSUM, SUPERBLOCK_OFFSET,
@@ -341,14 +343,10 @@ pub const MIN_JOURNAL_BLOCKS: u64 = 1024;
 const COMPAT_HAS_JOURNAL: u32 = 0x0004;
 /// `RO_COMPAT_HUGE_FILE`: `i_blocks` has 48 bits.
 const RO_COMPAT_HUGE_FILE: u32 = 0x0008;
-/// `i_flags`: `i_blocks` counts the file system's blocks, not 512-byte sectors.
-const INODE_HUGE_FILE: u32 = 0x0004_0000;
 /// `s_jnl_backup_type`: the superblock keeps a copy of the journal inode's blocks.
 const JOURNAL_BACKUP_BLOCKS: u8 = 1;
 /// The extents an inode holds in itself.
 const ROOT_EXTENTS: usize = 4;
-/// The bytes of an inode the first ext2 had, after which `i_extra_isize` counts.
-const OLD_INODE_BYTES: usize = 128;
 
 /// What shortening a journal changes ([`shorten`]).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -546,20 +544,7 @@ pub fn shorten(
     if huge {
         raw[0x74..0x76].copy_from_slice(&((units >> 32) as u16).to_le_bytes());
     }
-    if let Some(seed) = inode_seed {
-        let size = raw.len();
-        let high = size > OLD_INODE_BYTES
-            && OLD_INODE_BYTES + usize::from(u16::from_le_bytes([raw[0x80], raw[0x81]])) >= 0x84;
-        raw[0x7C..0x7E].fill(0);
-        if high {
-            raw[0x82..0x84].fill(0);
-        }
-        let sum = crc32c(seed, &raw);
-        raw[0x7C..0x7E].copy_from_slice(&(sum as u16).to_le_bytes());
-        if high {
-            raw[0x82..0x84].copy_from_slice(&((sum >> 16) as u16).to_le_bytes());
-        }
-    }
+    set_inode_checksum(layout, number, &mut raw);
     block(&mut blocks, inode_at / bs)?;
     let place = (inode_at % bs) as usize;
     blocks.get_mut(&(inode_at / bs)).expect("read above")[place..place + raw.len()]

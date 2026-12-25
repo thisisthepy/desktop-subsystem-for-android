@@ -2940,6 +2940,96 @@ pub struct NetworkStatus {
 /// they are. The answer is Done once the new disk is in place; the next start boots it.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
 pub struct ResetData {}
+/// Asks where the next major version of DSA stands for the caller. It moves Android's data to
+/// another shape, so it is never installed like the updates before it: the user is told of it
+/// and chooses. The answer is NextVersionState.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct GetNextVersion {}
+/// Keeps the caller's answer to the offer of the next major version. The answer is Done.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct AnswerNextVersion {
+    #[prost(enumeration = "NextVersionAnswer", tag = "1")]
+    pub answer: i32,
+}
+/// How much free space the update to the next major version needs on one volume.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct VolumeNeed {
+    /// The volume, as the host names it, such as "C:\".
+    #[prost(string, tag = "1")]
+    pub volume: ::prost::alloc::string::String,
+    #[prost(uint64, tag = "2")]
+    pub needed_bytes: u64,
+    #[prost(uint64, tag = "3")]
+    pub free_bytes: u64,
+}
+/// Where the next major version of DSA stands for the caller.
+#[derive(Clone, PartialEq, ::prost::Message)]
+pub struct NextVersionState {
+    /// The version offered. Empty when none is, or when this service cannot move to one.
+    #[prost(string, tag = "1")]
+    pub version: ::prost::alloc::string::String,
+    #[prost(enumeration = "NextVersionAnswer", tag = "2")]
+    pub answer: i32,
+    /// The free space the move needs beside the data there is, by volume, without a backup's. An
+    /// estimate while Android runs.
+    #[prost(message, repeated, tag = "3")]
+    pub needs: ::prost::alloc::vec::Vec<VolumeNeed>,
+    /// The other accounts of this computer whose Android data moves too.
+    #[prost(string, repeated, tag = "4")]
+    pub other_accounts: ::prost::alloc::vec::Vec<::prost::alloc::string::String>,
+    /// Why the update cannot start now, in words that say what to do. Empty when it can.
+    #[prost(string, tag = "5")]
+    pub obstacle: ::prost::alloc::string::String,
+}
+/// Updates this computer to the next major version of DSA: stops every user's Android, writes
+/// the caller's backup, puts everybody's data in the next version's shape beside the old, and
+/// installs the next version, which stops this service. The old data is removed only after the
+/// next version has opened the new; when it does not, this version comes back with the old data.
+/// The answer is ProgramUpdate, or ERROR_CODE_UPDATE_FAILED with nothing changed.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct StartNextVersion {
+    /// The full path of the file the caller's data is backed up to first, made as the caller.
+    /// Empty without a backup.
+    #[prost(string, tag = "1")]
+    pub backup_path: ::prost::alloc::string::String,
+    /// The caller was told that the update cannot be undone without a backup, and goes on.
+    #[prost(bool, tag = "2")]
+    pub without_backup: bool,
+    /// The caller was told which other accounts' data moves too, and goes on.
+    #[prost(bool, tag = "3")]
+    pub other_accounts: bool,
+}
+/// Writes the caller's whole Android data to one file, made as the caller, for a restore on this
+/// computer and account. Their Android stops first. The answer is DataBackup.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct BackUpData {
+    /// The full path of the file. A backup there already is replaced; any other file is not.
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// Puts the data of a file that BackUpData wrote in place of the caller's Android data. Their
+/// Android stops first. A file that is damaged, or was made for another account, changes
+/// nothing. The answer is DataBackup.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct RestoreData {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+}
+/// A backup of a user's Android data as one file.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct DataBackup {
+    #[prost(string, tag = "1")]
+    pub path: ::prost::alloc::string::String,
+    /// The size of the data in it.
+    #[prost(uint64, tag = "2")]
+    pub bytes: u64,
+    /// When it was made, in seconds since 1970.
+    #[prost(uint64, tag = "3")]
+    pub made_at: u64,
+    /// The version of DSA that made it.
+    #[prost(string, tag = "4")]
+    pub dsa_version: ::prost::alloc::string::String,
+}
 /// Backs up every app of the caller's Android now, into the caller's backup folder, encrypted
 /// with the key the host's credential store keeps for them. Android has to be running
 /// (ERROR_CODE_NOT_RUNNING otherwise). The answer is BackupReport once Android's backup
@@ -4415,7 +4505,7 @@ pub struct Request {
     pub id: u64,
     #[prost(
         oneof = "request::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 800, 810, 820, 821, 840, 841, 842, 843, 844"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 49, 14, 15, 16, 17, 20, 47, 21, 25, 26, 22, 23, 24, 27, 29, 30, 31, 46, 32, 33, 34, 28, 35, 36, 39, 38, 45, 48, 822, 824, 716, 70, 71, 37, 120, 121, 122, 123, 200, 72, 73, 74, 80, 81, 41, 42, 43, 44, 300, 301, 302, 303, 90, 310, 320, 321, 322, 330, 331, 332, 400, 401, 402, 340, 341, 342, 343, 350, 351, 620, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 649, 650, 648, 660, 661, 680, 681, 700, 701, 702, 710, 715, 717, 740, 741, 760, 761, 762, 763, 764, 765, 766, 767, 768, 769, 800, 810, 820, 821, 840, 841, 842, 843, 844, 860, 861, 862, 863, 864"
     )]
     pub body: ::core::option::Option<request::Body>,
 }
@@ -4679,6 +4769,16 @@ pub mod request {
         GrowGraphicsTable(super::GrowGraphicsTable),
         #[prost(message, tag = "844")]
         ShrinkGraphicsTable(super::ShrinkGraphicsTable),
+        #[prost(message, tag = "860")]
+        GetNextVersion(super::GetNextVersion),
+        #[prost(message, tag = "861")]
+        AnswerNextVersion(super::AnswerNextVersion),
+        #[prost(message, tag = "862")]
+        StartNextVersion(super::StartNextVersion),
+        #[prost(message, tag = "863")]
+        BackUpData(super::BackUpData),
+        #[prost(message, tag = "864")]
+        RestoreData(super::RestoreData),
     }
 }
 #[derive(Clone, PartialEq, ::prost::Message)]
@@ -4687,7 +4787,7 @@ pub struct Response {
     pub id: u64,
     #[prost(
         oneof = "response::Body",
-        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 623, 660, 700, 740, 760, 763, 767, 840, 841"
+        tags = "2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 80, 17, 18, 300, 90, 320, 321, 330, 332, 400, 401, 340, 341, 620, 621, 622, 623, 660, 700, 740, 760, 763, 767, 840, 841, 860, 861"
     )]
     pub body: ::core::option::Option<response::Body>,
 }
@@ -4775,6 +4875,10 @@ pub mod response {
         GraphicsMemoryGrowth(super::GraphicsMemoryGrowth),
         #[prost(message, tag = "841")]
         GraphicsMemoryPieces(super::GraphicsMemoryPieces),
+        #[prost(message, tag = "860")]
+        NextVersion(super::NextVersionState),
+        #[prost(message, tag = "861")]
+        DataBackup(super::DataBackup),
     }
 }
 /// The one message type on the wire. Each frame carries exactly one.
@@ -6057,6 +6161,10 @@ pub enum ProgramUpdatePhase {
     /// The update failed and the version before it is still installed; the update notice
     /// says why.
     Failed = 6,
+    /// The user's Android data is being written to the backup file they chose.
+    BackingUp = 7,
+    /// Android's data is being put in the shape the next major version keeps it in.
+    MovingData = 8,
 }
 impl ProgramUpdatePhase {
     /// String value of the enum field names used in the ProtoBuf definition.
@@ -6072,6 +6180,8 @@ impl ProgramUpdatePhase {
             Self::Restarting => "PROGRAM_UPDATE_PHASE_RESTARTING",
             Self::Applied => "PROGRAM_UPDATE_PHASE_APPLIED",
             Self::Failed => "PROGRAM_UPDATE_PHASE_FAILED",
+            Self::BackingUp => "PROGRAM_UPDATE_PHASE_BACKING_UP",
+            Self::MovingData => "PROGRAM_UPDATE_PHASE_MOVING_DATA",
         }
     }
     /// Creates an enum from field names used in the ProtoBuf definition.
@@ -6084,6 +6194,42 @@ impl ProgramUpdatePhase {
             "PROGRAM_UPDATE_PHASE_RESTARTING" => Some(Self::Restarting),
             "PROGRAM_UPDATE_PHASE_APPLIED" => Some(Self::Applied),
             "PROGRAM_UPDATE_PHASE_FAILED" => Some(Self::Failed),
+            "PROGRAM_UPDATE_PHASE_BACKING_UP" => Some(Self::BackingUp),
+            "PROGRAM_UPDATE_PHASE_MOVING_DATA" => Some(Self::MovingData),
+            _ => None,
+        }
+    }
+}
+/// What a user answered to the offer of the next major version.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum NextVersionAnswer {
+    /// They did not answer.
+    Unspecified = 0,
+    /// They are asked again after a while.
+    Later = 1,
+    /// They stay on this major version and are not asked again. They can still update from the
+    /// settings.
+    Stay = 2,
+}
+impl NextVersionAnswer {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "NEXT_VERSION_ANSWER_UNSPECIFIED",
+            Self::Later => "NEXT_VERSION_ANSWER_LATER",
+            Self::Stay => "NEXT_VERSION_ANSWER_STAY",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "NEXT_VERSION_ANSWER_UNSPECIFIED" => Some(Self::Unspecified),
+            "NEXT_VERSION_ANSWER_LATER" => Some(Self::Later),
+            "NEXT_VERSION_ANSWER_STAY" => Some(Self::Stay),
             _ => None,
         }
     }

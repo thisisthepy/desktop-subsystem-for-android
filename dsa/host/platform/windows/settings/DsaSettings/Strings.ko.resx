@@ -528,6 +528,89 @@ Android와 앱은 계속 실행됩니다.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>최신 버전을 지금 설치하시겠습니까?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>새로운 DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} 버전이 나왔습니다</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>구조가 바뀝니다. DSA {0} 버전은 가상 머신 없이 Android를 실행하므로 메모리를 적게 쓰고 앱이 바로 열립니다.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>앱과 데이터를 함께 옮깁니다. DSA {0} 버전이 옮긴 데이터를 연 뒤에만 이전 데이터를 지웁니다. 실패하면 모든 것이 그대로인 채 이 버전으로 돌아옵니다.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>시간이 걸립니다. Android의 모든 데이터를 한 번 복사하므로 이 드라이브에서 그만큼을 복사하는 시간과 비슷하게 걸립니다. 끝날 때까지 Android를 쓸 수 없습니다.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>이 버전은 약 1년 더 지원됩니다. 이 버전에 남아 있다가 언제든 이 페이지에서 업데이트할 수 있습니다.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>{0}에 필요한 여유 공간: {1}(현재 {2})</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>{0}에 여유 공간이 {1} 더 필요합니다.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>이 PC에 있는 다음 다른 계정의 Android 데이터도 옮깁니다: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>나중에 정하기로 하셨습니다. DSA가 얼마 뒤 다시 묻습니다.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>이 버전에 남기로 하셨습니다. DSA가 다시 묻지 않습니다.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>지금은 업데이트를 시작할 수 없습니다</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>지금 업데이트</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>나중에</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>이 버전에 남기</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>먼저 백업 파일을 만드시겠습니까?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>DSA {0} 버전이 데이터를 열고 나면 이 버전의 데이터는 지워집니다. 그 뒤에 이 버전의 데이터를 되돌릴 수 있는 것은 백업 파일뿐입니다.
+
+백업에는 이 계정의 Android 데이터가 모두 들어 있습니다. 이 버전에서, 이 PC와 이 계정으로 복원할 수 있습니다.
+
+업데이트하면 Android가 종료되고 앱이 닫힙니다.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>백업 만들기</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>백업 없이</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>백업 없이 업데이트하시겠습니까?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>이 작업은 되돌릴 수 없습니다. DSA {0} 버전이 데이터를 열고 나면 이 버전의 데이터로 돌아갈 방법이 없습니다.
+
+그 전에 업데이트가 실패하면 모든 것이 그대로인 채 이 버전으로 돌아옵니다.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>백업 없이 업데이트</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>다른 계정도 함께 업데이트하시겠습니까?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA는 이 PC의 모든 계정이 함께 쓰므로 다음 계정의 Android도 종료되고 데이터도 옮겨집니다: {0}.
+
+내 백업 파일에는 그 계정의 데이터가 들어 있지 않습니다. 업데이트하기 전에 각 계정에서 직접 백업을 만들 수 있습니다.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>모두 업데이트</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA가 모든 사용자의 Android를 종료하고 최신 버전을 설치합니다.
 
@@ -553,6 +636,12 @@ Android와 앱은 계속 실행됩니다.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>DSA {0} 버전을 설치하기 위해 Android를 종료하고 있습니다</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Android 데이터를 백업하고 있습니다</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>앱과 데이터를 DSA {0} 버전으로 옮기고 있습니다</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>DSA {0} 버전을 설치하고 있습니다</value>
@@ -2173,6 +2262,56 @@ Android를 다음에 시작할 때부터 적용됩니다.</value>
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Android의 키를 열지 못했습니다</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>백업 파일</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>완료</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Android의 모든 데이터를 파일로 백업</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>앱, 계정, 앱 데이터를 원하는 곳의 파일 하나에 저장합니다. 먼저 Android가 종료되고 앱이 닫힙니다. 이 파일은 이 PC에서 이 계정으로만 복원할 수 있습니다.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>파일로 저장</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>백업 파일에서 복원</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Android의 모든 데이터를 파일의 데이터로 바꿉니다. 먼저 파일 전체를 확인하므로 손상된 파일은 아무것도 바꾸지 않습니다.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>파일 선택</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Android 데이터를 백업으로 바꾸시겠습니까?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>복원</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>백업보다 새로운 앱, 계정, 데이터는 사라집니다. 이 작업은 되돌릴 수 없습니다.
+
+먼저 Android가 종료되고 앱이 닫힙니다.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>{0}에 백업했습니다({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Android 데이터가 {0}에 만든 백업의 상태로 돌아갔습니다</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Android 데이터 백업 저장</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Android 데이터 백업 선택</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>DSA 백업</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>초기화</value>
