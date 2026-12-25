@@ -87,13 +87,14 @@ pub fn capture(
     tail: Tail,
     signs: Arc<Mutex<BootSigns>>,
 ) -> std::io::Result<JoinHandle<()>> {
+    // Before this returns, so that what is captured into the same file next comes after it.
+    let mut file = log.as_deref().and_then(open_log);
+    if let (Some(file), Some(header)) = (file.as_mut(), header) {
+        let _ = write!(file, "{header}");
+    }
     std::thread::Builder::new()
         .name("dsa-console".into())
         .spawn(move || {
-            let mut file = log.as_deref().and_then(open_log);
-            if let (Some(file), Some(header)) = (file.as_mut(), header) {
-                let _ = write!(file, "{header}");
-            }
             let mut reader = BufReader::new(source);
             let mut bytes = Vec::new();
             loop {
@@ -167,6 +168,30 @@ mod tests {
         assert!(tail.text().ends_with("line 49"));
         assert!(tail.contains("line 10") && !tail.contains("line 9\n"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fr2_the_header_opens_the_log_before_anything_else_is_captured() {
+        let dir = std::env::temp_dir().join(format!("dsa-console-header-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("console.log");
+        // Many boots, since a header written later would only sometimes be late.
+        for boot in 0..50 {
+            let _ = std::fs::remove_file(&log);
+            let read = capture(
+                std::io::Cursor::new(b"from the guest\n".to_vec()),
+                Some(log.clone()),
+                Some("==== the header\n".into()),
+                Tail::default(),
+                Arc::default(),
+            )
+            .unwrap();
+            let kept = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(kept.starts_with("==== the header\n"), "boot {boot}: {kept}");
+            read.join().unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
