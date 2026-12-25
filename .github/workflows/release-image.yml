@@ -1207,6 +1207,7 @@ jobs:
           --aapt2 .scratch/build-tools/aapt2
           ${{ steps.translator.outputs.args }}
           ${{ steps.framework.outputs.args }}
+          ${{ !inputs.framework && '--published-framework' || '' }}
           ${{ inputs.dev_build && format('--dev-build {0}', github.run_number) || '' }}
 
       # The host makes the direct-mapped mode's uncompressed system disk from system.vhdx

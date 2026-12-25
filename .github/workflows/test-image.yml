@@ -143,11 +143,6 @@ env:
   # File and line tables only in the debug builds of the Rust code: backtraces still name
   # the line, and the cached target folders stay a fraction of their full size.
   CARGO_PROFILE_DEV_DEBUG: line-tables-only
-  # The branch whose Framework build and Translator build runs the image takes its DocumentsUI,
-  # system screens and ARM translator from: preview for preview itself and for the release pull
-  # request, as a release takes them (release-image.yml), and develop for every other branch.
-  # The two branches carry other patches, so a build of one is of no use to the other.
-  PREBUILT_BRANCH: ${{ (github.event_name == 'pull_request' || github.ref_name == 'preview' || github.ref_name == 'release') && 'preview' || 'develop' }}
 
 jobs:
   # The release pull request's gate: on a pull request it uses the run-tests environment, so
@@ -1006,14 +1001,20 @@ jobs:
       - name: Download the patched DocumentsUI
         env:
           GH_TOKEN: ${{ github.token }}
-          FRAMEWORK_BRANCH: ${{ env.PREBUILT_BRANCH }}
         run: |
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps
           .github/scripts/apps/download-documentsui.sh ${{ matrix.android }} .scratch/default-apps system-screens
 
+      # The framework a release's image has. The published one scales and speeds up the guest's
+      # mouse, so on an image without the patches a click lands beside the host's pointer.
+      - name: Download the patched framework
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: .github/scripts/framework/download-framework.sh ${{ matrix.android }} ${{ matrix.arch }} .scratch/framework
+
       # The default ARM translator an x86_64 Android 17 image carries, taken as a release takes
       # it: the package the Translator build made from this commit's lock and patches, from the
-      # newest passing Translator build run on PREBUILT_BRANCH that has it. The image booted below lays
+      # newest passing Translator build run that has it. The image booted below lays
       # it over its system and the overlay check runs ARM code through it, so the check tests
       # the translator this commit ships. A package from a published release was built from
       # that release's commit: a fix to the translator's patches could never pass the check
@@ -1027,19 +1028,8 @@ jobs:
         run: |
           android="android${{ matrix.android }}"
           name="arm-translation-$android-$(python3 dsa/guest/arm-translation/digitalis_lock.py version "$android")"
-          echo "looking for $name"
-          for run in $(gh run list --repo "$GITHUB_REPOSITORY" --workflow translator.yml --branch "$PREBUILT_BRANCH" \
-                         --status success --limit 30 --json databaseId --jq '.[].databaseId'); do
-            gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/artifacts?name=$name" \
-              --jq '.artifacts[] | select(.expired | not) | .id' | grep -q . || continue
-            echo "default ARM translator from: Translator build run $run"
-            gh run download "$run" --repo "$GITHUB_REPOSITORY" --name "$name" --dir .scratch/arm-translation
-            ls -l .scratch/arm-translation
-            echo "args=--arm-translation .scratch/arm-translation" >> "$GITHUB_OUTPUT"
-            exit 0
-          done
-          echo "::error::No passing Translator build run on $PREBUILT_BRANCH has $name, the translator this commit's lock and patches make. Run the Translator build workflow (translator.yml) on $PREBUILT_BRANCH, then this test."
-          exit 1
+          PREBUILT_PASSED=1 .github/scripts/ci/download-prebuilt.sh translator.yml "$name" .scratch/arm-translation
+          echo "args=--arm-translation .scratch/arm-translation" >> "$GITHUB_OUTPUT"
 
       # Everything that decides the image names its cache entry: the pinned AOSP build
       # (inputs.json), make-image.py and every file beside it (they name the image's build
@@ -1065,12 +1055,13 @@ jobs:
           args+=(--bluetooth-hal .scratch/bluetooth-hal/dsa-bluetooth)
           args+=(--agent .scratch/agent/DsaAgent.apk)
           args+=(--default-apps .scratch/default-apps)
+          args+=(--framework .scratch/framework)
           args+=(--aapt2 .scratch/build-tools/aapt2)
           args+=(${{ steps.translator.outputs.args }})
           printf '%s\n' "${args[@]}" > .scratch/image-args
           programs=(.scratch/guest-graphics .scratch/channeld .scratch/hwcomposer .scratch/codec2 .scratch/audio
                     .scratch/sensors .scratch/camera .scratch/power-hal .scratch/gnss-hal .scratch/bluetooth-hal
-                    .scratch/agent
+                    .scratch/agent .scratch/framework
                     .scratch/default-apps .scratch/build-tools/aapt2)
           [[ -d .scratch/arm-translation ]] && programs+=(.scratch/arm-translation)
           {

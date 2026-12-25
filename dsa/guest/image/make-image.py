@@ -10814,6 +10814,10 @@ def main():
                              "SurfaceFlinger, libhwui and libEGL that recover from a GPU device loss, and "
                              "DSA's KeyMint, whose root key comes from the host, built from the image's own "
                              "build for its architecture")
+    parser.add_argument("--published-framework", action="store_true",
+                        help="make the image with the published build's framework, on purpose: without any "
+                             "of the changes of --framework, so among others the guest's mouse does not "
+                             "follow the host's pointer (a release made with its framework input off)")
     parser.add_argument("--uncompressed-erofs", action="store_true",
                         help="build the read-only partitions uncompressed, in 4 KiB chunks, so that the "
                              "host's direct-mapped mode maps every file of them from persistent memory "
@@ -10834,6 +10838,13 @@ def main():
         return
     if args.keys is None:
         parser.error("--keys is required to make an image")
+    if args.framework and args.published_framework:
+        parser.error("--framework and --published-framework exclude each other")
+    if not args.framework and not args.published_framework:
+        parser.error("--framework is required to make an image: with the published build's framework the "
+                     "guest's mouse does not follow the host's pointer, and every other change in "
+                     "guest/framework/patches is missing. The Framework build workflow makes the folder; "
+                     "an image meant to be without it takes --published-framework")
     if args.revision is not None:
         spec = revised(spec, args.revision)
     if args.dev_build is not None:

@@ -10231,6 +10231,30 @@ class DefaultArmTranslationTests(unittest.TestCase):
             self.assertIn("takes no ARM translation package", result.stderr)
             self.assertFalse(any(Path(tmp).glob("17.*")), "nothing is made for the arm64 image")
 
+    def test_fr5_an_image_without_the_patched_framework_is_made_only_when_asked_for(self):
+        # An image made without --framework once booted with the published one, and the clicks in
+        # its windows landed beside the pointer.
+        script = Path(__file__).with_name("make-image.py")
+        with tempfile.TemporaryDirectory() as tmp:
+            keys, inputs, out = (Path(tmp) / name for name in ("keys", "inputs", "out"))
+
+            def make(*args):
+                return subprocess.run(
+                    [sys.executable, str(script), "--major", "17", "--arch", "x86_64", "--keys", str(keys),
+                     "--inputs", str(inputs), "--out", str(out), *args], capture_output=True, text=True)
+
+            result = make()
+            self.assertNotEqual(result.returncode, 0)
+            self.assertIn("--framework is required", result.stderr)
+            self.assertFalse(out.exists(), "nothing is made without the framework")
+            result = make("--framework", tmp, "--published-framework")
+            self.assertIn("exclude each other", result.stderr)
+            self.assertFalse(out.exists())
+            # Asked for, it goes on, here as far as the build's files, which are not there.
+            result = make("--published-framework")
+            self.assertNotIn("--framework is required", result.stderr)
+            self.assertIn("FileNotFoundError", result.stderr)
+
     def test_fr25_an_image_takes_only_the_translator_this_checkout_s_lock_and_patches_make(self):
         # The image test once booted the newest release's translator, built before a fix to the
         # translator's SHA-512 instructions, and its ARM probe kept reporting that fault after
