@@ -192,6 +192,8 @@ pub mod user_data_folder;
 #[cfg(windows)]
 pub mod user_disk;
 #[cfg(windows)]
+pub mod user_folders;
+#[cfg(windows)]
 pub mod user_registry;
 #[cfg(windows)]
 pub mod v2_carry;

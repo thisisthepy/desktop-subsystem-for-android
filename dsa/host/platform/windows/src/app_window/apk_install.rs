@@ -53,7 +53,7 @@ pub fn install_request(args: &[String]) -> Option<PathBuf> {
 /// user's DSA `tmp` folder.
 pub fn open(path: &Path) -> Result<InstallFile, String> {
     let tmp = crate::paths::UserRoot::current()
-        .ok_or("neither LOCALAPPDATA nor USERPROFILE is set, so DSA has no folder of yours")?
+        .ok_or("Windows did not say where your folders are, so DSA has no folder of yours")?
         .tmp();
     InstallFile::open(path, &tmp).map_err(|refusal| refusal.to_string())
 }

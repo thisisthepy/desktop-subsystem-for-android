@@ -51,5 +51,6 @@
   <ItemGroup>
     <Compile Include="..\..\settings\DsaSettings.Core\UiLanguage.cs" Link="Shared\UiLanguage.cs" />
     <Compile Include="..\..\settings\DsaSettings.Core\KoreanWords.cs" Link="Shared\KoreanWords.cs" />
+    <Compile Include="..\..\settings\DsaSettings.Core\UserFolders.cs" Link="Shared\UserFolders.cs" />
   </ItemGroup>
 </Project>
