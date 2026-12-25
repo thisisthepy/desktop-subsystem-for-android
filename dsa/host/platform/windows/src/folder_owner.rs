@@ -277,11 +277,37 @@ mod tests {
         assert_eq!(named(&list(&itself)).len(), 2);
         assert_eq!(list(&entry().unwrap().unwrap()), before);
         assert!(is_ours(&folder).unwrap());
-        // An account that does not exist owns no folder.
-        let nobody = "S-1-5-21-1111111111-2222222222-3333333333-1001";
-        let why = take(&folder, nobody, &sddl).unwrap_err();
-        assert!(why.contains("is not used"), "{why}");
         drop((itself, folder));
+        fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn nfr5_a_folder_is_taken_only_when_its_owner_is_the_one_asked_for() {
+        let dir = scratch("refused");
+        let folder = held(&dir);
+        let sddl = format!("D:P(A;OICI;FA;;;SY)(A;OICI;FA;;;{})", me());
+        let owner = || {
+            let itself = folder.itself(READ_CONTROL).unwrap();
+            security(&itself).unwrap().owner().unwrap()
+        };
+        take(&folder, &me(), &sddl).unwrap();
+        let refused = |why: String| {
+            assert!(why.contains("is not used"), "{why}");
+            assert_eq!(owner(), me());
+        };
+        // What names nobody is refused to every program.
+        refused(take(&folder, "nobody", &sddl).unwrap_err());
+        // An owner without an account Windows refuses to a program that may not restore files,
+        // and gives to one that may, such as an administrator's. What is said is what is there.
+        let gone = "S-1-5-21-1111111111-2222222222-3333333333-1001";
+        match take(&folder, gone, &sddl) {
+            Err(why) => refused(why),
+            Ok(()) => {
+                assert_eq!(owner(), gone);
+                assert!(!is_ours(&folder).unwrap());
+            }
+        }
+        drop(folder);
         fs::remove_dir_all(&dir).unwrap();
     }
 
