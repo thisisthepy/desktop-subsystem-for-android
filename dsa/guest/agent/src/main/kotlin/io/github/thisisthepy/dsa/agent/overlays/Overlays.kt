@@ -71,6 +71,11 @@ data class OverlaySnapshot(
     val densityDpi: Int,
     /** The density its app draws this window at alone ([OverlayReporter.densityGiven]); 0 for none. */
     val windowDensityDpi: Int = 0,
+    /**
+     * For a dialog of the system about one app ([OverlayRules.isSystemDialog]): that app's task,
+     * whose host window owns the dialog's. 0 for an app's overlay and a dialog about no task.
+     */
+    val ownerTaskId: Int = 0,
 )
 
 /**
@@ -124,9 +129,29 @@ object OverlayRules {
      */
     val TYPES = setOf(TYPE_APPLICATION_OVERLAY, 2002, 2003, 2006, 2007, 2010)
 
+    /** WindowManager.LayoutParams.TYPE_SYSTEM_DIALOG. */
+    const val TYPE_SYSTEM_DIALOG = 2008
+
+    /**
+     * The window types the system gives the dialogs it adds over the apps: the overlay types
+     * above (an app not responding and an app that keeps stopping are TYPE_SYSTEM_ALERT or
+     * TYPE_SYSTEM_ERROR) and TYPE_SYSTEM_DIALOG.
+     */
+    val SYSTEM_DIALOG_TYPES = TYPES + TYPE_SYSTEM_DIALOG
+
     /** The first uid of an app (Process.FIRST_APPLICATION_UID), within a user's 100000. */
     private const val FIRST_APP_UID = 10000
     private const val PER_USER = 100000
+
+    /** The system's uid (Process.SYSTEM_UID), which the system process's windows have. */
+    private const val SYSTEM_UID = 1000
+
+    /**
+     * The titles the system gives the window of its dialog about one app, before that app's
+     * process name: an app not responding (AppNotRespondingDialog) and an app that keeps
+     * stopping (AppErrorDialog).
+     */
+    private val APP_DIALOG_TITLES = listOf("Application Not Responding: ", "Application Error: ")
 
     /**
      * Whether [window] is an app's overlay the host shows: one of [TYPES], added by an app
@@ -140,6 +165,30 @@ object OverlayRules {
             window.packageName != ownPackage &&
             window.visible &&
             !window.surface.isEmpty()
+
+    /**
+     * Whether [window] is a dialog the system added over the apps, which takes the focus on a
+     * phone: an app not responding, an app that keeps stopping, another system alert. The host
+     * shows it as it shows an app's overlay, so it never stays without a window. The agent's
+     * own windows, which may have the system's uid too, are not.
+     */
+    fun isSystemDialog(window: GuestWindow, ownPackage: String): Boolean =
+        window.type in SYSTEM_DIALOG_TYPES &&
+            window.ownerUid % PER_USER == SYSTEM_UID &&
+            window.packageName != ownPackage &&
+            window.visible &&
+            !window.surface.isEmpty()
+
+    /**
+     * The package a system dialog is about, from its window's title ("Application Not
+     * Responding: org.mozilla.firefox"): the process's name up to its ':'. Null for a dialog
+     * about no app, and for the system itself ("Application Not Responding: system").
+     */
+    fun dialogPackage(title: String): String? {
+        val prefix = APP_DIALOG_TITLES.firstOrNull { title.startsWith(it) } ?: return null
+        val process = title.substring(prefix.length).trim().substringBefore(':')
+        return process.takeIf { it.isNotEmpty() && it != "system" }
+    }
 }
 
 /**
@@ -170,6 +219,11 @@ class OverlayReporter(
      * of the first list of windows.
      */
     private val givenDensity: (String) -> Int = { 0 },
+    /**
+     * The task of [String] (a package) whose window a system dialog about the app is shown
+     * over: the one the user last worked in. Null when the app has no task.
+     */
+    private val taskOf: (String) -> Int? = { null },
     /** Sends one control frame; false when it could not be sent. */
     private val send: (ByteArray) -> Boolean,
 ) {
@@ -181,6 +235,8 @@ class OverlayReporter(
     private var stale = false
     private var display: Size? = null
     private val names = HashMap<Int, String>()
+    /** The overlays that are dialogs of the system ([OverlayRules.isSystemDialog]). */
+    private val dialogs = HashSet<Int>()
     private val densities = HashMap<Int, WindowDensity>()
     private var listed = false
 
@@ -189,6 +245,13 @@ class OverlayReporter(
      * for an overlay that is not, or a window the list did not name.
      */
     fun windowName(overlayId: Int): String? = names[overlayId]?.takeIf { it.isNotEmpty() }
+
+    /**
+     * What the window manager names the window of the dialog of the system with this ID by,
+     * while it is on the screen; null for an app's overlay, a task, or a window the list did
+     * not name ([DialogFocus]).
+     */
+    fun dialogWindow(overlayId: Int): String? = windowName(overlayId)?.takeIf { overlayId in dialogs }
 
     /**
      * The framework was asked to draw the overlay's window alone at [densityDpi] (0: at its
@@ -219,7 +282,9 @@ class OverlayReporter(
             this.display = display
             stale = true
         }
-        val overlays = windows.filter { OverlayRules.isOverlay(it, ownPackage) }
+        val overlays = windows.filter {
+            OverlayRules.isOverlay(it, ownPackage) || OverlayRules.isSystemDialog(it, ownPackage)
+        }
         // A window that is gone gives its ID up; one that is only hidden keeps it.
         val present = windows.map { it.identity }.toSet()
         ids.keys.retainAll(present)
@@ -235,6 +300,8 @@ class OverlayReporter(
         val living = ids.values.toSet()
         densities.keys.retainAll(living)
         names.keys.retainAll(current.keys)
+        dialogs.clear()
+        current.filterValues { OverlayRules.isSystemDialog(it, ownPackage) }.keys.forEach { dialogs.add(it) }
         // The windows of the first list were there before the agent: the framework may have
         // given one a density the agent no longer knows of.
         val before = !listed && windows.isNotEmpty()
@@ -248,20 +315,30 @@ class OverlayReporter(
         }
         var allSent = true
         for ((overlayId, window) in current) {
-            if (!announce(window.packageName)) {
+            // A system dialog goes with the app it is about: its window is that app's, over the
+            // window of the app's task when it has one.
+            val dialog = OverlayRules.isSystemDialog(window, ownPackage)
+            val about = if (dialog) OverlayRules.dialogPackage(window.title) else null
+            val packageName = when {
+                !dialog -> window.packageName
+                about != null -> about
+                else -> window.packageName.ifEmpty { SYSTEM_PACKAGE }
+            }
+            if (!announce(packageName)) {
                 allSent = false
                 continue
             }
             val snapshot = OverlaySnapshot(
                 overlayId = overlayId,
-                packageName = window.packageName,
+                packageName = packageName,
                 type = window.type,
                 surface = window.surface,
-                label = label(window),
+                label = if (about != null) labels[about] ?: window.title.trim() else label(window),
                 focusable = window.focusable,
                 touchable = window.touchable,
                 densityDpi = maxOf(0, densityDpi),
                 windowDensityDpi = densities[overlayId]?.drawnAt ?: 0,
+                ownerTaskId = about?.let(taskOf) ?: 0,
             )
             if (!stale && told[overlayId] == snapshot) continue
             if (send(overlayUpdated(snapshot, display))) told[overlayId] = snapshot else allSent = false
@@ -318,6 +395,9 @@ class OverlayReporter(
     }
 
     companion object {
+        /** The package of the system process's windows, for a system dialog about no app. */
+        const val SYSTEM_PACKAGE = "android"
+
         /** [overlay] as the host and the hwcomposer read it: a TaskUpdated with `overlay` set. */
         fun overlayUpdated(overlay: OverlaySnapshot, display: Size? = null): ByteArray {
             val update = TaskUpdated.newBuilder()
@@ -337,7 +417,8 @@ class OverlayReporter(
                         .setWindowType(overlay.type)
                         .setFocusable(overlay.focusable)
                         .setTouchable(overlay.touchable)
-                        .setDensityDpi(overlay.windowDensityDpi),
+                        .setDensityDpi(overlay.windowDensityDpi)
+                        .setOwnerTaskId(overlay.ownerTaskId),
                 )
             if (display != null && display.width > 0 && display.height > 0) {
                 update.setMaxWidth(display.width).setMaxHeight(display.height)

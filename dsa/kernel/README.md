@@ -34,9 +34,22 @@ entropy), which `virtio.config` builds in. Only one guest-to-host socket transpo
 register, so `patches/vsock-hyperv-first.patch` links Hyper-V's first: it registers only
 when VMBus is there and otherwise leaves the place to virtio's.
 
-The patches touch only architecture-neutral code (VMBus's ACPI probe, which Hyper-V uses on
-both architectures, the command-line partition parser, cgroup v1, wakeup sources, shmem,
-free page reporting, ext4, the persistent memory drivers), so the same set applies to both builds.
+Most patches touch architecture-neutral code (the command-line partition parser, cgroup v1,
+wakeup sources, shmem, free page reporting, ext4, the persistent memory drivers), and the same
+set applies to both builds. Neutral code can still have users only one architecture compiles,
+so a patch that changes what a shared structure or pointer means is checked against both.
+
+`patches/vmbus-platform-device.patch` is one of those. It makes VMBus's platform device the
+parent of every VMBus device, so that Android finds its disks below a boot device. On arm64
+only, the Hyper-V PCI driver hands that parent to the PCI core, which takes it for an ACPI
+device. It then read a firmware node from the memory before the platform device, and the boot
+ended in `fw_devlink_parse_fwtree` or `software_node_notify` whenever that memory was not zero.
+The patch gives the PCI core the ACPI device the platform device was made from.
+
+`patches/arm64-hot-add.patch` lets an arm64 guest be given memory while it runs. The balloon
+driver refused it on every arm64 kernel, because the architecture cannot tell which NUMA node
+new memory belongs to. This kernel has no NUMA and so one node. Without it the VM kept the
+1.5 GiB it starts with.
 
 One patch is arm64 code, and it applies to the x86_64 source too because it only adds a check in
 a file that build does not compile. `patches/hyperv-init-needs-hyperv.patch` makes the arm64
@@ -44,6 +57,19 @@ Hyper-V initcall return at once when the early detection found no Hyper-V. The W
 that detection into `setup_arch` and left the initcall without the check, so on any other
 hypervisor it went on to Hyper-V hypercalls. On Apple's Virtualization framework the guest then
 stopped before it printed anything.
+
+One more patch changes code only the arm64 build compiles. `patches/efi-persistent-memory-not-ram.patch`
+keeps memory the UEFI memory map lists as persistent out of System RAM. Hyper-V's ARM64 firmware
+describes the memory the host shares with the guest (decoded pictures, graphics memory and its
+grants table) as write-back persistent memory right after the VM's RAM, and upstream arm64 counts
+write-back persistent memory as usable RAM. The kernel then put its first page tables in the
+shared memory and the boot ended with an SError in `paging_init`. With the patch the kernel
+still adds those ranges to memblock but marks them nomap, so it never allocates from them, maps
+them or lists them as System RAM, and the shared memory drivers `memremap()` them as before. x86
+already keeps persistent memory out of System RAM (`E820_TYPE_PMEM`). The guest's RAM is then
+exactly what the firmware lists as RAM, so the arm64 command line needs no `mem=` limit. A limit
+would not be exact anyway: `mem=` counts size from address 0, so every hole in the firmware's
+map moves the cut up into the shared memory.
 
 The host's direct-mapped mode (off by default) attaches the read-only disks as persistent
 memory: Hyper-V's virtual persistent memory, which the kernel finds through ACPI's NFIT, or
@@ -115,6 +141,23 @@ Vulkan drivers map their host-visible memory from): once init writes where both 
 `/sys/module/dsa_graphics_memory/parameters/graphics_memory`, each process may map, through
 `/dev/dsa_graphics_memory`, only the grants whose keys the host's renderer gave it, and the driver
 takes every mapping of a grant away before it tells the renderer the grant is free.
+The patch also adds `drivers/misc/dsa_print_documents.c` for the memory the host shares for the
+PDFs apps print: once init writes where it is to
+`/sys/module/dsa_print_documents/parameters/print_documents`, the agent alone (SELinux) maps it,
+for reading and writing and without struct pages, through `/dev/dsa_print_documents`, and reads
+each app's PDF into the slot the host named. `drivers/misc/dsa_shared_regions.c`
+(`CONFIG_DSA_SHARED_REGIONS`) binds the virtio device a macOS 27 host gives the guest instead,
+reads where its shared memory region is, and hands it to the same driver.
+
+An app's Vulkan driver exports a fence as a sync file (ANGLE does for each EGL native fence), and a
+Hyper-V VM has no virtio-gpu or goldfish sync device to make one the host's work signals.
+`patches/dsa-sync-file.patch` adds `/dev/dsa_sync` (`CONFIG_DSA_SYNC`): each process that opens it
+gets a timeline of its own, `DSA_SYNC_CREATE` returns an unsignalled sync file for the next point,
+and `DSA_SYNC_SIGNAL` signals every point up to the one it names, in order, with an error when the
+host's wait failed. The guest's Vulkan driver hands the sync file to the app at once and signals it
+from one thread per process once the host has finished the fence. Points a process leaves are
+signalled with an error when it exits. `CONFIG_SW_SYNC` is not used: its timelines live in
+debugfs, which Android keeps from apps.
 
 gralloc's buffers are dumb buffers of the vkms card: shmem objects that a CPU writes through a
 mapping which inserts the pages by PFN, so the writes never mark a page dirty. minigbm unmaps a
@@ -130,6 +173,56 @@ Upstream ext4 gives every mount a workqueue for converting unwritten extents, an
 rescuer thread (`ext4-rsv-conversion`) that stays for the life of the mount, though a read-only
 mount of a read-only device never writes. `patches/ext4-rsv-conversion-read-only.patch` makes
 the workqueue only for a mount that can write, or when a mount is remounted read-write.
+
+`/data` could be as large as the host volume (disks made before 1.1.1 grew to it), and its inode
+tables take about 3.1% of it (512-byte inodes, one for every 16 KiB). Android mounts it with `noinit_itable`, so the kernel never zeroes the part of a table that holds no
+used inode, and the host's sparse disk file holds only what ext4 wrote. Upstream, an online
+resize under that option zeroes every new group's whole table at once instead.
+`patches/ext4-resize-itable-uninit.patch` leaves the new tables uninitialized, as mke2fs's lazy
+init does; ext4 and e2fsck never read past a group's count of inodes ever used.
+
+Android's size and free space on `/data` follow the host volume's, while the file system
+itself is only as large as what the guest wrote and a margin. `patches/ext4-host-space.patch`
+gives each ext4 mount five more files in `/sys/fs/ext4/<device>/`, all 0 (upstream's behaviour)
+until written:
+- `host_volume_bytes`: the size statfs shows, the host volume's;
+- `use_limit_bytes`: the most the file system may have in use, its own metadata included,
+  which is what the guest used when it last reported plus the room the host volume still has.
+  statfs shows what it leaves as free, and no allocation passes it, root's and the reserved
+  blocks' included, so a full host volume ends a write with `ENOSPC` instead of a disk error.
+  Apps stop the reserved blocks short of it, where statfs shows nothing available;
+- `used_bytes` and `fs_free_bytes`: the file system's own use and free space, exact, which the
+  guest reports to the host since statfs shows the host's. The limit is reckoned from
+  `used_bytes`, and statfs and every allocation count the use the same way, under one sequence
+  lock with a resize's changes, so none of them ever sees a half-done resize;
+- `uncounted_bytes`: the metadata of the groups the file system grew by since it was mounted,
+  which `used_bytes` leaves out (see below). The guest adds it back where it tells the host how
+  much of the file system its disk file holds.
+
+A host program that keeps a file open while it grows is reported late by Windows, so the guest
+also asks the host each time its own writes have taken a step of the free space it was last
+given. `patches/ext4-free-watch.patch` gives each ext4 mount a `free_watch` file in
+`/sys/fs/ext4/<device>/`: a byte count written there is notified once (poll `POLLPRI`) by the
+first allocation that leaves fewer free bytes, and then cleared. Until then nothing wakes, and
+each allocation costs one atomic read. Once `use_limit_bytes` is set, the free bytes it compares
+are what the limit leaves.
+
+`/data` starts at 8 GiB and grows online, by itself, up to its partition, as long as the host's
+room lets it hold more; it never shrinks. `patches/ext4-on-demand-grow.patch` adds
+`grow_below_bytes` and `grow_step_bytes` (0: never grows). Two events grow it by a step, rounded
+to whole groups, and no timer: an allocation that leaves fewer than `grow_below_bytes` free (or
+fewer free inodes than a group has) queues a work item, ahead of the writes; and an allocation
+that failed grows it where ext4 retries it (`ext4_should_retry_alloc`), before the caller gets
+`ENOSPC`, so any request within what statfs shows free succeeds, however large or fast. That
+retry point is reached without a journal handle, which the resize takes for itself; a growth
+already running is waited for. A growth keeps the reserved blocks at fstab's fixed 128 MiB,
+where upstream's resize adds the same share of each new group. statfs counts the groups the
+partition still has room for as free, up to the host's room. A group's own metadata is about 3.1%
+of it, inode tables that nothing writes until they hold inodes, so `used_bytes` leaves out what a
+growth adds, and neither what Android sees free nor what it can write changes as the file system
+grows. At the next mount nothing has grown and that metadata counts as used, as does every
+limit, which the guest reckons anew from `used_bytes`. The debug kernel (`android-debug.config`) proves the lock order
+of these paths with lockdep.
 
 ## Why the WSL kernel
 

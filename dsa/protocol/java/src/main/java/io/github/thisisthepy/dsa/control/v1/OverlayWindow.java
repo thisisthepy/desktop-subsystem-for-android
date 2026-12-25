@@ -211,6 +211,53 @@ public  final class OverlayWindow extends
     densityDpi_ = 0;
   }
 
+  public static final int OWNER_TASK_ID_FIELD_NUMBER = 5;
+  private int ownerTaskId_;
+  /**
+   * <pre>
+   * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+   * of the app it is about. The host shows it in a window that task's window owns, modal to
+   * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+   * app with no task, which the host shows on its own. `package_name` is then that app's.
+   * </pre>
+   *
+   * <code>int32 owner_task_id = 5;</code>
+   * @return The ownerTaskId.
+   */
+  @java.lang.Override
+  public int getOwnerTaskId() {
+    return ownerTaskId_;
+  }
+  /**
+   * <pre>
+   * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+   * of the app it is about. The host shows it in a window that task's window owns, modal to
+   * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+   * app with no task, which the host shows on its own. `package_name` is then that app's.
+   * </pre>
+   *
+   * <code>int32 owner_task_id = 5;</code>
+   * @param value The ownerTaskId to set.
+   */
+  private void setOwnerTaskId(int value) {
+    
+    ownerTaskId_ = value;
+  }
+  /**
+   * <pre>
+   * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+   * of the app it is about. The host shows it in a window that task's window owns, modal to
+   * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+   * app with no task, which the host shows on its own. `package_name` is then that app's.
+   * </pre>
+   *
+   * <code>int32 owner_task_id = 5;</code>
+   */
+  private void clearOwnerTaskId() {
+    
+    ownerTaskId_ = 0;
+  }
+
   public static io.github.thisisthepy.dsa.control.v1.OverlayWindow parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -512,6 +559,55 @@ public  final class OverlayWindow extends
       return this;
     }
 
+    /**
+     * <pre>
+     * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+     * of the app it is about. The host shows it in a window that task's window owns, modal to
+     * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+     * app with no task, which the host shows on its own. `package_name` is then that app's.
+     * </pre>
+     *
+     * <code>int32 owner_task_id = 5;</code>
+     * @return The ownerTaskId.
+     */
+    @java.lang.Override
+    public int getOwnerTaskId() {
+      return instance.getOwnerTaskId();
+    }
+    /**
+     * <pre>
+     * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+     * of the app it is about. The host shows it in a window that task's window owns, modal to
+     * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+     * app with no task, which the host shows on its own. `package_name` is then that app's.
+     * </pre>
+     *
+     * <code>int32 owner_task_id = 5;</code>
+     * @param value The ownerTaskId to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOwnerTaskId(int value) {
+      copyOnWrite();
+      instance.setOwnerTaskId(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * For a dialog of the system (an app not responding, an app that keeps stopping): the task
+     * of the app it is about. The host shows it in a window that task's window owns, modal to
+     * that window only. 0 for an app's overlay, and for a system dialog about no app or about an
+     * app with no task, which the host shows on its own. `package_name` is then that app's.
+     * </pre>
+     *
+     * <code>int32 owner_task_id = 5;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOwnerTaskId() {
+      copyOnWrite();
+      instance.clearOwnerTaskId();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dsa.control.v1.OverlayWindow)
   }
   @java.lang.Override
@@ -532,10 +628,11 @@ public  final class OverlayWindow extends
             "focusable_",
             "touchable_",
             "densityDpi_",
+            "ownerTaskId_",
           };
           java.lang.String info =
-              "\u0000\u0004\u0000\u0000\u0001\u0004\u0004\u0000\u0000\u0000\u0001\u0004\u0002\u0007" +
-              "\u0003\u0007\u0004\u000b";
+              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0004\u0002\u0007" +
+              "\u0003\u0007\u0004\u000b\u0005\u0004";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

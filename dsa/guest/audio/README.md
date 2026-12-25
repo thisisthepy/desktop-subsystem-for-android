@@ -10,8 +10,8 @@ records reaches apps that record, through the same port.
 ## How sound travels
 
 1. audioserver asks the module for its ports and routes. The shared output is the mix port
-   `primary output` (48 kHz, stereo, 16-bit) and the device port `Speaker`, the default
-   output device. Each app output (eight, `src/app_outputs.h`) is a mix port of the same
+   `primary output` (48 kHz, 16-bit, stereo and the speakers of the host's output device up
+   to 7.1, see "Speakers" below) and the device port `Speaker`, the default output device. Each app output (eight, `src/app_outputs.h`) is a mix port of the same
    format and a bus device of its own (`dsa_app_0` to `dsa_app_7`). The mixer converts every
    app's sound to that format before it reaches the module.
 2. audioserver opens a stream on each mix port. The module answers with three shared
@@ -31,8 +31,9 @@ records reaches apps that record, through the same port.
    late deliveries.
 
 While the host is not there (the user signed out, the window manager restarts), the
-stream's sound is dropped and the module connects again each second. The guest plays on,
-silent, and nothing in it waits.
+stream's sound is dropped. The module connects again when the host says it listens on its
+device ports again (`dsa/guest/device_ports`), never on a timer. The guest plays on, silent,
+and nothing in it waits. While the stream is connected, nothing wakes but its sound.
 
 ## Volume
 
@@ -48,6 +49,21 @@ volume keys behave as on a phone. The agent routes each app with a window to an 
 (an audio policy that matches the app's uid to the output's bus device), tells the host which
 app each output plays and the volume Android gives it (`AppAudio`), and makes a volume the
 user sets in the host's mixer Android's media volume (`SetAppVolume`). See the agent's README.
+
+## Speakers
+
+The outputs play the speakers of the host's default output device, up to 7.1, besides
+stereo; the mixer picks the layout with the most channels. Before it serves, the module asks
+the host for them on a connection of its own (`AudioLayoutWatch`, `src/layout_watch.cpp`),
+and starts with stereo when the host is not there yet. The connection stays open, and the
+host sends the speakers again only when its device or the device's format changes.
+
+audioserver reads a module's ports once, and the audio HAL has no way to tell it they
+changed. So when the host's speakers differ from the ones the module serves, the module exits;
+init starts it again and restarts audioserver with it (`onrestart restart audioserver`), and
+audioserver reads the new ports. The sound stops for that moment, and the framework moves the
+apps' tracks to the new outputs. A change that keeps the speakers (another stereo device)
+changes nothing.
 
 The module has no external devices and no direct or offloaded outputs.
 

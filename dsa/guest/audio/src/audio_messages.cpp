@@ -7,6 +7,7 @@
 
 #include "control.pb.h"
 #include "control_schema.h"
+#include "speaker_layout.h"
 
 namespace dsa::audio {
 
@@ -42,14 +43,21 @@ std::vector<uint8_t> encodeHello(const std::string& build) {
     return encode(envelope);
 }
 
-std::vector<uint8_t> encodeOpen(const std::string& name, uint32_t framesPerBurst) {
+std::vector<uint8_t> encodeOpen(const std::string& name, uint32_t framesPerBurst, uint32_t channelMask) {
     v1::Envelope envelope;
     v1::AudioOutputOpen* open = envelope.mutable_audio_output_open();
     open->set_sample_rate(48000);
-    open->set_channel_count(2);
+    open->set_channel_count(channelCount(channelMask));
+    open->set_channel_mask(channelMask);
     open->set_format(v1::AUDIO_SAMPLE_FORMAT_S16LE);
     open->set_frames_per_burst(framesPerBurst);
     open->set_name(name);
+    return encode(envelope);
+}
+
+std::vector<uint8_t> encodeLayoutWatch() {
+    v1::Envelope envelope;
+    envelope.mutable_audio_layout_watch();
     return encode(envelope);
 }
 
@@ -111,6 +119,8 @@ HostMessage decodeHostFrame(const uint8_t* data, size_t size) {
                                envelope.audio_input_opened().device_frames()};
         case v1::Envelope::kAudioPcm:
             return Pcm{envelope.audio_pcm().position(), envelope.audio_pcm().data()};
+        case v1::Envelope::kAudioOutputLayout:
+            return Layout{envelope.audio_output_layout().channel_mask()};
         default:
             return std::monostate{};
     }

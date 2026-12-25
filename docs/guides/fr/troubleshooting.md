@@ -31,6 +31,7 @@ La page **General** (général) de DSA Settings affiche le même état.
 | Une application s'ouvre à une mauvaise taille | `dsa app-window <package> reset` |
 | Android ne démarre pas après une mise à jour de l'image | Rien. DSA revient de lui-même à l'image précédente, et `dsa status` le signale |
 | Android n'a pas de réseau | Ouvrez la page **Network** (réseau) de DSA Settings, ou exécutez `dsa network`. Elle affiche le mode, l'adresse, les serveurs DNS et tout problème |
+| Après avoir défini un verrouillage de l'écran dans Android, seules quelques applications apparaissent au redémarrage d'Android | La connexion au PC est désormais le verrouillage d'Android, et un verrouillage défini auparavant dans Android reste verrouillé. Réinitialisez les données d'Android (voir ci-dessous) ou réinstallez DSA |
 | Android ne fonctionne plus et rien d'autre n'aide | Réinitialisez les données d'Android (voir ci-dessous) |
 
 ### Réinitialiser les données d'Android

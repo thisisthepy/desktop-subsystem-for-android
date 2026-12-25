@@ -26,6 +26,13 @@
 //! size the desktop gives it and shows the largest frame Android draws in it, 1:1 and centred,
 //! or for a task that keeps its density scaled to fit.
 //!
+//! The sizes above are the area tasks may cover. The display itself is [`PARK_RESERVE`] pixel
+//! larger on the right and at the bottom ([`with_display_size`], [`display_for_area`]), and the
+//! guest's agent keeps every task out of that strip and reports the area as the largest a task
+//! can be. The guest's mouse pointer parks in the strip when the host's pointer leaves the
+//! guest's windows, so it hovers over no task, even one as large as the whole area. The
+//! windows' size limit is the area, as it was the display before, so no window loses a pixel.
+//!
 //! The display's density is the main monitor's, as a task's window gives it
 //! ([`density_for_dpi`]): 130 dpi at a scale of 100%, 196 at 150%. Every app starts at the
 //! display's density. Android relaunches an activity whose density changes unless the app
@@ -68,6 +75,22 @@ pub const MIN_SIDE: u32 = 1920;
 /// texture and the guest's buffers for a task grow with the task, not with the display, so a
 /// longer side costs nothing until a window is made that large.
 pub const MAX_SIDE: u32 = 16384;
+
+/// The guest pixels on the right and at the bottom of the display that no task covers, where
+/// the guest's mouse pointer parks while the host's pointer is over none of the guest's windows.
+pub const PARK_RESERVE: u32 = 1;
+
+/// The longest side a task can have: the longest the display has, less the reserve.
+pub const MAX_TASK_SIDE: u32 = MAX_SIDE - PARK_RESERVE;
+
+/// The display that holds a task area of `area`: the area and the parking strip
+/// ([`PARK_RESERVE`]) on the right and at the bottom.
+pub fn display_for_area(area: (u32, u32)) -> (u32, u32) {
+    (
+        area.0.saturating_add(PARK_RESERVE).min(MAX_SIDE),
+        area.1.saturating_add(PARK_RESERVE).min(MAX_SIDE),
+    )
+}
 
 /// Reads the monitors connected now, when a task's window opens; `None` when they cannot be
 /// read, which leaves the display as it is.
@@ -195,9 +218,9 @@ impl From<(u32, u32)> for Monitor {
     }
 }
 
-/// The display for these monitors: a square as long as the longest side any of them has in
+/// The task area for these monitors: a square as long as the longest side any of them has in
 /// guest pixels ([`Monitor::guest_side`], at the DPI of the one marked main), within
-/// [`MIN_SIDE`] and [`MAX_SIDE`]. `None` when there is no usable monitor among them, which
+/// [`MIN_SIDE`] and [`MAX_TASK_SIDE`]. `None` when there is no usable monitor among them, which
 /// leaves the size the image names.
 pub fn display_for(monitors: &[Monitor]) -> Option<(u32, u32)> {
     let main_dpi = monitors
@@ -209,7 +232,7 @@ pub fn display_for(monitors: &[Monitor]) -> Option<(u32, u32)> {
         .filter(|monitor| monitor.usable())
         .map(|monitor| monitor.guest_side(main_dpi))
         .max()?;
-    let side = longest.clamp(MIN_SIDE, MAX_SIDE);
+    let side = longest.clamp(MIN_SIDE, MAX_TASK_SIDE);
     Some((side, side))
 }
 
@@ -222,26 +245,28 @@ pub fn display_or_smallest(monitors: Option<&[Monitor]>) -> (u32, u32) {
         .unwrap_or((MIN_SIDE, MIN_SIDE))
 }
 
-/// The size the display grows to when a task's window opens while the monitors connected are
-/// `monitors` and the display is `current` (its actual size, as the guest last reported it;
-/// `None` when unknown): the size [`display_for`] the monitors gives, never less than the
-/// display has on either side, or `None` when the display holds them already or no monitor is
-/// usable. The display only grows: a smaller size would take size from windows that are open.
+/// The task area the display grows to when a task's window opens while the monitors connected
+/// are `monitors` and the task area is `current` (as the guest last reported it, the largest a
+/// task can be; `None` when unknown): the area [`display_for`] the monitors gives, never less
+/// than the current one on either side, or `None` when it holds them already or no monitor is
+/// usable. The display asked for is [`display_for_area`] of it. The display only grows: a smaller size would take size from windows that are open.
 pub fn grown_for_window(current: Option<(u32, u32)>, monitors: &[Monitor]) -> Option<(u32, u32)> {
     let needed = display_for(monitors)?;
     match current.filter(|(width, height)| *width > 0 && *height > 0) {
         Some((width, height)) if needed.0 <= width && needed.1 <= height => None,
         Some((width, height)) => Some((
-            needed.0.max(width).min(MAX_SIDE),
-            needed.1.max(height).min(MAX_SIDE),
+            needed.0.max(width).min(MAX_TASK_SIDE),
+            needed.1.max(height).min(MAX_TASK_SIDE),
         )),
         None => Some(needed),
     }
 }
 
-/// `cmdline` with the display set to `size`. An appended value would lose to the image's
-/// earlier one, so the image's are removed.
-pub fn with_display_size(cmdline: &str, size: (u32, u32)) -> String {
+/// `cmdline` with the display set to hold a task area of `area` ([`display_for_area`], the
+/// parking strip added). An appended value would lose to the image's earlier one, so the
+/// image's are removed.
+pub fn with_display_size(cmdline: &str, area: (u32, u32)) -> String {
+    let size = display_for_area(area);
     let is_size = |word: &str| {
         [WIDTH_KEY, HEIGHT_KEY]
             .iter()
@@ -335,8 +360,10 @@ mod tests {
         // No cap at 4K: an 8K monitor gets a display that holds it.
         assert_eq!(display_for(&sized(&[(7680, 4320)])), Some((7680, 7680)));
         // The guest's hwcomposer takes no side longer than 16384.
-        assert_eq!(display_for(&sized(&[(20000, 4320)])), Some((16384, 16384)));
+        // Less the parking strip.
+        assert_eq!(display_for(&sized(&[(20000, 4320)])), Some((16383, 16383)));
         assert_eq!(MAX_SIDE, 16384);
+        assert_eq!(display_for_area((16383, 16383)), (16384, 16384));
     }
 
     #[test]
@@ -466,9 +493,12 @@ mod tests {
         ];
         assert_eq!(
             grown_for_window(Some((3840, 3840)), &past),
-            Some((MAX_SIDE, MAX_SIDE))
+            Some((MAX_TASK_SIDE, MAX_TASK_SIDE))
         );
-        assert_eq!(grown_for_window(Some((MAX_SIDE, MAX_SIDE)), &past), None);
+        assert_eq!(
+            grown_for_window(Some((MAX_TASK_SIDE, MAX_TASK_SIDE)), &past),
+            None
+        );
     }
 
     #[test]
@@ -495,8 +525,23 @@ mod tests {
         assert_eq!(
             out,
             "init=/init androidboot.dsa.display_dpi=130 \
-             androidboot.dsa.display_width=2880 androidboot.dsa.display_height=2880"
+             androidboot.dsa.display_width=2881 androidboot.dsa.display_height=2881"
         );
+    }
+
+    #[test]
+    fn fr5_the_display_keeps_a_strip_no_task_covers_for_the_parked_mouse_pointer() {
+        // The largest task the monitors need fits, and one pixel on the right and at the bottom
+        // stays free, so the guest's mouse pointer always has a place over no task.
+        let area = display_for(&sized(&[(2560, 1440)])).unwrap();
+        assert_eq!(area, (2560, 2560));
+        assert_eq!(display_for_area(area), (2561, 2561));
+        // At the largest the guest accepts, the strip still fits.
+        assert_eq!(
+            display_for_area((MAX_TASK_SIDE, MAX_TASK_SIDE)),
+            (MAX_SIDE, MAX_SIDE)
+        );
+        assert_eq!(PARK_RESERVE, 1);
     }
 
     #[test]

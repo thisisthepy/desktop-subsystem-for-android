@@ -3,11 +3,17 @@
 //!
 //! The window manager runs in the user's session, so the sound plays where the user hears
 //! it. Each stream of the audio port gets a shared-mode client of the default output device
-//! in the guest's own format (48 kHz, stereo, 16-bit); Windows converts to the device's mix
-//! format and mixes it with every other program. A thread per stream fills the device's
-//! buffer each time the device asks, from the stream's jitter buffer, and never waits on
-//! the guest. When the user picks another default device, or the device goes away, the
-//! stream moves to the new default within a second.
+//! in the stream's own format (48 kHz, 16-bit, the speakers the guest plays, stereo up to 7.1);
+//! Windows converts to the device's mix format and mixes it with every other program. A
+//! thread per stream fills the device's buffer each time the device asks, from the stream's
+//! jitter buffer, and never waits on the guest. When the user picks another default device,
+//! or the device goes away, Windows says so (`IMMNotificationClient`) and the stream moves to
+//! the new default at once; with no device to play on, it waits for Windows to report one.
+//! Nothing here wakes on a timer.
+//!
+//! The guest plays the speakers of the default device's mix format, up to 7.1. A watch of them
+//! ([`AudioDevice::watch_output`]) reads them again each time Windows reports that the default
+//! device changed or a device's format did (`PKEY_AudioEngine_DeviceFormat`).
 //!
 //! Windows' volume mixer is the only volume the guest's sound has: the guest sends every
 //! output at full scale. Each output's client is in an audio session of the app it plays
@@ -16,6 +22,8 @@
 //! own window program. The session plays at the volume Android gives the app, and takes a new
 //! one when the app sets its volume or a volume key is pressed in Android. A volume or a mute
 //! the user sets on the line is heard through the session's events and goes back to Android.
+//! A change of what an output plays, or of its volume, wakes its thread
+//! ([`AppVolumes::listen`]).
 //! The guest's shared output, which every sound of an app without an output of its own plays
 //! on, is DSA's line.
 
@@ -24,48 +32,49 @@ use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::mpsc;
 use std::sync::Arc;
 use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use dsa_host_core::app_audio::{session_id, AppStream, AppVolumes};
 use dsa_host_core::audio::{
-    AudioDevice, CaptureSink, DeviceFormat, Playback, Recording, Renderer, SampleType,
-    SharedBuffer, CHANNELS, SAMPLE_RATE,
+    AudioDevice, CaptureSink, DeviceFormat, OutputWatch, Playback, Recording, Renderer, SampleType,
+    SharedBuffer, SpeakerLayout, SpeakerSink, CHANNELS, SAMPLE_RATE,
 };
 use windows::core::{implement, BOOL, GUID, PCWSTR, PWSTR};
 use windows::Win32::Foundation::HANDLE;
+use windows::Win32::Foundation::PROPERTYKEY;
 use windows::Win32::Media::Audio::{
-    eConsole, eRender, AudioSessionDisconnectReason, AudioSessionState, IAudioClient,
-    IAudioRenderClient, IAudioSessionControl, IAudioSessionEvents, IAudioSessionEvents_Impl,
-    IMMDevice, IMMDeviceEnumerator, ISimpleAudioVolume, MMDeviceEnumerator,
-    AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
-    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, WAVEFORMATEX,
-    WAVE_FORMAT_PCM,
+    eConsole, eRender, AudioSessionDisconnectReason, AudioSessionState, EDataFlow, ERole,
+    IAudioClient, IAudioRenderClient, IAudioSessionControl, IAudioSessionEvents,
+    IAudioSessionEvents_Impl, IMMDevice, IMMDeviceEnumerator, IMMNotificationClient,
+    IMMNotificationClient_Impl, ISimpleAudioVolume, MMDeviceEnumerator,
+    PKEY_AudioEngine_DeviceFormat, AUDCLNT_SHAREMODE_SHARED, AUDCLNT_STREAMFLAGS_AUTOCONVERTPCM,
+    AUDCLNT_STREAMFLAGS_EVENTCALLBACK, AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY, DEVICE_STATE,
+    WAVEFORMATEX, WAVEFORMATEXTENSIBLE, WAVE_FORMAT_PCM,
 };
 use windows::Win32::System::Com::{
     CoCreateInstance, CoInitializeEx, CoTaskMemFree, CoUninitialize, CLSCTX_ALL,
     COINIT_MULTITHREADED,
 };
 use windows_sys::Win32::Foundation::{CloseHandle, WAIT_OBJECT_0};
-use windows_sys::Win32::System::Threading::{CreateEventW, WaitForSingleObject};
+use windows_sys::Win32::System::Threading::{
+    CreateEventW, SetEvent, WaitForMultipleObjects, WaitForSingleObject, INFINITE,
+};
 
-/// The guest's format, which the client asks Windows to convert from.
+/// The guest's microphone format.
 pub(super) const FORMAT: DeviceFormat = DeviceFormat {
     sample_rate: SAMPLE_RATE,
     channels: CHANNELS,
     sample: SampleType::I16,
 };
 
+/// `WAVE_FORMAT_EXTENSIBLE`: a format that names its channels' speakers.
+const WAVE_FORMAT_EXTENSIBLE: u32 = 0xfffe;
+
+/// `KSDATAFORMAT_SUBTYPE_PCM`: integer PCM in a `WAVEFORMATEXTENSIBLE`.
+const KSDATAFORMAT_SUBTYPE_PCM: GUID = GUID::from_u128(0x00000001_0000_0010_8000_00aa00389b71);
+
 /// The device buffer each client asks for: 20 ms, in 100 ns units.
 const BUFFER_DURATION: i64 = 20 * 10_000;
-
-/// How often the stream checks which device is the default.
-const DEFAULT_CHECK: Duration = Duration::from_secs(1);
-
-/// How long the stream waits before it opens a device again after one failed.
-const RETRY: Duration = Duration::from_millis(500);
-
-/// How often the stream looks at which app its output plays and how loud.
-const APP_CHECK: Duration = Duration::from_millis(50);
 
 /// The context the window manager's own changes of a session carry, so the session's events
 /// tell them apart from the user's.
@@ -88,6 +97,7 @@ impl DefaultOutput {
 
 struct WasapiPlayback {
     stop: Arc<AtomicBool>,
+    wake: Arc<Wake>,
     device_frames: Arc<AtomicU32>,
     thread: Option<thread::JoinHandle<()>>,
 }
@@ -101,6 +111,7 @@ impl Playback for WasapiPlayback {
 impl Drop for WasapiPlayback {
     fn drop(&mut self) {
         self.stop.store(true, Ordering::Relaxed);
+        self.wake.set();
         if let Some(thread) = self.thread.take() {
             let _ = thread.join();
         }
@@ -110,10 +121,12 @@ impl Drop for WasapiPlayback {
 impl AudioDevice for DefaultOutput {
     fn play(&self, name: &str, source: SharedBuffer) -> Result<Box<dyn Playback>, String> {
         let stop = Arc::new(AtomicBool::new(false));
+        let wake = Wake::new()?;
         let device_frames = Arc::new(AtomicU32::new(0));
         let (opened_tx, opened_rx) = mpsc::channel();
         let thread = {
             let stop = Arc::clone(&stop);
+            let wake = Arc::clone(&wake);
             let device_frames = Arc::clone(&device_frames);
             let log = Arc::clone(&self.log);
             let volumes = Arc::clone(&self.volumes);
@@ -126,12 +139,13 @@ impl AudioDevice for DefaultOutput {
                         volumes: &volumes,
                         log: &*log,
                     };
-                    render(&stream, source, &stop, &device_frames, opened_tx)
+                    render(&stream, source, &stop, &wake, &device_frames, opened_tx)
                 })
                 .map_err(|e| format!("no thread to play on: {e}"))?
         };
         let playback = WasapiPlayback {
             stop,
+            wake,
             device_frames,
             thread: Some(thread),
         };
@@ -147,6 +161,151 @@ impl AudioDevice for DefaultOutput {
     fn record(&self, name: &str, sink: CaptureSink) -> Result<Box<dyn Recording>, String> {
         super::microphone::record(name, sink, Arc::clone(&self.log))
     }
+
+    fn output_speakers(&self) -> SpeakerLayout {
+        let read = || -> Result<SpeakerLayout, String> {
+            let _com = Com::enter()?;
+            // SAFETY: COM is entered on this thread.
+            let enumerator: IMMDeviceEnumerator =
+                unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                    .map_err(|e| format!("the audio devices cannot be listed: {e}"))?;
+            default_speakers(&enumerator)
+        };
+        read().unwrap_or_else(|e| {
+            (self.log)(&format!(
+                "audio: the output device's speakers cannot be read, so the guest plays stereo: \
+                 {e}"
+            ));
+            SpeakerLayout::STEREO
+        })
+    }
+
+    fn watch_output(&self, changed: SpeakerSink) -> Result<Box<dyn OutputWatch>, String> {
+        let stop = Arc::new(AtomicBool::new(false));
+        let wake = Wake::new()?;
+        let (started_tx, started_rx) = mpsc::channel();
+        let thread = {
+            let stop = Arc::clone(&stop);
+            let wake = Arc::clone(&wake);
+            let log = Arc::clone(&self.log);
+            thread::Builder::new()
+                .name("dsa-audio-speakers".into())
+                .spawn(move || watch_speakers(&changed, &stop, &wake, &*log, started_tx))
+                .map_err(|e| format!("no thread to watch the output device on: {e}"))?
+        };
+        let watch = SpeakerWatch {
+            stop,
+            wake,
+            thread: Some(thread),
+        };
+        // The watch is registered before this returns, so no change after it is missed.
+        match started_rx.recv() {
+            Ok(Ok(())) => Ok(Box::new(watch)),
+            Ok(Err(why)) => Err(why),
+            Err(_) => Err("the watch of the output device ended before it started".into()),
+        }
+    }
+}
+
+/// The speakers of the default output device's mix format: its channel mask, or the usual
+/// speakers for its channel count when the format names none.
+fn default_speakers(enumerator: &IMMDeviceEnumerator) -> Result<SpeakerLayout, String> {
+    let device = default_device(enumerator)?;
+    // SAFETY: activating the device's audio client on this thread's COM.
+    let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
+        .map_err(|e| format!("the default output device has no audio client: {e}"))?;
+    // SAFETY: an activated client; the format is freed below.
+    let format = unsafe { client.GetMixFormat() }
+        .map_err(|e| format!("the default output device has no mix format: {e}"))?;
+    if format.is_null() {
+        return Err("the default output device has no mix format".into());
+    }
+    // SAFETY: GetMixFormat returned a valid WAVEFORMATEX, followed by the rest of a
+    // WAVEFORMATEXTENSIBLE when its tag says so; read unaligned, as Windows packs them.
+    let speakers = unsafe {
+        let base = std::ptr::read_unaligned(format);
+        if u32::from(base.wFormatTag) == WAVE_FORMAT_EXTENSIBLE
+            && usize::from(base.cbSize)
+                >= std::mem::size_of::<WAVEFORMATEXTENSIBLE>() - std::mem::size_of::<WAVEFORMATEX>()
+        {
+            let extensible = std::ptr::read_unaligned(format as *const WAVEFORMATEXTENSIBLE);
+            if extensible.dwChannelMask != 0 {
+                SpeakerLayout::from_mask(extensible.dwChannelMask)
+            } else {
+                SpeakerLayout::positional(base.nChannels)
+            }
+        } else {
+            SpeakerLayout::positional(base.nChannels)
+        }
+    };
+    // SAFETY: GetMixFormat's format, allocated with the COM allocator.
+    unsafe { CoTaskMemFree(Some(format as *const _)) };
+    Ok(speakers)
+}
+
+/// A watch of the default output device's speakers; dropping it ends its thread.
+struct SpeakerWatch {
+    stop: Arc<AtomicBool>,
+    wake: Arc<Wake>,
+    thread: Option<thread::JoinHandle<()>>,
+}
+
+impl OutputWatch for SpeakerWatch {}
+
+impl Drop for SpeakerWatch {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        self.wake.set();
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join();
+        }
+    }
+}
+
+/// Sleeps until Windows reports a change of the output devices (the default device, a
+/// device's state or its format), then gives `changed` the default device's speakers. Nothing
+/// wakes it but those reports and its stop.
+fn watch_speakers(
+    changed: &SpeakerSink,
+    stop: &AtomicBool,
+    wake: &Arc<Wake>,
+    log: &(dyn Fn(&str) + Send + Sync),
+    started: mpsc::Sender<Result<(), String>>,
+) {
+    let begin = || -> Result<(Com, IMMDeviceEnumerator, EndpointWatch), String> {
+        let com = Com::enter()?;
+        // SAFETY: COM is entered on this thread.
+        let enumerator: IMMDeviceEnumerator =
+            unsafe { CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL) }
+                .map_err(|e| format!("the audio devices cannot be listed: {e}"))?;
+        let devices = EndpointWatch::start_with_formats(&enumerator, eRender, wake)?;
+        Ok((com, enumerator, devices))
+    };
+    // Dropped in reverse: the watch, the enumerator, then COM.
+    let (_com, enumerator, devices) = match begin() {
+        Ok(parts) => {
+            let _ = started.send(Ok(()));
+            parts
+        }
+        Err(why) => {
+            let _ = started.send(Err(why));
+            return;
+        }
+    };
+    loop {
+        wake.wait();
+        if stop.load(Ordering::Relaxed) {
+            break;
+        }
+        if devices.changed() {
+            match default_speakers(&enumerator) {
+                Ok(speakers) => changed(speakers),
+                // No output device now: the next report brings one.
+                Err(e) => log(&format!("audio: the output device's speakers: {e}")),
+            }
+        }
+    }
+    drop(devices);
 }
 
 /// COM on this thread, for as long as it lives.
@@ -184,18 +343,197 @@ impl Event {
         }
         Ok(Event(handle))
     }
-
-    /// Whether the event was set within `timeout`.
-    pub(super) fn wait(&self, timeout: Duration) -> bool {
-        // SAFETY: a valid event handle this struct owns.
-        unsafe { WaitForSingleObject(self.0, timeout.as_millis() as u32) == WAIT_OBJECT_0 }
-    }
 }
 
 impl Drop for Event {
     fn drop(&mut self) {
         // SAFETY: the handle CreateEventW returned, closed once.
         unsafe { CloseHandle(self.0) };
+    }
+}
+
+/// An event a stream's thread waits on beside its device's, set when the thread has something
+/// to do that the device does not signal: the stream stops, Windows reports a change of the
+/// audio devices, or what the output plays changed. The reason is in a flag beside it.
+pub(super) struct Wake(Event);
+
+// SAFETY: an event handle may be set and waited on from any thread.
+unsafe impl Send for Wake {}
+// SAFETY: as above; setting it takes no exclusive access.
+unsafe impl Sync for Wake {}
+
+impl Wake {
+    pub(super) fn new() -> Result<Arc<Wake>, String> {
+        Ok(Arc::new(Wake(Event::new()?)))
+    }
+
+    pub(super) fn set(&self) {
+        // SAFETY: a valid event handle this struct owns.
+        unsafe { SetEvent((self.0).0) };
+    }
+
+    /// Sleeps until the event is set.
+    pub(super) fn wait(&self) {
+        // SAFETY: a valid event handle this struct owns.
+        unsafe { WaitForSingleObject((self.0).0, INFINITE) };
+    }
+}
+
+/// What a stream's wait ended on.
+pub(super) enum Woken {
+    /// The device wants sound, or has some.
+    Device,
+    /// The stream's [`Wake`]: look at the flags.
+    Wake,
+}
+
+/// Sleeps until the device's event or the stream's wake is set, with no time limit: a device
+/// that went away is reported through the wake by Windows' notification of the change.
+pub(super) fn wait_either(device: &Event, wake: &Wake) -> Woken {
+    // The wake first, so it is never held back by a device that signals at every period.
+    let handles = [(wake.0).0, device.0];
+    // SAFETY: two valid event handles that outlive the call.
+    let which = unsafe { WaitForMultipleObjects(2, handles.as_ptr(), 0, INFINITE) };
+    if which == WAIT_OBJECT_0 {
+        Woken::Wake
+    } else {
+        Woken::Device
+    }
+}
+
+/// Windows' reports of a change to the audio devices of one direction: the default device
+/// changed, or a device came, went, or was turned on or off, and, for a watch of the output's
+/// speakers, a device's format changed. Each sets a flag and the stream's wake.
+#[implement(IMMNotificationClient)]
+struct EndpointNotices {
+    flow: EDataFlow,
+    /// Whether a change of a device's format (`PKEY_AudioEngine_DeviceFormat`) counts.
+    formats: bool,
+    changed: Arc<AtomicBool>,
+    wake: Arc<Wake>,
+}
+
+impl EndpointNotices {
+    fn report(&self) {
+        self.changed.store(true, Ordering::SeqCst);
+        self.wake.set();
+    }
+}
+
+impl IMMNotificationClient_Impl for EndpointNotices_Impl {
+    fn OnDeviceStateChanged(&self, _: &PCWSTR, _: DEVICE_STATE) -> windows::core::Result<()> {
+        self.report();
+        Ok(())
+    }
+
+    fn OnDeviceAdded(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        self.report();
+        Ok(())
+    }
+
+    fn OnDeviceRemoved(&self, _: &PCWSTR) -> windows::core::Result<()> {
+        self.report();
+        Ok(())
+    }
+
+    fn OnDefaultDeviceChanged(
+        &self,
+        flow: EDataFlow,
+        role: ERole,
+        _: &PCWSTR,
+    ) -> windows::core::Result<()> {
+        if flow == self.flow && role == eConsole {
+            self.report();
+        }
+        Ok(())
+    }
+
+    fn OnPropertyValueChanged(&self, _: &PCWSTR, key: &PROPERTYKEY) -> windows::core::Result<()> {
+        // The user picked another speaker setup or format for a device ("Configure speakers",
+        // the device's advanced format). Only that key: Windows reports many others.
+        if self.formats
+            && key.fmtid == PKEY_AudioEngine_DeviceFormat.fmtid
+            && key.pid == PKEY_AudioEngine_DeviceFormat.pid
+        {
+            self.report();
+        }
+        Ok(())
+    }
+}
+
+/// A stream's hearing of Windows' reports of a change to the audio devices; dropping it ends
+/// it.
+pub(super) struct EndpointWatch {
+    enumerator: IMMDeviceEnumerator,
+    client: IMMNotificationClient,
+    changed: Arc<AtomicBool>,
+}
+
+impl EndpointWatch {
+    pub(super) fn start(
+        enumerator: &IMMDeviceEnumerator,
+        flow: EDataFlow,
+        wake: &Arc<Wake>,
+    ) -> Result<EndpointWatch, String> {
+        EndpointWatch::register(enumerator, flow, false, wake)
+    }
+
+    /// As [`EndpointWatch::start`], and a change of a device's format counts too.
+    fn start_with_formats(
+        enumerator: &IMMDeviceEnumerator,
+        flow: EDataFlow,
+        wake: &Arc<Wake>,
+    ) -> Result<EndpointWatch, String> {
+        EndpointWatch::register(enumerator, flow, true, wake)
+    }
+
+    fn register(
+        enumerator: &IMMDeviceEnumerator,
+        flow: EDataFlow,
+        formats: bool,
+        wake: &Arc<Wake>,
+    ) -> Result<EndpointWatch, String> {
+        let changed = Arc::new(AtomicBool::new(false));
+        let client: IMMNotificationClient = EndpointNotices {
+            flow,
+            formats,
+            changed: Arc::clone(&changed),
+            wake: Arc::clone(wake),
+        }
+        .into();
+        // SAFETY: an enumerator of this thread's COM and a client it may call from any thread.
+        unsafe { enumerator.RegisterEndpointNotificationCallback(&client) }
+            .map_err(|e| format!("Windows does not report changes of the audio devices: {e}"))?;
+        Ok(EndpointWatch {
+            enumerator: enumerator.clone(),
+            client,
+            changed,
+        })
+    }
+
+    /// Whether Windows reported a change since the last call.
+    pub(super) fn changed(&self) -> bool {
+        self.changed.swap(false, Ordering::SeqCst)
+    }
+}
+
+impl Drop for EndpointWatch {
+    fn drop(&mut self) {
+        // SAFETY: the client this watch registered, on the same enumerator.
+        let _ = unsafe {
+            self.enumerator
+                .UnregisterEndpointNotificationCallback(&self.client)
+        };
+    }
+}
+
+/// Whether the client's device is no longer the default of `flow`: another is, or there is
+/// none.
+pub(super) fn moved_from(enumerator: &IMMDeviceEnumerator, flow: EDataFlow, id: &str) -> bool {
+    // SAFETY: an enumerator of this thread's COM.
+    match unsafe { enumerator.GetDefaultAudioEndpoint(flow, eConsole) } {
+        Ok(device) => device_id(&device).map(|now| now != id).unwrap_or(true),
+        Err(_) => true,
     }
 }
 
@@ -393,23 +731,48 @@ struct Stream<'a> {
     log: &'a (dyn Fn(&str) + Send + Sync),
 }
 
-fn open(enumerator: &IMMDeviceEnumerator, stream: &Stream) -> Result<(Client, u32), String> {
+/// The client format of a stream with `speakers`: 16-bit PCM at the guest's rate. Stereo is
+/// plain PCM, as it always was; more speakers are `WAVEFORMATEXTENSIBLE` with their channel
+/// mask, so Windows puts each channel on its speaker, and mixes down itself when the device
+/// has fewer.
+fn client_format(speakers: SpeakerLayout) -> WAVEFORMATEXTENSIBLE {
+    let channels = speakers.channels() as u16;
+    let block_align = channels * 2;
+    let mut format = WAVEFORMATEXTENSIBLE {
+        Format: WAVEFORMATEX {
+            wFormatTag: WAVE_FORMAT_PCM as u16,
+            nChannels: channels,
+            nSamplesPerSec: SAMPLE_RATE,
+            nAvgBytesPerSec: SAMPLE_RATE * u32::from(block_align),
+            nBlockAlign: block_align,
+            wBitsPerSample: 16,
+            cbSize: 0,
+        },
+        ..Default::default()
+    };
+    if speakers != SpeakerLayout::STEREO {
+        format.Format.wFormatTag = WAVE_FORMAT_EXTENSIBLE as u16;
+        format.Format.cbSize = (std::mem::size_of::<WAVEFORMATEXTENSIBLE>()
+            - std::mem::size_of::<WAVEFORMATEX>()) as u16;
+        format.Samples.wValidBitsPerSample = 16;
+        format.dwChannelMask = speakers.mask();
+        format.SubFormat = KSDATAFORMAT_SUBTYPE_PCM;
+    }
+    format
+}
+
+fn open(
+    enumerator: &IMMDeviceEnumerator,
+    stream: &Stream,
+    speakers: SpeakerLayout,
+) -> Result<(Client, u32), String> {
     let (app, revision) = stream.volumes.app_of(stream.name);
     let device = default_device(enumerator)?;
     let id = device_id(&device)?;
     // SAFETY: activating the device's audio client on this thread's COM.
     let client: IAudioClient = unsafe { device.Activate(CLSCTX_ALL, None) }
         .map_err(|e| format!("the default output device has no audio client: {e}"))?;
-    let block_align = FORMAT.bytes_per_frame() as u16;
-    let format = WAVEFORMATEX {
-        wFormatTag: WAVE_FORMAT_PCM as u16,
-        nChannels: FORMAT.channels,
-        nSamplesPerSec: FORMAT.sample_rate,
-        nAvgBytesPerSec: FORMAT.sample_rate * u32::from(block_align),
-        nBlockAlign: block_align,
-        wBitsPerSample: 16,
-        cbSize: 0,
-    };
+    let format = client_format(speakers);
     // The app's own session: every output that plays the app shares its line in the mixer.
     let session_guid = session_guid(&app);
     // SAFETY: a valid format; Windows converts it to the device's mix format. The session's
@@ -422,7 +785,7 @@ fn open(enumerator: &IMMDeviceEnumerator, stream: &Stream) -> Result<(Client, u3
                 | AUDCLNT_STREAMFLAGS_SRC_DEFAULT_QUALITY,
             BUFFER_DURATION,
             0,
-            &format,
+            &format.Format,
             Some(&session_guid as *const GUID),
         )
     }
@@ -486,7 +849,7 @@ fn fill(client: &Client, renderer: &mut Renderer) -> bool {
         Ok(data) => data,
         Err(_) => return false,
     };
-    let bytes = frames as usize * FORMAT.bytes_per_frame();
+    let bytes = frames as usize * renderer.format().bytes_per_frame();
     // SAFETY: GetBuffer returned `bytes` writable bytes, released below.
     let out = unsafe { std::slice::from_raw_parts_mut(data, bytes) };
     renderer.render(out);
@@ -521,6 +884,7 @@ fn render(
     stream: &Stream,
     source: SharedBuffer,
     stop: &AtomicBool,
+    wake: &Arc<Wake>,
     device_frames: &AtomicU32,
     opened: mpsc::Sender<Result<(), String>>,
 ) {
@@ -546,12 +910,33 @@ fn render(
                 )
             }
         };
-    let mut renderer = match Renderer::new(FORMAT, source) {
+    let devices = match EndpointWatch::start(&enumerator, eRender, wake) {
+        Ok(devices) => devices,
+        Err(e) => return report(&mut opened, Err(e)),
+    };
+    // What the output plays, or its volume, changed.
+    let replayed = Arc::new(AtomicBool::new(false));
+    let _listening = {
+        let (replayed, wake) = (Arc::clone(&replayed), Arc::clone(wake));
+        stream.volumes.listen(move || {
+            replayed.store(true, Ordering::SeqCst);
+            wake.set();
+        })
+    };
+    // The client plays the stream's own speakers, so each channel goes to its speaker as it
+    // is, and Windows converts to the device.
+    let speakers = source.lock().layout();
+    let format = DeviceFormat {
+        sample_rate: SAMPLE_RATE,
+        channels: speakers.channels() as u16,
+        sample: SampleType::I16,
+    };
+    let mut renderer = match Renderer::with_speakers(format, speakers, source) {
         Ok(renderer) => renderer,
         Err(e) => return report(&mut opened, Err(e)),
     };
     while !stop.load(Ordering::Relaxed) {
-        let mut client = match open(&enumerator, stream) {
+        let mut client = match open(&enumerator, stream, speakers) {
             Ok((client, frames)) => {
                 device_frames.store(frames, Ordering::Relaxed);
                 report(&mut opened, Ok(()));
@@ -567,38 +952,34 @@ fn render(
                 if opened.is_some() {
                     return report(&mut opened, Err(e));
                 }
-                log(&format!("audio stream {name}: {e}"));
-                thread::sleep(RETRY);
+                log(&format!(
+                    "audio stream {name}: {e}; waiting for Windows to report an output device"
+                ));
+                wake.wait();
                 continue;
             }
         };
-        let mut checked = Instant::now();
-        let mut app_checked = Instant::now();
         while !stop.load(Ordering::Relaxed) {
-            client.event.wait(Duration::from_millis(100));
-            if !fill(&client, &mut renderer) {
-                log(&format!(
-                    "audio stream {name}: the output device went away; moving to the default"
-                ));
-                break;
-            }
-            if app_checked.elapsed() >= APP_CHECK {
-                app_checked = Instant::now();
-                if !follow_app(&mut client, stream) {
-                    break;
+            match wait_either(&client.event, wake) {
+                Woken::Device => {
+                    if !fill(&client, &mut renderer) {
+                        log(&format!(
+                            "audio stream {name}: the output device went away; moving to the \
+                             default"
+                        ));
+                        break;
+                    }
                 }
-            }
-            if checked.elapsed() >= DEFAULT_CHECK {
-                checked = Instant::now();
-                let moved = default_device(&enumerator)
-                    .and_then(|d| device_id(&d))
-                    .map(|id| id != client.id)
-                    .unwrap_or(false);
-                if moved {
-                    log(&format!(
-                        "audio stream {name}: the default output device changed"
-                    ));
-                    break;
+                Woken::Wake => {
+                    if replayed.swap(false, Ordering::SeqCst) && !follow_app(&mut client, stream) {
+                        break;
+                    }
+                    if devices.changed() && moved_from(&enumerator, eRender, &client.id) {
+                        log(&format!(
+                            "audio stream {name}: the default output device changed"
+                        ));
+                        break;
+                    }
                 }
             }
         }
@@ -609,6 +990,28 @@ fn render(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fr54_the_client_format_names_the_streams_speakers() {
+        let stereo = client_format(SpeakerLayout::STEREO);
+        assert_eq!(u32::from(stereo.Format.wFormatTag), WAVE_FORMAT_PCM);
+        assert_eq!({ stereo.Format.nChannels }, 2);
+        assert_eq!({ stereo.Format.nBlockAlign }, 4);
+
+        let surround = client_format(SpeakerLayout::SURROUND_7_1);
+        assert_eq!(
+            u32::from(surround.Format.wFormatTag),
+            WAVE_FORMAT_EXTENSIBLE
+        );
+        assert_eq!({ surround.Format.nChannels }, 8);
+        assert_eq!({ surround.Format.nBlockAlign }, 16);
+        assert_eq!({ surround.Format.nAvgBytesPerSec }, 48_000 * 16);
+        assert_eq!({ surround.Format.cbSize }, 22);
+        let mask = surround.dwChannelMask;
+        assert_eq!(mask, 0x63f);
+        let subformat = surround.SubFormat;
+        assert_eq!(subformat, KSDATAFORMAT_SUBTYPE_PCM);
+    }
 
     #[test]
     fn fr26_each_app_has_a_session_of_its_own_and_dsa_one_for_the_shared_output() {

@@ -19,15 +19,19 @@
 #include <fstream>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <sstream>
 #include <string>
 #include <thread>
 #include <vector>
 
 #include "arrival_queue.h"
+#include "ask_until_answered.h"
 #include "bounded_thread.h"
 #include "config_rules.h"
+#include "fake_port_news.h"
 #include "host_link.h"
+#include "mapped_buffers.h"
 #include "output_buffer.h"
 #include "output_gate.h"
 #include "picture_copy.h"
@@ -36,6 +40,9 @@
 #include "send_queue.h"
 #include "test_main.h"
 #include "video_messages.h"
+
+// The platform sources' logging, as the HAL builds them (shim/android-base).
+#include "android-base/logging.h"
 
 using namespace dsa::codec2;
 
@@ -258,6 +265,162 @@ TEST(fr26_a_session_whose_surface_gives_no_buffer_back_is_reported_once_to_recov
     EXPECT_TRUE(watch.noBuffer(start + std::chrono::seconds(11)));
 }
 
+TEST(fr26_a_slow_consumer_is_never_reported_as_a_lost_surface) {
+    using std::chrono::milliseconds;
+    StarvationWatch watch(std::chrono::seconds(10), 10);
+    const auto start = StarvationWatch::Clock::now();
+    int reported = 0;
+    // A minute of pictures dropped because the consumer kept every buffer, with now and then
+    // one that came back only after the fence wait: the surface is slow, not lost.
+    for (int i = 0; i < 600; ++i) {
+        const SurfaceAnswer answer = i % 50 == 49 ? SurfaceAnswer::Late : SurfaceAnswer::Waited;
+        reported += watch.dropped(answer, start + milliseconds(100 * i)) ? 1 : 0;
+    }
+    EXPECT_EQ(reported, 0);
+    // A consumer that gives nothing back for the whole minute is still only slow.
+    for (int i = 0; i < 600; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Waited, start + std::chrono::seconds(60) + milliseconds(100 * i))
+                        ? 1
+                        : 0;
+    }
+    EXPECT_EQ(reported, 0);
+}
+
+TEST(fr26_a_surface_that_refuses_every_buffer_is_reported_once) {
+    using std::chrono::milliseconds;
+    StarvationWatch watch(std::chrono::seconds(10), 10);
+    const auto start = StarvationWatch::Clock::now();
+    int reported = 0;
+    for (int i = 0; i < 200; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Refused, start + milliseconds(100 * i)) ? 1 : 0;
+    }
+    EXPECT_EQ(reported, 1);
+    // A buffer that comes ends the run; refusals start a new one that waits its full limit.
+    EXPECT_TRUE(!watch.dropped(SurfaceAnswer::Given, start + std::chrono::seconds(21)));
+    reported = 0;
+    for (int i = 0; i < 50; ++i) {
+        reported += watch.dropped(SurfaceAnswer::Refused, start + std::chrono::seconds(22) + milliseconds(100 * i))
+                        ? 1
+                        : 0;
+    }
+    EXPECT_EQ(reported, 0);
+}
+
+TEST(fr26_the_platforms_verbose_lines_are_not_written_unless_their_tag_asks) {
+    gLoggablePriority = ANDROID_LOG_INFO;
+    const int before = gLogLinesWritten;
+    int formatted = 0;
+    const auto counted = [&formatted] {
+        ++formatted;
+        return "Range(0..1)";
+    };
+    for (int i = 0; i < 1000; ++i) {
+        LOG(VERBOSE) << "NA.limitTo(" << counted() << ")";
+        LOG(DEBUG) << counted();
+    }
+    EXPECT_EQ(gLogLinesWritten, before);
+    EXPECT_EQ(formatted, 0);  // not even formatted
+    LOG(WARNING) << "kept";
+    LOG(ERROR) << "kept";
+    EXPECT_EQ(gLogLinesWritten, before + 2);
+    // A tag set to verbose (setprop log.tag.<tag> V) gets them again.
+    gLoggablePriority = ANDROID_LOG_VERBOSE;
+    LOG(VERBOSE) << counted();
+    EXPECT_EQ(gLogLinesWritten, before + 3);
+    gLoggablePriority = ANDROID_LOG_INFO;
+    // The platform's C2_LOG uses LOG inside an expression, so LOG must be one.
+    const bool wanted = true;
+    wanted && LOG(INFO) << "inside an expression";
+    EXPECT_EQ(gLogLinesWritten, before + 4);
+    !wanted && LOG(INFO) << counted();
+    EXPECT_EQ(gLogLinesWritten, before + 4);
+    EXPECT_EQ(formatted, 1);
+}
+
+// A minigbm handle's words after its native_handle header, as cros_gralloc_handle packs them.
+std::vector<int> crosHandleWords(uint32_t id, int fd, uint32_t firstOffset, uint64_t total, uint64_t reserved) {
+    std::vector<int> words(36, 0);
+    for (int i = 0; i < 5; ++i) {
+        words[i] = -1;
+    }
+    words[0] = fd;
+    words[9] = static_cast<int>(firstOffset);
+    words[17] = static_cast<int>(id);
+    words[26] = static_cast<int>(0xABCDDCBAu);
+    std::memcpy(&words[32], &reserved, sizeof(reserved));
+    std::memcpy(&words[34], &total, sizeof(total));
+    return words;
+}
+
+TEST(pr4_a_minigbm_handle_says_its_buffer_id_memory_and_first_plane) {
+    const std::vector<int> words = crosHandleWords(42, 7, 0, 3133440 + 4096, 4096);
+    // Three plane descriptors, then the rest as ints.
+    const std::optional<GrallocLayout> layout = grallocLayout(words.data(), 3, 33);
+    EXPECT_TRUE(layout.has_value());
+    EXPECT_EQ(layout->id, 42u);
+    EXPECT_EQ(layout->fd, 7);
+    EXPECT_EQ(layout->planeBytes, 3133440u);
+    EXPECT_EQ(layout->firstPlaneOffset, 0u);
+    std::vector<int> other = words;
+    other[26] = 0;  // not minigbm's magic
+    EXPECT_TRUE(!grallocLayout(other.data(), 3, 33).has_value());
+    EXPECT_TRUE(!grallocLayout(words.data(), 3, 20).has_value());  // too short to be one
+}
+
+TEST(pr4_a_buffer_in_its_surfaces_rotation_is_mapped_once) {
+    int unmapped = 0;
+    MappedBuffers buffers([&unmapped](const MappedBuffer&) { ++unmapped; });
+    int mapped = 0;
+    // Eight buffers handed out in turn for a thousand pictures, as a surface's queue does.
+    for (uint32_t picture = 0; picture < 1000; ++picture) {
+        const uint32_t id = 100 + picture % 8;
+        if (buffers.handedOut(id) == nullptr) {
+            ++mapped;
+            buffers.add(id, MappedBuffer{});
+        }
+    }
+    EXPECT_EQ(mapped, 8);
+    EXPECT_EQ(unmapped, 0);
+    EXPECT_EQ(buffers.size(), 8u);
+    // One the consumer holds a little longer than the others stays mapped.
+    for (uint32_t picture = 0; picture < 14; ++picture) {
+        const uint32_t id = 100 + picture % 7;
+        EXPECT_TRUE(buffers.handedOut(id) != nullptr);
+    }
+    EXPECT_TRUE(buffers.handedOut(107) != nullptr);
+    EXPECT_EQ(unmapped, 0);
+}
+
+TEST(pr4_a_buffer_that_left_the_rotation_is_unmapped) {
+    std::vector<uint32_t> unmapped;
+    MappedBuffers buffers([&unmapped](const MappedBuffer& m) { unmapped.push_back(static_cast<uint32_t>(m.fd)); });
+    for (uint32_t id = 1; id <= 4; ++id) {
+        EXPECT_TRUE(buffers.handedOut(id) == nullptr);
+        MappedBuffer m;
+        m.fd = static_cast<int>(id);
+        buffers.add(id, m);
+    }
+    // The surface made new buffers in place of the old ones (same size, same surface): the
+    // old ones are not handed out again, and their mappings go while the new ones turn.
+    for (uint32_t picture = 0; picture < 40; ++picture) {
+        const uint32_t id = 11 + picture % 4;
+        if (buffers.handedOut(id) == nullptr) {
+            MappedBuffer m;
+            m.fd = static_cast<int>(id);
+            buffers.add(id, m);
+        }
+    }
+    std::sort(unmapped.begin(), unmapped.end());
+    EXPECT_EQ(unmapped, (std::vector<uint32_t>{1, 2, 3, 4}));
+    EXPECT_EQ(buffers.size(), 4u);
+    // A failed write forgets one; a new surface, a stop or a reset forgets them all.
+    buffers.forget(11);
+    EXPECT_EQ(buffers.size(), 3u);
+    buffers.clear();
+    EXPECT_EQ(buffers.size(), 0u);
+    EXPECT_EQ(unmapped.size(), 8u);
+}
+
 TEST(fr26_a_failure_on_every_picture_is_logged_once_in_a_while) {
     FailureThrottle throttle(100);
     uint32_t count = 0;
@@ -270,6 +433,18 @@ TEST(fr26_a_failure_on_every_picture_is_logged_once_in_a_while) {
     throttle.reset();
     EXPECT_TRUE(throttle.shouldLog(&count));
     EXPECT_EQ(count, 1u);
+}
+
+TEST(pr4_h264_and_hevc_let_in_more_packets_than_a_full_picture_buffer_holds) {
+    // Windows' H.264 decoder without low latency gives its first picture only once its
+    // picture buffer (16 pictures) is full. Declaring 8 let the framework send about 15
+    // packets and then wait for a picture that never came: a black intro video.
+    EXPECT_EQ(kMaxOutputDelay, 16u);
+    EXPECT_EQ(outputDelay(Codec::H264), kMaxOutputDelay);
+    EXPECT_EQ(outputDelay(Codec::Hevc), kMaxOutputDelay);
+    // Formats that never put a picture out of order keep the delay they had.
+    EXPECT_EQ(outputDelay(Codec::Vp9), 8u);
+    EXPECT_EQ(outputDelay(Codec::Av1), 8u);
 }
 
 TEST(fr26_a_surface_mode_configure_takes_the_surfaces_pixel_format) {
@@ -1109,6 +1284,54 @@ TEST(pr7_a_picture_in_a_slot_is_read_from_the_shared_memory_and_its_slot_goes_ba
     link.reset();
     close(fds[1]);
     PictureRegion::instance().useForTest(nullptr, 0);
+}
+
+TEST(fr26_the_store_asks_a_missing_host_again_only_when_it_listens_and_never_on_a_timer) {
+    dsa::device_ports::FakePortNews news;
+    std::atomic<int> asks{0};
+    std::atomic<bool> serving{false};
+    std::atomic<int> missed{0};
+    std::optional<int> answer;
+    std::thread asker([&] {
+        answer = dsa::device_ports::askUntilAnswered<int>(
+            news, [] { return false; },
+            [&]() -> std::optional<int> {
+                ++asks;
+                if (serving) return 7;
+                return std::nullopt;
+            },
+            [&] { ++missed; });
+    });
+    // No host decoder: asked once, then only waits for the host's word.
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(600));
+    EXPECT_EQ(asks.load(), 1);
+    // A host that listens but still has no answer is asked once more, and said once only.
+    news.portListening();
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    EXPECT_EQ(asks.load(), 2);
+    EXPECT_EQ(missed.load(), 1);
+    serving = true;
+    news.portListening();
+    asker.join();
+    EXPECT_EQ(asks.load(), 3);
+    EXPECT_TRUE(answer.has_value() && *answer == 7);
+}
+
+TEST(fr26_a_store_that_stops_ends_its_wait_for_the_host_at_once) {
+    dsa::device_ports::FakePortNews news;
+    std::atomic<bool> stopping{false};
+    std::optional<int> answer{1};
+    std::thread asker([&] {
+        answer = dsa::device_ports::askUntilAnswered<int>(
+            news, [&] { return stopping.load(); }, []() -> std::optional<int> { return std::nullopt; }, [] {});
+    });
+    EXPECT_TRUE(news.waitForWaiter(std::chrono::seconds(5)));
+    stopping = true;
+    news.wake();
+    asker.join();
+    EXPECT_TRUE(!answer.has_value());
 }
 
 int main(int argc, char** argv) {

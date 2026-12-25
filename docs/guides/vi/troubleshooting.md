@@ -30,6 +30,7 @@ Trang **General** (chung) của DSA Settings hiển thị cùng trạng thái đ
 | Một ứng dụng mở với kích thước không đúng | `dsa app-window <package> reset` |
 | Android không khởi động sau khi cập nhật ảnh | Không cần làm gì. DSA tự quay lại ảnh trước đó, và `dsa status` cho biết điều đó |
 | Android không có mạng | Mở trang **Network** (mạng) của DSA Settings, hoặc chạy `dsa network`. Nó hiển thị chế độ, địa chỉ, máy chủ DNS và sự cố nếu có |
+| Sau khi đặt khóa màn hình trong Android, chỉ vài ứng dụng hiện ra khi Android khởi động lại | Giờ đăng nhập PC là khóa của Android, và khóa đã đặt trước đó trong Android vẫn bị khóa. Đặt lại dữ liệu Android (bên dưới) hoặc cài lại DSA |
 | Android bị hỏng và không cách nào khác giúp được | Đặt lại dữ liệu Android (bên dưới) |
 
 ### Đặt lại dữ liệu Android

@@ -3,7 +3,6 @@
 //! a new VM ID on every start, and the listener binds the in-memory transport to it.
 
 use std::sync::{Arc, Mutex};
-use std::thread;
 use std::time::Duration;
 
 use dsa_host_core::handshake::ControlHandshake;
@@ -30,11 +29,11 @@ impl GuestLauncher for FakeVm {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
         *self.secret.lock().unwrap() = Some(secret.clone());
         self.starts += 1;
-        *self.slot.lock().unwrap() = Some(Guid::new(self.starts, 0, 0, [0; 8]));
+        self.slot.set(Some(Guid::new(self.starts, 0, 0, [0; 8])));
         Ok(())
     }
     fn stop(&mut self, _timeout: Duration) -> Result<(), String> {
-        *self.slot.lock().unwrap() = None;
+        self.slot.set(None);
         Ok(())
     }
 }
@@ -45,22 +44,25 @@ impl GuestLauncher for FakeVm {
 struct Bindings {
     connectors: Arc<Mutex<Vec<(Guid, MemoryConnector)>>>,
     secret: Arc<Mutex<Option<BootSecret>>>,
+    /// Rung after each binding is recorded.
+    bound: dsa_host_core::queue::Bell,
 }
 
 fn host() -> (Session, VmIdSlot, Bindings) {
-    let slot: VmIdSlot = Arc::default();
+    let slot = VmIdSlot::default();
     let bindings = Bindings::default();
-    let record = Arc::clone(&bindings.connectors);
+    let (record, bound) = (Arc::clone(&bindings.connectors), bindings.bound.clone());
     let listener = VmBoundListener::new(
-        Arc::clone(&slot),
+        slot.clone(),
         Box::new(move |vm_id| {
             let (listener, connector) = memory::pair();
             record.lock().unwrap().push((vm_id, connector));
+            bound.ring();
             Ok(Box::new(listener) as Box<dyn Listener>)
         }),
     );
     let launcher = FakeVm {
-        slot: Arc::clone(&slot),
+        slot: slot.clone(),
         starts: 0,
         secret: Arc::clone(&bindings.secret),
     };
@@ -81,7 +83,10 @@ fn host() -> (Session, VmIdSlot, Bindings) {
 /// Connects as the guest's channel daemon, to the VM's current binding.
 fn guest(bindings: &Bindings, vm: u32) -> Box<dyn Connection> {
     let expected = Guid::new(vm, 0, 0, [0; 8]);
-    for _ in 0..1000 {
+    let deadline = std::time::Instant::now() + WAIT;
+    // Looked at again as each binding is made.
+    let mut seen = 0;
+    while std::time::Instant::now() < deadline {
         if let Some((_, connector)) = bindings
             .connectors
             .lock()
@@ -110,7 +115,7 @@ fn guest(bindings: &Bindings, vm: u32) -> Box<dyn Connection> {
                 .unwrap();
             return connection;
         }
-        thread::sleep(Duration::from_millis(5));
+        bindings.bound.wait_until(&mut seen, Some(deadline));
     }
     panic!("the host never listened on VM {vm}");
 }
@@ -124,11 +129,7 @@ fn fr2_the_host_reaches_active_through_the_vm_bound_listener_and_the_handshake()
 
     session.stop();
     assert!(session.wait_for(SessionState::Stopped, WAIT));
-    assert_eq!(
-        *slot.lock().unwrap(),
-        None,
-        "the stopped VM's ID is withdrawn"
-    );
+    assert_eq!(slot.get(), None, "the stopped VM's ID is withdrawn");
 }
 
 #[test]
@@ -163,7 +164,7 @@ fn nfr5_a_guest_that_dies_leaves_the_host_listening_for_the_next_vm() {
     // The guest VM dies and its channel closes.
     drop(guest1);
     assert!(session.wait_for(SessionState::Stopped, WAIT));
-    assert_eq!(*slot.lock().unwrap(), None, "the dead VM's ID is withdrawn");
+    assert_eq!(slot.get(), None, "the dead VM's ID is withdrawn");
 
     // The host remains alive and can start a new VM.
     session.start();

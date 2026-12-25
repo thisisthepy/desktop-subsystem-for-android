@@ -1,34 +1,52 @@
 //! Running under the Windows Service Control Manager.
 //!
-//! [`run_as_service`] hands the process to the SCM, reports the service as running while
-//! `body` works, turns a stop or shutdown request into the stop flag `body` watches, and
-//! reports the service stopped, with an exit code, once `body` returns.
+//! [`run_as_service`] hands the process to the SCM, reports the service as starting until
+//! `body` says its local API listens ([`report_listening`]) and running from then, turns a
+//! stop or shutdown request into the stop flag `body` watches, and reports the service
+//! stopped, with an exit code, once `body` returns.
+//!
+//! [`ServiceStartWatch`] lets a client of the local API wait for the service to start
+//! listening, through the SCM's own notification of the service's state.
 //!
 //! [`WindowsServiceStarter`] starts a Windows service through the SCM if it is stopped,
 //! waiting until it enters the running state.
 
 use std::ffi::c_void;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Mutex, OnceLock};
 use std::time::{Duration, Instant};
 
+use dsa_transport::Stop;
+
 use windows_sys::Win32::Foundation::{
-    ERROR_CALL_NOT_IMPLEMENTED, ERROR_SERVICE_ALREADY_RUNNING, ERROR_SERVICE_CANNOT_ACCEPT_CTRL,
-    ERROR_SERVICE_DISABLED, ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
+    ERROR_CALL_NOT_IMPLEMENTED, ERROR_INSUFFICIENT_BUFFER, ERROR_SERVICE_ALREADY_RUNNING,
+    ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DISABLED, ERROR_SERVICE_DOES_NOT_EXIST,
+    ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
 };
+use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::{
-    ChangeServiceConfigW, CloseServiceHandle, ControlService, OpenSCManagerW, OpenServiceW,
-    QueryServiceStatus, RegisterServiceCtrlHandlerExW, SetServiceStatus,
-    StartServiceCtrlDispatcherW, StartServiceW, SC_HANDLE, SC_MANAGER_CONNECT,
+    ChangeServiceConfig2W, ChangeServiceConfigW, CloseServiceHandle, ControlService,
+    CreateServiceW, DeleteService, NotifyServiceStatusChangeW, OpenSCManagerW, OpenServiceW,
+    QueryServiceConfigW, QueryServiceStatus, RegisterServiceCtrlHandlerExW, SetServiceStatus,
+    StartServiceCtrlDispatcherW, StartServiceW, QUERY_SERVICE_CONFIGW, SC_HANDLE,
+    SC_MANAGER_CONNECT, SC_MANAGER_CREATE_SERVICE, SERVICE_ACCEPT_PRESHUTDOWN,
     SERVICE_ACCEPT_SHUTDOWN, SERVICE_ACCEPT_STOP, SERVICE_AUTO_START, SERVICE_CHANGE_CONFIG,
-    SERVICE_CONTROL_INTERROGATE, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_DISABLED,
-    SERVICE_NO_CHANGE, SERVICE_QUERY_STATUS, SERVICE_RUNNING, SERVICE_START, SERVICE_START_PENDING,
-    SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOP, SERVICE_STOPPED, SERVICE_STOP_PENDING,
-    SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
+    SERVICE_CONFIG_PRESHUTDOWN_INFO, SERVICE_CONTINUE_PENDING, SERVICE_CONTROL_INTERROGATE,
+    SERVICE_CONTROL_PRESHUTDOWN, SERVICE_CONTROL_SHUTDOWN, SERVICE_CONTROL_STOP, SERVICE_DISABLED,
+    SERVICE_ERROR_NORMAL, SERVICE_NOTIFY_2W, SERVICE_NOTIFY_CONTINUE_PENDING,
+    SERVICE_NOTIFY_PAUSED, SERVICE_NOTIFY_PAUSE_PENDING, SERVICE_NOTIFY_RUNNING,
+    SERVICE_NOTIFY_START_PENDING, SERVICE_NOTIFY_STATUS_CHANGE, SERVICE_NOTIFY_STOPPED,
+    SERVICE_NOTIFY_STOP_PENDING, SERVICE_NO_CHANGE, SERVICE_PAUSED, SERVICE_PAUSE_PENDING,
+    SERVICE_PRESHUTDOWN_INFO, SERVICE_QUERY_CONFIG, SERVICE_QUERY_STATUS, SERVICE_RUNNING,
+    SERVICE_START, SERVICE_START_PENDING, SERVICE_STATUS, SERVICE_STATUS_HANDLE, SERVICE_STOP,
+    SERVICE_STOPPED, SERVICE_STOP_PENDING, SERVICE_TABLE_ENTRYW, SERVICE_WIN32_OWN_PROCESS,
 };
 
+/// The name DSA's service is installed under.
+pub const SERVICE_NAME: &str = "DsaHost";
+
 /// The service's work: runs until the flag is set.
-pub type ServiceBody = Box<dyn FnOnce(Arc<AtomicBool>) -> Result<(), String> + Send>;
+pub type ServiceBody = Box<dyn FnOnce(Stop) -> Result<(), String> + Send>;
 
 /// The exit code reported when the body fails. A service-specific code, so the SCM shows
 /// it as the service's own failure.
@@ -48,7 +66,7 @@ pub fn stopped_exit_code(stop_requested: bool, failed: bool) -> u32 {
 
 struct State {
     body: Mutex<Option<ServiceBody>>,
-    stop: Arc<AtomicBool>,
+    stop: Stop,
     handle: Mutex<SERVICE_STATUS_HANDLE>,
     result: Mutex<Option<Result<(), String>>>,
     /// Set by a stop or shutdown request from the SCM.
@@ -71,6 +89,59 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
 }
 
+/// What the SCM may ask of the service in `state`. Windows shutting down is heard as the
+/// preshutdown, which Windows waits for as long as the service said it may take
+/// ([`allow_shutdown_time`]): the shutdown after it leaves a service some five seconds, too few
+/// for Android to shut down in. A service takes that too, should Windows send it alone.
+fn accepted_controls(state: u32) -> u32 {
+    if state == SERVICE_RUNNING {
+        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_PRESHUTDOWN | SERVICE_ACCEPT_SHUTDOWN
+    } else {
+        0
+    }
+}
+
+/// Whether the SCM's `control` stops the service.
+fn stops(control: u32) -> bool {
+    matches!(
+        control,
+        SERVICE_CONTROL_STOP | SERVICE_CONTROL_PRESHUTDOWN | SERVICE_CONTROL_SHUTDOWN
+    )
+}
+
+/// Has Windows wait up to `time` for this service when it shuts down or restarts. Does nothing
+/// in a process the SCM did not start.
+pub fn allow_shutdown_time(time: Duration) {
+    if STATE.get().is_none() {
+        return;
+    }
+    let info = SERVICE_PRESHUTDOWN_INFO {
+        dwPreshutdownTimeout: time.as_millis().min(u128::from(u32::MAX)) as u32,
+    };
+    let set = open_service(SERVICE_NAME, SERVICE_CHANGE_CONFIG).and_then(|service| {
+        // SAFETY: a valid service handle opened with the right to change it, and the structure
+        // this information level takes.
+        let done = unsafe {
+            ChangeServiceConfig2W(
+                service.0,
+                SERVICE_CONFIG_PRESHUTDOWN_INFO,
+                (&raw const info).cast(),
+            )
+        };
+        if done == 0 {
+            Err(std::io::Error::last_os_error().to_string())
+        } else {
+            Ok(())
+        }
+    });
+    if let Err(why) = set {
+        eprintln!(
+            "Windows may not wait for Android to shut down when the computer does: the service's \
+             preshutdown time was not set ({why})"
+        );
+    }
+}
+
 fn report(state: u32, exit_code: u32, wait_hint_ms: u32) {
     report_with_checkpoint(state, exit_code, wait_hint_ms, 0);
 }
@@ -81,11 +152,7 @@ fn report_with_checkpoint(state: u32, exit_code: u32, wait_hint_ms: u32, checkpo
     if handle.is_null() {
         return;
     }
-    let accepted = if state == SERVICE_RUNNING {
-        SERVICE_ACCEPT_STOP | SERVICE_ACCEPT_SHUTDOWN
-    } else {
-        0
-    };
+    let accepted = accepted_controls(state);
     let (win32, specific) = if exit_code == 0 {
         (NO_ERROR, 0)
     } else {
@@ -142,9 +209,9 @@ unsafe extern "system" fn control_handler(
     _context: *mut c_void,
 ) -> u32 {
     match control {
-        SERVICE_CONTROL_STOP | SERVICE_CONTROL_SHUTDOWN => {
+        control if stops(control) => {
             let first = STATE.get().is_some_and(|shared| {
-                shared.stop.store(true, Ordering::Relaxed);
+                shared.stop.stop();
                 !shared.stop_requested.swap(true, Ordering::Relaxed)
             });
             // Stopping every VM may take a while; say so, so the SCM waits.
@@ -175,12 +242,13 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
         return;
     }
     *shared.handle.lock().unwrap_or_else(|e| e.into_inner()) = handle;
+    // Running is reported by the body once its local API listens ([`report_listening`]), so
+    // a client that waits for the service to run finds the pipe there.
     report(SERVICE_START_PENDING, 0, 10_000);
     let body = shared.body.lock().unwrap_or_else(|e| e.into_inner()).take();
-    report(SERVICE_RUNNING, 0, 0);
     let result = match body {
         Some(body) => match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            body(Arc::clone(&shared.stop))
+            body(shared.stop.clone())
         })) {
             Ok(res) => res,
             Err(payload) => {
@@ -201,8 +269,7 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
     }
     // A service that stopped itself (to restart into new files) set the flag, not the SCM;
     // it ends with success all the same, so the flag counts as a stop that was asked for.
-    let asked =
-        shared.stop_requested.load(Ordering::Relaxed) || shared.stop.load(Ordering::Relaxed);
+    let asked = shared.stop_requested.load(Ordering::Relaxed) || shared.stop.is_stopped();
     {
         let _order = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
         shared.stopped.store(true, Ordering::Relaxed);
@@ -215,13 +282,61 @@ unsafe extern "system" fn service_main(_argc: u32, _argv: *mut windows_sys::core
     *shared.result.lock().unwrap_or_else(|e| e.into_inner()) = Some(result);
 }
 
+/// Rung each time a body says its local API listens ([`report_listening`]), in a process the
+/// SCM started or not, for whoever asked ([`ring_when_listening`]); nobody does in a real run.
+static LISTENING: OnceLock<dsa_host_core::queue::Bells> = OnceLock::new();
+
+/// Rings `bell` each time a service body in this process says its local API listens, also
+/// where the SCM did not start it and so cannot tell: a client run beside it waits on the
+/// bell for the pipe to be there.
+pub fn ring_when_listening(bell: &dsa_host_core::queue::Bell) {
+    LISTENING.get_or_init(Default::default).add(bell.clone());
+}
+
+/// The checkpoint of the start the service reports while work before its local API (moving the
+/// users' folders) goes on, and whether it already reported running.
+static START_CHECKPOINT: AtomicU32 = AtomicU32::new(0);
+static REPORTED_RUNNING: AtomicBool = AtomicBool::new(false);
+
+/// Tells the SCM the start goes on, with the next checkpoint: called each time the work before
+/// the local API makes progress (a file or a part of one moved), so a long move never looks
+/// hung, however long it takes. Does nothing outside the service or once it runs.
+pub fn report_start_progress() {
+    let Some(shared) = STATE.get() else { return };
+    let _order = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
+    if REPORTED_RUNNING.load(Ordering::Relaxed)
+        || shared.stopped.load(Ordering::Relaxed)
+        || shared.stop.is_stopped()
+    {
+        return;
+    }
+    let checkpoint = START_CHECKPOINT.fetch_add(1, Ordering::Relaxed) + 1;
+    report_with_checkpoint(SERVICE_START_PENDING, 0, 30_000, checkpoint);
+}
+
+/// Tells the SCM the service runs: called by the body once its local API listens, so that
+/// running means a client can connect ([`ServiceStartWatch`]). Does nothing in a process the
+/// SCM did not start, or once the service has reported itself stopped.
+pub fn report_listening() {
+    if let Some(listening) = LISTENING.get() {
+        listening.ring();
+    }
+    let Some(shared) = STATE.get() else { return };
+    let _order = shared.reporting.lock().unwrap_or_else(|e| e.into_inner());
+    if shared.stopped.load(Ordering::Relaxed) || shared.stop.is_stopped() {
+        return;
+    }
+    REPORTED_RUNNING.store(true, Ordering::Relaxed);
+    report(SERVICE_RUNNING, 0, 0);
+}
+
 /// Hands the process to the SCM and runs `body` as the service. Returns once the service
 /// has stopped, with `body`'s result. Fails at once when the process was not started by
 /// the SCM.
 pub fn run_as_service(body: ServiceBody) -> Result<(), String> {
     let state = State {
         body: Mutex::new(Some(body)),
-        stop: Arc::new(AtomicBool::new(false)),
+        stop: Stop::new(),
         handle: Mutex::new(std::ptr::null_mut()),
         result: Mutex::new(None),
         stop_requested: AtomicBool::new(false),
@@ -344,31 +459,175 @@ impl WindowsServiceStarter {
                 }
             }
         }
+        // The SCM says when the service runs or stops; the time limit bounds that one wait.
         let deadline = Instant::now() + self.timeout;
-        while Instant::now() < deadline {
-            // SAFETY: valid service handle and status pointer.
-            if unsafe { QueryServiceStatus(service.0, &mut status) } == 0 {
-                return Err(format!(
-                    "querying service {:?} status failed: {}",
-                    self.name,
-                    std::io::Error::last_os_error()
-                ));
-            }
-            if status.dwCurrentState == SERVICE_RUNNING {
-                return Ok(());
-            }
-            if status.dwCurrentState == SERVICE_STOPPED {
-                return Err(format!(
-                    "service {:?} stopped (exit code {})",
-                    self.name, status.dwWin32ExitCode
-                ));
-            }
-            std::thread::sleep(Duration::from_millis(100));
+        let settled = SERVICE_NOTIFY_RUNNING | SERVICE_NOTIFY_STOPPED;
+        if !wait_for_state(&self.name, settled, &Stop::new(), Some(deadline)) {
+            return Err(format!(
+                "timed out waiting for service {:?} to start",
+                self.name
+            ));
+        }
+        // SAFETY: valid service handle and status pointer.
+        if unsafe { QueryServiceStatus(service.0, &mut status) } == 0 {
+            return Err(format!(
+                "querying service {:?} status failed: {}",
+                self.name,
+                std::io::Error::last_os_error()
+            ));
+        }
+        if status.dwCurrentState == SERVICE_RUNNING {
+            return Ok(());
         }
         Err(format!(
-            "timed out waiting for service {:?} to start",
-            self.name
+            "service {:?} stopped (exit code {})",
+            self.name, status.dwWin32ExitCode
         ))
+    }
+}
+
+/// What tells a client of the local API that the service `name` has begun listening: the
+/// SCM's notification of the service's state (`NotifyServiceStatusChangeW`), and the service
+/// reports running only once its pipe listens ([`report_listening`]). A named pipe cannot be
+/// waited for while it does not exist: `WaitNamedPipe` returns at once then, whatever its
+/// time-out, and the pipe namespace gives no notice of a new pipe.
+///
+/// A service that was running when the try was armed, and refused or ended the watch, is
+/// waited for until it has stopped and runs again. Where the service is not installed (a test,
+/// or a service run in a console), nothing tells a start and the wait lasts until the stop.
+pub struct ServiceStartWatch {
+    name: String,
+    running_at_arm: bool,
+}
+
+impl ServiceStartWatch {
+    pub fn new(name: &str) -> ServiceStartWatch {
+        ServiceStartWatch {
+            name: name.to_string(),
+            running_at_arm: false,
+        }
+    }
+}
+
+impl dsa_host_core::follower::ServiceStarts for ServiceStartWatch {
+    fn arm(&mut self) {
+        self.running_at_arm = open_service(&self.name, SERVICE_QUERY_STATUS)
+            .and_then(|service| query_state(&service, &self.name))
+            .is_ok_and(|state| state == SERVICE_RUNNING);
+    }
+
+    fn wait(&mut self, stop: &Stop) {
+        self.wait_for(stop, None);
+    }
+
+    fn wait_until(&mut self, stop: &Stop, deadline: Instant) -> bool {
+        self.wait_for(stop, Some(deadline))
+    }
+}
+
+impl ServiceStartWatch {
+    /// Waits for the service to run again since the arm, the stop, or `deadline` (never, when
+    /// `None`). True when it runs.
+    fn wait_for(&mut self, stop: &Stop, deadline: Option<Instant>) -> bool {
+        const NOT_RUNNING: u32 = SERVICE_NOTIFY_STOPPED
+            | SERVICE_NOTIFY_START_PENDING
+            | SERVICE_NOTIFY_STOP_PENDING
+            | SERVICE_NOTIFY_CONTINUE_PENDING
+            | SERVICE_NOTIFY_PAUSE_PENDING
+            | SERVICE_NOTIFY_PAUSED;
+        if self.running_at_arm && !wait_for_state(&self.name, NOT_RUNNING, stop, deadline) {
+            return false;
+        }
+        wait_for_state(&self.name, SERVICE_NOTIFY_RUNNING, stop, deadline)
+    }
+}
+
+unsafe extern "system" fn state_notified(_context: *const c_void) {
+    // The wait that queued the call reads the result from the buffer.
+}
+
+/// Waits for `stop`, or until `deadline` when there is one.
+fn wait_out(stop: &Stop, deadline: Option<Instant>) {
+    match deadline {
+        Some(deadline) => {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if !left.is_zero() {
+                stop.wait_timeout(left);
+            }
+        }
+        None => stop.wait(),
+    }
+}
+
+/// Waits until the service `name` is in one of the states of `mask` (at once when it is now),
+/// until `stop` comes, or until `deadline` (never, when `None`). True when the state came.
+/// The SCM delivers its notification as an asynchronous procedure call to this thread, which
+/// waits alertably on the stop's event.
+fn wait_for_state(name: &str, mask: u32, stop: &Stop, deadline: Option<Instant>) -> bool {
+    use windows_sys::Win32::Foundation::{WAIT_IO_COMPLETION, WAIT_OBJECT_0, WAIT_TIMEOUT};
+    use windows_sys::Win32::System::Threading::{SleepEx, WaitForSingleObjectEx};
+    let Ok(stopped) = crate::stop_event::StopEvent::new() else {
+        wait_out(stop, deadline);
+        return false;
+    };
+    let _closing = stop.close_on_stop(stopped.closer());
+    let Ok(service) = open_service(name, SERVICE_QUERY_STATUS) else {
+        // Not installed: nothing tells a start of it.
+        wait_out(stop, deadline);
+        return false;
+    };
+    // Boxed so it stays where the SCM writes it until the call came or the handle is closed.
+    let mut notify: Box<SERVICE_NOTIFY_2W> = Box::default();
+    notify.dwVersion = SERVICE_NOTIFY_STATUS_CHANGE;
+    notify.pfnNotifyCallback = Some(state_notified);
+    loop {
+        // SAFETY: a service handle opened with SERVICE_QUERY_STATUS and a buffer that stays
+        // valid until the call came (below) or the handle is closed (on the stop).
+        let asked = unsafe { NotifyServiceStatusChangeW(service.0, mask, &*notify) };
+        if asked != NO_ERROR {
+            // A service marked for deletion, or an SCM that refuses: nothing will tell a
+            // start of this service any more.
+            wait_out(stop, deadline);
+            return false;
+        }
+        // Times out only once the deadline has passed, though Windows ends a timed wait on its
+        // clock tick, which can come before it; the request stays asked meanwhile.
+        let woke = crate::stop_event::wait_until_deadline(deadline, |millis| {
+            // SAFETY: an event this function owns; alertable, so the SCM's call runs here.
+            unsafe { WaitForSingleObjectEx(stopped.handle(), millis, 1) }
+        });
+        if woke == WAIT_IO_COMPLETION {
+            if notify.dwNotificationStatus == NO_ERROR
+                && state_bit(notify.ServiceStatus.dwCurrentState) & mask != 0
+            {
+                return true;
+            }
+            continue;
+        }
+        // The stop: closing the service handle cancels the request, and the SCM queues no
+        // more calls after it; one queued before runs in the alertable zero wait, while the
+        // buffer is still alive.
+        drop(service);
+        // SAFETY: an alertable zero wait only runs calls already queued to this thread.
+        unsafe { SleepEx(0, 1) };
+        if woke != WAIT_OBJECT_0 && woke != WAIT_TIMEOUT {
+            wait_out(stop, deadline);
+        }
+        return false;
+    }
+}
+
+/// The notification bit (`SERVICE_NOTIFY_*`) of a service state (`SERVICE_*`).
+fn state_bit(state: u32) -> u32 {
+    match state {
+        SERVICE_STOPPED => SERVICE_NOTIFY_STOPPED,
+        SERVICE_START_PENDING => SERVICE_NOTIFY_START_PENDING,
+        SERVICE_STOP_PENDING => SERVICE_NOTIFY_STOP_PENDING,
+        SERVICE_RUNNING => SERVICE_NOTIFY_RUNNING,
+        SERVICE_CONTINUE_PENDING => SERVICE_NOTIFY_CONTINUE_PENDING,
+        SERVICE_PAUSE_PENDING => SERVICE_NOTIFY_PAUSE_PENDING,
+        SERVICE_PAUSED => SERVICE_NOTIFY_PAUSED,
+        _ => 0,
     }
 }
 
@@ -467,22 +726,21 @@ pub fn is_running(name: &str) -> Result<bool, String> {
     Ok(query_state(&service, name)? != SERVICE_STOPPED)
 }
 
-/// Waits up to `timeout` for the service `name` to be stopped.
+/// Waits up to `timeout` for the service `name` to be stopped, on the SCM's notification of
+/// its state; the time limit bounds that one wait.
 pub fn wait_until_stopped(name: &str, timeout: Duration) -> Result<(), String> {
     let service = open_service(name, SERVICE_QUERY_STATUS)?;
-    let deadline = Instant::now() + timeout;
-    loop {
-        if query_state(&service, name)? == SERVICE_STOPPED {
-            return Ok(());
-        }
-        if Instant::now() >= deadline {
-            return Err(format!(
-                "service {name:?} did not stop within {} seconds",
-                timeout.as_secs()
-            ));
-        }
-        std::thread::sleep(Duration::from_millis(250));
+    if query_state(&service, name)? == SERVICE_STOPPED {
+        return Ok(());
     }
+    let deadline = Instant::now() + timeout;
+    if wait_for_state(name, SERVICE_NOTIFY_STOPPED, &Stop::new(), Some(deadline)) {
+        return Ok(());
+    }
+    Err(format!(
+        "service {name:?} did not stop within {} seconds",
+        timeout.as_secs()
+    ))
 }
 
 /// Asks the service `name` to stop, if it runs, and waits up to `timeout` for it. Returns
@@ -509,9 +767,242 @@ pub fn stop_and_wait(name: &str, timeout: Duration) -> Result<bool, String> {
     Ok(true)
 }
 
+/// Reads the configured binary command line of service `name`. Returns `Ok(None)` when no
+/// service with that name is registered.
+pub fn query_binary_path(name: &str) -> Result<Option<String>, String> {
+    // SAFETY: local active SCM database opened for connect only.
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    // SAFETY: valid SCM handle and NUL-terminated service name.
+    let service = unsafe { OpenServiceW(scm.0, name_w.as_ptr(), SERVICE_QUERY_CONFIG) };
+    if service.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Ok(None);
+        }
+        return Err(format!("opening service {name:?} failed: {err}"));
+    }
+    let service = OwnedScHandle(service);
+    let mut needed = 0u32;
+    // SAFETY: probes required buffer size.
+    unsafe { QueryServiceConfigW(service.0, std::ptr::null_mut(), 0, &mut needed) };
+    let err = std::io::Error::last_os_error();
+    if err.raw_os_error() != Some(ERROR_INSUFFICIENT_BUFFER as i32) || needed == 0 {
+        return Err(format!(
+            "querying service {name:?} configuration failed: {err}"
+        ));
+    }
+    let mut buffer = vec![0u8; needed as usize];
+    let config_ptr = buffer.as_mut_ptr().cast::<QUERY_SERVICE_CONFIGW>();
+    // SAFETY: allocated at least `needed` bytes and aligned via QueryServiceConfigW copy.
+    if unsafe { QueryServiceConfigW(service.0, config_ptr, needed, &mut needed) } == 0 {
+        return Err(format!(
+            "reading service {name:?} configuration failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    // SAFETY: `lpBinaryPathName` points inside `buffer` (or null) while `buffer` stays alive.
+    let binary_ptr = unsafe { std::ptr::read_unaligned(config_ptr).lpBinaryPathName };
+    if binary_ptr.is_null() {
+        return Ok(None);
+    }
+    let mut len = 0usize;
+    // SAFETY: NUL-terminated UTF-16 string inside `buffer`.
+    unsafe {
+        while *binary_ptr.add(len) != 0 {
+            len += 1;
+        }
+        let slice = std::slice::from_raw_parts(binary_ptr, len);
+        Ok(Some(String::from_utf16_lossy(slice)))
+    }
+}
+
+/// Registers `name` as an automatic `LocalSystem` Win32 service running `binary_path`, or
+/// stops and updates the existing service's binary path and start type if already present.
+pub fn register_or_update_service(
+    name: &str,
+    display_name: &str,
+    binary_path: &str,
+    start: StartType,
+) -> Result<(), String> {
+    // SAFETY: connect and create rights on the local active SCM database.
+    let scm = unsafe {
+        OpenSCManagerW(
+            std::ptr::null(),
+            std::ptr::null(),
+            SC_MANAGER_CONNECT | SC_MANAGER_CREATE_SERVICE,
+        )
+    };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    let display_w = wide(display_name);
+    let binary_w = wide(binary_path);
+    let start_type = match start {
+        StartType::Automatic => SERVICE_AUTO_START,
+        StartType::Disabled => SERVICE_DISABLED,
+    };
+    // SAFETY: valid SCM handle and NUL-terminated strings.
+    let existing = unsafe {
+        OpenServiceW(
+            scm.0,
+            name_w.as_ptr(),
+            SERVICE_CHANGE_CONFIG | SERVICE_QUERY_STATUS | SERVICE_STOP,
+        )
+    };
+    if existing.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() != Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Err(format!("opening service {name:?} failed: {err}"));
+        }
+        // SAFETY: creating a new LocalSystem service in the local active SCM database.
+        let created = unsafe {
+            CreateServiceW(
+                scm.0,
+                name_w.as_ptr(),
+                display_w.as_ptr(),
+                SERVICE_QUERY_STATUS | SERVICE_START | SERVICE_CHANGE_CONFIG,
+                SERVICE_WIN32_OWN_PROCESS,
+                start_type,
+                SERVICE_ERROR_NORMAL,
+                binary_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+            )
+        };
+        if created.is_null() {
+            return Err(format!(
+                "creating service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        let _service = OwnedScHandle(created);
+        return Ok(());
+    }
+    let service = OwnedScHandle(existing);
+    if query_state(&service, name)? != SERVICE_STOPPED {
+        drop(service);
+        let _ = stop_and_wait(name, Duration::from_secs(300));
+        let reopened = OwnedScHandle(open_service(name, SERVICE_CHANGE_CONFIG)?.0);
+        // SAFETY: updating the existing service's binary path and start type.
+        if unsafe {
+            ChangeServiceConfigW(
+                reopened.0,
+                SERVICE_NO_CHANGE,
+                start_type,
+                SERVICE_NO_CHANGE,
+                binary_w.as_ptr(),
+                std::ptr::null(),
+                std::ptr::null_mut(),
+                std::ptr::null(),
+                std::ptr::null(),
+                std::ptr::null(),
+                display_w.as_ptr(),
+            )
+        } == 0
+        {
+            return Err(format!(
+                "updating service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        return Ok(());
+    }
+    // SAFETY: updating the stopped service's binary path and start type.
+    if unsafe {
+        ChangeServiceConfigW(
+            service.0,
+            SERVICE_NO_CHANGE,
+            start_type,
+            SERVICE_NO_CHANGE,
+            binary_w.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null_mut(),
+            std::ptr::null(),
+            std::ptr::null(),
+            std::ptr::null(),
+            display_w.as_ptr(),
+        )
+    } == 0
+    {
+        return Err(format!(
+            "updating service {name:?} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(())
+}
+
+/// Stops `name` if running and deletes its Windows service registration. Returns `Ok(true)` if
+/// deleted, or `Ok(false)` when no service with that name exists.
+pub fn unregister_service(name: &str, timeout: Duration) -> Result<bool, String> {
+    // SAFETY: local active SCM database opened for connect only.
+    let scm = unsafe { OpenSCManagerW(std::ptr::null(), std::ptr::null(), SC_MANAGER_CONNECT) };
+    if scm.is_null() {
+        return Err(format!(
+            "opening the Service Control Manager failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    let scm = OwnedScHandle(scm);
+    let name_w = wide(name);
+    // SAFETY: valid SCM handle and NUL-terminated service name.
+    let existing = unsafe {
+        OpenServiceW(
+            scm.0,
+            name_w.as_ptr(),
+            SERVICE_STOP | SERVICE_QUERY_STATUS | DELETE,
+        )
+    };
+    if existing.is_null() {
+        let err = std::io::Error::last_os_error();
+        if err.raw_os_error() == Some(ERROR_SERVICE_DOES_NOT_EXIST as i32) {
+            return Ok(false);
+        }
+        return Err(format!("opening service {name:?} failed: {err}"));
+    }
+    let service = OwnedScHandle(existing);
+    if query_state(&service, name)? != SERVICE_STOPPED {
+        drop(service);
+        stop_and_wait(name, timeout)?;
+        let reopened = OwnedScHandle(open_service(name, DELETE)?.0);
+        // SAFETY: handle opened with DELETE right.
+        if unsafe { DeleteService(reopened.0) } == 0 {
+            return Err(format!(
+                "deleting service {name:?} failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+        return Ok(true);
+    }
+    // SAFETY: handle opened with DELETE right.
+    if unsafe { DeleteService(service.0) } == 0 {
+        return Err(format!(
+            "deleting service {name:?} failed: {}",
+            std::io::Error::last_os_error()
+        ));
+    }
+    Ok(true)
+}
+
 #[cfg(test)]
 mod tests {
-    use super::stopped_exit_code;
+    use super::*;
 
     #[test]
     fn fr15_a_requested_stop_ends_with_success_so_the_scm_does_not_restart_it() {
@@ -521,5 +1012,21 @@ mod tests {
         // A service that ended on its own with an error says so.
         assert_eq!(stopped_exit_code(false, true), 1);
         assert_eq!(stopped_exit_code(false, false), 0);
+    }
+
+    #[test]
+    fn fr2_windows_waits_for_android_to_shut_down_before_it_does() {
+        let running = accepted_controls(SERVICE_RUNNING);
+        assert_ne!(running & SERVICE_ACCEPT_PRESHUTDOWN, 0);
+        assert_ne!(running & SERVICE_ACCEPT_STOP, 0);
+        assert_eq!(accepted_controls(SERVICE_STOP_PENDING), 0);
+        for control in [
+            SERVICE_CONTROL_STOP,
+            SERVICE_CONTROL_PRESHUTDOWN,
+            SERVICE_CONTROL_SHUTDOWN,
+        ] {
+            assert!(stops(control));
+        }
+        assert!(!stops(SERVICE_CONTROL_INTERROGATE));
     }
 }

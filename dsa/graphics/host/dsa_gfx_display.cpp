@@ -18,6 +18,8 @@
 #include "dsa_gfx_backend.h"
 #include "dsa_frame_crop.h"
 #include "dsa_gfx_display.h"
+#include "dsa_gfx_memory.h"
+#include "dsa_window_import.h"
 
 #include <algorithm>
 #include <chrono>
@@ -25,6 +27,7 @@
 #include <cstdio>
 #include <cstring>
 #include <map>
+#include <set>
 #include <mutex>
 #include <string>
 #include <thread>
@@ -116,6 +119,43 @@ dsa::CopyEnd finish_copy(gfxstream::vk::VkEmulation& emu, VkFence fence, uint64_
     return true;
 }
 
+constexpr uint32_t kGlRgba = 0x1908;
+constexpr uint32_t kGlUnsignedByte = 0x1401;
+
+/* The largest frame shown, in pixels on a side. A size beyond it is a broken guest. */
+constexpr uint32_t kMaxSide = 16384;
+
+/* Reads a frame back to memory, into `buffer`, which keeps its size from frame to frame. The
+ * frame fills the top-left corner of a ColorBuffer the size of the display, and Vulkan reads
+ * back only a whole ColorBuffer (a part of one fails with "unhandled subrect" and leaves
+ * nothing), so the whole buffer is read and the frame's rows are kept from it
+ * (dsa_frame_crop.h). Returns false when there is no frame to show; otherwise `shown` is the
+ * frame's size, its rows at the start of `buffer` with no padding. */
+bool read_frame(uint32_t color_buffer, uint32_t frame_width, uint32_t frame_height,
+                std::vector<uint8_t>& buffer, dsa::FrameSize* shown) {
+    gfxstream::FrameBuffer* fb = gfxstream::FrameBuffer::getFB();
+    if (!fb) {
+        return false;
+    }
+    auto keep_alive = fb->findColorBuffer(color_buffer);
+    if (!keep_alive) {
+        return false;
+    }
+    const uint32_t buffer_width = keep_alive->getWidth();
+    const uint32_t buffer_height = keep_alive->getHeight();
+    if (buffer_width == 0 || buffer_height == 0 || buffer_width > kMaxSide ||
+        buffer_height > kMaxSide) {
+        return false;
+    }
+    *shown = dsa::frame_in_buffer(buffer_width, buffer_height, frame_width, frame_height);
+    const uint64_t size = uint64_t(buffer_width) * buffer_height * 4;
+    buffer.resize(size);
+    fb->readColorBuffer(color_buffer, 0, 0, int(buffer_width), int(buffer_height), kGlRgba,
+                        kGlUnsignedByte, buffer.data(), size);
+    dsa::keep_top_left(buffer.data(), buffer_width, shown->width, shown->height);
+    return true;
+}
+
 }  // namespace
 
 #ifdef _WIN32
@@ -174,9 +214,19 @@ struct Presenter {
     dsa_display_target_fn target_cb = nullptr;
     dsa_display_frame_fn frame_cb = nullptr;
     void* context = nullptr;
+    /* Where frames go once the driver refused a window's texture: read back to memory and
+     * handed over as pixels. Set after the presentation starts, so read under `mutex`. */
+    dsa_display_pixels_fn pixels_cb = nullptr;
+    void* pixels_context = nullptr;
 
     /* Only the presentation thread touches these. */
     std::map<uint32_t, Target> targets;
+    /* Whether frames are read back, decided at the first refused import. */
+    dsa::ImportFallback fallback;
+    /* The read-back frame, one buffer reused by every display, and the displays that had
+     * one: freed when the last of them is forgotten. */
+    std::vector<uint8_t> read_buffer;
+    std::set<uint32_t> read_displays;
     std::map<uint32_t, DisplayBuffers> buffers;
     VkCommandPool pool = VK_NULL_HANDLE;
     VkCommandBuffer commands = VK_NULL_HANDLE;
@@ -275,7 +325,9 @@ void log_once(const char* what) {
         }
     }
     said.emplace_back(what);
-    std::fprintf(stderr, "dsa_gfx: %s\n", what);
+    /* Through the renderer's log, which reaches the window manager's: the renderer's own
+     * stderr goes nowhere. */
+    WARN("%s", what);
 }
 
 VkEmulation* emulation() {
@@ -351,14 +403,15 @@ void destroy_target(VkEmulation& emu, Target& target) {
     target = Target{};
 }
 
-/* Imports the embedder's texture as a Vulkan image the copy can write. */
+/* Imports the embedder's texture as a Vulkan image the copy can write. On failure returns
+ * false and says why in `reason`: the step, the driver's result and the memory types. */
 bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t height,
-                   Target* out) {
+                   Target* out, std::string* reason) {
     VulkanDispatch* vk = emu.getDeviceDispatch();
     VkDevice device = emu.getDevice();
     if (!vk->vkGetMemoryWin32HandlePropertiesKHR) {
-        log_once("the Vulkan driver cannot import Direct3D 11 textures "
-                 "(VK_KHR_external_memory_win32), so no task window can show frames");
+        *reason = dsa::import_failure(dsa::ImportStep::NoExtension, VK_SUCCESS, width, height,
+                                      0, 0);
         return false;
     }
     const VkExternalMemoryHandleTypeFlagBits handle_type =
@@ -386,27 +439,33 @@ bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t heig
     target.handle = handle;
     target.width = width;
     target.height = height;
-    if (vk->vkCreateImage(device, &image_info, nullptr, &target.image) != VK_SUCCESS) {
-        log_once("could not create a Vulkan image for a task window's texture");
+    VkResult result = vk->vkCreateImage(device, &image_info, nullptr, &target.image);
+    if (result != VK_SUCCESS) {
+        target.image = VK_NULL_HANDLE;
+        *reason = dsa::import_failure(dsa::ImportStep::CreateImage, result, width, height, 0, 0);
         return false;
     }
 
+    VkMemoryRequirements requirements = {};
+    vk->vkGetImageMemoryRequirements(device, target.image, &requirements);
     VkMemoryWin32HandlePropertiesKHR handle_properties = {};
     handle_properties.sType = VK_STRUCTURE_TYPE_MEMORY_WIN32_HANDLE_PROPERTIES_KHR;
-    if (vk->vkGetMemoryWin32HandlePropertiesKHR(device, handle_type, handle,
-                                                &handle_properties) != VK_SUCCESS) {
-        log_once("the Vulkan driver refused a task window's Direct3D 11 texture");
+    result = vk->vkGetMemoryWin32HandlePropertiesKHR(device, handle_type, handle,
+                                                     &handle_properties);
+    if (result != VK_SUCCESS) {
+        *reason = dsa::import_failure(dsa::ImportStep::HandleProperties, result, width, height,
+                                      requirements.memoryTypeBits, 0);
         destroy_target(emu, target);
         return false;
     }
-    VkMemoryRequirements requirements = {};
-    vk->vkGetImageMemoryRequirements(device, target.image, &requirements);
     uint32_t type_bits = requirements.memoryTypeBits & handle_properties.memoryTypeBits;
     if (type_bits == 0) {
         type_bits = handle_properties.memoryTypeBits;
     }
     if (type_bits == 0) {
-        log_once("no Vulkan memory type can hold a task window's texture");
+        *reason = dsa::import_failure(dsa::ImportStep::NoMemoryType, VK_SUCCESS, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
@@ -430,13 +489,20 @@ bool import_target(VkEmulation& emu, void* handle, uint32_t width, uint32_t heig
     allocate_info.pNext = &import_info;
     allocate_info.allocationSize = requirements.size;
     allocate_info.memoryTypeIndex = type_index;
-    if (vk->vkAllocateMemory(device, &allocate_info, nullptr, &target.memory) != VK_SUCCESS) {
-        log_once("could not import a task window's Direct3D 11 texture into Vulkan");
+    result = vk->vkAllocateMemory(device, &allocate_info, nullptr, &target.memory);
+    if (result != VK_SUCCESS) {
+        target.memory = VK_NULL_HANDLE;
+        *reason = dsa::import_failure(dsa::ImportStep::AllocateMemory, result, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
-    if (vk->vkBindImageMemory(device, target.image, target.memory, 0) != VK_SUCCESS) {
-        log_once("could not bind a task window's texture to its Vulkan image");
+    result = vk->vkBindImageMemory(device, target.image, target.memory, 0);
+    if (result != VK_SUCCESS) {
+        *reason = dsa::import_failure(dsa::ImportStep::BindMemory, result, width, height,
+                                      requirements.memoryTypeBits,
+                                      handle_properties.memoryTypeBits);
         destroy_target(emu, target);
         return false;
     }
@@ -566,34 +632,42 @@ void report_buffers(Presenter& presenter, uint32_t display_id, uint32_t color_bu
     }
 }
 
+/* What became of a frame given to the GPU copy. */
+enum class Copied {
+    /* Copied and shown, or dropped. */
+    Done,
+    /* The driver refused the window's texture: the frame is to be read back instead. */
+    ReadBack,
+};
+
 /* Copies the part of `frame`'s color buffer the frame fills into the display's texture and
  * tells the embedder. `hold` counts the color buffer as being copied, and is let go once the
  * copy has read it. */
-void present(Presenter& presenter, uint32_t display_id, const PendingFrame& frame,
-             CopyHold& hold) {
+Copied present(Presenter& presenter, uint32_t display_id, const PendingFrame& frame,
+               CopyHold& hold) {
     const uint32_t color_buffer = frame.color_buffer;
     VkEmulation* emu = emulation();
     FrameBuffer* fb = FrameBuffer::getFB();
     if (!emu || !fb) {
-        return;
+        return Copied::Done;
     }
     /* A lost device is made again on a thread of the renderer's own, which logs how long it
      * took; until then the frame is dropped at once, as the guest's calls fail at once. None
      * is made while the copy uses the device. */
     if (!emu->recoverIfLost()) {
-        return;
+        return Copied::Done;
     }
     auto device_use = emu->useDevice();
     follow_device(*emu, presenter);
     /* Held for the copy, so the guest destroying the buffer meanwhile cannot free its image. */
     auto keep_alive = fb->findColorBuffer(color_buffer);
     if (!keep_alive) {
-        return;
+        return Copied::Done;
     }
     const uint32_t width = keep_alive->getWidth();
     const uint32_t height = keep_alive->getHeight();
     if (width == 0 || height == 0) {
-        return;
+        return Copied::Done;
     }
 
     void* handle = presenter.target_cb(presenter.context, display_id, width, height);
@@ -603,12 +677,25 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     }
     if (!handle) {
         presenter.targets.erase(display_id);
-        return;
+        return Copied::Done;
     }
     if (target.image == VK_NULL_HANDLE) {
-        if (!import_target(*emu, handle, width, height, &target)) {
+        std::string reason;
+        if (!import_target(*emu, handle, width, height, &target, &reason)) {
             presenter.targets.erase(display_id);
-            return;
+            if (!presenter.fallback.refused()) {
+                return Copied::ReadBack;
+            }
+            /* The driver will not take the windows' textures: no frame is copied into one
+             * again, so the ones imported for other windows go now. */
+            for (auto& [each, imported] : presenter.targets) {
+                destroy_target(*emu, imported);
+            }
+            presenter.targets.clear();
+            WARN("%s. Task windows show their frames read back to memory from now on, "
+                 "written into their textures by the CPU.",
+                 reason.c_str());
+            return Copied::ReadBack;
         }
         /* Once per texture: a resize that remakes the guest's buffers remakes it, so the log
          * shows each size a window's frames were copied at. */
@@ -617,13 +704,13 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     }
     if (!ensure_commands(*emu, presenter)) {
         log_once("could not set up the Vulkan commands that copy frames into task windows");
-        return;
+        return Copied::Done;
     }
     /* Borrowed last: borrowing records the layout the copy leaves the buffer in, so from
      * here on the copy must be submitted. */
     std::unique_ptr<BorrowedImageInfoVk> source = emu->borrowColorBufferForDisplay(color_buffer);
     if (!source) {
-        return;
+        return Copied::Done;
     }
     const uint32_t image_width = source->imageCreateInfo.extent.width;
     const uint32_t image_height = source->imageCreateInfo.extent.height;
@@ -634,7 +721,7 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     content_width = std::min(std::min(content_width, width), image_width);
     content_height = std::min(std::min(content_height, height), image_height);
     if (content_width == 0 || content_height == 0) {
-        return;
+        return Copied::Done;
     }
     const int32_t copy_width = static_cast<int32_t>(content_width);
 
@@ -733,7 +820,7 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
                 emu->noteDeviceLost();
             }
             log_once("submitting the copy of a frame into a task window failed");
-            return;
+            return Copied::Done;
         }
         uint64_t band_ns = 0;
         const dsa::CopyEnd end = finish_copy(*emu, presenter.fence, &band_ns);
@@ -747,7 +834,7 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
                     "band %zu of %zu).",
                     display_id, color_buffer, width, height, content_width, content_height,
                     target.width, target.height, top, bottom, band + 1, bands.size());
-                return;
+                return Copied::Done;
             case dsa::CopyEnd::Hung:
                 /* The GPU may still run the command buffer: it and its fence are never used
                  * again, and the next frame makes new ones. */
@@ -761,7 +848,7 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
                 presenter.pool = VK_NULL_HANDLE;
                 presenter.commands = VK_NULL_HANDLE;
                 presenter.fence = VK_NULL_HANDLE;
-                return;
+                return Copied::Done;
         }
     }
     if (took_ns > dsa::kCopySlowNs && slow_copy_may_log()) {
@@ -775,6 +862,33 @@ void present(Presenter& presenter, uint32_t display_id, const PendingFrame& fram
     hold.release();
     report_buffers(presenter, display_id, color_buffer, width, height, target);
     presenter.frame_cb(presenter.context, display_id, content_width, content_height);
+    return Copied::Done;
+}
+
+/* Reads `frame` back to memory and hands it to the embedder's pixels callback, for a renderer
+ * whose driver refused the windows' textures. Runs without the device lock: the read makes a
+ * lost device again itself. */
+void present_read_back(Presenter& presenter, uint32_t display_id, const PendingFrame& frame,
+                       CopyHold& hold) {
+    dsa_display_pixels_fn pixels = nullptr;
+    void* context = nullptr;
+    {
+        std::lock_guard<std::mutex> lock(presenter.mutex);
+        pixels = presenter.pixels_cb;
+        context = presenter.pixels_context;
+    }
+    if (!pixels) {
+        return;
+    }
+    dsa::FrameSize shown;
+    if (!read_frame(frame.color_buffer, frame.width, frame.height, presenter.read_buffer,
+                    &shown)) {
+        return;
+    }
+    /* The frame is in memory: the guest may compose into the color buffer again. */
+    hold.release();
+    presenter.read_displays.insert(display_id);
+    pixels(context, display_id, shown.width, shown.height, presenter.read_buffer.data());
 }
 
 void run(Presenter* presenter) {
@@ -806,10 +920,22 @@ void run(Presenter* presenter) {
                     presenter->buffers.erase(display_id);
                 }
             }
+            for (uint32_t display_id : forget) {
+                presenter->read_displays.erase(display_id);
+            }
+            if (presenter->read_displays.empty() && !presenter->read_buffer.empty()) {
+                /* No window shows read-back frames: their buffer goes. */
+                std::vector<uint8_t>().swap(presenter->read_buffer);
+            }
+            /* What the window's display held may now be the trim's to give back. */
+            dsa_gfx_trim_work();
         }
         for (const auto& [display_id, frame] : frames) {
             CopyHold hold(frame.color_buffer);
-            present(*presenter, display_id, frame, hold);
+            if (presenter->fallback.reading_back() ||
+                present(*presenter, display_id, frame, hold) == Copied::ReadBack) {
+                present_read_back(*presenter, display_id, frame, hold);
+            }
         }
     }
     VkEmulation* emu = emulation();
@@ -923,9 +1049,20 @@ extern "C" DSA_GFX_EXPORT int dsa_gfx_get_adapter_luid(uint8_t luid[8]) {
     return 0;
 }
 
-extern "C" DSA_GFX_EXPORT int dsa_gfx_set_display_pixels_callback(dsa_display_pixels_fn,
-                                                                  void*) {
-    return -1;
+/* On Windows frames go to the window textures on the GPU (dsa_gfx_set_display_callbacks2);
+ * this registers where they go instead when the driver refuses those textures, for the
+ * presentation running now. */
+extern "C" DSA_GFX_EXPORT int dsa_gfx_set_display_pixels_callback(dsa_display_pixels_fn pixels,
+                                                                  void* context) {
+    std::lock_guard<std::mutex> lock(s_presenter_mutex);
+    Presenter* presenter = s_presenter;
+    if (!presenter) {
+        return pixels ? -1 : 0;
+    }
+    std::lock_guard<std::mutex> frames(presenter->mutex);
+    presenter->pixels_cb = pixels;
+    presenter->pixels_context = pixels ? context : nullptr;
+    return 0;
 }
 
 extern "C" DSA_GFX_EXPORT int dsa_gfx_set_display_dmabuf_callbacks(dsa_display_dmabuf_fn,
@@ -958,11 +1095,6 @@ using gfxstream::vk::BorrowedImageInfoVk;
 using gfxstream::vk::VkEmulation;
 using gfxstream::vk::VulkanDispatch;
 
-constexpr uint32_t kGlRgba = 0x1908;
-constexpr uint32_t kGlUnsignedByte = 0x1401;
-
-/* The largest frame shown, in pixels on a side. A size beyond it is a broken guest. */
-constexpr uint32_t kMaxSide = 16384;
 
 /* How many images each display cycles through, so the compositor reads one while the next
  * frame is copied into another. */
@@ -1066,7 +1198,9 @@ void log_once(const char* what) {
         }
     }
     said.emplace_back(what);
-    std::fprintf(stderr, "dsa_gfx: %s\n", what);
+    /* Through the renderer's log, which reaches the window manager's: the renderer's own
+     * stderr goes nowhere. */
+    WARN("%s", what);
 }
 
 VkEmulation* emulation() {
@@ -1719,32 +1853,15 @@ bool present_iosurface(PixelPresenter& presenter, uint32_t display_id, const Pen
 
 #endif /* __APPLE__ */
 
-/* Reads the frame back to memory. The frame fills the top-left corner of a ColorBuffer the
- * size of the display, and Vulkan reads back only a whole ColorBuffer (a part of one fails
- * with "unhandled subrect" and leaves nothing), so the whole buffer is read and the frame's
- * rows are kept from it (dsa_frame_crop.h). */
+/* Reads the frame back to memory and hands it to the embedder. */
 void present_pixels(PixelPresenter& presenter, uint32_t display_id, const PendingFrame& frame) {
-    FrameBuffer* fb = FrameBuffer::getFB();
-    if (!fb || !presenter.pixels_cb) {
+    if (!presenter.pixels_cb) {
         return;
     }
-    auto keep_alive = fb->findColorBuffer(frame.color_buffer);
-    if (!keep_alive) {
+    dsa::FrameSize shown;
+    if (!read_frame(frame.color_buffer, frame.width, frame.height, presenter.buffer, &shown)) {
         return;
     }
-    const uint32_t buffer_width = keep_alive->getWidth();
-    const uint32_t buffer_height = keep_alive->getHeight();
-    if (buffer_width == 0 || buffer_height == 0 || buffer_width > kMaxSide ||
-        buffer_height > kMaxSide) {
-        return;
-    }
-    const dsa::FrameSize shown =
-        dsa::frame_in_buffer(buffer_width, buffer_height, frame.width, frame.height);
-    const uint64_t size = uint64_t(buffer_width) * buffer_height * 4;
-    presenter.buffer.resize(size);
-    fb->readColorBuffer(frame.color_buffer, 0, 0, int(buffer_width), int(buffer_height),
-                        kGlRgba, kGlUnsignedByte, presenter.buffer.data(), size);
-    dsa::keep_top_left(presenter.buffer.data(), buffer_width, shown.width, shown.height);
     presenter.pixels_cb(presenter.context, display_id, shown.width, shown.height,
                         presenter.buffer.data());
 }
@@ -1828,6 +1945,10 @@ void run(PixelPresenter* presenter) {
             for (uint32_t display_id : forget) {
                 forget_display(*presenter, display_id);
             }
+        }
+        if (!forget.empty()) {
+            /* What the window's display held may now be the trim's to give back. */
+            dsa_gfx_trim_work();
         }
 #endif
         for (const auto& [display_id, frame] : frames) {

@@ -3,10 +3,8 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
-use std::time::Duration;
 
 use adw::prelude::*;
-use gtk::glib;
 
 use super::common::*;
 use crate::i18n::{tr, trf};
@@ -126,7 +124,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
 
     let manage = group(
         "",
-        Some(&tr("The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.\nAndroid starts when you open this page.")),
+        Some(&tr("The Android apps on this computer. Open them, change them in App info, or uninstall the ones you installed.")),
     );
     let manage_row = link_row(
         &tr("Manage apps"),
@@ -192,6 +190,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     page.add(&rows.group);
 
     let apps: Rc<RefCell<Option<Vec<App>>>> = Rc::default();
+    let android_running: Rc<Cell<bool>> = Rc::new(Cell::new(true));
     let windows: Rc<RefCell<HashMap<String, AppWindow>>> = Rc::default();
     // Whether Android scales an app the System (forced) way yet.
     let forced: Rc<Cell<bool>> = Rc::default();
@@ -199,6 +198,8 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     let scaled: Rc<RefCell<Vec<String>>> = Rc::default();
     // The apps DSA starts below the title bar unless the user chose otherwise.
     let below: Rc<RefCell<Vec<String>>> = Rc::default();
+    // The apps DSA lets draw in the title bar unless the user chose otherwise.
+    let contract: Rc<RefCell<Vec<String>>> = Rc::default();
     // The apps whose rows the user opened. The list is made again after every change and on
     // every search, so without this a row closed under the user each time it was read again.
     let expanded: Rc<RefCell<HashSet<String>>> = Rc::default();
@@ -214,25 +215,39 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
             apps.clone(),
             windows.clone(),
         );
+        let android_running = android_running.clone();
         let search = search.clone();
         let reload = reload.clone();
         let forced = forced.clone();
         let scaled = scaled.clone();
         let below = below.clone();
+        let contract = contract.clone();
         let expanded = expanded.clone();
         let (defaults, following) = (defaults.clone(), following.clone());
         *render.borrow_mut() = Some(Rc::new(move || {
             rows.clear();
             following.borrow_mut().clear();
+            let running = android_running.get();
+            if !running {
+                set_group_description(&rows.group, None);
+                rows.note(&tr("Android is not running. Start Android on the General page to view and manage installed apps."));
+            }
             let all = apps.borrow();
             let Some(all) = all.as_ref() else { return };
+            // While Android is stopped the list is the one it gave when it last ran.
+            if !running && all.is_empty() {
+                return;
+            }
             let query = search.text().to_string();
             let shown = view::filter_apps(all, &query);
-            rows.group.set_description(Some(&view::apps_count(
-                all.len(),
-                shown.len(),
-                !query.trim().is_empty(),
-            )));
+            set_group_description(
+                &rows.group,
+                Some(&view::apps_count(
+                    all.len(),
+                    shown.len(),
+                    !query.trim().is_empty(),
+                )),
+            );
             if all.is_empty() {
                 rows.note(&tr(
                     "No app is installed in Android yet. Open an APK file to install one.",
@@ -241,7 +256,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                 rows.note(&tr("No app matches your search."));
             }
             if view::root_unavailable(all) {
-                rows.note(&tr("Root access is off for this computer, so no app can use su.\nAn administrator turns it on under Advanced. Then you choose each app's level here."));
+                rows.note(&tr("Root access is off for this computer, so no app can use su. An administrator turns it on under Advanced. Then you choose each app's level here."));
             }
             for app in shown {
                 let window = windows.borrow().get(&app.package).cloned();
@@ -255,7 +270,9 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                     forced.get(),
                     scaled.borrow().contains(&app.package),
                     below.borrow().contains(&app.package),
+                    contract.borrow().contains(&app.package),
                     defaults.get(),
+                    running,
                     &following,
                     reload.clone(),
                 );
@@ -289,6 +306,7 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
     }
     {
         let (ctx, page, apps, windows) = (ctx.clone(), page.clone(), apps.clone(), windows.clone());
+        let android_running = android_running.clone();
         let render = render.clone();
         let forced = forced.clone();
         let scaled = scaled.clone();
@@ -296,8 +314,9 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         let defaults = defaults.clone();
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (page, apps, render) = (page.clone(), apps.clone(), render.clone());
+            let android_running = android_running.clone();
             let (windows, forced, scaled) = (windows.clone(), forced.clone(), scaled.clone());
-            let (below, defaults) = (below.clone(), defaults.clone());
+            let (below, contract, defaults) = (below.clone(), contract.clone(), defaults.clone());
             request(
                 &ctx,
                 |c| Ok((c.apps()?, c.app_window_list().unwrap_or_default())),
@@ -306,11 +325,13 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
                         &tr("The apps could not be read or changed"),
                         r.as_ref().err(),
                     );
-                    if let Ok((list, settings)) = r {
-                        *apps.borrow_mut() = Some(list);
+                    if let Ok((listed, settings)) = r {
+                        android_running.set(listed.running);
+                        *apps.borrow_mut() = Some(listed.apps);
                         forced.set(settings.system_forced_available);
                         *scaled.borrow_mut() = settings.system_scaled_by_default;
                         *below.borrow_mut() = settings.below_title_bar_by_default;
+                        *contract.borrow_mut() = settings.title_bar_contract_by_default;
                         // The rows are made again below, with these in their lists. A list
                         // that could not be read names no defaults, and the settings' stay.
                         if settings.default_fullscreen != FullScreenPlace::Default {
@@ -348,6 +369,28 @@ pub fn apps(ctx: &Shared) -> gtk::Widget {
         refresh.connect_clicked(move |_| again());
         reload_now();
     }
+    {
+        let (android_running, apps, reload) =
+            (android_running.clone(), apps.clone(), reload.clone());
+        follow_status(&page.root, move |news| {
+            let News::Status(status) = news else { return };
+            let running = matches!(
+                status.state,
+                crate::model::State::Active
+                    | crate::model::State::Dozing
+                    | crate::model::State::Frozen
+            );
+            let changed = (running && !android_running.get())
+                || (status.state == crate::model::State::Stopped
+                    && android_running.get()
+                    && apps.borrow().is_some());
+            if changed {
+                if let Some(reload) = reload.borrow().clone() {
+                    reload();
+                }
+            }
+        });
+    }
     page.root.clone().upcast()
 }
 
@@ -361,14 +404,19 @@ fn app_row(
     system_forced_available: bool,
     system_scaled_by_default: bool,
     below_title_bar_by_default: bool,
+    title_bar_contract_by_default: bool,
     defaults: (FullScreenPlace, FullScreenPlace),
+    android_running: bool,
     following: &FollowingRows,
     reload: Hook,
 ) -> adw::ExpanderRow {
+    // Opening, App info, uninstalling and running as ARM need Android running; the settings
+    // the host keeps for the app work while it is stopped.
     let row = expander_row(&app.label, &view::app_detail(app));
     row.add_prefix(&png_image(&app.icon_png, "application-x-executable", 32));
 
     let open = item_button(&tr("Open"), &app.label);
+    open.set_sensitive(android_running);
     row.add_suffix(&open);
     {
         let (ctx, page, package) = (ctx.clone(), page.clone(), app.package.clone());
@@ -404,6 +452,7 @@ fn app_row(
         &tr("Permissions, storage and notifications, in Android's settings"),
         &tr("App info"),
     );
+    info.set_sensitive(android_running);
     row.add_row(&info_row);
     {
         let (ctx, page, package) = (ctx.clone(), page.clone(), app.package.clone());
@@ -503,7 +552,7 @@ fn app_row(
     // For an app whose top bar is squeezed or hidden under the title bar. It is sent on its
     // own, so an app the user chose nothing for keeps following DSA's built-in list. The row
     // shows the first line of its explanation, and the whole of it as its tool tip.
-    let below_tip = tr("For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it.\nApplies the next time the app's window opens.");
+    let below_tip = tr("For apps whose top bar is squeezed or hidden under the title bar.\nThe app starts below the title bar instead of drawing behind it. Applies the next time the app's window opens.");
     let below_title_bar = {
         let (ctx, page, package, label) = (
             ctx.clone(),
@@ -542,6 +591,47 @@ fn app_row(
     ));
     below_title_bar.row.set_tooltip_text(Some(&below_tip));
     row.add_row(&below_title_bar.row);
+    // For an app whose top bar belongs in the title bar row, such as a browser's tabs. Sent on
+    // its own too, so an app the user chose nothing for keeps following DSA's built-in list.
+    let contract_tip = tr("For apps with tabs or a toolbar at the top, such as a browser.\nThe app's top bar moves up into the title bar, and dragging its empty space moves the window. Applies the next time the app's window opens.");
+    let title_bar_contract = {
+        let (ctx, page, package, label) = (
+            ctx.clone(),
+            page.clone(),
+            app.package.clone(),
+            app.label.clone(),
+        );
+        Switch::new(
+            &tr("Draw in the title bar"),
+            &view::first_line(&contract_tip),
+            move |on| {
+                let (page, package, ctx2) = (page.clone(), package.clone(), ctx.clone());
+                let label = label.clone();
+                request(
+                    &ctx,
+                    move |c| c.set_app_title_bar_contract(&package, on),
+                    move |r| {
+                        page.show_failure(
+                            &tr("The apps could not be read or changed"),
+                            r.as_ref().err(),
+                        );
+                        if r.is_ok() {
+                            ctx2.toast(&trf(
+                                "{0}'s windows follow the new settings from the next one that opens.",
+                                &[&label],
+                            ));
+                        }
+                    },
+                );
+            },
+        )
+    };
+    title_bar_contract.set(view::draws_in_title_bar(
+        window.as_ref(),
+        title_bar_contract_by_default,
+    ));
+    title_bar_contract.row.set_tooltip_text(Some(&contract_tip));
+    row.add_row(&title_bar_contract.row);
     let choices = view::start_size_choices();
     let size = {
         let (state, save) = (state.clone(), save.clone());
@@ -677,7 +767,9 @@ fn app_row(
         })
     };
     run_as_arm.set(arm.on);
-    run_as_arm.row.set_sensitive(arm.sensitive);
+    run_as_arm
+        .row
+        .set_sensitive(arm.sensitive && android_running);
     row.add_row(&run_as_arm.row);
 
     // How far the app may use root: not at all, asking an administrator each time, or without
@@ -747,12 +839,12 @@ fn app_row(
 
     let (uninstall_row, uninstall) = button_row(&tr("Uninstall"), "", &tr("Uninstall"));
     if app.system_app {
-        uninstall_row.set_subtitle(&tr(
+        uninstall_row.set_subtitle_words(&tr(
             "This app is part of Android and cannot be uninstalled.",
         ));
     }
     uninstall.add_css_class("destructive-action");
-    uninstall.set_sensitive(!app.system_app);
+    uninstall.set_sensitive(!app.system_app && android_running);
     row.add_row(&uninstall_row);
     {
         let (ctx, page) = (ctx.clone(), page.clone());
@@ -881,7 +973,7 @@ pub fn background(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let intro = group(
         &tr("Apps"),
-        Some(&tr("These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work.\nEach also has an indicator in the top bar.\nStopping an app ends what it is doing and frees the memory it used.")),
+        Some(&tr("These Android apps keep running after their windows close, to play music, download files, keep a VPN on or do other work. Each also has an indicator in the top bar. Stopping an app ends what it is doing and frees the memory it used.")),
     );
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     intro.set_header_suffix(Some(&refresh));
@@ -1028,10 +1120,6 @@ fn offer_image(offer: &crate::model::WidgetOffer) -> gtk::Image {
     png_image(&[], if themed { &icon } else { "view-grid-symbolic" }, 48)
 }
 
-/// How long the watch of the placed widgets waits before it starts again after it ended, as
-/// it does when Android stops.
-const WIDGETS_RETRY: Duration = Duration::from_secs(5);
-
 /// The widgets on the desktop and the ones the apps offer. While the page is shown it watches
 /// the placed widgets, so one placed, moved, resized or removed elsewhere (its own menu on the
 /// desktop, `dsa`) shows here at once.
@@ -1039,7 +1127,7 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     let page = Rc::new(Page::new());
     let placed = group(
         &tr("On your desktop"),
-        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows.\nPress and hold a widget to edit it: drag it to move it, and drag its handles to resize it.\nRight-click a widget for its settings, its sizes and Remove. Android starts when you open this page.")),
+        Some(&tr("Place the widgets your Android apps offer on your desktop. Each widget gets a window of its own, below your other windows. Press and hold a widget to edit it: drag it to move it, and drag its handles to resize it. Right-click a widget for its settings, its sizes and Remove.")),
     );
     let refresh = icon_button("view-refresh-symbolic", &tr("Refresh"));
     placed.set_header_suffix(Some(&refresh));
@@ -1047,14 +1135,37 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
     page.add(&placed.group);
     let offers = Rows::new(group(&tr("Widgets your apps offer"), None));
     page.add(&offers.group);
+    // Opened by a widget's Create widget stack: the widget chosen joins its stack, until one
+    // does or the user cancels.
+    let stack_banner = adw::Banner::builder()
+        .title(tr(
+            "Choose a widget to add to the stack. It takes the stack's size.",
+        ))
+        .button_label(tr("Cancel"))
+        .revealed(ctx.stack_with.get() > 0)
+        .build();
+    {
+        let ctx = ctx.clone();
+        stack_banner.connect_button_clicked(move |banner| {
+            ctx.stack_with.set(0);
+            banner.set_revealed(false);
+        });
+    }
+    page.root.prepend(&stack_banner);
 
     let reload: Hook = Rc::default();
+    let android_running: Rc<Cell<bool>> = Rc::new(Cell::new(true));
+    let loaded: Rc<Cell<bool>> = Rc::new(Cell::new(false));
     {
         let (ctx, page, slot) = (ctx.clone(), page.clone(), reload.clone());
         let (placed, offers) = (placed.clone(), offers.clone());
+        let (android_running, loaded) = (android_running.clone(), loaded.clone());
+        let stack_banner = stack_banner.clone();
         *reload.borrow_mut() = Some(Rc::new(move || {
             let (ctx2, page, slot) = (ctx.clone(), page.clone(), slot.clone());
             let (placed, offers) = (placed.clone(), offers.clone());
+            let (android_running, loaded) = (android_running.clone(), loaded.clone());
+            let stack_banner = stack_banner.clone();
             request(
                 &ctx,
                 |c| c.widgets(),
@@ -1064,10 +1175,14 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
                     placed.clear();
                     offers.clear();
                     let Ok(list) = r else { return };
-                    if list.placed.is_empty() {
+                    android_running.set(list.running);
+                    loaded.set(true);
+                    if list.placed.is_empty() && list.running {
                         placed.note(&tr("No widget is on your desktop yet."));
                     }
-                    if list.offers.is_empty() {
+                    if !list.running {
+                        offers.note(&tr("Android is not running. Start Android on the General page to view and manage widgets."));
+                    } else if list.offers.is_empty() {
                         offers.note(&tr("No app in Android offers a widget."));
                     }
                     let after = {
@@ -1122,17 +1237,43 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
                         }
                         let row = action_row(&offer.label, &detail.join(" · "));
                         row.add_prefix(&offer_image(offer));
-                        let add = item_button(&tr("Add to desktop"), &offer.label);
+                        let label = if ctx2.stack_with.get() > 0 {
+                            tr("Add to stack")
+                        } else {
+                            tr("Add to desktop")
+                        };
+                        let add = item_button(&label, &offer.label);
                         row.add_suffix(&add);
                         let (ctx, provider) = (ctx2.clone(), offer.provider.clone());
                         let done = trf("{0} is on your desktop.", &[&offer.label]);
+                        let stacked = trf("{0} was added to the widget stack.", &[&offer.label]);
                         let after = after.clone();
+                        let stack_banner = stack_banner.clone();
                         add.connect_clicked(move |_| {
                             let provider = provider.clone();
+                            let stack_with = ctx.stack_with.get();
+                            if stack_with <= 0 {
+                                request(
+                                    &ctx,
+                                    move |c| c.add_widget(&provider).map(|_| ()),
+                                    after(done.clone()),
+                                );
+                                return;
+                            }
+                            // One widget joins per Create widget stack; one the stack refuses
+                            // leaves the page the picker, so another can be chosen.
+                            let then = after(stacked.clone());
+                            let (ctx2, banner) = (ctx.clone(), stack_banner.clone());
                             request(
                                 &ctx,
-                                move |c| c.add_widget(&provider).map(|_| ()),
-                                after(done.clone()),
+                                move |c| c.add_widget_to_stack(&provider, stack_with).map(|_| ()),
+                                move |r| {
+                                    if r.is_ok() {
+                                        ctx2.stack_with.set(0);
+                                        banner.set_revealed(false);
+                                    }
+                                    then(r);
+                                },
                             );
                         });
                         offers.add(&row);
@@ -1147,100 +1288,120 @@ pub fn widgets(ctx: &Shared) -> gtk::Widget {
         refresh.connect_clicked(move |_| again());
         reload_now();
     }
-    watch_widgets(&page.root, reload);
+    watch_widgets(&page.root, reload.clone());
+    {
+        follow_status(&page.root, move |news| {
+            let News::Status(status) = news else { return };
+            let running = matches!(
+                status.state,
+                crate::model::State::Active
+                    | crate::model::State::Dozing
+                    | crate::model::State::Frozen
+            );
+            let changed = (running && !android_running.get())
+                || (status.state == crate::model::State::Stopped
+                    && android_running.get()
+                    && loaded.get());
+            if changed {
+                if let Some(reload) = reload.borrow().clone() {
+                    reload();
+                }
+            }
+        });
+    }
     page.root.clone().upcast()
 }
 
 /// The watch of the placed widgets while `root` is shown: each change reported reads the page
-/// again, and a watch that ends starts again after [`WIDGETS_RETRY`].
+/// again as it comes (a worker waits for the next line). A watch that ends, as it does when
+/// Android stops, starts again when the service's watch of the status says a status (the
+/// service listens again, or Android's state changed), not on a timer.
 fn watch_widgets(root: &gtk::Box, reload: Hook) {
-    type Watching = Option<(
-        std::process::Child,
-        std::sync::mpsc::Receiver<Result<String, crate::api::Failure>>,
-    )>;
-    let watching: Rc<RefCell<Watching>> = Rc::default();
-    let retry_at: Rc<Cell<Option<std::time::Instant>>> = Rc::default();
-    let start = {
-        let watching = watching.clone();
+    let watching: Rc<RefCell<Option<std::process::Child>>> = Rc::default();
+    // Each watch has its own number; a page left or a watch replaced ends the old one's lines.
+    let current = Rc::new(Cell::new(0u64));
+    // A watch ended on its own and waits for the next status.
+    let waiting = Rc::new(Cell::new(false));
+    let start: Rc<dyn Fn()> = {
+        let (watching, current, waiting) = (watching.clone(), current.clone(), waiting.clone());
         Rc::new(move || {
             if watching.borrow().is_some() {
                 return;
             }
-            let (sender, lines) = std::sync::mpsc::channel();
+            waiting.set(false);
             let args: Vec<String> = crate::model::WIDGETS_WATCH
                 .iter()
                 .map(|arg| arg.to_string())
                 .collect();
-            if let Ok(child) = crate::api::spawn_lines(&args, sender) {
-                *watching.borrow_mut() = Some((child, lines));
-            }
-        })
-    };
-    let stop = {
-        let watching = watching.clone();
-        Rc::new(move || {
-            if let Some((mut child, _)) = watching.borrow_mut().take() {
-                let _ = child.kill();
-                let _ = child.wait();
-            }
-        })
-    };
-    {
-        let start = start.clone();
-        root.connect_map(move |_| start());
-    }
-    {
-        let stop = stop.clone();
-        root.connect_unmap(move |_| stop());
-    }
-    let root_weak = root.downgrade();
-    glib::timeout_add_local(Duration::from_millis(500), move || {
-        let Some(root) = root_weak.upgrade() else {
-            stop();
-            return glib::ControlFlow::Break;
-        };
-        let mut changed = false;
-        let mut ended = false;
-        if let Some((_, lines)) = watching.borrow().as_ref() {
-            loop {
-                match lines.try_recv() {
+            let number = current.get().wrapping_add(1);
+            current.set(number);
+            let reload = reload.clone();
+            let (still, ended_current) = (current.clone(), current.clone());
+            let (ended_watching, ended_waiting) = (watching.clone(), waiting.clone());
+            let sink = line_sink(
+                move |batch| {
+                    if still.get() != number {
+                        return false;
+                    }
                     // The first line lists the widgets the page has just read.
-                    Ok(Ok(line)) => {
-                        changed |= matches!(
-                            crate::model::WidgetChange::read(&line),
+                    let changed = batch.iter().any(|line| {
+                        matches!(
+                            line.as_ref()
+                                .ok()
+                                .and_then(|line| crate::model::WidgetChange::read(line)),
                             Some(
                                 crate::model::WidgetChange::Placed(_)
                                     | crate::model::WidgetChange::Removed(_)
                             )
                         )
+                    });
+                    if changed {
+                        if let Some(reload) = reload.borrow().clone() {
+                            reload();
+                        }
                     }
-                    Ok(Err(_)) => {}
-                    Err(std::sync::mpsc::TryRecvError::Empty) => break,
-                    Err(std::sync::mpsc::TryRecvError::Disconnected) => {
-                        ended = true;
-                        break;
+                    true
+                },
+                move || {
+                    if ended_current.get() == number {
+                        if let Some(mut child) = ended_watching.borrow_mut().take() {
+                            let _ = child.kill();
+                            let _ = child.wait();
+                        }
+                        // Watched again at the next status.
+                        ended_waiting.set(true);
                     }
-                }
+                },
+            );
+            // A watch that cannot start ends its sink at once, which marks it waiting.
+            if let Ok(child) = crate::api::spawn_lines(&args, sink) {
+                *watching.borrow_mut() = Some(child);
+            }
+        })
+    };
+    let stop = {
+        let (watching, current, waiting) = (watching.clone(), current.clone(), waiting.clone());
+        move || {
+            current.set(current.get().wrapping_add(1));
+            waiting.set(false);
+            if let Some(mut child) = watching.borrow_mut().take() {
+                let _ = child.kill();
+                let _ = child.wait();
             }
         }
-        if ended {
-            stop();
-            retry_at.set(Some(std::time::Instant::now() + WIDGETS_RETRY));
+    };
+    {
+        let start = start.clone();
+        root.connect_map(move |_| start());
+    }
+    root.connect_unmap(move |_| stop());
+    let shown = root.downgrade();
+    follow_status(root, move |news| {
+        if matches!(news, News::Status(_))
+            && waiting.get()
+            && shown.upgrade().is_some_and(|root| root.is_mapped())
+        {
+            start();
         }
-        if root.is_mapped() && watching.borrow().is_none() {
-            match retry_at.get() {
-                Some(at) if std::time::Instant::now() < at => {}
-                _ => {
-                    retry_at.set(None);
-                    start();
-                }
-            }
-        }
-        if changed {
-            if let Some(reload) = reload.borrow().clone() {
-                reload();
-            }
-        }
-        glib::ControlFlow::Continue
     });
 }

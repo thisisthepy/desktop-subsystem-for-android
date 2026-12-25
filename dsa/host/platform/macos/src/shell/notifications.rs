@@ -23,7 +23,7 @@
 use std::hash::{Hash, Hasher};
 
 use dsa_host_core::notifications::{
-    Notification, NotificationAction, NotificationButton, SEMANTIC_ACTION_DELETE,
+    alerts, Notification, NotificationAction, NotificationButton, SEMANTIC_ACTION_DELETE,
 };
 use dsa_host_core::update::alerts::{buttons_of, thread_of};
 
@@ -201,6 +201,13 @@ pub struct Content {
 /// a title of its own, and is the title when it has none. Android's low and minimum
 /// importances (1 and 2) never interrupt; the others do.
 pub fn content(notification: &Notification) -> Content {
+    content_after(None, notification)
+}
+
+/// The content of `notification`'s banner when it replaces `shown`: as [`content`], and
+/// passive when Android would not alert for it again (ongoing work moving on, only its
+/// progress moved, an app that asked to alert once), or Do Not Disturb holds it.
+pub fn content_after(shown: Option<&Notification>, notification: &Notification) -> Content {
     let (title, subtitle) = if notification.title.trim().is_empty() {
         (notification.app_label.clone(), String::new())
     } else {
@@ -231,15 +238,37 @@ pub fn content(notification: &Notification) -> Content {
             interruption,
             category,
         },
+        // A banner has no progress bar: the progress follows the text ("36 seconds left · 28%").
+        // A new version replaces the banner by its identifier; one Android would not alert for
+        // (only the progress moved, or the app asked to alert once) is passive.
         None => Content {
             identifier: notification.key.clone(),
             title,
             subtitle,
-            body: notification.text.clone(),
-            thread: notification.package_name.clone(),
-            interruption,
+            body: dsa_host_core::notifications::body_with_progress(notification),
+            thread: if notification.group.is_empty() {
+                notification.package_name.clone()
+            } else {
+                format!("{}\n{}", notification.package_name, notification.group)
+            },
+            interruption: if !alerts(shown, notification) {
+                Interruption::Passive
+            } else {
+                interruption
+            },
             category,
         },
+    }
+}
+
+/// The picture a banner carries: the notification's own large icon, else the app's own icon.
+/// macOS heads every banner with DSA's icon, the program that posts it, so the app's icon
+/// beside the words is what shows the app, as the header did in WSA's notifications.
+pub fn attached_icon(notification: &Notification) -> &[u8] {
+    if notification.icon_png.is_empty() {
+        &notification.app_icon_png
+    } else {
+        &notification.icon_png
     }
 }
 
@@ -264,7 +293,7 @@ mod center {
     use objc2::sel;
 
     use super::{
-        button_actions, button_response, content, Response, BUTTONS_CATEGORY, BUTTON_ACTION,
+        button_actions, button_response, content_after, Response, BUTTONS_CATEGORY, BUTTON_ACTION,
         CATEGORY, CHOICE_ACTION, RESTART_CATEGORY,
     };
     use crate::objc::{class, file_url, ns_string, string_of};
@@ -620,9 +649,9 @@ mod center {
         }
 
         /// The icon's attachment, written to the icons folder under a name made from the
-        /// notification's key.
+        /// notification's key ([`attached_icon`]).
         fn attachment(&self, notification: &Notification) -> Option<Retained<AnyObject>> {
-            self.attachment_of(&notification.key, &notification.icon_png)
+            self.attachment_of(&notification.key, super::attached_icon(notification))
         }
 
         /// The attachment of the icon `png`, written under a name made from `key`.
@@ -652,7 +681,17 @@ mod center {
 
         /// Shows `notification`, in place of the one with its key if there is one.
         pub fn post(&self, notification: &Notification) -> Result<(), String> {
-            let content = content(notification);
+            self.post_after(None, notification)
+        }
+
+        /// Shows `notification` in place of `shown`, the version of it shown before, alerting
+        /// only as Android would ([`content_after`]).
+        pub fn post_after(
+            &self,
+            shown: Option<&Notification>,
+            notification: &Notification,
+        ) -> Result<(), String> {
+            let content = content_after(shown, notification);
             unsafe {
                 let content_class = class(c"UNMutableNotificationContent")?;
                 let banner: Option<Retained<AnyObject>> = msg_send![content_class, new];
@@ -797,6 +836,7 @@ mod tests {
             clearable: true,
             when_millis: 0,
             buttons: Vec::new(),
+            ..Notification::default()
         }
     }
 
@@ -823,6 +863,49 @@ mod tests {
                 ..NotificationButton::default()
             },
         ]
+    }
+
+    #[test]
+    fn fr8_a_banner_shows_the_progress_after_the_text_and_a_group_is_its_thread() {
+        let download = Notification {
+            key: "0|com.android.vending|1|null|10050".into(),
+            package_name: "com.android.vending".into(),
+            text: "36 seconds left".into(),
+            progress: dsa_host_core::notifications::Progress::of(28, 100, false),
+            alert_once: true,
+            group: "installs".into(),
+            ..note("Game", 3)
+        };
+        // The first version alerts, as in Android; the next, which only moves on, is passive.
+        assert_eq!(content(&download).interruption, Interruption::Active);
+        let next = Notification {
+            progress: dsa_host_core::notifications::Progress::of(40, 100, false),
+            ..download.clone()
+        };
+        let banner = content_after(Some(&download), &next);
+        assert_eq!(banner.body, "36 seconds left \u{00B7} 40%");
+        assert_eq!(banner.thread, "com.android.vending\ninstalls");
+        assert_eq!(banner.interruption, Interruption::Passive);
+        // Ongoing work never alerts again, even when its title changes.
+        let ongoing = Notification {
+            ongoing: true,
+            alert_once: false,
+            ..download.clone()
+        };
+        let installing = Notification {
+            title: "Installing".into(),
+            ..ongoing.clone()
+        };
+        assert_eq!(
+            content_after(Some(&ongoing), &installing).interruption,
+            Interruption::Passive
+        );
+        // The banner carries the app's icon when the notification has no picture of its own.
+        let with_app_icon = Notification {
+            app_icon_png: b"\x89PNG app".to_vec(),
+            ..download.clone()
+        };
+        assert_eq!(attached_icon(&with_app_icon), b"\x89PNG app");
     }
 
     #[test]

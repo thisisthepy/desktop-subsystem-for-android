@@ -29,6 +29,11 @@ out_dir="$(cd "$out_arg" && pwd)"
 # Ensure source trees and dependencies are fetched
 "$root/dsa/graphics/fetch.sh" "$scratch/gfxstream"
 
+# A buffer the driver describes in another format than its host ColorBuffer's cannot be
+# imported, and SurfaceFlinger ends on one it cannot wrap, so the build stops here instead of
+# an image that restarts Android's user space at every boot.
+uv run -q "$root/dsa/graphics/check-hardware-buffer-formats.py" "$scratch/mesa3d"
+
 ndk_dir="${ANDROID_NDK_HOME:-${ANDROID_NDK_ROOT:-}}"
 if [[ -z "$ndk_dir" && -d "/usr/local/lib/android/sdk/ndk" ]]; then
     ndk_dir="$(find /usr/local/lib/android/sdk/ndk -mindepth 1 -maxdepth 1 -type d | sort -V | tail -n 1)"
@@ -89,9 +94,13 @@ ar = '$llvm_bin/llvm-ar$exe'
 nm = '$llvm_bin/llvm-nm$exe'
 strip = '$llvm_bin/llvm-strip$exe'
 c = [${wrap}'$llvm_bin/clang$exe', '--target=${android_triple}34']
-cpp = [${wrap}'$llvm_bin/clang++$exe', '--target=${android_triple}34', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables', '-static-libstdc++']
+cpp = [${wrap}'$llvm_bin/clang++$exe', '--target=${android_triple}34', '-fno-exceptions', '-fno-unwind-tables', '-fno-asynchronous-unwind-tables']
 c_ld = 'lld'
 cpp_ld = 'lld'
+# The C++ runtime goes into each library. It is a link argument only: Meson 1.13 checks the
+# compilers with -Werror=unused-command-line-argument, and a compile given it fails there.
+[built-in options]
+cpp_link_args = ['-static-libstdc++']
 [host_machine]
 system = 'android'
 cpu_family = '$mesa_cpu'

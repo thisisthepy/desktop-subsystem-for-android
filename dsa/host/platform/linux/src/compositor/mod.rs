@@ -23,11 +23,15 @@ pub mod widget_windows;
 pub mod window_menu;
 
 #[cfg(target_os = "linux")]
+pub mod file_chooser;
+#[cfg(target_os = "linux")]
 pub mod gfxstream;
 #[cfg(target_os = "linux")]
 pub mod session;
 #[cfg(target_os = "linux")]
 pub mod starting_splash;
+#[cfg(target_os = "linux")]
+pub mod symbolic_icons;
 #[cfg(target_os = "linux")]
 pub mod text;
 #[cfg(target_os = "linux")]

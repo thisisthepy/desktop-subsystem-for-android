@@ -4,7 +4,6 @@
 //! rows. What the test does with the pointer is what the seat passes on; what reaches the fake
 //! Android is what the service would tell the guest.
 
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,7 +16,7 @@ use dsa_host_core::widget_windows::{
     android_density, edit_margin, WidgetWindows, WindowCommand, WindowReport,
 };
 use dsa_host_core::widgets::WidgetProvider;
-use dsa_host_linux::compositor::widget_menu::{rows, Row};
+use dsa_host_linux::compositor::widget_menu::{menu_key, rows, MenuKey, Row};
 use dsa_host_linux::compositor::widget_windows::{dpi_of_scale, logical_size, look};
 use dsa_protocol::control::PointerAction;
 
@@ -29,6 +28,9 @@ const WAIT: Duration = Duration::from_secs(10);
 struct DeskWindows {
     desk: Arc<Mutex<Desk>>,
     effects: Arc<Mutex<Vec<Effect>>>,
+    bell: Arc<Mutex<Option<dsa_host_core::queue::Bell>>>,
+    /// Rung after each command the widgets' watch gives the desk.
+    commanded: dsa_host_core::queue::Bell,
 }
 
 impl DeskWindows {
@@ -45,6 +47,8 @@ impl DeskWindows {
                 decode,
             ))),
             effects: Arc::default(),
+            bell: Arc::default(),
+            commanded: dsa_host_core::queue::Bell::new(),
         }
     }
 
@@ -54,6 +58,9 @@ impl DeskWindows {
         let out = f(&mut desk);
         let effects = desk.take_effects();
         self.effects.lock().unwrap().extend(effects);
+        if let Some(bell) = self.bell.lock().unwrap().as_ref() {
+            bell.ring();
+        }
         out
     }
 
@@ -63,8 +70,14 @@ impl DeskWindows {
 }
 
 impl WidgetWindows for DeskWindows {
+    fn ring_on_reports(&mut self, bell: &dsa_host_core::queue::Bell) {
+        *self.bell.lock().unwrap() = Some(bell.clone());
+        bell.ring();
+    }
+
     fn command(&mut self, command: WindowCommand) {
         self.with(|desk| desk.command(command, Instant::now()));
+        self.commanded.ring();
     }
 
     fn reports(&mut self) -> Vec<WindowReport> {
@@ -72,12 +85,24 @@ impl WidgetWindows for DeskWindows {
     }
 }
 
-fn until(what: &str, mut done: impl FnMut() -> bool) {
+/// Waits for `done` about the desk, looking again after each command the widgets' watch gives
+/// it.
+fn until(windows: &DeskWindows, what: &str, mut done: impl FnMut() -> bool) {
     let deadline = Instant::now() + WAIT;
+    let mut seen = 0;
     while !done() {
+        // The bell's wait returns at the deadline too, so the deadline is looked at here.
         assert!(Instant::now() < deadline, "{what} never happened");
-        thread::sleep(Duration::from_millis(10));
+        windows.commanded.wait_until(&mut seen, Some(deadline));
     }
+}
+
+/// Waits for `done` about what the fake Android was given, looking again each time it was
+/// given something.
+fn until_told(android: &FakeAndroid, what: &str, done: impl Fn(&FakeAndroid) -> bool) {
+    android
+        .wait_until(WAIT, |android| done(android).then_some(()))
+        .unwrap_or_else(|| panic!("{what} never happened"));
 }
 
 fn weather() -> WidgetProvider {
@@ -128,16 +153,17 @@ fn placed() -> (
 fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
     let (_service, android, widget_id, connect) = placed();
     let windows = DeskWindows::new(2);
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = dsa_transport::Stop::new();
     let syncing = {
         let mut windows = windows.clone();
-        let stop = Arc::clone(&stop);
+        let stop = stop.clone();
         let connector = connect();
         thread::spawn(move || {
             dsa_host_core::widget_windows::sync(
                 connector,
+                &mut dsa_host_core::follower::NoStarts,
                 &mut windows,
-                stop,
+                &stop,
                 "widget-test",
                 Arc::new(|_: &str| {}),
             )
@@ -146,7 +172,7 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
 
     // The widget's window opens on the desktop layer at its place, 180 x 110 dp at a scale of
     // 2, where Android draws at 262 dpi: 295 x 180 pixels, 148 x 90 logical pixels.
-    until("the widget's window opening", || {
+    until(&windows, "the widget's window opening", || {
         windows.with(|desk| desk.window(widget_id).is_some())
     });
     let opened = windows.take_effects();
@@ -169,9 +195,8 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
     windows.with(|desk| desk.down(widget_id, (60, 60), Button::Primary, false, now));
     windows.with(|desk| desk.tick(now + Duration::from_millis(500)));
     assert!(windows.with(|desk| desk.window(widget_id).unwrap().editing()));
-    until("Android's press being cancelled", || {
-        let pointers = android.widget_pointers.lock().unwrap();
-        pointers.len() >= 2
+    until_told(&android, "Android's press being cancelled", |android| {
+        android.widget_pointers.lock().unwrap().len() >= 2
     });
     let actions: Vec<i32> = android
         .widget_pointers
@@ -212,10 +237,12 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
 
     // Widget settings opens its setup in Android again.
     let command = *command;
-    windows.with(|desk| desk.menu_closed(widget_id, Some(command), false));
-    until("the widget's settings reaching Android", || {
-        !android.widget_reconfigures.lock().unwrap().is_empty()
-    });
+    windows.with(|desk| desk.menu_closed(widget_id, Some(command), false, false));
+    until_told(
+        &android,
+        "the widget's settings reaching Android",
+        |android| !android.widget_reconfigures.lock().unwrap().is_empty(),
+    );
     assert_eq!(
         *android.widget_reconfigures.lock().unwrap(),
         vec![widget_id]
@@ -239,7 +266,7 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
         windows.with(|desk| desk.window(widget_id).unwrap().origin),
         (104, 84)
     );
-    until("the new place reaching Android", || {
+    until_told(&android, "the new place reaching Android", |android| {
         android.widget_sizes.lock().unwrap().len() > sizes_before
     });
     let (id, told) = *android.widget_sizes.lock().unwrap().last().unwrap();
@@ -253,11 +280,25 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
     windows.with(|desk| desk.down(widget_id, (60, 60), Button::Primary, false, now));
     windows.with(|desk| desk.tick(now + Duration::from_millis(600)));
     windows.with(|desk| desk.up(widget_id, (60 + margin, 60 + margin), Button::Primary));
-    windows.with(|desk| desk.menu_closed(widget_id, None, false));
+    windows.with(|desk| desk.menu_closed(widget_id, None, false, false));
     windows.with(|desk| desk.key(widget_id, Key::Escape));
     assert!(!windows.with(|desk| desk.window(widget_id).unwrap().editing()));
 
-    stop.store(true, Ordering::Relaxed);
+    // Esc on the menu of a widget being edited closes the menu and ends the edit with it, as
+    // the compositor tells the desk: one Esc leaves no frame on the desktop.
+    const ESC: u32 = 1;
+    assert_eq!(menu_key(ESC), Some(MenuKey::Close));
+    windows.with(|desk| desk.down(widget_id, (60, 60), Button::Primary, false, now));
+    windows.with(|desk| desk.tick(now + Duration::from_millis(600)));
+    windows.with(|desk| desk.up(widget_id, (60 + margin, 60 + margin), Button::Primary));
+    assert!(windows.with(|desk| desk.window(widget_id).unwrap().editing()));
+    windows.with(|desk| desk.menu_closed(widget_id, None, false, true));
+    assert!(
+        !windows.with(|desk| desk.window(widget_id).unwrap().editing()),
+        "Esc that closed the menu ends the edit"
+    );
+
+    stop.stop();
     syncing.join().unwrap();
 }
 
@@ -265,24 +306,32 @@ fn fr12_long_pressing_a_widget_edits_it_like_a_home_screen() {
 fn fr12_right_clicking_a_widget_resizes_or_removes_it() {
     let (_service, android, widget_id, connect) = placed();
     let windows = DeskWindows::new(1);
-    let stop = Arc::new(AtomicBool::new(false));
+    let stop = dsa_transport::Stop::new();
     let syncing = {
         let mut windows = windows.clone();
-        let stop = Arc::clone(&stop);
+        let stop = stop.clone();
         let connector = connect();
         thread::spawn(move || {
             dsa_host_core::widget_windows::sync(
                 connector,
+                &mut dsa_host_core::follower::NoStarts,
                 &mut windows,
-                stop,
+                &stop,
                 "widget-test",
                 Arc::new(|_: &str| {}),
             )
         })
     };
-    until("the widget's window opening", || {
+    until(&windows, "the widget's window opening", || {
         windows.with(|desk| desk.window(widget_id).is_some())
     });
+    // The window reports the place it opened at, and Android is told that size (its default)
+    // after the window opens. Waited for here, so the size counted below is the Large one.
+    until_told(
+        &android,
+        "the opened window's size reaching Android",
+        |android| !android.widget_sizes.lock().unwrap().is_empty(),
+    );
     windows.take_effects();
     // A right click opens the menu at the pointer; its Large size makes the widget one and a
     // half times its default, which Android is told.
@@ -315,8 +364,8 @@ fn fr12_right_clicking_a_widget_resizes_or_removes_it() {
         })
         .expect("a Large size");
     let before = android.widget_sizes.lock().unwrap().len();
-    windows.with(|desk| desk.menu_closed(widget_id, Some(large), false));
-    until("the new size reaching Android", || {
+    windows.with(|desk| desk.menu_closed(widget_id, Some(large), false, false));
+    until_told(&android, "the new size reaching Android", |android| {
         android.widget_sizes.lock().unwrap().len() > before
     });
     let (_, told) = *android.widget_sizes.lock().unwrap().last().unwrap();
@@ -341,15 +390,16 @@ fn fr12_right_clicking_a_widget_resizes_or_removes_it() {
             widget_id,
             Some(dsa_host_core::widget_windows::menu::REMOVE),
             false,
+            false,
         )
     });
-    until("the window closing", || {
+    until(&windows, "the window closing", || {
         windows.with(|desk| desk.window(widget_id).is_none())
     });
     assert!(windows
         .take_effects()
         .contains(&Effect::Close { widget_id }));
 
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
     syncing.join().unwrap();
 }

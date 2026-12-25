@@ -31,6 +31,7 @@ Halaman **General** (umum) DSA Settings menampilkan status yang sama.
 | Aplikasi terbuka dengan ukuran yang salah | `dsa app-window <package> reset` |
 | Android tidak boot setelah pembaruan image | Tidak perlu apa-apa. DSA kembali ke image sebelumnya dengan sendirinya, dan `dsa status` memberitahukannya |
 | Android tidak memiliki jaringan | Buka halaman **Network** (jaringan) DSA Settings, atau jalankan `dsa network`. Keduanya menampilkan mode, alamat, server DNS, dan masalah apa pun |
+| Setelah kunci layar diatur di dalam Android, hanya beberapa aplikasi yang muncul saat Android dimulai lagi | Kini masuk ke PC adalah kunci Android, dan kunci yang diatur sebelumnya di dalam Android tetap terkunci. Reset data Android (di bawah) atau instal ulang DSA |
 | Android rusak dan tidak ada cara lain yang membantu | Reset data Android (di bawah) |
 
 ### Reset data Android

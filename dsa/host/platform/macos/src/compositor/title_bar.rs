@@ -138,6 +138,11 @@ impl BandTone {
         })
     }
 
+    /// The look the window shows now, once it has one.
+    pub fn told(&self) -> Option<Look> {
+        self.told
+    }
+
     /// What the window last read from its frame's band.
     pub fn sample(&self) -> BandSample {
         self.sample

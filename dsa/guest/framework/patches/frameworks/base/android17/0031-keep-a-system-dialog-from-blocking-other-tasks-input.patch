@@ -1,0 +1,184 @@
+Subject: Keep a system dialog from blocking the input of the other apps' tasks
+
+DSA keeps every app's task on the default display, each in a desktop window of its own. A dialog
+the system process adds over the apps (BaseErrorDialog and its ANR and "keeps stopping" dialogs,
+TYPE_SYSTEM_ALERT and TYPE_SYSTEM_ERROR, and its other alert and system dialog types) is touch
+modal and focusable. Its touchable region is the whole display and it is above every task, so
+while it was up it took every touch on the display (the input dumpsys showed "Application Not
+Responding: org.mozilla.firefox" with inputConfig=0x0 and touchableRegion=[-4096,-4096][8192,8192])
+and the key focus from every task, although it is about one app. Its view logged "updatePointerIcon
+called with position out of bounds" for each hover the user made over any other app.
+
+DisplayPolicy.adjustWindowParamsLw now gives such a window of the system process itself
+FLAG_NOT_TOUCH_MODAL, takes FLAG_WATCH_OUTSIDE_TOUCH away, and marks it
+(WindowState.mDsaSystemDialog). The dialog takes only the touches on itself, and its buttons
+(Wait, Close app) take a click as before.
+
+It stays focusable, so its buttons work from the keyboard too, but a marked dialog takes the key
+focus only while WindowState.mDsaKeyFocus is set (WindowState.canReceiveKeys, which both the
+window manager's choice of the focused window and the input dispatcher's focusable flag read).
+The window manager's shell command "dsa-dialog-focus <WINDOW>" sets it for that dialog and
+clears it for the others; "dsa-dialog-focus none" clears it for all. The focus is computed again
+at once. The DSA agent, which holds MANAGE_ACTIVITY_TASKS, gives a dialog the keys when the user
+acts in the dialog's desktop window, and takes them back before it gives a task the focus, so
+the guest's focus follows the desktop window the user works in. Without arguments the command
+prints "supported", which is how the agent tells an image with this change from one without it.
+
+The DSA host shows the dialog in a window of its own, owned by the affected app's window and
+modal to that window only. Windows of apps and of other processes are unchanged.
+
+Applies to frameworks/base at 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (Android 17), after 0030.
+---
+diff --git a/services/core/java/com/android/server/wm/DisplayPolicy.java b/services/core/java/com/android/server/wm/DisplayPolicy.java
+index 34106a6..da4b6bf 100644
+--- a/services/core/java/com/android/server/wm/DisplayPolicy.java
++++ b/services/core/java/com/android/server/wm/DisplayPolicy.java
+@@ -1012,6 +1012,24 @@ public class DisplayPolicy {
+         return true;
+     }
+ 
++    /**
++     * DSA: whether {@code win} is a dialog the system process added over the apps: one of the
++     * types it gives its error, alert and system dialogs, from the system process itself.
++     */
++    private static boolean dsaIsSystemDialog(WindowState win, WindowManager.LayoutParams attrs) {
++        switch (attrs.type) {
++            case WindowManager.LayoutParams.TYPE_SYSTEM_ALERT:
++            case WindowManager.LayoutParams.TYPE_SYSTEM_ERROR:
++            case WindowManager.LayoutParams.TYPE_SYSTEM_DIALOG:
++            case WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY:
++            case WindowManager.LayoutParams.TYPE_PHONE:
++            case WindowManager.LayoutParams.TYPE_PRIORITY_PHONE:
++                return win.mSession.mPid == android.os.Process.myPid();
++            default:
++                return false;
++        }
++    }
++
+     /**
+      * Sanitize the layout parameters coming from a client.  Allows the policy
+      * to do things like ensure that windows of a specific type can't take
+@@ -1079,6 +1097,20 @@ public class DisplayPolicy {
+             attrs.insetsFlags.appearance |= APPEARANCE_LIGHT_NAVIGATION_BARS;
+         }
+ 
++        if (dsaIsSystemDialog(win, attrs)) {
++            // DSA: every app's task is on the default display, each in a desktop window of its
++            // own. A dialog of the system process (an app not responding, an app that keeps
++            // stopping) is touch modal and focusable, so it took every touch on the display and
++            // the key focus from every task while it was up, although it is about one app. It
++            // takes only the touches on itself. It stays focusable, so Wait and Close app work
++            // from the keyboard, but takes the keys only while the user works in its desktop
++            // window (WindowState.mDsaSystemDialog, dsa-dialog-focus); the host shows it in a
++            // window of its own over the app's window.
++            attrs.flags |= WindowManager.LayoutParams.FLAG_NOT_TOUCH_MODAL;
++            attrs.flags &= ~WindowManager.LayoutParams.FLAG_WATCH_OUTSIDE_TOUCH;
++            win.mDsaSystemDialog = true;
++        }
++
+         if (LayoutParams.isSystemAlertWindowType(attrs.type)) {
+             float maxOpacity = mService.mMaximumObscuringOpacityForTouch;
+             if (attrs.alpha > maxOpacity
+diff --git a/services/core/java/com/android/server/wm/WindowManagerShellCommand.java b/services/core/java/com/android/server/wm/WindowManagerShellCommand.java
+index 2bc0637..b7414c0 100644
+--- a/services/core/java/com/android/server/wm/WindowManagerShellCommand.java
++++ b/services/core/java/com/android/server/wm/WindowManagerShellCommand.java
+@@ -185,6 +185,9 @@ public class WindowManagerShellCommand extends ShellCommand {
+                 // find themselves.
+                 case "dsa-caption-band":
+                     return DsaCaptionBands.runShellCommand(this, mInternal, pw);
++                // DSA: which dialog of the system process takes the keys.
++                case "dsa-dialog-focus":
++                    return runDsaDialogFocus(pw);
+                 case "shell":
+                     return runWmShellCommand(pw);
+                 default:
+@@ -1733,6 +1736,52 @@ public class WindowManagerShellCommand extends ShellCommand {
+         return 0;
+     }
+ 
++    /**
++     * DSA: lets one dialog of the system process (an app not responding, an app that keeps
++     * stopping; WindowState.mDsaSystemDialog) take the key focus, or none.
++     *
++     *     dsa-dialog-focus                       prints "supported"
++     *     dsa-dialog-focus <WINDOW>              that dialog takes the keys, no other one does
++     *     dsa-dialog-focus none                  no dialog takes the keys
++     *
++     * WINDOW is the hexadecimal identity hash that starts the window's name, as for
++     * dsa-overlay-density. Such a dialog is above every task on the default display, so if it
++     * could always take the focus it would take the keys from the task the user types in. The
++     * DSA agent lets it take them when the user acts in the dialog's desktop window, and takes
++     * them back before it gives a task the focus. The focus is computed again at once. Without
++     * arguments the command only answers, which tells the agent this framework has the change:
++     * one without it answers "Unknown command". The caller needs MANAGE_ACTIVITY_TASKS.
++     */
++    private int runDsaDialogFocus(PrintWriter pw) {
++        mInternal.mContext.enforceCallingOrSelfPermission(
++                android.Manifest.permission.MANAGE_ACTIVITY_TASKS, "dsa-dialog-focus");
++        final String windowArg = getNextArg();
++        if (windowArg == null) {
++            pw.println("supported");
++            return 0;
++        }
++        final boolean none = "none".equals(windowArg);
++        synchronized (mInternal.mGlobalLock) {
++            final boolean[] found = new boolean[1];
++            mInternal.mRoot.forAllWindows(w -> {
++                if (!w.mDsaSystemDialog) {
++                    return;
++                }
++                final boolean focus = !none
++                        && windowArg.equals(Integer.toHexString(System.identityHashCode(w)));
++                found[0] |= focus;
++                w.mDsaKeyFocus = focus;
++            }, true /* traverseTopToBottom */);
++            mInternal.updateFocusedWindowLocked(WindowManagerService.UPDATE_FOCUS_NORMAL,
++                    true /* updateInputWindows */);
++            if (!none && !found[0]) {
++                getErrPrintWriter().println("Error: no system dialog " + windowArg);
++                return -1;
++            }
++        }
++        return 0;
++    }
++
+     private int runWmShellCommand(PrintWriter pw) {
+         final String[] args = peekRemainingArgs();
+         ArrayList<String> sbArgs = new ArrayList<>();
+diff --git a/services/core/java/com/android/server/wm/WindowState.java b/services/core/java/com/android/server/wm/WindowState.java
+index 53b888a..6edabcf 100644
+--- a/services/core/java/com/android/server/wm/WindowState.java
++++ b/services/core/java/com/android/server/wm/WindowState.java
+@@ -301,6 +301,17 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+      * none.
+      */
+     int mDsaDensityDpi;
++    /**
++     * DSA: whether this is a dialog the system process added over the apps (an app not
++     * responding, an app that keeps stopping), which DisplayPolicy marks. Such a window takes
++     * the key focus only while mDsaKeyFocus is set.
++     */
++    boolean mDsaSystemDialog;
++    /**
++     * DSA: whether this system dialog may take the key focus now: its desktop window is the one
++     * the user works in, as the shell command dsa-dialog-focus says.
++     */
++    boolean mDsaKeyFocus;
+     final int mAppOp;
+     // UserId and appId of the owner. Don't display windows of non-current user.
+     final int mOwnerUid;
+@@ -3011,6 +3022,13 @@ class WindowState extends WindowContainer<WindowState> implements WindowManagerP
+             // or on-top but are kept focusable and thus can receive keys.
+             return true;
+         }
++        // DSA: every app's task is on the default display, and a dialog of the system process
++        // is above all of them. It takes the keys only while the user works in its desktop
++        // window (dsa-dialog-focus), so it never takes the focus from the task the user types
++        // in, on the display or in the input dispatcher, whose focusable flag comes from here.
++        if (mDsaSystemDialog && !mDsaKeyFocus) {
++            return false;
++        }
+         final boolean canReceiveKeys = isVisibleRequestedOrAdding()
+                 && (mViewVisibility == View.VISIBLE) && !mRemoveOnExit
+                 && ((mAttrs.flags & WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE) == 0)

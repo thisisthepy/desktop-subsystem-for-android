@@ -158,21 +158,26 @@ fn fr18_a_client_reads_the_settings_window_and_activates_its_nodes_and_buttons()
     let model = Toplevel::new(TASK, "com.android.settings", "Settings", (400, 600));
     let mut bar = TitleBar::default();
     bar.set_back(true);
-    shared.sync(TASK, window_facts(&model, &bar));
+    shared.sync(TASK, window_facts(&model, &bar, None));
     shared.lock().apply(TASK, settings_screen()).unwrap();
     let (actions, requests) = mpsc::channel();
     shared.lock().attach_actions(TASK, actions);
 
     let provider = Connection::session().unwrap();
     let name = provider.unique_name().unwrap().to_string();
+    // Followed before the provider starts, so its coming onto the bus is not missed.
+    let embedded = dsa_host_core::queue::Bell::new();
+    shared.ring_on_connection_change(&embedded);
     {
         let shared = Arc::clone(&shared);
         std::thread::spawn(move || serve_on(provider, shared));
     }
     let until = Instant::now() + Duration::from_secs(10);
+    let mut seen = 0;
     while !shared.connected() {
+        // The bell's wait returns at the deadline too, so the deadline is looked at here.
         assert!(Instant::now() < until, "the provider embedded itself");
-        std::thread::sleep(Duration::from_millis(20));
+        embedded.wait_until(&mut seen, Some(until));
     }
 
     let client = Connection::session().unwrap();
@@ -328,7 +333,7 @@ fn fr18_a_client_reads_the_settings_window_and_activates_its_nodes_and_buttons()
     let events = MessageIterator::from(&client);
     let mut model = model;
     model.states.maximized = true;
-    shared.sync(TASK, window_facts(&model, &bar));
+    shared.sync(TASK, window_facts(&model, &bar, None));
     let (sender, received) = mpsc::channel();
     std::thread::spawn(move || {
         for message in events {

@@ -103,6 +103,15 @@ pub fn image_bytes((width, height): (u32, u32)) -> u64 {
     u64::from(width) * u64::from(height) * 4
 }
 
+/// Whether a swapchain resized from `before` to `after` (its buffers' size and how many there
+/// are) holds less than it did. The driver keeps what the larger buffers held until asked to
+/// give it back, so a smaller swapchain is memory let go, which the window manager's trim
+/// hears of; a larger one or one of the same size lets nothing go.
+pub fn buffers_shrank(before: ((u32, u32), u32), after: ((u32, u32), u32)) -> bool {
+    let bytes = |(size, count): ((u32, u32), u32)| image_bytes(size) * u64::from(count);
+    bytes(after) < bytes(before)
+}
+
 /// Why an image of `size` pixels held in `pixels_len` bytes cannot be written into a swapchain
 /// whose buffers are `buffers` pixels, or `None` when it can. Writing it anyway reads past the
 /// bytes or past the back buffer, which ends the window manager inside the driver.
@@ -149,6 +158,14 @@ pub fn copy_extent(
 /// which the guest does only when the task passes a step of its size.
 pub fn texture_fits(current: (u32, u32), wanted: (u32, u32)) -> bool {
     current == wanted
+}
+
+/// Whether a window texture of `current` pixels can take a frame of `wanted` pixels that was
+/// read back to memory and is written into it by the CPU. Such a frame fills the texture's
+/// top-left corner at its own size, so any texture at least that large in both directions takes
+/// it, and a window being resized keeps its texture until it outgrows it.
+pub fn pixel_texture_fits(current: (u32, u32), wanted: (u32, u32)) -> bool {
+    current.0 >= wanted.0 && current.1 >= wanted.1
 }
 
 /// The visual's scale that shows a frame of `frame` pixels 1:1 when the swapchain's buffers
@@ -249,6 +266,18 @@ impl HiddenBuffers {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nfr3_a_swapchain_that_holds_less_after_a_resize_lets_memory_go() {
+        // A window made smaller, or a swapchain that let its third buffer go.
+        assert!(buffers_shrank(((1600, 1200), 3), ((800, 600), 3)));
+        assert!(buffers_shrank(((1600, 1200), 3), ((1600, 1200), 2)));
+        // Narrower but taller by more: it holds more, and nothing went.
+        assert!(!buffers_shrank(((1600, 1200), 3), ((1200, 1800), 3)));
+        // Larger, or the same: nothing went.
+        assert!(!buffers_shrank(((800, 600), 2), ((1600, 1200), 3)));
+        assert!(!buffers_shrank(((800, 600), 3), ((800, 600), 3)));
+    }
 
     #[test]
     fn fr4_a_frame_smaller_than_its_new_larger_texture_is_copied_as_the_frame() {
@@ -474,5 +503,13 @@ mod tests {
     fn fr4_the_shared_texture_is_kept_while_the_color_buffer_keeps_its_size() {
         assert!(texture_fits((1920, 1080), (1920, 1080)));
         assert!(!texture_fits((1920, 1080), (2560, 1440)));
+    }
+
+    #[test]
+    fn pr3_a_read_back_frame_reuses_the_window_texture_while_it_fits() {
+        assert!(pixel_texture_fits((1920, 1080), (1920, 1080)));
+        assert!(pixel_texture_fits((1920, 1080), (800, 600)));
+        assert!(!pixel_texture_fits((1920, 1080), (1921, 600)));
+        assert!(!pixel_texture_fits((1920, 1080), (800, 1081)));
     }
 }

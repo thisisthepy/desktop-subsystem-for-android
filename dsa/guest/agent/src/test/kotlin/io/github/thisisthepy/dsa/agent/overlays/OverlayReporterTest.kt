@@ -185,6 +185,8 @@ class OverlayReporterTest {
     fun fr41_an_overlay_is_reported_at_the_density_given_once_its_app_has_laid_it_out_again() {
         reporter.update(listOf(lyrics()), display, 262)
         assertEquals("faa9c03", reporter.windowName(OverlayRules.FIRST_ID))
+        // An app's overlay is no dialog of the system, which alone is given the keys this way.
+        assertEquals(null, reporter.dialogWindow(OverlayRules.FIRST_ID))
         assertEquals(0, updates().single().overlay.densityDpi)
         sent.clear()
         // The host gives the lyrics' window 262 dpi: until FLO lays it out again, it is still
@@ -238,7 +240,87 @@ class OverlayReporterTest {
         assertEquals(0, updates().last().overlay.densityDpi)
     }
 
+    /** The system's dialog for an app that does not respond, as SurfaceFlinger lists it. */
+    private fun anrDialog(about: String = FIREFOX, identity: Any = "965d7ce") = GuestWindow(
+        identity = identity,
+        packageName = "android",
+        ownerUid = 1000,
+        type = 2010,
+        surface = TaskBounds(574, 1885, 3522, 2211),
+        title = "Application Not Responding: $about",
+        visible = true,
+        // The framework keeps a system dialog focusable, and gives it the keys only when asked.
+        focusable = true,
+        touchable = true,
+        windowName = identity.toString(),
+    )
+
+    /** A reporter that knows Firefox's task 42. */
+    private fun withTasks() = OverlayReporter(
+        AGENT,
+        apps,
+        taskOf = { packageName -> if (packageName == FIREFOX) 42 else null },
+    ) { frame ->
+        sent += decode(frame)
+        true
+    }
+
+    @Test
+    fun fr41_a_system_anr_dialog_opens_a_host_window_over_its_apps_window() {
+        val reporter = withTasks()
+        reporter.update(listOf(anrDialog()), display, 262)
+
+        val update = updates().single()
+        assertEquals(OverlayRules.FIRST_ID, update.taskId)
+        // The dialog's window is the app's, owned by the window of the app's task.
+        assertEquals(FIREFOX, update.packageName)
+        assertEquals(42, update.overlay.ownerTaskId)
+        assertEquals(2010, update.overlay.windowType)
+        assertTrue(update.overlay.focusable)
+        assertTrue(update.overlay.touchable)
+        // The window manager's name for it, which gives it the keys ([DialogFocus]).
+        assertEquals("965d7ce", reporter.dialogWindow(OverlayRules.FIRST_ID))
+        assertEquals(
+            listOf(574, 1885, 3522, 2211),
+            listOf(update.bounds.left, update.bounds.top, update.bounds.right, update.bounds.bottom),
+        )
+
+        // The system's own ANR, and a dialog about an app with no task, open on their own.
+        sent.clear()
+        reporter.update(listOf(anrDialog(), anrDialog("system", "20ca75c")), display, 262)
+        val system = updates().single()
+        assertEquals("android", system.packageName)
+        assertEquals(0, system.overlay.ownerTaskId)
+        sent.clear()
+        val crash = anrDialog("com.example.mail:sync", "5a1e").copy(type = 2003, title = "Application Error: com.example.mail:sync")
+        reporter.update(listOf(crash), display, 262)
+        val mail = updates().single()
+        assertEquals("com.example.mail", mail.packageName)
+        assertEquals(0, mail.overlay.ownerTaskId)
+
+        // TYPE_SYSTEM_DIALOG is a system dialog too; the agent's own windows and the system's
+        // windows of other types are not.
+        assertTrue(OverlayRules.isSystemDialog(anrDialog().copy(type = 2008), AGENT))
+        assertFalse(OverlayRules.isSystemDialog(anrDialog().copy(packageName = AGENT), AGENT))
+        assertFalse(OverlayRules.isSystemDialog(anrDialog().copy(type = 2019), AGENT))
+        assertFalse(OverlayRules.isSystemDialog(anrDialog().copy(ownerUid = 10157), AGENT))
+        assertFalse(OverlayRules.isSystemDialog(anrDialog().copy(visible = false), AGENT))
+    }
+
+    @Test
+    fun fr41_wait_dismisses_the_anr_dialog() {
+        val reporter = withTasks()
+        reporter.update(listOf(anrDialog()), display, 262)
+        sent.clear()
+        // The user pressed Wait: the system removed the dialog, and its window goes.
+        reporter.update(emptyList(), display, 262)
+        assertEquals(listOf(Envelope.BodyCase.TASK_REMOVED), sent.map { it.bodyCase })
+        assertEquals(OverlayRules.FIRST_ID, sent.single().taskRemoved.taskId)
+        assertTrue(reporter.reported.isEmpty())
+    }
+
     private companion object {
         const val FLO = "skplanet.musicmate"
+        const val FIREFOX = "org.mozilla.firefox"
     }
 }

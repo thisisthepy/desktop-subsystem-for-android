@@ -26,7 +26,7 @@
 
 use std::collections::BTreeMap;
 
-use dsa_host_core::notifications::{Notification, NotificationAction, NotificationButton};
+use dsa_host_core::notifications::{alerts, Notification, NotificationAction, NotificationButton};
 use dsa_host_core::ui_language::UiLanguage;
 use dsa_host_core::update::alerts::{buttons_of, is_update_key, thread_of, RESTART_NOW};
 
@@ -122,6 +122,12 @@ pub struct Notify {
     /// The placeholder of the inline reply field (`x-kde-reply-placeholder-text`); empty
     /// when the notification has no inline reply.
     pub reply_placeholder: String,
+    /// The `value` hint: the progress in percent, which a notification service draws as a
+    /// bar; `None` for no progress, or work with no known end.
+    pub progress: Option<u8>,
+    /// The `suppress-sound` hint: a new version Android would not alert for (ongoing work
+    /// moving on, only its progress moved, an app that asked to alert once, Do Not Disturb).
+    pub quiet: bool,
 }
 
 /// The `Notify` call for one of DSA's own notices that the compositor raises itself, such as
@@ -138,6 +144,8 @@ pub fn dsa_notice(notification: &Notification) -> Notify {
         desktop_entry: SETTINGS_ENTRY.to_string(),
         resident: false,
         reply_placeholder: String::new(),
+        progress: None,
+        quiet: false,
     }
 }
 
@@ -150,6 +158,8 @@ pub struct Shown {
     by_id: BTreeMap<u32, String>,
     /// The buttons of each notification shown, by key, so an invoked action names its button.
     buttons: BTreeMap<String, Vec<NotificationButton>>,
+    /// The notification each key shows, so a new version alerts only as Android would.
+    posted: BTreeMap<String, Notification>,
     /// Whether the service offers an inline reply (its `inline-reply` capability).
     pub inline_reply: bool,
 }
@@ -235,6 +245,10 @@ impl Shown {
             desktop_entry,
             resident: !notification.clearable,
             reply_placeholder,
+            progress: notification
+                .progress
+                .and_then(|progress| progress.percent()),
+            quiet: !alerts(self.posted.get(&notification.key), notification),
         }
     }
 
@@ -242,6 +256,8 @@ impl Shown {
     /// kept so an invoked action names its button.
     pub fn shown_with(&mut self, notification: &Notification, id: u32) {
         self.shown(&notification.key, id);
+        self.posted
+            .insert(notification.key.clone(), notification.clone());
         if notification.buttons.is_empty() {
             self.buttons.remove(&notification.key);
         } else {
@@ -281,6 +297,7 @@ impl Shown {
     /// The notification with `key` is gone from the guest: the number to close, if shown.
     pub fn removed(&mut self, key: &str) -> Option<u32> {
         self.buttons.remove(key);
+        self.posted.remove(key);
         let id = self.by_key.remove(&slot(key))?;
         self.by_id.remove(&id);
         Some(id)
@@ -331,6 +348,7 @@ impl Shown {
             if let Some(key) = self.by_id.remove(id) {
                 self.by_key.remove(&slot(&key));
                 self.buttons.remove(&key);
+                self.posted.remove(&key);
             }
         }
         guest
@@ -365,6 +383,36 @@ mod tests {
         assert_eq!(notify.desktop_entry, "dsa-com.example.chat");
         assert_eq!(notify.urgency, 1);
         assert!(!notify.resident);
+    }
+
+    #[test]
+    fn fr8_a_notifications_progress_is_the_value_hint() {
+        let download = Notification {
+            progress: dsa_host_core::notifications::Progress::of(28, 100, false),
+            ..notification("0|com.android.vending|1|null|10050")
+        };
+        assert_eq!(Shown::new().notify(&download).progress, Some(28));
+        assert_eq!(Shown::new().notify(&notification("k")).progress, None);
+    }
+
+    #[test]
+    fn fr8_ongoing_work_replaces_its_notification_without_a_sound() {
+        let download = |value: i32| Notification {
+            ongoing: true,
+            text: format!("{value}%"),
+            progress: dsa_host_core::notifications::Progress::of(value, 100, false),
+            ..notification("0|com.android.vending|1|null|10050")
+        };
+        let mut shown = Shown::new();
+        let first = shown.notify(&download(10));
+        assert!(!first.quiet);
+        shown.shown_with(&download(10), 7);
+        let next = shown.notify(&download(28));
+        assert_eq!(next.replaces_id, 7);
+        assert!(next.quiet);
+        // Once it is gone, a new one alerts again.
+        shown.removed(&download(10).key);
+        assert!(!shown.notify(&download(5)).quiet);
     }
 
     #[test]

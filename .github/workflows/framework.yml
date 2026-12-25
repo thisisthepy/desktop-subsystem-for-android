@@ -295,7 +295,9 @@ jobs:
   # the published build's manifest syncs by default (framework_lock.py services-lock), with the
   # build's own product and release configuration. A dex file is the same for every
   # architecture, so one build serves the images of both; the framework job below adds it to
-  # each architecture's native files. It fits a standard runner's disk (145 GB) only as follows:
+  # each architecture's native files. That holds for dex and resources alone: a native library
+  # inside an app built here is for x86_64, so make-image.py takes each image's from the
+  # published app and refuses an image with a file for another processor. It fits a standard runner's disk (145 GB) only as follows:
   # the runner's unused toolchains go (free-disk.sh --deep), the tree leaves out what only native
   # builds and other devices read (framework_lock.py SERVICES_TREE_SKIPPED), and the build makes
   # services' dex jar alone, not its install path, which would also build its JNI, native and

@@ -10,8 +10,9 @@ days. This script installs them here:
 
   1. Finds the run in the repository -Repo names (by default the one this checkout's origin
      remote names, the official repository or a fork): -Run, or the newest successful
-     Development build on develop that still has its artifacts. It checks that the run is
-     that repository's own Development build of its develop and that it passed.
+     Development build of -Branch (preview or develop; without it, of either, whichever is
+     newer) that still has its artifacts. It checks that the run is that repository's own
+     Development build of its preview or develop (of -Branch when given) and that it passed.
   2. Downloads its artifacts into .scratch\dev-build\<run>\ in this repository.
   3. Checks them before anything is installed. The setup file against SHA256SUMS.txt and
      against the signed program.json beside it, with the release keys the installed service
@@ -32,7 +33,8 @@ not changed: the image is only taken through the same checks.
 
 Installing needs an administrator. Run from a PowerShell started as administrator; otherwise
 the script downloads and checks first, then starts itself again as administrator (Windows
-asks for consent) for the installation, and shows what it printed.
+asks for consent) to check the setup file against its signed program list and install, and
+shows what it printed.
 
 The image's version is the next pre-release revision with -dev.<run number> after it
 (17.0.0-16373615-15.1-dev.<run number>) and the installer's version is
@@ -44,6 +46,11 @@ next stable release.
 .PARAMETER Run
 The run ID of a Development build (gh run list --workflow dev-build.yml). Without it, the
 newest successful one that still has its artifacts.
+
+.PARAMETER Branch
+The branch whose Development builds to install: preview or develop. Without it, the newest
+successful run of either. Both branches may make Development builds, as they publish
+nothing; their run numbers come from the same workflow, so their versions never collide.
 
 .PARAMETER Repo
 The GitHub repository the run is in, as owner/name: the official repository or a fork of
@@ -68,10 +75,15 @@ pwsh scripts/install-dev-build.ps1
 pwsh scripts/install-dev-build.ps1 -Run 43120000000
 
 .EXAMPLE
+pwsh scripts/install-dev-build.ps1 -Branch develop
+
+.EXAMPLE
 pwsh scripts/install-dev-build.ps1 -Repo someone/desktop-subsystem-for-android
 #>
 param(
     [long]$Run,
+    [ValidateSet("", "preview", "develop")]
+    [string]$Branch = "",
     [string]$Repo,
     [string]$Release = "0.2.3",
     # Set when the script has started itself again as administrator: install only, from the
@@ -110,12 +122,17 @@ function Resolve-DevBuildRepo([string]$given, [string]$originUrl) {
 }
 
 # Why the run cannot be installed from $repo, or $null when it can: it must be that
-# repository's own Development build of its develop, and it must have passed.
-function Test-DevBuildRun($info, [string]$repo) {
+# repository's own Development build of its preview or develop (of $branch when given), and
+# it must have passed.
+function Test-DevBuildRun($info, [string]$repo, [string]$branch = "") {
     if ($info.repository.full_name -ne $repo) { return "run $($info.id) is in $($info.repository.full_name), not $repo" }
     if ($info.head_repository.full_name -ne $repo) { return "run $($info.id) built $($info.head_repository.full_name), not $repo" }
     if ($info.path -notlike ".github/workflows/dev-build.yml*") { return "run $($info.id) is not a Development build (it is $($info.path))" }
-    if ($info.head_branch -ne "develop") { return "run $($info.id) was made from $($info.head_branch), not develop" }
+    if ($branch) {
+        if ($info.head_branch -ne $branch) { return "run $($info.id) was made from $($info.head_branch), not $branch" }
+    } elseif ($info.head_branch -notin @("preview", "develop")) {
+        return "run $($info.id) was made from $($info.head_branch), not preview or develop"
+    }
     if ($info.conclusion -ne "success") { return "run $($info.id) did not pass (it is $($info.status), $($info.conclusion))" }
     $null
 }
@@ -145,13 +162,18 @@ function Get-RunArtifacts([long]$id) {
     @(($names -join "") -split "," | Where-Object { $_ -in $artifacts })
 }
 
-# The newest successful Development build on develop that still has an artifact.
+# The newest successful Development build of -Branch, or of preview or develop, that still
+# has an artifact. The list comes newest first.
 function Find-Run {
-    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --branch develop --status success --limit 20 --json databaseId --jq '.[].databaseId'
-    foreach ($id in $runs) {
+    $branches = if ($Branch) { @($Branch) } else { @("preview", "develop") }
+    $runs = Invoke-Gh run list --repo $Repo --workflow dev-build.yml --status success --limit 40 --json 'databaseId,headBranch' --jq '.[] | "\(.databaseId) \(.headBranch)"'
+    foreach ($line in $runs) {
+        $id, $head = $line -split ' ', 2
+        if ($head -notin $branches) { continue }
         if ((Get-RunArtifacts ([long]$id)).Count -gt 0) { return [long]$id }
     }
-    throw "no successful Development build on develop has artifacts left (they are kept for three days); run one: gh workflow run dev-build.yml --repo $Repo --ref develop"
+    $named = $branches -join " or "
+    throw "no successful Development build on $named has artifacts left (they are kept for three days); run one: gh workflow run dev-build.yml --repo $Repo --ref $($branches[0])"
 }
 
 # The installed service's program, from its registration.
@@ -167,13 +189,32 @@ function Get-Sha256([string]$path) {
     (Get-FileHash -Algorithm SHA256 $path).Hash.ToLowerInvariant()
 }
 
-function Install-Downloaded([string]$dir) {
-    $installerDir = Join-Path $dir "development-installer"
+# Checks the setup file against its signed program list, as the service checks an update it
+# downloaded. Runs as administrator, from Install-Downloaded: dsa-hostd check-setup reads the
+# release keys from the service's configuration in its data folder, whose access list lets
+# only SYSTEM and Administrators in, so a normal user's shell is refused there.
+function Test-SignedSetup([string]$installerDir) {
+    $hostd = Get-InstalledService
+    if ($hostd) {
+        $said = & $hostd check-setup $installerDir 2>&1 | Out-String
+        if ($LASTEXITCODE -eq 0) {
+            Write-Host "Setup file checked against its signed program list: $($said.Trim())"
+            return
+        }
+        if ($said -notmatch "usage: dsa-hostd") {
+            throw "the setup file does not pass the service's check: $($said.Trim())"
+        }
+    }
+    Write-Warning "the installed DSA cannot check a program list (it is older than the Development build, or not installed), so the setup file was checked against SHA256SUMS.txt from the same run only; later Development builds are checked against the signed program list"
+}
+
+function Install-Downloaded([string]$dir) {    $installerDir = Join-Path $dir "development-installer"
     $imageDir = Join-Path $dir "development-image"
     $installed = @()
 
     if (Test-Path $installerDir) {
         $setup = Get-ChildItem $installerDir -Filter "DSA-v*-win-x64-setup.exe" | Select-Object -First 1
+        Test-SignedSetup $installerDir
         $log = Join-Path $dir "setup.log"
         Write-Host "Installing $($setup.Name) (every user's Android stops while setup runs)"
         $process = Start-Process -FilePath $setup.FullName -ArgumentList "/quiet", "/norestart", "/log", "`"$log`"" -Wait -PassThru
@@ -236,14 +277,14 @@ if (-not (Get-Command gh -ErrorAction SilentlyContinue)) { throw "the GitHub CLI
 
 if (-not $Run) { $Run = Find-Run }
 $info = Invoke-Gh api "repos/$Repo/actions/runs/$Run" | ConvertFrom-Json
-$refused = Test-DevBuildRun $info $Repo
+$refused = Test-DevBuildRun $info $Repo $Branch
 if ($refused) { throw $refused }
 $present = Get-RunArtifacts $Run
 if ($present.Count -eq 0) { throw "run $Run has no artifacts left (they are kept for three days)" }
 if (($present -contains "development-image") -ne ($present -contains "development-image-list")) {
     throw "run $Run has only part of its image (the image and its signed list come together)"
 }
-Write-Host "Development build run $Run of $($info.head_sha.Substring(0, 8)) on develop: $($present -join ', ')"
+Write-Host "Development build run $Run of $($info.head_sha.Substring(0, 8)) on $($info.head_branch): $($present -join ', ')"
 
 $dir = Join-Path $root ".scratch\dev-build\$Run"
 New-Item -ItemType Directory -Force $dir | Out-Null
@@ -267,20 +308,9 @@ if (Test-Path $installerDir) {
     $line = $sums | Where-Object { $_ -match $pattern } | Select-Object -First 1
     if (-not ($line -and $line -match $pattern)) { throw "SHA256SUMS.txt does not name $($setup.Name)" }
     if ((Get-Sha256 $setup.FullName) -ne $Matches[1]) { throw "$($setup.Name) does not match SHA256SUMS.txt" }
-    $hostd = Get-InstalledService
-    $checked = $false
-    if ($hostd) {
-        $said = & $hostd check-setup $installerDir 2>&1 | Out-String
-        if ($LASTEXITCODE -eq 0) {
-            Write-Host "Setup file checked against its signed program list: $($said.Trim())"
-            $checked = $true
-        } elseif ($said -notmatch "usage: dsa-hostd") {
-            throw "the setup file does not pass the service's check: $($said.Trim())"
-        }
-    }
-    if (-not $checked) {
-        Write-Warning "the installed DSA cannot check a program list (it is older than the Development build, or not installed), so the setup file was checked against SHA256SUMS.txt from the same run only; later Development builds are checked against the signed program list"
-    }
+    # The signed program list is checked as administrator, right before setup runs
+    # (Test-SignedSetup): the keys it trusts are in the service's configuration, which only
+    # SYSTEM and Administrators may read.
 }
 
 # The image: every file it names, at the size and SHA-256 its list gives. The service checks

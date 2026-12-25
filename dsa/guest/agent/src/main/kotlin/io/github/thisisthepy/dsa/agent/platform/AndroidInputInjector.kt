@@ -2,7 +2,10 @@ package io.github.thisisthepy.dsa.agent.platform
 
 import android.content.Context
 import android.hardware.input.InputManager
+import android.os.Handler
+import android.os.Looper
 import android.os.SystemClock
+import android.view.InputDevice
 import android.view.InputEvent
 import android.view.KeyEvent
 import android.view.MotionEvent
@@ -21,14 +24,53 @@ import java.lang.reflect.Method
  * injectInputEvent and MotionEvent.setActionButton are not in the SDK, and are called by
  * reflection; a platform app is exempt from the framework's limits on such calls.
  *
- * The other way in would be a uinput device. It would need /dev/uinput opened by a process
- * the SELinux policy allows, which an app is not, and a mouse there reports movement, not
- * places, so each event would need the pointer's position on the guest kept in step with
- * the host's. Injection takes the place, the source, the tool and the buttons of each event
- * as they are.
+ * The fingers, the pen and the keys go in this way: injection takes the place, the source, the
+ * tool and the buttons of each event as they are. A uinput device needs /dev/uinput opened by a
+ * process the SELinux policy allows, which an app is not, so the devices of the guest's own are
+ * the control daemon's.
+ *
+ * The keys' device is an input device of its own: the guest's keyboard ([GUEST_KEYBOARD]),
+ * which the control daemon makes on uinput at boot. Its ID is read once here and again only
+ * when the framework says an input device was added, changed or removed, on the main thread's
+ * looper, so nothing is asked per event. The mouse is never injected: it is the daemon's own
+ * mouse device ([io.github.thisisthepy.dsa.agent.input.GuestMouse]).
  */
-class AndroidInputInjector(context: Context) : InputInjector {
+class AndroidInputInjector(context: Context) : InputInjector, InputManager.InputDeviceListener {
     private val inputManager: InputManager = context.getSystemService(InputManager::class.java)
+
+    /** The guest's keyboard's input device ID; null while there is none. */
+    @Volatile
+    private var guestKeyboard: Int? = null
+
+    init {
+        inputManager.registerInputDeviceListener(this, Handler(Looper.getMainLooper()))
+        guestKeyboard = findGuestKeyboard()
+    }
+
+    /**
+     * The guest's keyboard: the device of that name that is a physical (not virtual)
+     * alphabetic keyboard.
+     */
+    private fun findGuestKeyboard(): Int? = inputManager.inputDeviceIds.firstOrNull { id ->
+        val device = inputManager.getInputDevice(id) ?: return@firstOrNull false
+        device.name == GUEST_KEYBOARD && !device.isVirtual &&
+            device.supportsSource(InputDevice.SOURCE_KEYBOARD) &&
+            device.keyboardType == InputDevice.KEYBOARD_TYPE_ALPHABETIC
+    }
+
+    override fun onInputDeviceAdded(deviceId: Int) {
+        if (guestKeyboard == null) guestKeyboard = findGuestKeyboard()
+    }
+
+    override fun onInputDeviceRemoved(deviceId: Int) {
+        if (guestKeyboard == deviceId) guestKeyboard = findGuestKeyboard()
+    }
+
+    override fun onInputDeviceChanged(deviceId: Int) {
+        if (guestKeyboard == null || guestKeyboard == deviceId) guestKeyboard = findGuestKeyboard()
+    }
+
+    override fun keyboardDevice(): Int? = guestKeyboard
     private val injectInputEvent: Method = InputManager::class.java
         .getMethod("injectInputEvent", InputEvent::class.java, Int::class.javaPrimitiveType)
     private val setActionButton: Method? = try {
@@ -54,8 +96,6 @@ class AndroidInputInjector(context: Context) : InputInjector {
                 size = 1f
                 orientation = pointer.orientation
                 if (pointer.tilt != 0f) setAxisValue(MotionEvent.AXIS_TILT, pointer.tilt)
-                if (motion.vscroll != 0f) setAxisValue(MotionEvent.AXIS_VSCROLL, motion.vscroll)
-                if (motion.hscroll != 0f) setAxisValue(MotionEvent.AXIS_HSCROLL, motion.hscroll)
             }
         }.toTypedArray()
         val event = MotionEvent.obtain(
@@ -116,7 +156,10 @@ class AndroidInputInjector(context: Context) : InputInjector {
         null
     }
 
-    private companion object {
+    companion object {
+        /** The name the control daemon gives the guest's keyboard (its guest_keyboard module). */
+        const val GUEST_KEYBOARD = "DSA keyboard"
+
         // InputManager.INJECT_INPUT_EVENT_MODE_ASYNC: return once the event is queued, without
         // waiting for an app to handle it, so a slow app never holds up the next event.
         const val INJECT_INPUT_EVENT_MODE_ASYNC = 0

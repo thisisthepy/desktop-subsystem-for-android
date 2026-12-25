@@ -40,6 +40,8 @@ pub fn question(request: &PinShortcutRequest, language: UiLanguage) -> Notify {
         desktop_entry: app_id(&request.package_name),
         resident: true,
         reply_placeholder: String::new(),
+        progress: None,
+        quiet: false,
     }
 }
 
@@ -69,6 +71,11 @@ impl Questions {
     /// `NotificationClosed` on `id`: a question dismissed unanswered is declined.
     pub fn closed(&mut self, id: u32) -> Option<PinShortcutRequest> {
         self.open.take(id)
+    }
+
+    /// When the oldest question will have waited its time, if one is open.
+    pub fn next_expiry(&self) -> Option<Instant> {
+        self.open.next_expiry()
     }
 
     /// The questions older than [`ASK_FOR`] at `now`, which are declined and closed.

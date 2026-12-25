@@ -250,9 +250,10 @@ bool clippedOldSurface(const LayerFill& layer) {
 
 }  // namespace
 
-bool drawnAtSize(const Rect& bounds, const std::vector<LayerFill>& layers) {
+bool drawnAtSize(const Rect& bounds, const std::vector<LayerFill>& layers, bool resizePending) {
     for (const LayerFill& layer : layers) {
-        if (layer.drawn && layer.frame == bounds && !clippedOldSurface(layer)) {
+        if (layer.drawn && layer.frame == bounds &&
+            !(resizePending && clippedOldSurface(layer))) {
             return true;
         }
     }

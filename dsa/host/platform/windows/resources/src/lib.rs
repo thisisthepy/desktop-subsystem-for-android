@@ -61,12 +61,13 @@ pub mod names {
 
     use super::languages::COUNT;
 
-    /// The product every DSA program belongs to.
-    pub const PRODUCT: &str = "Desktop Subsystem for Android";
+    /// The product every DSA program belongs to, as version resources name it. In English,
+    /// a program's name that says "for Android" carries the trademark sign.
+    pub const PRODUCT: &str = "Desktop Subsystem for Android\u{2122}";
     /// Who publishes it.
     pub const COMPANY: &str = "ThisIsThePy";
     /// The service (`dsa-hostd.exe`), as Task Manager lists it.
-    pub const SERVICE: &str = "Desktop Subsystem for Android Service";
+    pub const SERVICE: &str = "Desktop Subsystem for Android\u{2122} Service";
     /// The window manager (`dsa-wm.exe`), as Task Manager lists it.
     pub const WINDOW_MANAGER: &str = "DSA Window Manager";
     /// The window manager's name in every language, in [`super::languages::TAGS`]' order.
@@ -89,7 +90,7 @@ pub mod names {
         "Pencere yöneticisi (Android için)",
     ];
     /// The graphics renderer (`dsa-gfx.exe`), which the window manager starts.
-    pub const RENDERER: &str = "Graphics renderer for Android";
+    pub const RENDERER: &str = "Graphics renderer for Android\u{2122}";
     /// The graphics renderer's name in every language, in [`super::languages::TAGS`]' order.
     pub const RENDERER_NAMES: [&str; COUNT] = [
         RENDERER,
@@ -107,8 +108,27 @@ pub mod names {
         "Perender grafis untuk Android",
         "Grafik işleyici (Android için)",
     ];
+    /// DSA's notification area icon (`dsa-tray.exe`), which offers [Stop all] and [Start].
+    pub const TRAY: &str = "DSA notification area icon";
+    /// Its name in every language, in [`super::languages::TAGS`]' order.
+    pub const TRAY_NAMES: [&str; COUNT] = [
+        TRAY,
+        "DSA 알림 영역 아이콘",
+        "DSA 通知領域アイコン",
+        "DSA 通知区域图标",
+        "DSA 通知區域圖示",
+        "Icono del área de notificación de DSA",
+        "Icône de la zone de notification de DSA",
+        "DSA-Symbol im Infobereich",
+        "Ícone da área de notificação do DSA",
+        "Значок DSA в области уведомлений",
+        "Icona di DSA nell'area di notifica",
+        "Biểu tượng DSA trong vùng thông báo",
+        "Ikon DSA di area pemberitahuan",
+        "DSA bildirim alanı simgesi",
+    ];
     /// The command line tool (`dsa.exe`).
-    pub const CLI: &str = "Desktop Subsystem for Android command line";
+    pub const CLI: &str = "Desktop Subsystem for Android\u{2122} command line";
     /// The app window host as installed (`dsa-app-window.exe`). Each app's copy carries the
     /// app's own name instead.
     pub const APP_WINDOW: &str = "DSA app window";
@@ -1031,7 +1051,7 @@ mod tests {
     #[test]
     fn nfr5_the_renderer_process_names_itself_in_english_and_korean() {
         // Task Manager lists dsa-gfx.exe by these, beside the window manager.
-        assert_eq!(names::RENDERER, "Graphics renderer for Android");
+        assert_eq!(names::RENDERER, "Graphics renderer for Android\u{2122}");
         assert_eq!(names::RENDERER_NAMES[1], "Android용 그래픽 렌더러");
         assert_eq!(names::RENDERER_NAMES[0], names::RENDERER);
         let renderer = VersionStrings {
@@ -1050,11 +1070,11 @@ mod tests {
             .expect("an English version block");
         assert!(contains(
             &english.data,
-            &utf16("Graphics renderer for Android")
+            &utf16("Graphics renderer for Android\u{2122}")
         ));
         assert!(contains(
             &english.data,
-            &utf16("Desktop Subsystem for Android")
+            &utf16("Desktop Subsystem for Android\u{2122}")
         ));
         let korean = resources
             .iter()
@@ -1062,6 +1082,36 @@ mod tests {
             .expect("a Korean version block");
         assert!(contains(&korean.data, &utf16("Android용 그래픽 렌더러")));
         assert!(resources.iter().any(|r| r.kind == RT_GROUP_ICON));
+    }
+
+    #[test]
+    fn nfr6_english_program_names_reach_the_version_resource_with_the_trademark_sign() {
+        for (bin, name) in [
+            ("dsa-hostd", names::SERVICE),
+            ("dsa-gfx", names::RENDERER),
+            ("dsa", names::CLI),
+        ] {
+            let resources = program_resources(
+                &VersionStrings {
+                    description: name.into(),
+                    internal_name: bin.into(),
+                    ..strings()
+                },
+                None,
+                &[],
+            );
+            let file = res_file(&resources);
+            // The whole value as the linker takes it: UTF-16 up to its NUL, the sign being
+            // the one unit 0x2122, so no code page has had a say in it.
+            for value in [name, names::PRODUCT] {
+                assert!(value.contains("for Android\u{2122}"), "{value}");
+                assert!(
+                    contains(&file, &utf16(&format!("{value}\0"))),
+                    "{bin}: {value}"
+                );
+            }
+            assert!(contains(&file, &[b'd', 0, 0x22, 0x21]), "{bin}");
+        }
     }
 
     #[test]

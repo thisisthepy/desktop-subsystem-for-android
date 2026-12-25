@@ -16,6 +16,7 @@
 #include <aidl/android/hardware/common/NativeHandle.h>
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <vector>
 
@@ -47,7 +48,11 @@ class CpuUploads {
     // new picture) or its fingerprint changed. Returns false when the buffer could not be read
     // or the host refused it; true when it was copied or did not need to be.
     bool upload(HostRenderer& host, uint32_t colorBuffer, const BufferRef& buffer, bool fresh);
-    void forget(uint32_t bufferId) { mTracker.forget(bufferId); }
+    CpuUploads();
+    void forget(uint32_t bufferId) {
+        mTracker.forget(bufferId);
+        mMappings.forget(bufferId);
+    }
     // Whether a layer of `buffer` may be shown from its ColorBuffer: it is not written by a
     // CPU, or its last copy up succeeded. A CPU-written buffer (a video's pictures) whose copy
     // failed or never happened holds zeros, solid green for YUV, or an older picture.
@@ -56,7 +61,14 @@ class CpuUploads {
     void clear() { mTracker = dsa::UploadTracker{}; }
 
    private:
+    // The planes of the buffer `buffer` as the CPU wrote them: its lasting mapping where it
+    // can have one, a gralloc lock otherwise (read through `read`, then unlocked).
+    bool readPlanes(const BufferRef& buffer, const std::function<bool(const uint8_t* bytes)>& read,
+                    int* result);
+
     dsa::UploadTracker mTracker;
+    // The buffers' lasting mappings, kept until SurfaceFlinger can no longer show them.
+    BufferMappings mMappings;
     std::vector<uint8_t> mStaging;
     // The once-a-second upload line: what reached the host, counted by the planes' packed
     // size on either path, and what was kept from it.

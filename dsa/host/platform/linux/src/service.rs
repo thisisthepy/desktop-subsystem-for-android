@@ -18,6 +18,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use dsa_host_core::backup::FileAccess;
 use dsa_host_core::boot::{BootPlanner, MemoryInputs};
 use dsa_host_core::boot_signs::{watch_boot_signs, BootSigns};
 use dsa_host_core::clock_trace::{ClockTrace, HostClock};
@@ -25,6 +26,7 @@ use dsa_host_core::data_reset::TemplateDataDisk;
 use dsa_host_core::device_identity::{BootIdentity, FileDeviceIdentities, ImageBuild};
 use dsa_host_core::diagnostics::HostFile;
 use dsa_host_core::direct_mapped_disk::{DirectMappedImages, Store};
+use dsa_host_core::file_share::ShareHost;
 use dsa_host_core::handshake::ControlHandshake;
 use dsa_host_core::host_api::{
     HostApiService, NetworkStatus, PerUser, ServiceFacts, UserAndroid, UserAndroids,
@@ -47,9 +49,11 @@ use dsa_host_core::update::service::{
 use dsa_host_core::window_manager::WindowManagerKeeper;
 use dsa_host_unix::paths::{Layout, UnixHostPaths};
 use dsa_host_unix::socket::UnixLocalListener;
+use dsa_transport::Stop;
 
 use crate::config::HostConfig;
 use crate::crosvm::guest_cid;
+use crate::devices::file_share::UserFolders;
 use crate::image::{ImageFiles, UserDisks};
 use crate::launcher::{BootPlan, LauncherSetup, LinuxVmLauncher, SharedNetworkStatus};
 use crate::users::{uid_of, Account};
@@ -123,6 +127,15 @@ impl UserFiles {
             run_dir: paths.user_tmp(user)?,
         })
     }
+}
+
+/// The files of `user`'s Android under `config`, whose data disk a boot check may name.
+fn configured_files(config: &HostConfig, user: &str) -> Result<UserFiles, String> {
+    let mut files = UserFiles::of(&host_paths(), user)?;
+    if let Some(disk) = &config.test_data_disk {
+        files.data_disk = disk.clone();
+    }
+    Ok(files)
 }
 
 fn settings_store(config: &HostConfig) -> Arc<dyn SettingsStore> {
@@ -266,7 +279,7 @@ pub fn create_user_android(
 ) -> Result<Arc<dyn UserAndroid>, String> {
     let uid = uid_of(user)?;
     let account = Account::of_uid(uid)?;
-    let files = UserFiles::of(&host_paths(), user)?;
+    let files = configured_files(config, user)?;
     let crosvm = match &config.crosvm {
         Some(crosvm) => crosvm.clone(),
         None => crate::network::find_program("crosvm")
@@ -352,6 +365,7 @@ pub fn create_user_android(
             run_dir: files.run_dir.clone(),
             console_log: files.console_log.clone(),
             grow_memory: config.grow_memory,
+            print_shared_memory_mb: config.print_shared_memory_mb,
         },
         plan,
     )
@@ -363,12 +377,15 @@ pub fn create_user_android(
         let (store, user) = (Arc::clone(&store), user.to_string());
         let addons = files.addon_disk.clone();
         let apps_memory = Arc::clone(&apps_memory_mb);
+        let home = account.home.clone();
+        let data_space = config.test_data_space;
         Box::new(move |image: &ImageFiles| {
             use dsa_host_core::addon_disk::{AddonDisk, Format};
             let dir = image.initrd.as_deref().and_then(Path::parent);
             let attached = AddonDisk::new(&addons, Format::Raw).attached();
             // The memory the VM may grow to, which apps see as the device's memory; set by
-            // this start's plan.
+            // this start's plan. The user's adb public key, so developer mode's adb connects
+            // without a prompt the guest cannot show.
             dsa_host_core::bootconfig::for_boot(
                 &*store,
                 &user,
@@ -376,8 +393,24 @@ pub fn create_user_android(
                 &attached,
                 &ProcFacts,
                 *apps_memory.lock().unwrap_or_else(|e| e.into_inner()),
-            )
+            ) + &dsa_host_core::adb_keys::bootconfig(&dsa_host_core::adb_keys::key_files(
+                &home, None,
+            )) + &data_space
+                .map(|space| space.bootconfig())
+                .unwrap_or_default()
         })
+    })
+    .with_verified_boot({
+        // The hashes of the image's files, kept in the machine's folder, which only the
+        // service writes, so each is made once per file.
+        let verifier = dsa_host_core::verified_boot::Verifier::built_in(Some(
+            config
+                .machine_dir
+                .join("verified-boot")
+                .join(format!("{uid}.json")),
+        ));
+        eprintln!("{}", verifier.describe_key());
+        Arc::new(verifier)
     })
     .with_boot_properties({
         // The user's device identity on this computer, which Android reads once while it
@@ -491,6 +524,8 @@ pub fn create_user_android(
     };
     if let Some(prompt) = prompt {
         let log_user = user.to_string();
+        // No owner keys here: the owner check is polkit's `auth_self`, which polkitd answers
+        // this service directly, so its answer is verified already.
         let mut approval = RootApproval::new(
             user,
             Arc::clone(&store),
@@ -554,6 +589,7 @@ pub fn create_user_android(
                 trial_running: Arc::clone(&updates.trial_running),
                 rollback: Default::default(),
                 image_restart: Default::default(),
+                check_now: Arc::clone(&updates.check_now),
             });
             // An image downloaded while the user's Android runs is applied by restarting it.
             follow_waiting_image(&android, WAITING_IMAGE_CHECK);
@@ -567,14 +603,28 @@ pub fn host_logs_of(user: &str) -> Vec<HostFile> {
     let Ok(files) = UserFiles::of(&host_paths(), user) else {
         return Vec::new();
     };
-    dsa_host_core::console_log::diagnostic_files(&files.console_log)
-        .into_iter()
-        .map(|(name, path)| HostFile {
-            name: name.into(),
-            path,
-            only_user: None,
+    let rights = uid_of(user)
+        .and_then(|uid| UserFolders::for_uid(uid).map_err(|why| format!("their folders: {why}")))
+        .map(|folders| Arc::new(move |work: &mut dyn FnMut()| folders.as_user(work)) as FileAccess);
+    let logs = dsa_host_core::console_log::diagnostic_files(&files.console_log);
+    open_logs(&logs, &rights)
+}
+
+/// Opens `logs`, each its name in the archive and where it is. They
+/// are opened with the user's `rights`.
+fn open_logs(logs: &[(&str, PathBuf)], rights: &Result<FileAccess, String>) -> Vec<HostFile> {
+    let mut opened = Vec::new();
+    let done = rights.clone().and_then(|as_user| {
+        as_user(&mut || {
+            opened = (logs.iter())
+                .map(|(name, path)| HostFile::open(*name, path, None))
+                .collect();
         })
-        .collect()
+    });
+    if let Err(why) = done {
+        eprintln!("the logs of the user's Android are left out: {why}");
+    }
+    opened
 }
 
 /// The network status of each user's running VM.
@@ -591,7 +641,10 @@ fn network_of(networks: &Networks, user: &str) -> SharedNetworkStatus {
 }
 
 /// Serves the local API until `stop` is set, then stops every user's VM.
-pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(), String> {
+pub fn serve(config: HostConfig, build: &str, stop_signal: Stop) -> Result<(), String> {
+    // The workers below read the flag between pieces of work; the local API's accept is
+    // ended by `stop_signal` itself, at once.
+    let stop = stop_signal.shared_flag();
     if let Some(folder) = config.socket.parent() {
         std::fs::create_dir_all(folder)
             .map_err(|e| format!("creating {}: {e}", folder.display()))?;
@@ -603,6 +656,14 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         "{build}: serving the local API on {}",
         config.socket.display()
     );
+    // The IIO sensors' buffers, which only root may set up, lent to each user's device lender.
+    let sensor_socket = crate::sensor_buffers::socket_beside(&config.socket);
+    if let Err(why) = crate::sensor_buffers::serve(&sensor_socket, build) {
+        eprintln!(
+            "{build}: {why}; the sensors the guest shares are read at the rate an app asks \
+             for, and a hinge is not shared"
+        );
+    }
     if !crate::users::is_root() {
         eprintln!(
             "{build}: running without root: only this user's Android can run, and advanced \
@@ -611,6 +672,15 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
     }
     let grace = Duration::from_secs(config.stop_timeout_secs + 15);
     let store = service_settings_store(&config, build);
+    // The organization's policy files win over what users choose, and are followed without
+    // a restart.
+    let org_policy = dsa_host_core::org_policy::OrganizationPolicy::follow(Arc::new(
+        crate::org_policy::PolicyFiles,
+    ));
+    let store: Arc<dyn SettingsStore> = Arc::new(dsa_host_core::org_policy::ManagedSettings::new(
+        store,
+        Arc::clone(&org_policy),
+    ));
     // A store that cannot be opened turns image updates off; Android still starts from the
     // image it has, and the reason is shown with the Android version.
     let preset_dir = installer_preset_dir();
@@ -671,6 +741,10 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         });
     // Every user's Android follows the computer's power and sleep.
     let power = Arc::new(PowerHub::new());
+    // The memory log writes a line for each report of a guest's memory, and none while
+    // nothing is reported.
+    let memory_reports = dsa_host_core::queue::Bell::new();
+    power.ring_on_memory_moments(dsa_host_core::memory::LOG_MOMENTS, memory_reports.clone());
     {
         let (power, stop) = (Arc::clone(&power), Arc::clone(&stop));
         if let Err(error) = thread::Builder::new()
@@ -741,6 +815,8 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
                     factory_store.as_ref(),
                     user,
                 );
+                // The install policy the guest's verifier is answered by.
+                dsa_host_core::install_policy::apply(android.as_ref(), factory_store.as_ref());
             }
             Err(why) => eprintln!("{user}: no Android: {why}"),
         }
@@ -748,9 +824,10 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
     }));
     let host_memory: Arc<dyn HostMemory> = Arc::new(crate::memory::ProcHostMemory);
     let reset_config = config.clone();
+    let disk_config = config.clone();
     let data_reset = TemplateDataDisk::new(
-        Box::new(|user: &str| -> Result<PathBuf, String> {
-            Ok(UserFiles::of(&host_paths(), user)?.data_disk)
+        Box::new(move |user: &str| -> Result<PathBuf, String> {
+            Ok(configured_files(&disk_config, user)?.data_disk)
         }),
         Box::new(move |disk: &Path| -> Result<(), String> {
             use std::os::unix::fs::MetadataExt;
@@ -781,6 +858,7 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         .with_data_reset(Arc::new(data_reset))
         .with_program_updates(Arc::new(crate::package_updates::PackageManagerUpdates))
         .with_settings(Arc::clone(&store), facts)
+        .with_organization_policy(Arc::clone(&org_policy))
         .with_host_memory(Arc::clone(&host_memory))
         .with_network({
             let networks = Arc::clone(&networks);
@@ -824,6 +902,9 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
     if let Some(source) = android_version {
         service = service.with_android_version(source);
     }
+    // Whether this computer's polkit records the administrator who approved a root request:
+    // read from polkit when the service starts and again when polkit is upgraded.
+    service = service.with_approver_record(crate::polkit_record::follow());
     // Google Play, for a user who asks: downloaded from LiteGapps, or the mirror the
     // configuration names, and made ready in the service's own folder.
     let mut gapps = dsa_host_core::gapps::Source::new(
@@ -855,18 +936,20 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
     }
     {
         let androids = androids.clone();
-        let (worker_build, stop) = (build.to_string(), Arc::clone(&stop));
+        let (worker_build, stop) = (build.to_string(), stop_signal.clone());
+        let reports = memory_reports;
         if let Err(error) = thread::Builder::new()
             .name("dsa-memory-log".into())
-            .spawn(move || log_memory(&*androids, &*host_memory, &worker_build, &stop))
+            .spawn(move || log_memory(&*androids, &*host_memory, &worker_build, &stop, &reports))
         {
             eprintln!("{build}: starting the memory log failed: {error}");
         }
     }
-    // While a user's Android has no app window open, its VM's memory is paged out every minute.
+    // While a user's Android has no app window open, its VM's memory is paged out each time
+    // the guest settles.
     {
         let androids = androids.clone();
-        let (worker_build, stop) = (build.to_string(), Arc::clone(&stop));
+        let (worker_build, stop) = (build.to_string(), stop_signal.clone());
         if let Err(error) = thread::Builder::new()
             .name("dsa-idle-vm-trim".into())
             .spawn(move || {
@@ -878,9 +961,12 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
         }
     }
     let service = Arc::new(service);
-    service.serve(Box::new(listener), stop);
+    let served = service.serve(Box::new(listener), stop_signal);
     eprintln!("{build}: stopping every user's Android");
     let not_stopped = androids.stop_all(grace);
+    dsa_host_core::disk::left_clean::wait_until_logged(dsa_host_core::disk::left_clean::END_WAIT);
+    served
+        .map_err(|error| format!("the local API could not take connections any more: {error}"))?;
     if not_stopped.is_empty() {
         Ok(())
     } else {
@@ -895,9 +981,46 @@ pub fn serve(config: HostConfig, build: &str, stop: Arc<AtomicBool>) -> Result<(
     }
 }
 
+/// Where this installation's preset file would be. A preset package (such as a16) installs installer-preset.json in share/dsa beside the
+/// program's bin folder.
+fn installer_preset_dir() -> Option<std::path::PathBuf> {
+    std::env::current_exe().ok().and_then(|exe| {
+        exe.parent()?
+            .parent()
+            .map(|prefix| prefix.join("share").join("dsa"))
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn nfr5_a_users_logs_are_opened_with_the_users_rights_and_read_from_what_was_opened() {
+        let root = std::env::temp_dir().join(format!("dsa-user-logs-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&root);
+        std::fs::create_dir_all(&root).unwrap();
+        let log = root.join("android-console.log");
+        std::fs::write(&log, "the user's").unwrap();
+        let logs = [("host/android-console.log", log.clone())];
+        let theirs = Arc::new(Mutex::new(false));
+        let now = Arc::clone(&theirs);
+        let access: FileAccess = Arc::new(move |work: &mut dyn FnMut()| {
+            *now.lock().unwrap() = true;
+            work();
+            Ok(())
+        });
+        let opened = open_logs(&logs, &Ok(access));
+        assert!(*theirs.lock().unwrap());
+        std::fs::remove_file(&log).unwrap();
+        std::fs::write(&log, "another's").unwrap();
+        let text = std::io::read_to_string(opened[0].file.as_ref().unwrap()).unwrap();
+        assert_eq!(text, "the user's");
+        let refused: FileAccess = Arc::new(|_: &mut dyn FnMut()| Err("signed out".into()));
+        assert!(open_logs(&logs, &Ok(refused)).is_empty());
+        assert!(open_logs(&logs, &Err("no such user".into())).is_empty());
+        std::fs::remove_dir_all(&root).unwrap();
+    }
 
     #[test]
     fn fr19_each_users_android_files_are_in_their_own_data_folder() {
@@ -987,14 +1110,4 @@ mod tests {
 
         let _ = std::fs::remove_dir_all(&dir);
     }
-}
-
-/// Where this installation's preset file would be. A preset package (such as a16) installs installer-preset.json in share/dsa beside the
-/// program's bin folder.
-fn installer_preset_dir() -> Option<std::path::PathBuf> {
-    std::env::current_exe().ok().and_then(|exe| {
-        exe.parent()?
-            .parent()
-            .map(|prefix| prefix.join("share").join("dsa"))
-    })
 }

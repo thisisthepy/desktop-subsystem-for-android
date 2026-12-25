@@ -53,7 +53,7 @@ pub fn install_request(args: &[String]) -> Option<PathBuf> {
 /// user's DSA `tmp` folder.
 pub fn open(path: &Path) -> Result<InstallFile, String> {
     let tmp = crate::paths::UserRoot::current()
-        .ok_or("neither LOCALAPPDATA nor USERPROFILE is set, so DSA has no folder of yours")?
+        .ok_or("Windows did not say where your folders are, so DSA has no folder of yours")?
         .tmp();
     InstallFile::open(path, &tmp).map_err(|refusal| refusal.to_string())
 }
@@ -69,6 +69,19 @@ pub fn install(api: &mut dyn Connector, file: &mut InstallFile) -> Result<Instal
     let translation = client.arm_translation().ok();
     file.check_translation(translation.as_ref())
         .map_err(|refusal| refusal.to_string())?;
+    // An app the computer's install policy refuses is not sent: the guest would refuse it too,
+    // and the reason is shown instead.
+    if let Ok(report) = client.settings() {
+        if let dsa_host_core::install_policy::Verdict::Refused(why) =
+            dsa_host_core::install_policy::check_install_file(
+                file,
+                &report.install.policy,
+                report.install.locks(),
+            )
+        {
+            return Err(why);
+        }
+    }
     match file {
         InstallFile::Apk(apk) => {
             let name = apk.name.clone();

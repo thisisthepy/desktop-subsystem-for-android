@@ -3,10 +3,11 @@
 # ///
 """Draws the Android support timeline for the README from android-versions.toml.
 
-Usage: uv run .github/scripts/readme/android-timeline.py [--today YYYY-MM-DD]
+Usage: uv run .github/scripts/readme/android-timeline.py
 
 Each Android major gets a row: a thin line from its release, and a solid band while DSA
-supports it, which ends when the second newer major ships. The picture follows GitHub's
+supports it, which ends when the second newer major ships. A vertical marker shows the
+date of each DSA release listed in the data file. The picture follows GitHub's
 light or dark theme through prefers-color-scheme inside the SVG.
 """
 
@@ -28,22 +29,22 @@ ROW = 38
 BAR = 18
 
 
-def load(today_override):
+def load():
     with DATA.open("rb") as f:
         data = tomllib.load(f)
-    today = today_override or data["today"]
+    releases = sorted(data.get("dsa", []), key=lambda r: r["date"])
     rows = sorted(data["android"], key=lambda r: r["major"])
     by_major = {r["major"]: r for r in rows}
     for r in rows:
         later = by_major.get(r["major"] + 2)
         r["dsa_end"] = later["released"] if later else None
         r["end_expected"] = bool(later and later.get("expected"))
-    return today, rows
+    return releases, rows
 
 
-def svg(today, rows):
+def svg(releases, rows):
     start = dt.date(min(r["released"] for r in rows).year, 1, 1)
-    last = max([r["dsa_end"] or r["released"] for r in rows] + [today])
+    last = max([r["dsa_end"] or r["released"] for r in rows] + [m["date"] for m in releases])
     end = dt.date(last.year + 1, 1, 1)
     span = (end - start).days
     plot = WIDTH - LEFT - RIGHT
@@ -51,17 +52,17 @@ def svg(today, rows):
     def x(day):
         return LEFT + plot * (day - start).days / span
 
-    height = TOP + ROW * len(rows) + 40
+    height = TOP + ROW * len(rows) + (58 if releases else 40)
     out = [
         f'<svg xmlns="http://www.w3.org/2000/svg" width="{WIDTH}" height="{height}" '
         f'viewBox="0 0 {WIDTH} {height}" role="img" aria-labelledby="t">',
         "<title id=\"t\">Android versions DSA supports, by date</title>",
         "<style>",
         ":root{--fg:#0b2e40;--muted:#5b7380;--grid:#d5e3e8;--band:#2fbf71;"
-        "--band-x:#a8e8c4;--line:#1a5873;--today:#e5484d;--bg:#ffffff}",
+        "--band-x:#a8e8c4;--line:#1a5873;--bg:#ffffff}",
         "@media (prefers-color-scheme: dark){:root{--fg:#e6f4ee;--muted:#8fa7b2;"
         "--grid:#24404d;--band:#45d483;--band-x:#1f5a3d;--line:#7fb3c8;"
-        "--today:#ff6b6e;--bg:#0d1117}}",
+        "--bg:#0d1117}}",
         "text{font-family:'Segoe UI',system-ui,-apple-system,sans-serif;fill:var(--fg)}",
         ".m{fill:var(--muted);font-size:12px}.v{font-size:14px;font-weight:600}",
         "</style>",
@@ -102,12 +103,16 @@ def svg(today, rows):
             when = "expected" if r.get("expected") else "released"
             out.append(f'<text x="{rx + 10:.1f}" y="{cy - 8:.1f}" class="m">{when} '
                        f'{r["released"]:%b %Y}</text>')
-    tx = x(today)
     bottom = TOP + ROW * len(rows)
-    out.append(f'<line x1="{tx:.1f}" y1="{TOP - 14}" x2="{tx:.1f}" y2="{bottom + 6}" '
-               f'stroke="var(--today)" stroke-width="2"/>')
-    out.append(f'<text x="{tx:.1f}" y="{bottom + 20}" text-anchor="middle" class="m" '
-               f'style="fill:var(--today)">today {today:%Y-%m-%d}</text>')
+    for i, m in enumerate(releases):
+        mx = x(m["date"])
+        # Neighbouring releases can be days apart, so their labels alternate sides.
+        anchor = "end" if i % 2 == 0 and i + 1 < len(releases) else "start"
+        shift = -4 if anchor == "end" else 4
+        out.append(f'<line x1="{mx:.1f}" y1="{TOP - 14}" x2="{mx:.1f}" y2="{bottom + 6}" '
+                   f'stroke="var(--line)" stroke-width="2"/>')
+        out.append(f'<text x="{mx + shift:.1f}" y="{bottom + 20}" text-anchor="{anchor}" '
+                   f'class="m">DSA {m["version"]} {m["date"]:%Y-%m-%d}</text>')
     ly = height - 12
     out += [
         f'<circle cx="{LEFT + 6}" cy="{ly - 4}" r="5" fill="none" stroke="var(--line)" stroke-width="2"/>',
@@ -123,12 +128,10 @@ def svg(today, rows):
 
 
 def main():
-    parser = argparse.ArgumentParser()
-    parser.add_argument("--today", type=dt.date.fromisoformat)
-    args = parser.parse_args()
-    today, rows = load(args.today)
+    argparse.ArgumentParser(description=__doc__).parse_args()
+    releases, rows = load()
     OUT.parent.mkdir(parents=True, exist_ok=True)
-    OUT.write_text(svg(today, rows), encoding="utf-8", newline="\n")
+    OUT.write_text(svg(releases, rows), encoding="utf-8", newline="\n")
     print(f"wrote {OUT.relative_to(ROOT).as_posix()}")
 
 

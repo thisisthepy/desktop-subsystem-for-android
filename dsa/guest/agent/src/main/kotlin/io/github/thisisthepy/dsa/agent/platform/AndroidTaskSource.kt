@@ -62,7 +62,12 @@ class AndroidTaskSource(
     private val appearances = SystemBarAppearances()
 
     // The status bar is also sent the apps' text toasts, which are drawn in the tasks' windows.
-    private val systemBars = AndroidSystemBars(log, AndroidToasts(context, log, ::snapshot))
+    // And BiometricService's dialog that checks the user, which the host's own check answers.
+    private val systemBars = AndroidSystemBars(
+        log,
+        AndroidToasts(context, log, ::snapshot),
+        AndroidAuthDialogs(context, log) { AgentApplication.agent?.hostLock },
+    )
 
     // Held while the tasks are read, so two reads at once do not mix up which tasks are setups.
     override fun snapshot(): List<TaskSnapshot> = synchronized(setups) {
@@ -114,6 +119,10 @@ class AndroidTaskSource(
         val owner = setups.owner(info.taskId, root?.packageName, root?.className, info.topActivity?.packageName, info.numActivities)
         val setup = setups.isSetup(info.taskId)
         val declared = fields.orientation(info)
+        // The orientation the top activity asked for while it runs counts as its declaration,
+        // else its manifest's. The manifest's is read as declared also where Android ignores it
+        // on a large screen because of the app's target SDK: the host turns the window instead.
+        val orientation = orientations.of(info.taskId, info.topActivity?.flattenToShortString(), declared)
         return TaskSnapshot(
             taskId = info.taskId,
             kind = if (fields.activityType(info) == ACTIVITY_TYPE_STANDARD) TaskKind.APP else TaskKind.OTHER,
@@ -126,7 +135,8 @@ class AndroidTaskSource(
             minWidth = smallest?.first ?: 0,
             minHeight = smallest?.second ?: 0,
             statusBarColor = fields.statusBarColor(info),
-            orientation = declared,
+            primaryColor = info.taskDescription?.primaryColor ?: 0,
+            orientation = orientation,
             // Full screen whichever way an app asks for it: leaving freeform for the fullscreen
             // windowing mode, a full screen theme, which is known before the activity has a
             // window, or hiding both its status and navigation bars while it asks for
@@ -137,7 +147,7 @@ class AndroidTaskSource(
                 fullscreenMode = fields.windowingMode(info) == WINDOWING_MODE_FULLSCREEN,
                 requestedVisibleTypes = fields.requestedVisibleTypes(info),
                 fullscreenTheme = themes.asks(top),
-                orientation = orientations.of(info.taskId, info.topActivity?.flattenToShortString(), declared),
+                orientation = orientation,
             ),
             leftFreeform = fields.windowingMode(info) == WINDOWING_MODE_FULLSCREEN,
             pictureInPicture = fields.windowingMode(info) == WINDOWING_MODE_PINNED,

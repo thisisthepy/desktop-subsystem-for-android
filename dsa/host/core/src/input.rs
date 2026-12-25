@@ -221,6 +221,128 @@ impl PointerEvent {
     }
 }
 
+/// The mouse of a task window while the task holds pointer capture: the mouse's own motion
+/// since the previous one, without the host's pointer acceleration, the buttons held after it,
+/// and the wheel's turn. Android hands it to the view that holds capture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct CapturedPointer {
+    pub task_id: i32,
+    /// In the mouse's own counts: positive `dx` to the right, positive `dy` toward the user.
+    pub dx: f32,
+    pub dy: f32,
+    /// The buttons held down after this event ([`buttons`]).
+    pub buttons: u32,
+    /// Notches, as [`PointerEvent::scroll_x`]: positive scrolls right.
+    pub scroll_x: f32,
+    /// Notches, as [`PointerEvent::scroll_y`]: positive scrolls up.
+    pub scroll_y: f32,
+}
+
+/// What a task window sends Android about pointer capture.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub enum CaptureInput {
+    /// The mouse, while the task holds capture and the window holds the pointer for it.
+    Pointer(CapturedPointer),
+    /// The window let the task's capture go (it lost the focus, was minimized or closed), so
+    /// Android ends it and the app is told.
+    Release { task_id: i32 },
+}
+
+impl CaptureInput {
+    /// The task the event is for.
+    pub fn task_id(&self) -> i32 {
+        match self {
+            CaptureInput::Pointer(pointer) => pointer.task_id,
+            CaptureInput::Release { task_id } => *task_id,
+        }
+    }
+
+    /// The event as the control channel carries it to the guest.
+    pub fn to_control(&self) -> control::envelope::Body {
+        match self {
+            CaptureInput::Pointer(pointer) => {
+                control::envelope::Body::CapturedPointer(control::CapturedPointer {
+                    task_id: pointer.task_id,
+                    dx: pointer.dx,
+                    dy: pointer.dy,
+                    buttons: pointer.buttons,
+                    scroll_x: pointer.scroll_x,
+                    scroll_y: pointer.scroll_y,
+                })
+            }
+            CaptureInput::Release { task_id } => {
+                control::envelope::Body::PointerCapture(control::PointerCapture {
+                    task_id: *task_id,
+                    captured: false,
+                })
+            }
+        }
+    }
+
+    /// The event as the local API carries it to the service.
+    pub fn to_wire(&self) -> wire::envelope::Body {
+        match self {
+            CaptureInput::Pointer(pointer) => {
+                wire::envelope::Body::CapturedPointer(wire::CapturedPointer {
+                    task_id: pointer.task_id,
+                    dx: pointer.dx,
+                    dy: pointer.dy,
+                    buttons: pointer.buttons,
+                    scroll_x: pointer.scroll_x,
+                    scroll_y: pointer.scroll_y,
+                })
+            }
+            CaptureInput::Release { task_id } => {
+                wire::envelope::Body::PointerCapture(wire::PointerCapture {
+                    task_id: *task_id,
+                    captured: false,
+                })
+            }
+        }
+    }
+
+    /// The captured mouse the local API carried, or a reason it makes no sense: a motion or a
+    /// wheel that is not a number.
+    pub fn from_wire_pointer(pointer: &wire::CapturedPointer) -> Result<CaptureInput, String> {
+        let numbers = [pointer.dx, pointer.dy, pointer.scroll_x, pointer.scroll_y];
+        if numbers.iter().any(|number| !number.is_finite()) {
+            return Err("a captured motion or wheel is not a number".into());
+        }
+        Ok(CaptureInput::Pointer(CapturedPointer {
+            task_id: pointer.task_id,
+            dx: pointer.dx,
+            dy: pointer.dy,
+            buttons: pointer.buttons,
+            scroll_x: pointer.scroll_x,
+            scroll_y: pointer.scroll_y,
+        }))
+    }
+
+    /// The release the local API carried, or a reason it makes no sense: a window takes a
+    /// capture only from Android, so it never asks for one.
+    pub fn from_wire_capture(capture: &wire::PointerCapture) -> Result<CaptureInput, String> {
+        if capture.captured {
+            return Err(format!(
+                "a window asked for pointer capture of task {}, which only the app in it takes",
+                capture.task_id
+            ));
+        }
+        Ok(CaptureInput::Release {
+            task_id: capture.task_id,
+        })
+    }
+
+    /// The same event for task `task_id` ([`InputEvent::for_task`]).
+    fn for_task(self, task_id: i32) -> CaptureInput {
+        match self {
+            CaptureInput::Pointer(pointer) => {
+                CaptureInput::Pointer(CapturedPointer { task_id, ..pointer })
+            }
+            CaptureInput::Release { .. } => CaptureInput::Release { task_id },
+        }
+    }
+}
+
 /// One event of a task window's input, of any kind, in the order the window saw them.
 #[derive(Debug, Clone, PartialEq)]
 pub enum InputEvent {
@@ -228,6 +350,8 @@ pub enum InputEvent {
     Key(crate::keys::KeyEvent),
     /// Text the window's input method composed or committed, or a key typed.
     Ime(crate::ime::ImeEvent),
+    /// The mouse of a task that holds pointer capture, or the end of the capture.
+    Capture(CaptureInput),
 }
 
 impl InputEvent {
@@ -237,6 +361,7 @@ impl InputEvent {
             InputEvent::Pointer(event) => event.task_id,
             InputEvent::Key(event) => event.task_id,
             InputEvent::Ime(event) => event.task_id(),
+            InputEvent::Capture(event) => event.task_id(),
         }
     }
 
@@ -247,6 +372,7 @@ impl InputEvent {
         match self {
             InputEvent::Pointer(event) => InputEvent::Pointer(PointerEvent { task_id, ..event }),
             InputEvent::Key(event) => InputEvent::Key(crate::keys::KeyEvent { task_id, ..event }),
+            InputEvent::Capture(event) => InputEvent::Capture(event.for_task(task_id)),
             InputEvent::Ime(event) => InputEvent::Ime(match event {
                 ImeEvent::Composition { text, cursor, .. } => ImeEvent::Composition {
                     task_id,
@@ -283,6 +409,12 @@ impl From<crate::ime::ImeEvent> for InputEvent {
 impl From<PointerEvent> for InputEvent {
     fn from(event: PointerEvent) -> InputEvent {
         InputEvent::Pointer(event)
+    }
+}
+
+impl From<CaptureInput> for InputEvent {
+    fn from(event: CaptureInput) -> InputEvent {
+        InputEvent::Capture(event)
     }
 }
 
@@ -505,6 +637,25 @@ impl PointerMapper {
         self.buttons
     }
 
+    /// The window stops sending the mouse as a pointer (it holds the pointer for a pointer
+    /// capture): a press it left down is called off, as when the window loses the mouse, and a
+    /// hover ends where it last was, as when the mouse leaves. Afterwards nothing is down or
+    /// hovering.
+    pub fn end_mouse(&mut self) -> Vec<PointerEvent> {
+        let mut events = Vec::new();
+        if self.buttons != 0 {
+            let mut cancel = self.mouse(PointerAction::Cancel, self.last);
+            self.buttons = 0;
+            cancel.buttons = 0;
+            events.push(cancel);
+        }
+        if self.hovering {
+            self.hovering = false;
+            events.push(self.mouse(PointerAction::HoverExit, self.last));
+        }
+        events
+    }
+
     fn mouse(&self, action: PointerAction, position: (f32, f32)) -> PointerEvent {
         let mut event = PointerEvent::new(self.task_id, action, PointerTool::Mouse, position);
         event.buttons = self.buttons;
@@ -641,9 +792,177 @@ impl PointerMapper {
     }
 }
 
+/// The pointers one stream of input (one window program's connection) has down or hovering,
+/// as its events said, so that when the stream ends Android can be told to drop them.
+///
+/// A window program that ends or loses its connection mid-gesture never sends the lift, and
+/// its task may go on in Android: a finger, a mapped key's touch or a mouse press it left
+/// down would stay down there, and a hover would stay. [`StreamPointers::ended`] gives the
+/// events that end them: a cancel for each pointer down, a hover exit for each hover.
+#[derive(Debug, Clone, Default)]
+pub struct StreamPointers {
+    /// The last event of each pointer down, by task, kind and pointer ID.
+    down: Vec<PointerEvent>,
+    /// The last hover of each mouse or pen, by task and kind.
+    hovering: Vec<PointerEvent>,
+    /// The tasks the stream sent a captured mouse for and has not let go of since: their
+    /// window held the pointer for an app's pointer capture.
+    captured: Vec<i32>,
+}
+
+/// The kinds of pointer that are one device each in the guest: a pen and its eraser are one.
+fn device_of(tool: PointerTool) -> u8 {
+    match tool {
+        PointerTool::Mouse => 0,
+        PointerTool::Touch => 1,
+        PointerTool::Pen | PointerTool::Eraser => 2,
+    }
+}
+
+impl StreamPointers {
+    /// Whether `a` and `b` are the same pointer of the same task.
+    fn same(a: &PointerEvent, b: &PointerEvent) -> bool {
+        a.task_id == b.task_id
+            && device_of(a.tool) == device_of(b.tool)
+            && a.pointer_id == b.pointer_id
+    }
+
+    /// Notes `event`, which the stream sent on to Android.
+    pub fn saw(&mut self, event: &PointerEvent) {
+        match event.action {
+            PointerAction::Down | PointerAction::Move => {
+                // A press ends the hover of its device, wherever it hovered.
+                self.hovering
+                    .retain(|hover| device_of(hover.tool) != device_of(event.tool));
+                match self.down.iter_mut().find(|known| Self::same(known, event)) {
+                    Some(known) => *known = *event,
+                    // A move of a pointer the stream never put down is Android's to drop.
+                    None if event.action == PointerAction::Down => self.down.push(*event),
+                    None => {}
+                }
+            }
+            PointerAction::Up | PointerAction::Cancel => {
+                self.down.retain(|known| !Self::same(known, event));
+            }
+            PointerAction::HoverMove => {
+                self.hovering.retain(|hover| {
+                    !(hover.task_id == event.task_id
+                        && device_of(hover.tool) == device_of(event.tool))
+                });
+                self.hovering.push(*event);
+            }
+            PointerAction::HoverExit => {
+                self.hovering.retain(|hover| {
+                    !(hover.task_id == event.task_id
+                        && device_of(hover.tool) == device_of(event.tool))
+                });
+            }
+            PointerAction::Scroll => {}
+        }
+    }
+
+    /// Notes `event`, which the stream sent on to Android.
+    pub fn saw_capture(&mut self, event: &CaptureInput) {
+        match event {
+            CaptureInput::Pointer(pointer) => {
+                if !self.captured.contains(&pointer.task_id) {
+                    self.captured.push(pointer.task_id);
+                }
+            }
+            CaptureInput::Release { task_id } => self.captured.retain(|task| task != task_id),
+        }
+    }
+
+    /// The stream ended: the releases of every pointer capture its window held the pointer
+    /// for, each once, so the app is told and a window that comes back starts without one.
+    /// Afterwards it holds none.
+    pub fn ended_captures(&mut self) -> Vec<CaptureInput> {
+        self.captured
+            .drain(..)
+            .map(|task_id| CaptureInput::Release { task_id })
+            .collect()
+    }
+
+    /// The stream ended: the events that drop what it left, each once. Afterwards it holds
+    /// nothing.
+    pub fn ended(&mut self) -> Vec<PointerEvent> {
+        let cancels = self.down.drain(..).map(|event| PointerEvent {
+            action: PointerAction::Cancel,
+            buttons: 0,
+            pressure: 0.0,
+            ..event
+        });
+        let exits = self.hovering.drain(..).map(|event| PointerEvent {
+            action: PointerAction::HoverExit,
+            buttons: 0,
+            pressure: 0.0,
+            ..event
+        });
+        cancels.chain(exits).collect()
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn at(task_id: i32, action: PointerAction, tool: PointerTool, pointer_id: u32) -> PointerEvent {
+        PointerEvent {
+            pointer_id,
+            ..PointerEvent::new(task_id, action, tool, (10.0, 20.0))
+        }
+    }
+
+    #[test]
+    fn fr44_a_stream_that_ends_drops_every_pointer_it_left_down_once() {
+        let mut pointers = StreamPointers::default();
+        let mapped = 0x4b4d_0000;
+        // Three of the key map's touches and a finger down, the mouse pressed in another task.
+        for id in [mapped, mapped + 2, mapped + 1, 3] {
+            pointers.saw(&at(7, PointerAction::Down, PointerTool::Touch, id));
+        }
+        pointers.saw(&at(7, PointerAction::Move, PointerTool::Touch, mapped + 1));
+        pointers.saw(&at(8, PointerAction::HoverMove, PointerTool::Mouse, 0));
+        pointers.saw(&at(8, PointerAction::Down, PointerTool::Mouse, 0));
+        // The finger lifted on its own; the mapped touch at +2 lifted too.
+        pointers.saw(&at(7, PointerAction::Up, PointerTool::Touch, 3));
+        pointers.saw(&at(7, PointerAction::Up, PointerTool::Touch, mapped + 2));
+        let ended = pointers.ended();
+        let mut cancelled: Vec<(i32, PointerTool, u32)> = ended
+            .iter()
+            .map(|event| {
+                assert_eq!(event.action, PointerAction::Cancel);
+                (event.task_id, event.tool, event.pointer_id)
+            })
+            .collect();
+        cancelled.sort_by_key(|(task, _, id)| (*task, *id));
+        assert_eq!(
+            cancelled,
+            vec![
+                (7, PointerTool::Touch, mapped),
+                (7, PointerTool::Touch, mapped + 1),
+                (8, PointerTool::Mouse, 0),
+            ]
+        );
+        // Each once: ending again drops nothing more.
+        assert!(pointers.ended().is_empty());
+    }
+
+    #[test]
+    fn fr44_a_stream_that_ends_ends_its_hovers_and_leaves_nothing_it_completed() {
+        let mut pointers = StreamPointers::default();
+        pointers.saw(&at(4, PointerAction::HoverMove, PointerTool::Pen, 0));
+        pointers.saw(&at(5, PointerAction::HoverMove, PointerTool::Mouse, 0));
+        pointers.saw(&at(5, PointerAction::HoverExit, PointerTool::Mouse, 0));
+        pointers.saw(&at(6, PointerAction::Down, PointerTool::Touch, 1));
+        pointers.saw(&at(6, PointerAction::Cancel, PointerTool::Touch, 1));
+        // A move of a pointer that never went down here is not one to drop.
+        pointers.saw(&at(6, PointerAction::Move, PointerTool::Touch, 2));
+        let ended = pointers.ended();
+        assert_eq!(ended.len(), 1);
+        assert_eq!(ended[0].action, PointerAction::HoverExit);
+        assert_eq!((ended[0].task_id, ended[0].tool), (4, PointerTool::Pen));
+    }
 
     #[test]
     fn nfr5_input_in_a_window_a_task_took_over_after_a_gpu_reset_reaches_that_task() {
@@ -1036,6 +1355,30 @@ mod tests {
         let event = scroll.events[0];
         assert_eq!((event.x, event.y), (200.0, 100.0));
         assert_eq!((event.scroll_x, event.scroll_y), (0.0, -2.0));
+    }
+
+    #[test]
+    fn fr5_parts_of_a_notch_reach_the_guest_as_they_came_never_gathered() {
+        // A high resolution wheel or a precise touchpad turns less than a notch at a time;
+        // each turn goes to the guest at once, as the part of a notch it is.
+        let mut mapper = PointerMapper::new(7);
+        let mut sent = Vec::new();
+        for notches in [(0.0, 0.5), (0.0, 0.25), (0.125, 0.0), (0.0, -0.5)] {
+            let mapped = mapper.handle(
+                WindowInput::Wheel {
+                    position: (200.0, 100.0),
+                    notches,
+                },
+                geometry(),
+            );
+            assert_eq!(actions(&mapped), vec![(PointerAction::Scroll, 0)]);
+            let control = mapped.events[0].to_control();
+            sent.push((control.scroll_x, control.scroll_y));
+        }
+        assert_eq!(
+            sent,
+            vec![(0.0, 0.5), (0.0, 0.25), (0.125, 0.0), (0.0, -0.5)]
+        );
     }
 
     #[test]

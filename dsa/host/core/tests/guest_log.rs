@@ -1,8 +1,7 @@
 //! The guest's log stream and the diagnostics, through the session's public API and the
 //! local API, over the in-memory transport.
 
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -19,7 +18,7 @@ use dsa_protocol::handshake::{guest_connect, local_hello};
 use dsa_protocol::{decode, encode};
 use dsa_transport::local::{MemoryLocalConnector, Peer};
 use dsa_transport::memory::{self, MemoryConnector};
-use dsa_transport::{Connection, Connector, TransportError};
+use dsa_transport::{Connection, Connector, Stop, TransportError};
 
 const WAIT: Duration = Duration::from_secs(10);
 
@@ -266,16 +265,8 @@ fn fr21_the_archive_is_a_zip_of_the_guest_and_host_files() {
         None,
         vec![("host/android-recent.log".into(), b"recent".to_vec())],
         &[
-            HostFile {
-                name: "host/dsa-hostd.log".into(),
-                path: host_log,
-                only_user: None,
-            },
-            HostFile {
-                name: "host/missing.log".into(),
-                path: folder.join("missing.log"),
-                only_user: None,
-            },
+            HostFile::open("host/dsa-hostd.log", &host_log, None),
+            HostFile::open("host/missing.log", &folder.join("missing.log"), None),
         ],
         SystemTime::now(),
     )
@@ -306,28 +297,24 @@ fn fr21_the_archive_is_a_zip_of_the_guest_and_host_files() {
 
 /// A guest whose only state is the secret its daemon would know.
 #[derive(Clone, Default)]
-struct Launcher(Arc<Mutex<Option<BootSecret>>>);
+struct Launcher(Arc<dsa_host_core::host_api_conformance::Waited<Option<BootSecret>>>);
 
 impl Launcher {
+    /// The secret of the boot, once the session has started the guest.
     fn secret(&self) -> BootSecret {
-        let deadline = Instant::now() + WAIT;
-        loop {
-            if let Some(secret) = self.0.lock().unwrap().clone() {
-                return secret;
-            }
-            assert!(Instant::now() < deadline, "the guest was never started");
-            thread::sleep(Duration::from_millis(5));
-        }
+        self.0
+            .wait_for(WAIT, |secret| secret.clone())
+            .expect("the guest was never started")
     }
 }
 
 impl GuestLauncher for Launcher {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
-        *self.0.lock().unwrap() = Some(secret.clone());
+        self.0.set(Some(secret.clone()));
         Ok(())
     }
     fn stop(&mut self, _timeout: Duration) -> Result<(), String> {
-        *self.0.lock().unwrap() = None;
+        self.0.set(None);
         Ok(())
     }
 }
@@ -488,7 +475,7 @@ fn fr21_a_malformed_record_closes_only_the_log_connection() {
     // The host closes the log connection...
     let deadline = Instant::now() + WAIT;
     loop {
-        match log.recv(Some(Duration::from_millis(50))) {
+        match log.recv(Some(deadline.saturating_duration_since(Instant::now()))) {
             Err(TransportError::Timeout) => {
                 assert!(Instant::now() < deadline, "the log connection stayed open");
             }
@@ -632,7 +619,7 @@ impl Connector for AsUser {
 }
 
 /// The local API in front of two users' Androids.
-fn service_for(alice: &Guest, bob: &Guest) -> (MemoryLocalConnector, Arc<AtomicBool>) {
+fn service_for(alice: &Guest, bob: &Guest) -> (MemoryLocalConnector, Stop) {
     use dsa_host_core::host_api::{HostApiService, PerUser, UserAndroid};
     let (alice_session, bob_session) = (Arc::clone(&alice.session), Arc::clone(&bob.session));
     let androids = PerUser::new(move |user: &str| -> Result<Arc<dyn UserAndroid>, String> {
@@ -644,8 +631,8 @@ fn service_for(alice: &Guest, bob: &Guest) -> (MemoryLocalConnector, Arc<AtomicB
     });
     let service = Arc::new(HostApiService::new(Arc::new(androids), "test service"));
     let (listener, connector) = dsa_transport::local::pair();
-    let stop = Arc::new(AtomicBool::new(false));
-    let flag = Arc::clone(&stop);
+    let stop = Stop::new();
+    let flag = stop.clone();
     thread::spawn(move || service.serve(Box::new(listener), flag));
     (connector, stop)
 }
@@ -676,7 +663,10 @@ fn fr21_the_local_api_gives_each_caller_only_their_own_androids_log() {
     let deadline = Instant::now() + WAIT;
     let got = loop {
         assert!(Instant::now() < deadline, "no record came");
-        if let Some(batch) = reader.next(Duration::from_millis(100)).unwrap() {
+        if let Some(batch) = reader
+            .next(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+        {
             if !batch.entries.is_empty() {
                 break batch.entries;
             }
@@ -686,7 +676,7 @@ fn fr21_the_local_api_gives_each_caller_only_their_own_androids_log() {
     // The reader leaving stops Android's log.
     drop(reader);
     assert!(!alice.next_stream().on);
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
 }
 
 #[test]
@@ -735,7 +725,7 @@ fn fr21_the_local_api_saves_the_diagnostics_as_one_zip() {
             "summary.txt"
         ]
     );
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
 }
 
 #[test]
@@ -770,26 +760,10 @@ fn nfr1_the_memory_snapshot_keeps_the_latest_memory_lines_and_channelds_kernel_l
     )
     .unwrap();
     let files = memory_files(&[
-        HostFile {
-            name: "host/dsa-wm.log".into(),
-            path: wm,
-            only_user: None,
-        },
-        HostFile {
-            name: "host/android-console.log".into(),
-            path: console,
-            only_user: None,
-        },
-        HostFile {
-            name: "host/dsa-hostd.log".into(),
-            path: hostd,
-            only_user: Some("S-1-5-21-1".into()),
-        },
-        HostFile {
-            name: "host/missing.log".into(),
-            path: dir.join("missing.log"),
-            only_user: None,
-        },
+        HostFile::open("host/dsa-wm.log", &wm, None),
+        HostFile::open("host/android-console.log", &console, None),
+        HostFile::open("host/dsa-hostd.log", &hostd, Some("S-1-5-21-1".into())),
+        HostFile::open("host/missing.log", &dir.join("missing.log"), None),
     ]);
     let text = |name: &str| {
         let (_, data) = files.iter().find(|(n, _)| n == name).unwrap();
@@ -808,6 +782,35 @@ fn nfr1_the_memory_snapshot_keeps_the_latest_memory_lines_and_channelds_kernel_l
     assert!(!memory.contains("host 900 MiB"), "{memory}");
     let channeld = text("host/channeld-kernel-log.txt");
     assert_eq!(channeld, "[  2.0] dsa-channeld: reclaim: trimmed 120 MiB\n");
+}
+
+/// The archive reads a log twice: whole, and for its lines about memory.
+#[test]
+fn fr21_a_host_log_is_read_whole_each_time_from_the_file_that_was_opened() {
+    use dsa_host_core::diagnostics::memory_files;
+    let dir = std::env::temp_dir().join(format!("dsa-host-file-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let path = dir.join("dsa-wm.log");
+    std::fs::write(&path, "wm: memory: private 147 MiB\n").unwrap();
+    let log = [HostFile::open("host/dsa-wm.log", &path, None)];
+    for _ in 0..2 {
+        let (_, lines) = &memory_files(&log)[0];
+        let lines = String::from_utf8(lines.clone()).unwrap();
+        assert!(lines.contains("private 147 MiB"), "{lines}");
+    }
+    let (archive, _) = write_archive(
+        Vec::new(),
+        "test archive",
+        None,
+        Some("not running".into()),
+        Vec::new(),
+        &log,
+        SystemTime::now(),
+    )
+    .unwrap();
+    assert_eq!(unzip(&archive)[0].1, b"wm: memory: private 147 MiB\n");
+    drop(log);
+    let _ = std::fs::remove_dir_all(&dir);
 }
 
 /// A session whose guest daemon connected with a protocol definition of another release.
@@ -853,7 +856,10 @@ fn pr2_a_log_reader_is_told_why_android_sends_nothing_when_the_guest_speaks_anot
     let deadline = Instant::now() + WAIT;
     let why = loop {
         assert!(Instant::now() < deadline, "the reader was never told why");
-        if let Some(batch) = reader.next(Duration::from_millis(100)).unwrap() {
+        if let Some(batch) = reader
+            .next(deadline.saturating_duration_since(Instant::now()))
+            .unwrap()
+        {
             if let Some(why) = batch.error {
                 break why;
             }
@@ -874,5 +880,5 @@ fn pr2_a_log_reader_is_told_why_android_sends_nothing_when_the_guest_speaks_anot
         why.contains("dsa-hostd host-build"),
         "this host's build: {why}"
     );
-    stop.store(true, Ordering::Relaxed);
+    stop.stop();
 }

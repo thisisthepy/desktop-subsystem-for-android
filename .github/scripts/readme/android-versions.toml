@@ -11,8 +11,17 @@
 # released: the stable release date from Google's schedule.
 # expected: true while the date is Google's plan or a projection, not a release.
 # dsa_start: the first DSA release that supports it; absent until one does.
+#
+# Each [[dsa]] entry is a DSA release drawn as a marker on the timeline: its version and
+# the date it was published. Add one when a minor or major release ships.
 
-today = 2026-11-06
+[[dsa]]
+version = "1.0"
+date = 2026-11-16
+
+[[dsa]]
+version = "1.1"
+date = 2026-11-30
 
 [[android]]
 major = 16

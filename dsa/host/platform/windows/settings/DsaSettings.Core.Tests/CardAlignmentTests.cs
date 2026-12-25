@@ -18,6 +18,7 @@ public class CardAlignmentTests
     private static readonly XNamespace X = "http://schemas.microsoft.com/winfx/2006/xaml";
 
     private static readonly XNamespace Ui = "http://schemas.lepo.co/wpfui/2022/xaml";
+    private static readonly XNamespace Local = "clr-namespace:Dsa.Settings";
 
     private const string CardControls = "{StaticResource CardControls}";
 
@@ -100,7 +101,7 @@ public class CardAlignmentTests
     public void Fr17_every_card_toggle_switch_uses_the_shared_placement()
     {
         var contents = CardContents();
-        var toggles = contents.SelectMany(c => c.content.DescendantsAndSelf(Ui + "ToggleSwitch").Select(t => (c.file, c.content, t))).ToList();
+        var toggles = contents.SelectMany(c => c.content.DescendantsAndSelf(Local + "SettingSwitch").Select(t => (c.file, c.content, t))).ToList();
         // The switches the screenshots showed out of line.
         Assert.Contains(toggles, t => t.file == "DisplayPage.xaml" && (string?)t.t.Attribute(X + "Name") == "TouchGesturesSwitch");
         Assert.Contains(toggles, t => t.file == "UpdatesPage.xaml" && (string?)t.t.Attribute(X + "Name") == "ImageSwitch");

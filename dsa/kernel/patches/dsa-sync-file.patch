@@ -1,0 +1,323 @@
+diff --git a/drivers/misc/Kconfig b/drivers/misc/Kconfig
+--- a/drivers/misc/Kconfig
++++ b/drivers/misc/Kconfig
+@@ -691,4 +691,20 @@ config DSA_SHARED_REGIONS
+ 	  shared memory drivers.
+ 
+ 	  Unless you are building the DSA guest kernel, say N.
++
++config DSA_SYNC
++	bool "DSA: sync files a process signals itself"
++	select SYNC_FILE
++	default n
++	help
++	  The Desktop Subsystem for Android guest runs its apps' GPU work on
++	  the host, and a Hyper-V VM has no virtio-gpu or goldfish sync device
++	  that makes a sync file the host's work signals. This driver gives
++	  each process that opens /dev/dsa_sync a timeline of its own: the
++	  guest's Vulkan driver makes an unsignalled sync file for each fence
++	  an app exports, and signals it, in order, once the host has finished
++	  the fence. A process's points still unsignalled when it exits are
++	  signalled with an error.
++
++	  Unless you are building the DSA guest kernel, say N.
+ endmenu
+diff --git a/drivers/misc/Makefile b/drivers/misc/Makefile
+--- a/drivers/misc/Makefile
++++ b/drivers/misc/Makefile
+@@ -78,4 +78,5 @@ obj-y				+= amd-sbi/
+ obj-$(CONFIG_DSA_SHARED_MEMORY)	+= dsa_shared_memory.o
+ obj-$(CONFIG_DSA_SHARED_MEMORY)	+= dsa_graphics_memory.o
+ obj-$(CONFIG_DSA_SHARED_MEMORY)	+= dsa_print_documents.o
+ obj-$(CONFIG_DSA_SHARED_REGIONS)	+= dsa_shared_regions.o
++obj-$(CONFIG_DSA_SYNC)		+= dsa_sync.o
+diff --git a/drivers/misc/dsa_sync.c b/drivers/misc/dsa_sync.c
+new file mode 100644
+--- /dev/null
++++ b/drivers/misc/dsa_sync.c
+@@ -0,0 +1,285 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * DSA sync: sync files a process signals itself, for the Desktop Subsystem
++ * for Android guest.
++ *
++ * The guest's Vulkan driver runs every app's GPU work on the host. When an
++ * app exports a fence as a sync file (ANGLE does for each EGL native fence),
++ * something in the guest must signal that file once the host has finished the
++ * work. A VM with a virtio-gpu device or a goldfish sync device has one; a
++ * Hyper-V VM has neither. This driver gives each process that opens
++ * /dev/dsa_sync a timeline of its own:
++ *
++ *   DSA_SYNC_CREATE adds the timeline's next point and returns a sync file
++ *   (an fd, close on exec) that stays unsignalled until the point is.
++ *
++ *   DSA_SYNC_SIGNAL signals every point up to the one it names, in order,
++ *   with the error it gives (0, or a negative errno the sync files report).
++ *
++ * Points on one timeline are signalled in order, as every fence context must
++ * be: whoever merges two of its sync files keeps only the later one. When the
++ * file is closed (the process exits or dies), every point still unsignalled is
++ * signalled with -EPIPE, so no sync file another process holds is left
++ * pending forever.
++ *
++ * Unless you are building the DSA guest kernel, say N.
++ */
++
++#include <linux/dma-fence.h>
++#include <linux/err.h>
++#include <linux/file.h>
++#include <linux/fs.h>
++#include <linux/kernel.h>
++#include <linux/kref.h>
++#include <linux/list.h>
++#include <linux/miscdevice.h>
++#include <linux/module.h>
++#include <linux/rcupdate.h>
++#include <linux/sched.h>
++#include <linux/slab.h>
++#include <linux/spinlock.h>
++#include <linux/sync_file.h>
++#include <linux/uaccess.h>
++
++struct dsa_sync_create {
++	__u64 point;
++	__s32 fd;
++	__u32 flags;
++};
++
++struct dsa_sync_signal {
++	__u64 point;
++	__s32 error;
++	__u32 flags;
++};
++
++#define DSA_SYNC_CREATE _IOWR('D', 0x60, struct dsa_sync_create)
++#define DSA_SYNC_SIGNAL _IOW('D', 0x61, struct dsa_sync_signal)
++
++struct dsa_sync_timeline {
++	struct kref ref;
++	struct rcu_head rcu;
++	spinlock_t lock;
++	u64 context;
++	/* The last point handed out. */
++	u64 next;
++	/* The points not yet signalled, in order, each holding a reference. */
++	struct list_head pending;
++	char name[32];
++};
++
++struct dsa_sync_point {
++	struct dma_fence base;
++	struct dsa_sync_timeline *timeline;
++	struct list_head link;
++	/* On the timeline's pending list; under the timeline's lock. */
++	bool listed;
++};
++
++static void dsa_sync_timeline_free(struct kref *ref)
++{
++	struct dsa_sync_timeline *timeline =
++		container_of(ref, struct dsa_sync_timeline, ref);
++
++	/* A reader of a fence's timeline name may still hold the RCU lock. */
++	kfree_rcu(timeline, rcu);
++}
++
++static struct dsa_sync_point *dsa_sync_point_of(struct dma_fence *fence)
++{
++	return container_of(fence, struct dsa_sync_point, base);
++}
++
++static const char *dsa_sync_driver_name(struct dma_fence *fence)
++{
++	return "dsa_sync";
++}
++
++static const char *dsa_sync_timeline_name(struct dma_fence *fence)
++{
++	return dsa_sync_point_of(fence)->timeline->name;
++}
++
++static void dsa_sync_release(struct dma_fence *fence)
++{
++	struct dsa_sync_timeline *timeline = dsa_sync_point_of(fence)->timeline;
++
++	dma_fence_free(fence);
++	kref_put(&timeline->ref, dsa_sync_timeline_free);
++}
++
++static const struct dma_fence_ops dsa_sync_fence_ops = {
++	.get_driver_name = dsa_sync_driver_name,
++	.get_timeline_name = dsa_sync_timeline_name,
++	.release = dsa_sync_release,
++};
++
++/* Signals the points taken off a timeline, and drops the list's references. */
++static void dsa_sync_finish(struct list_head *done, int error)
++{
++	struct dsa_sync_point *point, *next;
++
++	list_for_each_entry_safe(point, next, done, link) {
++		list_del_init(&point->link);
++		if (error)
++			dma_fence_set_error(&point->base, error);
++		dma_fence_signal(&point->base);
++		dma_fence_put(&point->base);
++	}
++}
++
++static int dsa_sync_open(struct inode *inode, struct file *file)
++{
++	struct dsa_sync_timeline *timeline;
++
++	timeline = kzalloc(sizeof(*timeline), GFP_KERNEL);
++	if (!timeline)
++		return -ENOMEM;
++	kref_init(&timeline->ref);
++	spin_lock_init(&timeline->lock);
++	INIT_LIST_HEAD(&timeline->pending);
++	timeline->context = dma_fence_context_alloc(1);
++	snprintf(timeline->name, sizeof(timeline->name), "dsa_sync:%d",
++		 task_tgid_nr(current));
++	file->private_data = timeline;
++	return 0;
++}
++
++static int dsa_sync_release_file(struct inode *inode, struct file *file)
++{
++	struct dsa_sync_timeline *timeline = file->private_data;
++	struct dsa_sync_point *point;
++	LIST_HEAD(done);
++
++	spin_lock_irq(&timeline->lock);
++	list_splice_init(&timeline->pending, &done);
++	list_for_each_entry(point, &done, link)
++		point->listed = false;
++	spin_unlock_irq(&timeline->lock);
++	dsa_sync_finish(&done, -EPIPE);
++	kref_put(&timeline->ref, dsa_sync_timeline_free);
++	return 0;
++}
++
++static long dsa_sync_create(struct dsa_sync_timeline *timeline,
++			    struct dsa_sync_create __user *arg)
++{
++	struct dsa_sync_create create;
++	struct dsa_sync_point *point;
++	struct sync_file *sync;
++	LIST_HEAD(done);
++	int fd;
++
++	if (copy_from_user(&create, arg, sizeof(create)))
++		return -EFAULT;
++	if (create.flags)
++		return -EINVAL;
++
++	point = kzalloc(sizeof(*point), GFP_KERNEL);
++	if (!point)
++		return -ENOMEM;
++	fd = get_unused_fd_flags(O_CLOEXEC);
++	if (fd < 0) {
++		kfree(point);
++		return fd;
++	}
++	point->timeline = timeline;
++	kref_get(&timeline->ref);
++
++	/* The point is numbered and listed at once, so the list stays in order. */
++	spin_lock_irq(&timeline->lock);
++	create.point = ++timeline->next;
++	dma_fence_init(&point->base, &dsa_sync_fence_ops, &timeline->lock,
++		       timeline->context, create.point);
++	dma_fence_get(&point->base);
++	list_add_tail(&point->link, &timeline->pending);
++	point->listed = true;
++	spin_unlock_irq(&timeline->lock);
++
++	sync = sync_file_create(&point->base);
++	if (!sync)
++		goto unlist;
++	create.fd = fd;
++	if (copy_to_user(arg, &create, sizeof(create))) {
++		fput(sync->file);
++		goto unlist;
++	}
++	fd_install(fd, sync->file);
++	dma_fence_put(&point->base);
++	return 0;
++
++unlist:
++	/* Nobody can wait on the point: signal it with the error now. */
++	spin_lock_irq(&timeline->lock);
++	if (point->listed) {
++		point->listed = false;
++		list_move_tail(&point->link, &done);
++	}
++	spin_unlock_irq(&timeline->lock);
++	dsa_sync_finish(&done, -ENOMEM);
++	dma_fence_put(&point->base);
++	put_unused_fd(fd);
++	return sync ? -EFAULT : -ENOMEM;
++}
++
++static long dsa_sync_signal(struct dsa_sync_timeline *timeline,
++			    struct dsa_sync_signal __user *arg)
++{
++	struct dsa_sync_signal signal;
++	struct dsa_sync_point *point, *next;
++	LIST_HEAD(done);
++
++	if (copy_from_user(&signal, arg, sizeof(signal)))
++		return -EFAULT;
++	if (signal.flags || signal.error > 0 || signal.error < -MAX_ERRNO)
++		return -EINVAL;
++
++	spin_lock_irq(&timeline->lock);
++	if (signal.point == 0 || signal.point > timeline->next) {
++		spin_unlock_irq(&timeline->lock);
++		return -EINVAL;
++	}
++	list_for_each_entry_safe(point, next, &timeline->pending, link) {
++		if (point->base.seqno > signal.point)
++			break;
++		point->listed = false;
++		list_move_tail(&point->link, &done);
++	}
++	spin_unlock_irq(&timeline->lock);
++	dsa_sync_finish(&done, signal.error);
++	return 0;
++}
++
++static long dsa_sync_ioctl(struct file *file, unsigned int cmd,
++			   unsigned long arg)
++{
++	struct dsa_sync_timeline *timeline = file->private_data;
++
++	switch (cmd) {
++	case DSA_SYNC_CREATE:
++		return dsa_sync_create(timeline, (void __user *)arg);
++	case DSA_SYNC_SIGNAL:
++		return dsa_sync_signal(timeline, (void __user *)arg);
++	default:
++		return -ENOTTY;
++	}
++}
++
++static const struct file_operations dsa_sync_fops = {
++	.owner = THIS_MODULE,
++	.open = dsa_sync_open,
++	.release = dsa_sync_release_file,
++	.unlocked_ioctl = dsa_sync_ioctl,
++	.compat_ioctl = compat_ptr_ioctl,
++};
++
++static struct miscdevice dsa_sync_device = {
++	.minor = MISC_DYNAMIC_MINOR,
++	.name = "dsa_sync",
++	.fops = &dsa_sync_fops,
++};
++
++module_misc_device(dsa_sync_device);
++
++MODULE_DESCRIPTION("DSA: sync files a process signals itself");
++MODULE_LICENSE("GPL");

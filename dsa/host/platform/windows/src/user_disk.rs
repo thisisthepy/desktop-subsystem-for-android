@@ -12,6 +12,8 @@ use std::path::Path;
 
 use dsa_host_core::disk::DiskBackend;
 
+use crate::held_folder::{HeldFolder, Reach};
+
 use windows_sys::Win32::Foundation::{LocalFree, ERROR_SUCCESS, HANDLE, HLOCAL};
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW,
@@ -95,18 +97,11 @@ pub fn backup_folder_sddl(sid: &str) -> String {
 /// folder that is there already (one the user made or set up) keeps its own. A link is
 /// refused, so the service never changes the access list of another folder.
 pub fn prepare_backup_folder(folder: &Path, sid: &str) -> Result<(), String> {
-    if std::fs::symlink_metadata(folder).is_ok() {
-        crate::safe_fs::GuardedDir::open(folder)?;
+    if HeldFolder::open(folder, Reach::Shares)?.is_some() {
         return Ok(());
     }
-    if let Some(parent) = folder
-        .parent()
-        .filter(|p| std::fs::symlink_metadata(p).is_ok())
-    {
-        crate::safe_fs::GuardedDir::open(parent)?;
-    }
-    std::fs::create_dir_all(folder).map_err(|e| format!("creating {}: {e}", folder.display()))?;
-    let _guard = crate::safe_fs::GuardedDir::open(folder)?;
+    // Held from before it is made until it has its access list.
+    let _held = HeldFolder::make(folder, Reach::Shares)?;
     protect_folder_as(folder, &backup_folder_sddl(sid))
 }
 
@@ -117,7 +112,8 @@ pub fn prepare_user_disk_folder(disk: &Path, protect: bool) -> Result<(), String
     let folder = disk
         .parent()
         .ok_or_else(|| format!("{} has no folder", disk.display()))?;
-    std::fs::create_dir_all(folder).map_err(|e| format!("creating {}: {e}", folder.display()))?;
+    // Held from before it is made until it has its access list.
+    let _held = HeldFolder::make(folder, Reach::Shares)?;
     if protect {
         protect_folder(folder)?;
     }
@@ -171,6 +167,8 @@ impl DiskBackend for VhdxBackend {
     type Device = AttachedDevice;
 
     fn open(&self, disk: &Path, write: bool) -> Result<AttachedDevice, String> {
+        // A compaction from the last stop has the disk open; attaching waits for it.
+        crate::disk_return::Compactions::global().wait(disk);
         let attached = AttachedDisk::attach(disk, !write)?;
         let file = attached.open(write)?;
         Ok(AttachedDevice {
@@ -188,6 +186,7 @@ impl DiskBackend for VhdxBackend {
     }
 
     fn has_partitions(&self, path: &Path) -> Result<bool, String> {
+        crate::disk_return::Compactions::global().wait(path);
         is_vhdx(path)
     }
 }
@@ -204,9 +203,11 @@ impl AttachedDisk {
             AttachVirtualDisk, GetVirtualDiskPhysicalPath, OpenVirtualDisk,
             ATTACH_VIRTUAL_DISK_FLAG_NO_DRIVE_LETTER, ATTACH_VIRTUAL_DISK_FLAG_READ_ONLY,
             ATTACH_VIRTUAL_DISK_PARAMETERS, ATTACH_VIRTUAL_DISK_VERSION_1,
-            OPEN_VIRTUAL_DISK_FLAG_NONE, OPEN_VIRTUAL_DISK_PARAMETERS, OPEN_VIRTUAL_DISK_VERSION_1,
-            VIRTUAL_DISK_ACCESS_ALL,
+            OPEN_VIRTUAL_DISK_PARAMETERS, OPEN_VIRTUAL_DISK_VERSION_1, VIRTUAL_DISK_ACCESS_ALL,
         };
+        // The disk may be a sparse file (see `crate::disk_return`); AttachVirtualDisk has no
+        // flag of its own for that, it attaches what the open let in.
+        let open_flags = crate::disk_return::user_disk_open_flags();
         let storage = VIRTUAL_STORAGE_TYPE {
             DeviceId: VIRTUAL_STORAGE_TYPE_DEVICE_VHDX,
             VendorId: VIRTUAL_STORAGE_TYPE_VENDOR_MICROSOFT,
@@ -224,7 +225,7 @@ impl AttachedDisk {
                 &storage,
                 wide_path.as_ptr(),
                 VIRTUAL_DISK_ACCESS_ALL,
-                OPEN_VIRTUAL_DISK_FLAG_NONE,
+                open_flags,
                 &open,
                 &mut handle,
             )
@@ -434,4 +435,46 @@ pub fn access_list(path: &Path) -> Result<String, String> {
     // SAFETY: allocated by GetNamedSecurityInfoW.
     unsafe { LocalFree(descriptor as HLOCAL) };
     result
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn nfr5_a_backup_folder_is_made_for_its_user_and_a_link_is_refused() {
+        let dir = std::env::temp_dir().join(format!("dsa-backup-folder-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&dir);
+        let other = dir.join("other");
+        fs::create_dir_all(&other).unwrap();
+        let me = crate::pipe::current_user_sid().unwrap();
+        let access = |folder: &Path| access_list(folder).unwrap();
+        let folder = dir.join("profile").join("DSA Backup");
+        prepare_backup_folder(&folder, &me).unwrap();
+        assert!(access(&folder).starts_with("D:P"), "{}", access(&folder));
+        // One that is there keeps its own list.
+        let before = access(&other);
+        prepare_backup_folder(&other, &me).unwrap();
+        assert_eq!(access(&other), before);
+        for link in [dir.join("DSA Backup"), dir.join("linked")] {
+            let made = std::process::Command::new("cmd")
+                .args(["/D", "/C", "mklink", "/J"])
+                .arg(&link)
+                .arg(&other)
+                .output()
+                .unwrap();
+            assert!(made.status.success(), "{made:?}");
+        }
+        for folder in [
+            dir.join("DSA Backup"),
+            dir.join("linked").join("DSA Backup"),
+        ] {
+            let why = prepare_backup_folder(&folder, &me).unwrap_err();
+            assert!(why.contains("link to somewhere else"), "{why}");
+        }
+        assert_eq!(fs::read_dir(&other).unwrap().count(), 0);
+        assert_eq!(access(&other), before);
+        let _ = fs::remove_dir_all(&dir);
+    }
 }

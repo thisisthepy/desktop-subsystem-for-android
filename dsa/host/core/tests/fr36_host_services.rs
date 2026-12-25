@@ -44,31 +44,24 @@ const WAIT: Duration = Duration::from_secs(10);
 
 /// A guest that only records the secret each boot was given.
 #[derive(Clone, Default)]
-struct FakeLauncher(Arc<Mutex<Option<BootSecret>>>);
+struct FakeLauncher(Arc<dsa_host_core::host_api_conformance::Waited<Option<BootSecret>>>);
 
 impl FakeLauncher {
+    /// The secret of the boot, once the session has started the guest.
     fn secret(&self) -> BootSecret {
-        let deadline = std::time::Instant::now() + WAIT;
-        loop {
-            if let Some(secret) = self.0.lock().unwrap().clone() {
-                return secret;
-            }
-            assert!(
-                std::time::Instant::now() < deadline,
-                "the guest never started"
-            );
-            thread::sleep(Duration::from_millis(5));
-        }
+        self.0
+            .wait_for(WAIT, |secret| secret.clone())
+            .expect("the guest never started")
     }
 }
 
 impl GuestLauncher for FakeLauncher {
     fn start(&mut self, secret: &BootSecret) -> Result<(), String> {
-        *self.0.lock().unwrap() = Some(secret.clone());
+        self.0.set(Some(secret.clone()));
         Ok(())
     }
     fn stop(&mut self, _timeout: Duration) -> Result<(), String> {
-        *self.0.lock().unwrap() = None;
+        self.0.set(None);
         Ok(())
     }
 }
@@ -1236,6 +1229,36 @@ impl SealerSource for FakeHost {
     }
 }
 
+/// Stops the session's Android if it runs, asks it to start, and returns why it stayed stopped:
+/// waits on the session's changes until it is stopped again with a reason.
+fn start_refused(session: &Session) -> String {
+    if session.state() != SessionState::Stopped {
+        session.stop();
+        assert!(session.wait_for(SessionState::Stopped, WAIT));
+    }
+    let bell = dsa_host_core::queue::Bell::new();
+    session.ring_on_change(&bell);
+    let mut seen = 0;
+    session.start();
+    let deadline = std::time::Instant::now() + WAIT;
+    let mut left_stopped = false;
+    loop {
+        match session.state() {
+            SessionState::Stopped if left_stopped => {
+                bell.close();
+                return format!("{:?}", session.last_reason());
+            }
+            SessionState::Stopped => {}
+            SessionState::Starting => left_stopped = true,
+            other => panic!("Android was not refused: {other:?}"),
+        }
+        assert!(
+            bell.wait_until(&mut seen, Some(deadline)),
+            "Android was not refused"
+        );
+    }
+}
+
 /// Stops the session's Android if it runs, starts it again, and asks for this boot's root key.
 fn boot_and_ask(
     session: &Session,
@@ -1446,6 +1469,75 @@ fn fr36_keymint_root_key_falls_back_without_a_tpm_and_moves_to_one() {
     let _ = std::fs::remove_dir_all(&dir);
 }
 
+/// A portable folder carried to another computer keeps its KeyMint root key sealed by the first
+/// one: there Android does not start by any path until the key comes back from its key backup,
+/// opened with the recovery key, and then it gets the same key. An installation that is not
+/// portable keeps starting with the reason reported, as before.
+#[test]
+fn fr46_portable_android_does_not_start_until_the_keys_are_restored() {
+    let dir = scratch("keymint-portable");
+    let first_pc: Arc<dyn HostKeyStore> = Arc::new(SealedKeys::new(
+        dir.join("PC-1"),
+        FakeHost::new("PC-1", "alice", FakeTpm::Working("tpm-1")),
+    ));
+    let root = load_or_create(first_pc.as_ref(), KeyPurpose::KeyMintRoot).unwrap();
+    let backup_key = Secret::generate().unwrap();
+    let backup = dsa_host_core::key_transfer::seal(&root, &backup_key).unwrap();
+    let carried = |name: &str| -> Arc<dyn HostKeyStore> {
+        let there = dir.join(name);
+        std::fs::create_dir_all(&there).unwrap();
+        std::fs::copy(
+            dir.join("PC-1").join("keymint-root-key.sealed"),
+            there.join("keymint-root-key.sealed"),
+        )
+        .unwrap();
+        Arc::new(SealedKeys::new(
+            &there,
+            FakeHost::new("PC-2", "alice", FakeTpm::Working("tpm-9")),
+        ))
+    };
+
+    // Installed, not portable: Android starts, without the key, and says why.
+    let launcher = FakeLauncher::default();
+    let (session, mut connector) = session_with(launcher.clone());
+    let (key_listener, mut key_connector) = memory::pair();
+    session.set_keymint_keys(carried("installed"));
+    session.serve_keymint_port(Box::new(key_listener), "dsa-host keymint test");
+    let why = boot_and_ask(&session, &mut connector, &mut key_connector, &launcher)
+        .expect_err("the key sealed elsewhere does not open");
+    assert!(why.contains("cannot be opened"), "{why}");
+    drop(session);
+
+    // Portable: Android does not start until the keys are restored.
+    let launcher = FakeLauncher::default();
+    let (session, mut connector) = session_with(launcher.clone());
+    let (key_listener, mut key_connector) = memory::pair();
+    session.set_keymint_keys(carried("portable"));
+    session.require_keymint_key(true);
+    session.serve_keymint_port(Box::new(key_listener), "dsa-host keymint test");
+
+    let why = start_refused(&session);
+    assert!(why.contains("restore its keys"), "{why}");
+    assert!(session
+        .keymint_key_state()
+        .unwrap()
+        .problem
+        .contains("restore its keys"));
+
+    // Another recovery key opens nothing, and the start stays refused.
+    let stranger = recovery_key(&Secret::generate().unwrap());
+    assert!(session.import_keys(&stranger, &backup).is_err());
+    start_refused(&session);
+
+    session
+        .import_keys(&recovery_key(&backup_key), &backup)
+        .expect("the key backup opens with its recovery key");
+    let key = boot_and_ask(&session, &mut connector, &mut key_connector, &launcher)
+        .expect("the restored root key");
+    assert_eq!(key, root.bytes());
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
 // ---------------------------------------------------------------------------------------------
 // Passkeys.
 
@@ -1552,7 +1644,7 @@ fn passkey_response(agent: &mut Box<dyn Connection>, request_id: u64) -> control
 /// Sends `request` and expects it refused without any ceremony reaching the watcher.
 fn refused(
     agent: &mut Box<dyn Connection>,
-    watch: &std::sync::mpsc::Receiver<PasskeyEvent>,
+    watch: &dsa_host_core::queue::Receiver<PasskeyEvent>,
     request: control::PasskeyRequest,
     why: &str,
 ) -> String {

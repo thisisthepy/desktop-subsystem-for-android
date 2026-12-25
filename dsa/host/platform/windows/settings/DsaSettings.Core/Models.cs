@@ -120,8 +120,24 @@ public sealed record SettingsInfo(
     FullScreenPlace AppImmersive = FullScreenPlace.Window,
     string VulkanDriver = "auto",
     GraphicsState Graphics = GraphicsState.Unknown,
-    string? GraphicsDetail = null)
+    string? GraphicsDetail = null,
+    bool AppTopEdgeReveal = false,
+    string RootApproval = "admin",
+    string InstallPolicy = "open",
+    IReadOnlyList<string>? InstallAllowlist = null,
+    IReadOnlyList<string>? Managed = null,
+    bool AlternativeStoresAllowed = true,
+    bool GooglePlayAllowed = true,
+    bool StartAtSignIn = true)
 {
+    /// <summary>The allowlist's entries, each "&lt;sha256&gt;" or "&lt;sha256&gt; &lt;package&gt;";
+    /// none from a service that does not report it.</summary>
+    public IReadOnlyList<string> Allowlist => InstallAllowlist ?? Array.Empty<string>();
+
+    /// <summary>The settings the organization's policy decides on this computer, by the names
+    /// <c>dsa settings set</c> takes; none from a service that does not report them.</summary>
+    public IReadOnlyList<string> ManagedSettings => Managed ?? Array.Empty<string>();
+
     /// <summary>The Windows folders that can be shared with Android, in the order the service
     /// keeps them.</summary>
     public static readonly IReadOnlyList<string> AllFolders =
@@ -281,12 +297,16 @@ public enum HostRole
     /// <summary>The graphics renderer (dsa-gfx.exe), which the window manager starts.</summary>
     Renderer,
     AppWindow,
+    /// <summary>The service that runs the VM (dsa-hostd.exe), shared by every user of the
+    /// PC.</summary>
+    Service,
 }
 
-/// <summary>One host process of the user's Android. <see cref="MappedKb"/> is the part of the
+/// <summary>One host process the Memory page shows. <see cref="MappedKb"/> is the part of the
 /// working set that is pages of the disk files the VM maps directly: clean file pages Windows
-/// drops without writing, so <see cref="OwnKb"/> is what the process holds for itself.</summary>
-public sealed record HostProcess(HostRole Role, uint Pid, ulong WorkingSetKb, ulong PrivateKb, ulong MappedKb = 0)
+/// drops without writing, so <see cref="OwnKb"/> is what the process holds for itself.
+/// <see cref="Role"/> is null for a role this app does not know.</summary>
+public sealed record HostProcess(HostRole? Role, uint Pid, ulong WorkingSetKb, ulong PrivateKb, ulong MappedKb = 0)
 {
     public ulong OwnKb => WorkingSetKb - Math.Min(MappedKb, WorkingSetKb);
 }
@@ -342,9 +362,11 @@ public sealed record GuestKernelInfo(
     ulong UnaccountedKb,
     ulong? ReservedAtBootKb);
 
-/// <summary>The memory of the user's Android. <see cref="VmBeyondGuestKb"/> is what the VM
-/// holds on the host beyond what Android uses, null until Android has reported.</summary>
-public sealed record MemoryReport(GuestMemoryInfo? Guest, IReadOnlyList<HostProcess> Host, ulong HostTotalKb,
+/// <summary>The memory of the user's Android. <see cref="Host"/> holds the processes the Memory
+/// page shows, as dsa decides them, and <see cref="PageTotalKb"/> is the page's total, which dsa
+/// works out from exactly those processes. <see cref="VmBeyondGuestKb"/> is what the VM holds on
+/// the host beyond what Android uses, null until Android has reported.</summary>
+public sealed record MemoryReport(GuestMemoryInfo? Guest, IReadOnlyList<HostProcess> Host, ulong PageTotalKb,
     ulong? VmBeyondGuestKb = null);
 
 public sealed record GpuInfo(string Name, string Luid, bool PrimaryDisplay);
@@ -369,8 +391,9 @@ public sealed record PlacedWidget(int Id, string Provider, string Label, string 
 /// <see cref="DsaService.WidgetPreviewsAsync"/> draws when the app is opened.</summary>
 public sealed record WidgetApp(string Package, string AppLabel, byte[] IconPng, IReadOnlyList<WidgetOffer> Widgets);
 
-/// <summary>The widgets on offer grouped by app, in app name order, and the ones placed.</summary>
-public sealed record WidgetGallery(IReadOnlyList<WidgetApp> Apps, IReadOnlyList<PlacedWidget> Placed);
+/// <summary>The widgets on offer grouped by app, in app name order, and the ones placed.
+/// <paramref name="Running"/> is false when Android is stopped and was not started to read them.</summary>
+public sealed record WidgetGallery(IReadOnlyList<WidgetApp> Apps, IReadOnlyList<PlacedWidget> Placed, bool Running = true);
 
 /// <summary>A widget's preview as Android drew it: <see cref="Source"/> says where it came
 /// from (<c>layout</c>, <c>image</c>, <c>icon</c> or <c>none</c>), and <see cref="Png"/> is

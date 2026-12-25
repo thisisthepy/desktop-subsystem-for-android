@@ -8,7 +8,7 @@ use dsa_host_macos::app_service::{
     runs_from_app, InstallPath, LegacyReason, MigrationStep, Situation, Status, AGENTS, DEVICES,
     HOSTD, LOG_ENV, WINDOW_MANAGER,
 };
-use dsa_host_macos::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, WM_LABEL};
+use dsa_host_macos::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, TRAY_LABEL, WM_LABEL};
 
 fn packaging() -> std::path::PathBuf {
     Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/launch-agents")
@@ -46,6 +46,9 @@ fn fr2_the_bundled_agents_keep_their_labels_and_run_programs_inside_dsa_app() {
             agent.log
         )));
     }
+    // Only the host's agent is given time at logout, for Android to shut down.
+    assert!(hostd.contains("<key>ExitTimeOut</key>\n\t<integer>90</integer>"));
+    assert!(!wm.contains("ExitTimeOut") && !devices.contains("ExitTimeOut"));
     // Only the window manager has a Mach service, named by its label.
     assert!(wm.contains(&format!(
         "<key>MachServices</key>\n\t<dict>\n\t\t<key>{WM_LABEL}</key>\n\t\t<true/>"
@@ -84,7 +87,7 @@ fn fr2_moving_off_the_legacy_agents_boots_each_out_before_removing_it() {
     let steps = legacy_migration(Path::new("/Users/ann"), 501);
     let agents = Path::new("/Users/ann/Library/LaunchAgents");
     let mut expected = Vec::new();
-    for label in [LABEL, WM_LABEL, DEVICES_LABEL] {
+    for label in [LABEL, WM_LABEL, DEVICES_LABEL, TRAY_LABEL] {
         expected.push(MigrationStep::Launchctl(vec![
             "bootout".into(),
             format!("gui/501/{label}"),

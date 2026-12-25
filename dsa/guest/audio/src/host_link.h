@@ -18,6 +18,7 @@
 #include <thread>
 
 #include "outbound.h"
+#include "port_news.h"
 #include "output_stream_logic.h"
 #include "unique_fd.h"
 
@@ -29,8 +30,11 @@ constexpr uint32_t kAudioPort = 5568;
 class HostLink final : public PcmSink {
    public:
     // Opens connections with `connect`, which returns a connected socket or -1 and may take a
-    // while; it runs on the link's own thread. `framesPerBurst` goes in the stream's format.
-    HostLink(std::string name, uint32_t framesPerBurst, std::function<int()> connect);
+    // while; it runs on the link's own thread. `framesPerBurst` and `channelMask`, the speakers of
+    // each frame (speaker_layout.h), go in the stream's format.
+    // After a failed connection it waits for `news` of the host listening again, never a timer.
+    HostLink(std::string name, uint32_t framesPerBurst, uint32_t channelMask,
+             std::function<int()> connect, device_ports::PortNews& news);
     ~HostLink() override;
 
     void pcm(uint64_t position, const uint8_t* data, size_t size) override;
@@ -48,12 +52,17 @@ class HostLink final : public PcmSink {
 
     const std::string mName;
     const uint32_t mFramesPerBurst;
+    const uint32_t mChannelMask;
+    const uint32_t mFrameBytes;
     std::function<int()> mConnect;
     std::thread mThread;
     std::mutex mLock;
-    std::condition_variable mWake;
-    bool mStopping = false;
+    device_ports::PortNews& mNews;
+    std::atomic<bool> mStopping{false};
     UniqueFd mSocket;
+    // Whether mSocket carries the stream. Cleared when the host is lost; the socket itself is
+    // closed by the thread that polls it, so the poll never waits on a closed descriptor.
+    bool mLive = false;
     Outbound mOutbound;
     // The last state command, sent again on a new connection so the host's stream matches.
     bool mHasState = false;

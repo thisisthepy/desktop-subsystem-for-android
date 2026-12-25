@@ -31,6 +31,7 @@ Die Seite **General** (Allgemein) von DSA Settings zeigt denselben Zustand.
 | Eine App öffnet sich in einer falschen Größe | `dsa app-window <package> reset` |
 | Android startet nach einem Abbild-Update nicht | Nichts. DSA kehrt von selbst zum vorherigen Abbild zurück, und `dsa status` meldet das |
 | Android hat kein Netzwerk | Öffnen Sie die Seite **Network** von DSA Settings, oder führen Sie `dsa network` aus. Dort sehen Sie Modus, Adresse, DNS-Server und etwaige Probleme |
+| Nachdem in Android eine Displaysperre eingerichtet wurde, erscheinen nach einem Neustart von Android nur wenige Apps | Die Anmeldung am PC ist jetzt die Sperre von Android, und eine früher in Android eingerichtete Sperre bleibt gesperrt. Setzen Sie die Daten von Android zurück (siehe unten) oder installieren Sie DSA neu |
 | Android ist defekt, und nichts anderes hilft | Setzen Sie die Daten von Android zurück (siehe unten) |
 
 ### Die Daten von Android zurücksetzen

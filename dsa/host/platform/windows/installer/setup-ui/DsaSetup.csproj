@@ -19,9 +19,9 @@
     <DebugType>embedded</DebugType>
     <ApplicationManifest>app.manifest</ApplicationManifest>
     <ApplicationIcon>assets\logo.ico</ApplicationIcon>
-    <Product>Desktop Subsystem for Android</Product>
+    <Product>Desktop Subsystem for Android&#x2122;</Product>
     <Company>ThisIsThePy</Company>
-    <AssemblyTitle>Desktop Subsystem for Android Setup</AssemblyTitle>
+    <AssemblyTitle>Desktop Subsystem for Android&#x2122; Setup</AssemblyTitle>
     <Copyright>Copyright ThisIsThePy. Licensed under the Apache License 2.0.</Copyright>
     <Nullable>disable</Nullable>
     <TreatWarningsAsErrors>true</TreatWarningsAsErrors>
@@ -50,5 +50,7 @@
        plain C# that builds for .NET Framework as well, so setup compiles the one file in. -->
   <ItemGroup>
     <Compile Include="..\..\settings\DsaSettings.Core\UiLanguage.cs" Link="Shared\UiLanguage.cs" />
+    <Compile Include="..\..\settings\DsaSettings.Core\KoreanWords.cs" Link="Shared\KoreanWords.cs" />
+    <Compile Include="..\..\settings\DsaSettings.Core\UserFolders.cs" Link="Shared\UserFolders.cs" />
   </ItemGroup>
 </Project>

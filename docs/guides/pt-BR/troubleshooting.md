@@ -31,6 +31,7 @@ A página **General** (geral) das DSA Settings mostra o mesmo estado.
 | Um app abre em um tamanho ruim | `dsa app-window <package> reset` |
 | O Android não inicializa depois de uma atualização de imagem | Nada. O DSA volta sozinho para a imagem anterior, e `dsa status` informa isso |
 | O Android não tem rede | Abra a página **Network** das DSA Settings, ou execute `dsa network`. Ela mostra o modo, o endereço, os servidores DNS e qualquer problema |
+| Depois de definir um bloqueio de tela no Android, só alguns apps aparecem quando o Android reinicia | O login do PC agora é o bloqueio do Android, e um bloqueio definido antes no Android continua bloqueado. Redefina os dados do Android (abaixo) ou instale o DSA de novo |
 | O Android está com defeito e nada mais ajuda | Redefina os dados do Android (abaixo) |
 
 ### Redefinir os dados do Android

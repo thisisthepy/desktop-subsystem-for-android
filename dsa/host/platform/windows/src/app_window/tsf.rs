@@ -139,6 +139,9 @@ pub struct Shared {
     /// composes there rather than through IMM32.
     framework_composed: Cell<bool>,
     hwnd: Cell<isize>,
+    /// Whether what the input method does goes to the key map editor's name field rather than
+    /// to the guest.
+    diverted: Cell<bool>,
     store: RefCell<TextStore>,
     events: Sender<InputEvent>,
     sink: RefCell<Option<Sink>>,
@@ -171,6 +174,7 @@ impl Shared {
             sent: Cell::new(0),
             framework_composed: Cell::new(false),
             hwnd: Cell::new(0),
+            diverted: Cell::new(false),
             store: RefCell::new(TextStore::new(task_id)),
             events,
             sink: RefCell::new(None),
@@ -210,8 +214,19 @@ impl Shared {
         );
     }
 
+    /// What the input method does goes to the key map editor's name field (`on`), or back to
+    /// the guest.
+    pub fn divert(&self, on: bool) {
+        self.diverted.set(on);
+    }
+
     fn send(&self, events: Vec<ImeEvent>) {
         for event in events {
+            if self.diverted.get() {
+                // The name field's, never the guest's: nothing of it goes on the input trace.
+                super::key_mapping::name_ime(self.hwnd.get(), &event);
+                continue;
+            }
             // Each event on the input trace, by its size alone: what the user types stays out
             // of the log.
             let detail = match &event {

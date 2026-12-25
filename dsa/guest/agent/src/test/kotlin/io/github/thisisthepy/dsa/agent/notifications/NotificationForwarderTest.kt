@@ -96,6 +96,8 @@ fun notice(
     actions: List<String> = emptyList(),
     appLabel: String = "Chat",
     buttons: List<NoticeAction> = actions.map { NoticeAction(it) },
+    channelId: String = "",
+    style: NoticeStyle = NoticeStyle(),
 ) = GuestNotice(
     key = key,
     packageName = packageName,
@@ -111,6 +113,8 @@ fun notice(
     clearable = clearable,
     whenMillis = 1_700_000_000_000,
     actions = buttons,
+    channelId = channelId,
+    style = style,
 )
 
 /** A chat message's buttons: a reply, with a choice, and a mark as read. */
@@ -203,6 +207,39 @@ class NotificationForwarderTest {
         scheduler.runDue()
         assertEquals(listOf("call"), sentNotifications().map { it.key })
         assertTrue(sentRemovals().isEmpty())
+    }
+
+    @Test
+    fun fr8_a_foreground_services_progress_goes_to_the_host() {
+        // The Play Store's download is a foreground service: its ongoing notice with progress
+        // goes, as WSA showed it, determinate or not. One with no progress (music) stays.
+        started()
+        notifications.post(
+            notice(key = "download", ongoing = true, foregroundService = true, style = NoticeStyle(progress = 28, progressMax = 100)),
+        )
+        notifications.post(
+            notice(key = "pending", ongoing = true, foregroundService = true, style = NoticeStyle(progressIndeterminate = true)),
+        )
+        notifications.post(notice(key = "music", ongoing = true, foregroundService = true))
+        scheduler.runDue()
+        assertEquals(listOf("download", "pending"), sentNotifications().map { it.key })
+        assertTrue(sentNotifications().all { it.ongoing })
+        assertTrue(sentNotifications().last().progressIndeterminate)
+        // The work is done and the service's notice has no bar any more: the toast goes.
+        notifications.post(notice(key = "download", ongoing = true, foregroundService = true))
+        scheduler.runDue()
+        assertEquals(listOf("download"), sentRemovals())
+    }
+
+    @Test
+    fun fr5_the_systems_notice_about_the_guests_keyboard_layout_stays_in_the_guest() {
+        // The guest's keyboard is the host's keys: Android's "configure the keyboard" notice
+        // about it means nothing on the host. Another notice of the system's still goes.
+        started()
+        notifications.post(notice(key = "keyboard", packageName = "android", channelId = "PHYSICAL_KEYBOARD", importance = 2))
+        notifications.post(notice(key = "usb", packageName = "android", channelId = "USB", importance = 2))
+        scheduler.runDue()
+        assertEquals(listOf("usb"), sentNotifications().map { it.key })
     }
 
     @Test
@@ -305,6 +342,82 @@ class NotificationForwarderTest {
         assertEquals(1, buttons[0].semanticAction)
         assertFalse(buttons[1].reply)
         assertEquals(2, buttons[1].semanticAction)
+    }
+
+    @Test
+    fun fr8_an_installs_progress_its_app_icon_and_cancel_button_reach_the_host() {
+        started()
+        val png = byteArrayOf(0x89.toByte(), 'P'.code.toByte(), 'N'.code.toByte(), 'G'.code.toByte(), 1)
+        notifications.post(
+            notice(
+                key = "0|com.android.vending|1|null|10050",
+                packageName = "com.android.vending",
+                appLabel = "Google Play Store",
+                title = "Game",
+                text = "36 seconds left",
+                importance = 2,
+                ongoing = true,
+                icon = ByteArray(0),
+                actions = listOf("Cancel"),
+                style = NoticeStyle(
+                    progress = 28,
+                    progressMax = 100,
+                    appIconPng = png,
+                    alertOnce = true,
+                    subText = "ann@example.com",
+                    category = "progress",
+                ),
+            ),
+        )
+        scheduler.runDue()
+        val sent = sentNotifications().single()
+        assertEquals(28, sent.progress)
+        assertEquals(100, sent.progressMax)
+        assertFalse(sent.progressIndeterminate)
+        assertTrue(sent.appIconPng.toByteArray().contentEquals(png))
+        assertTrue(sent.iconPng.isEmpty)
+        assertTrue(sent.alertOnce)
+        assertTrue(sent.ongoing)
+        assertEquals("ann@example.com", sent.subText)
+        assertEquals("progress", sent.category)
+        assertEquals(listOf("Cancel"), sent.buttonsList.map { it.title })
+    }
+
+    @Test
+    fun fr8_a_conversation_a_group_and_a_big_picture_reach_the_host() {
+        started()
+        val jpeg = byteArrayOf(0xFF.toByte(), 0xD8.toByte(), 0xFF.toByte())
+        notifications.post(
+            notice(
+                text = NoticeText.compose("2 new messages", "", emptyList(), listOf(NoticeMessage("Ann", "hi"), NoticeMessage("Bob", "see you"))),
+                style = NoticeStyle(group = "family", groupTitle = "Family", pictureJpeg = jpeg, iconIsPerson = true, silenced = true),
+            ),
+        )
+        scheduler.runDue()
+        val sent = sentNotifications().single()
+        assertEquals("Ann: hi\nBob: see you", sent.text)
+        assertEquals("family", sent.group)
+        assertEquals("Family", sent.groupTitle)
+        assertTrue(sent.pictureJpeg.toByteArray().contentEquals(jpeg))
+        assertTrue(sent.iconIsPerson)
+        assertTrue(sent.silenced)
+    }
+
+    @Test
+    fun fr8_the_expanded_text_is_the_big_text_or_the_inbox_lines() {
+        assertEquals("long story", NoticeText.compose("short", "long story", emptyList(), emptyList()))
+        assertEquals("a\nb", NoticeText.compose("2 more", "", listOf("a", "b"), emptyList()))
+        assertEquals("short", NoticeText.compose("short", "", emptyList(), emptyList()))
+        val many = (1..10).map { NoticeMessage("", "m$it") }
+        assertEquals((5..10).joinToString("\n") { "m$it" }, NoticeText.compose("", "", emptyList(), many))
+    }
+
+    @Test
+    fun nfr5_a_picture_past_the_limit_is_left_out_and_the_notification_still_goes() {
+        started()
+        notifications.post(notice(style = NoticeStyle(pictureJpeg = ByteArray(NotificationForwarder.MAX_PICTURE_BYTES + 1))))
+        scheduler.runDue()
+        assertTrue(sentNotifications().single().pictureJpeg.isEmpty)
     }
 
     @Test

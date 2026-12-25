@@ -22,7 +22,7 @@
 
 use std::path::{Path, PathBuf};
 
-use crate::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, WM_LABEL};
+use crate::launchd::{APP_BUNDLE_ID, DEVICES_LABEL, LABEL, TRAY_LABEL, WM_LABEL};
 
 /// The environment variable a bundled agent sets to the file name of its log, which the
 /// program opens itself in the user's `logs` folder.
@@ -80,8 +80,17 @@ pub const DEVICES: BundledAgent = BundledAgent {
     log: "dsa-devices.log",
 };
 
-/// The three agents, in the order they are registered.
-pub const AGENTS: [BundledAgent; 3] = [HOSTD, WINDOW_MANAGER, DEVICES];
+/// DSA's menu bar item, with [Stop all] and [Start].
+pub const TRAY: BundledAgent = BundledAgent {
+    label: TRAY_LABEL,
+    program: "Contents/Helpers/DSA Tray.app/Contents/MacOS/dsa-tray",
+    arguments: &[],
+    mach_service: None,
+    log: "dsa-tray.log",
+};
+
+/// The agents, in the order they are registered.
+pub const AGENTS: [BundledAgent; 4] = [HOSTD, WINDOW_MANAGER, DEVICES, TRAY];
 
 fn xml_escape(text: &str) -> String {
     text.replace('&', "&amp;")
@@ -109,6 +118,7 @@ pub fn bundled_plist(agent: &BundledAgent, version: &str) -> String {
     let program = xml_escape(agent.program);
     let log = xml_escape(agent.log);
     let version = xml_escape(version);
+    let exit = crate::launchd::exit_timeout(agent.label == crate::launchd::LABEL);
     format!(
         "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n\
          <!DOCTYPE plist PUBLIC \"-//Apple//DTD PLIST 1.0//EN\" \
@@ -135,6 +145,7 @@ pub fn bundled_plist(agent: &BundledAgent, version: &str) -> String {
          \t\t<key>SuccessfulExit</key>\n\
          \t\t<false/>\n\
          \t</dict>\n\
+         {exit}\
          \t<key>LimitLoadToSessionType</key>\n\
          \t<string>Aqua</string>\n\
          \t<key>ProcessType</key>\n\
@@ -281,13 +292,14 @@ pub enum MigrationStep {
 /// each booted out before its property list is removed.
 pub fn legacy_migration(home: &Path, uid: u32) -> Vec<MigrationStep> {
     use crate::launchd::{
-        devices_plist_path, devices_service_target, plist_path, service_target, wm_plist_path,
-        wm_service_target,
+        devices_plist_path, devices_service_target, plist_path, service_target, tray_plist_path,
+        tray_service_target, wm_plist_path, wm_service_target,
     };
     [
         (service_target(uid), plist_path(home)),
         (wm_service_target(uid), wm_plist_path(home)),
         (devices_service_target(uid), devices_plist_path(home)),
+        (tray_service_target(uid), tray_plist_path(home)),
     ]
     .into_iter()
     .flat_map(|(target, plist)| {
@@ -466,7 +478,9 @@ pub fn remove_legacy_agents(home: &Path, uid: u32) -> Result<(), String> {
 
 /// How often a registration is tried, and how long to wait between tries: launchd may still
 /// hold the label of an agent just booted out or unregistered.
+#[cfg(target_os = "macos")]
 const REGISTER_TRIES: u32 = 20;
+#[cfg(target_os = "macos")]
 const REGISTER_PAUSE: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// Registers the bundled agents, after moving off any legacy ones. Each agent is unregistered

@@ -48,6 +48,25 @@ public sealed class TextExtension : MarkupExtension
     /// <summary>Whether only the text's first line is wanted.</summary>
     public bool FirstLine { get; set; }
 
-    public override object ProvideValue(IServiceProvider serviceProvider) =>
-        FirstLine ? SettingText.FirstLine(App.Text.Get(Key)) : App.Text.Get(Key);
+    public override object ProvideValue(IServiceProvider serviceProvider)
+    {
+        var text = FirstLine ? SettingText.FirstLine(App.Text.Get(Key)) : App.Text.Get(Key);
+        // What a TextBlock draws keeps Korean words whole when it wraps; its accessible name,
+        // and every other use of the text (tool tips, names, boxes that can be copied), gets
+        // the plain text.
+        if (serviceProvider.GetService(typeof(IProvideValueTarget)) is IProvideValueTarget
+            {
+                TargetObject: System.Windows.Controls.TextBlock block,
+                TargetProperty: System.Windows.DependencyProperty property,
+            }
+            && property == System.Windows.Controls.TextBlock.TextProperty)
+        {
+            if (string.IsNullOrEmpty(System.Windows.Automation.AutomationProperties.GetName(block)))
+            {
+                System.Windows.Automation.AutomationProperties.SetName(block, text);
+            }
+            return KoreanWords.Keep(text);
+        }
+        return text;
+    }
 }

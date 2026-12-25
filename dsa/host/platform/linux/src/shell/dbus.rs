@@ -64,9 +64,20 @@ impl Notifier {
         let mut hints: HashMap<&str, Value> = HashMap::new();
         hints.insert("urgency", Value::from(notify.urgency));
         hints.insert("desktop-entry", Value::from(notify.desktop_entry.as_str()));
+        if let Some(percent) = notify.progress {
+            hints.insert("value", Value::from(i32::from(percent)));
+        }
         if notify.resident {
             hints.insert("resident", Value::from(true));
         }
+        if notify.quiet {
+            hints.insert("suppress-sound", Value::from(true));
+        }
+        // The notification's own picture (a contact, an album) is its image. The app's icon
+        // in the header comes from the app's launcher entry (`desktop-entry`), whose icon is
+        // the app's own as its launcher draws it, so the `app_icon` argument stays empty: a
+        // service that heads the notification with `app_icon` would otherwise show the
+        // picture in place of the app.
         let icon = if icon_png.is_empty() {
             String::new()
         } else {
@@ -97,7 +108,7 @@ impl Notifier {
                 &(
                     notify.app_name.as_str(),
                     notify.replaces_id,
-                    icon.as_str(),
+                    "",
                     notify.summary.as_str(),
                     notify.body.as_str(),
                     actions,

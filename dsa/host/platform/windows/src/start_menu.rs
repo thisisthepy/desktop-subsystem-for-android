@@ -70,9 +70,9 @@ pub fn app_user_model_id(package: &str) -> String {
 }
 
 /// The folder of the user's Start menu programs: `%APPDATA%\Microsoft\Windows\Start
-/// Menu\Programs`.
+/// Menu\Programs`, or in portable mode the portable folder's `apps`, which takes its place.
 pub fn default_programs_dir() -> Option<PathBuf> {
-    crate::paths::start_menu_programs()
+    crate::paths::app_shortcuts_folder().or_else(crate::paths::start_menu_programs)
 }
 
 /// The note of the shortcuts the window manager made: `%LOCALAPPDATA%\DSA\start-menu.json`.
@@ -284,6 +284,91 @@ fn remove(path: &Path) -> io::Result<()> {
         Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
         _ => Ok(()),
     }
+}
+
+/// Rewrites a portable folder's `apps` folder `dir` for one account, once, as `dsa-portable.exe`
+/// starts: every shortcut there goes, and one is written for each app in the account's note
+/// (`note`, the account's `start-menu.json`) whose window program is in its folder of
+/// `apps_dir`, pointing at that program where it is now (the drive letter may have changed).
+/// So `apps` shows the apps of the account that last ran `dsa-portable.exe`. Returns what went
+/// wrong, one sentence each; the rest is done anyway.
+pub fn rewrite_for_account(
+    dir: &Path,
+    note: &Path,
+    apps_dir: &Path,
+    shortcuts: &dyn Shortcuts,
+) -> Vec<String> {
+    let mut problems = Vec::new();
+    if let Err(why) = fs::create_dir_all(dir) {
+        return vec![format!("could not create {}: {why}", dir.display())];
+    }
+    if let Ok(entries) = fs::read_dir(dir) {
+        for entry in entries.filter_map(Result::ok) {
+            let path = entry.path();
+            let is_link = path
+                .extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("lnk"));
+            if is_link {
+                if let Err(why) = remove(&path) {
+                    problems.push(format!("could not remove {}: {why}", path.display()));
+                }
+            }
+        }
+    }
+    let menu = StartMenu {
+        dir: dir.to_path_buf(),
+        note: note.to_path_buf(),
+    };
+    let mut kept = Note::default();
+    for (package, file) in menu.load().shortcuts {
+        if !is_valid_package(&package) {
+            continue;
+        }
+        let Some(program) = program_in(&apps_dir.join(&package), &file) else {
+            problems.push(format!("{package} has no window program, so no shortcut"));
+            continue;
+        };
+        let label = crate::app_exe::program_label(&program).unwrap_or_else(|| {
+            file.trim_end_matches(".lnk")
+                .trim_end_matches(".LNK")
+                .to_string()
+        });
+        let entry = MenuEntry {
+            package: package.clone(),
+            label,
+            program,
+        };
+        match shortcuts.write(&dir.join(&file), &entry.shortcut()) {
+            Ok(()) => {
+                kept.shortcuts.insert(package, file);
+            }
+            Err(why) => problems.push(format!("could not make {package}'s shortcut: {why}")),
+        }
+    }
+    if let Err(why) = menu.save(&kept) {
+        problems.push(why);
+    }
+    problems
+}
+
+/// The window program in an app's folder: the `.exe` named as its shortcut `link` is, or its
+/// only `.exe`.
+fn program_in(folder: &Path, link: &str) -> Option<PathBuf> {
+    let programs: Vec<PathBuf> = fs::read_dir(folder)
+        .ok()?
+        .filter_map(Result::ok)
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.extension()
+                .is_some_and(|ext| ext.eq_ignore_ascii_case("exe"))
+        })
+        .collect();
+    let stem = Path::new(link).file_stem().map(|s| s.to_ascii_lowercase());
+    programs
+        .iter()
+        .find(|path| path.file_stem().map(|s| s.to_ascii_lowercase()) == stem)
+        .cloned()
+        .or_else(|| (programs.len() == 1).then(|| programs[0].clone()))
 }
 
 /// Shortcut files through the shell's own `ShellLink` object.
@@ -746,7 +831,9 @@ pub fn keep(
     use std::sync::mpsc::RecvTimeoutError;
     let _com = ComApartment::enter();
     let mut previous: Option<BTreeSet<String>> = None;
-    let uninstaller = default_uninstaller();
+    // A portable installation lists nothing in Windows' installed apps, which belong to the PC.
+    let uninstaller =
+        default_uninstaller().filter(|_| crate::paths::app_shortcuts_folder().is_none());
     let keys = crate::installed_apps::RegistryKeys::current_user();
     let mut last: Option<Vec<AppInfo>> = None;
     let mut waiting = false;

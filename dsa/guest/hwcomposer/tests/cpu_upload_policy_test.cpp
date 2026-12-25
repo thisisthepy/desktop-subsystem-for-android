@@ -9,6 +9,8 @@
 #include <cstdint>
 #include <string>
 
+#include <vector>
+
 #include "cpu_upload_policy.h"
 #include "dsa_hardware_buffer_import.h"
 #include "dsa_shared_color_buffer.h"
@@ -23,6 +25,7 @@ constexpr uint32_t fourcc(char a, char b, char c, char d) {
 
 }  // namespace
 
+using dsa::hwc::BufferMappings;
 using dsa::hwc::chromaVuOrder;
 using dsa::hwc::encodeYuvColor;
 using dsa::hwc::hostComposes;
@@ -154,6 +157,36 @@ TEST(pr3_bt601_and_bt709_turn_colour_bars_into_their_primaries) {
     // Read with the wrong matrix it is visibly off: why the dataspace decides the matrix.
     const Rgb wrong = yuvToRgb(51, 109, 212, YuvColor{YuvMatrix::Bt601, YuvRange::Limited});
     EXPECT_TRUE(std::fabs(wrong.g) > 0.03);
+}
+
+TEST(pr4_a_video_buffer_is_mapped_once_while_surfaceflinger_can_show_it) {
+    static uint8_t memory[16];
+    int maps = 0;
+    std::vector<int> unmapped;
+    BufferMappings mappings([&unmapped](const BufferMappings::Mapping& m) { unmapped.push_back(m.fd); });
+    const auto map = [&maps](uint32_t id) {
+        return [&maps, id] {
+            ++maps;
+            // Buffer 9 cannot be mapped.
+            return id == 9 ? BufferMappings::Mapping{} : BufferMappings::Mapping{memory, sizeof(memory), int(id)};
+        };
+    };
+    // A thousand pictures in three buffers map each buffer once.
+    for (uint32_t picture = 0; picture < 1000; ++picture) {
+        EXPECT_TRUE(mappings.of(1 + picture % 3, map(1 + picture % 3)) != nullptr);
+    }
+    EXPECT_EQ(maps, 3);
+    // One that cannot be mapped is tried again next time, and never kept.
+    EXPECT_TRUE(mappings.of(9, map(9)) == nullptr);
+    EXPECT_TRUE(mappings.of(9, map(9)) == nullptr);
+    EXPECT_EQ(maps, 5);
+    EXPECT_EQ(mappings.size(), 3u);
+    // A buffer SurfaceFlinger let go is unmapped with it.
+    mappings.forget(2);
+    EXPECT_EQ(unmapped, (std::vector<int>{2}));
+    mappings.clear();
+    EXPECT_EQ(unmapped.size(), 3u);
+    EXPECT_EQ(mappings.size(), 0u);
 }
 
 TEST(pr4_a_layer_whose_buffer_changes_holds_a_new_picture) {

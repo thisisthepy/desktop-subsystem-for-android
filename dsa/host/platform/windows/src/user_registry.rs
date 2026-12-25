@@ -5,7 +5,8 @@
 //!
 //! What a program writes to `HKCU\Software\Classes` lands in the user's `UsrClass.dat`, which
 //! Windows loads as `HKEY_USERS\<SID>_Classes` while the user is signed in. For a user who is
-//! not, the uninstaller (running as SYSTEM) loads the file itself for as long as it needs it.
+//! not, the uninstaller (running as SYSTEM) loads the file itself for as long as it needs it
+//! (`user_hive`).
 
 use std::path::Path;
 
@@ -15,16 +16,13 @@ use windows_sys::Win32::Security::{
     TOKEN_ADJUST_PRIVILEGES, TOKEN_PRIVILEGES, TOKEN_QUERY,
 };
 use windows_sys::Win32::System::Registry::{
-    RegCloseKey, RegDeleteTreeW, RegEnumKeyExW, RegLoadKeyW, RegOpenKeyExW, RegUnLoadKeyW, HKEY,
-    HKEY_CURRENT_USER, HKEY_USERS, KEY_ALL_ACCESS,
+    RegEnumKeyExW, RegOpenKeyExW, HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, OpenProcessToken};
 
 use crate::compositor::notifications::{OLD_PROTOCOL, PROTOCOL};
 use crate::start_menu::{APP_ID_PREFIX, OLD_APP_ID_PREFIX};
-
-/// Where a hive is loaded while its keys are removed.
-const MOUNT: &str = "DSA-Uninstall-Classes";
+use crate::user_hive::{Hive, Key};
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain(std::iter::once(0)).collect()
@@ -64,54 +62,44 @@ pub(crate) fn subkeys(key: HKEY) -> Vec<String> {
     names
 }
 
-fn delete_tree(key: HKEY, name: &str) -> Result<(), String> {
-    let name_w = wide(name);
-    // SAFETY: an open key and a NUL-terminated name.
-    let code = unsafe { RegDeleteTreeW(key, name_w.as_ptr()) };
-    match code {
-        ERROR_SUCCESS | windows_sys::Win32::Foundation::ERROR_FILE_NOT_FOUND => Ok(()),
-        code => Err(format!(
-            "removing {name}: {}",
-            std::io::Error::from_raw_os_error(code as i32)
-        )),
-    }
-}
-
-/// Removes DSA's keys from one user's classes, opened as `classes`: those of this version and
-/// those of the names earlier versions used.
-fn remove_from(classes: HKEY) -> Vec<String> {
+/// Removes DSA's keys from one user's classes: those of this version and those of the names
+/// earlier versions used.
+fn remove_from(classes: &Key) -> Vec<String> {
     let mut problems = remove_named(
         classes,
         &[PROTOCOL, OLD_PROTOCOL],
         &[APP_ID_PREFIX, OLD_APP_ID_PREFIX],
     );
     // "Android" in Explorer's navigation pane, with the user's key for the files door.
-    if let Err(why) = delete_tree(classes, &crate::android_files::navigation_key()) {
+    if let Err(why) = classes.remove(&crate::android_files::navigation_key()) {
         problems.push(why);
     }
     problems
 }
 
 /// Removes the protocol keys `protocols`, and the AppUserModelId keys whose names start with
-/// one of `prefixes`, from the classes opened as `classes`.
-fn remove_named(classes: HKEY, protocols: &[&str], prefixes: &[&str]) -> Vec<String> {
+/// one of `prefixes`, from `classes`.
+fn remove_named(classes: &Key, protocols: &[&str], prefixes: &[&str]) -> Vec<String> {
     let mut problems = Vec::new();
     for protocol in protocols {
-        if let Err(why) = delete_tree(classes, protocol) {
-            problems.push(why);
-        }
+        problems.extend(classes.remove(protocol).err());
     }
-    if let Some(ids) = open(classes, "AppUserModelId") {
-        for name in subkeys(ids)
-            .into_iter()
-            .filter(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)))
-        {
-            if let Err(why) = delete_tree(ids, &name) {
-                problems.push(why);
-            }
+    let ids = match classes.below("AppUserModelId") {
+        Ok(Some(ids)) => ids,
+        Ok(None) => return problems,
+        Err(why) => {
+            problems.push(why);
+            return problems;
         }
-        // SAFETY: opened above, closed once.
-        unsafe { RegCloseKey(ids) };
+    };
+    match ids.names() {
+        Ok(names) => problems.extend(
+            names
+                .iter()
+                .filter(|name| prefixes.iter().any(|prefix| name.starts_with(prefix)))
+                .filter_map(|name| ids.remove(name).err()),
+        ),
+        Err(why) => problems.push(why),
     }
     problems
 }
@@ -178,56 +166,15 @@ pub(crate) fn enable_privilege(name: &str) -> Result<(), String> {
 /// AppUserModelIDs. The window manager does this each time it starts, so an upgrade leaves
 /// nothing behind. Returns what could not be removed, to report.
 pub fn remove_old_names_for_current_user() -> Vec<String> {
-    let Some(classes) = open(HKEY_CURRENT_USER, "Software\\Classes") else {
-        return Vec::new();
-    };
-    let problems = remove_named(classes, &[OLD_PROTOCOL], &[OLD_APP_ID_PREFIX]);
-    // SAFETY: opened above, closed once.
-    unsafe { RegCloseKey(classes) };
-    problems
+    match Key::open(HKEY_CURRENT_USER, "Software\\Classes") {
+        Ok(Some(classes)) => remove_named(&classes, &[OLD_PROTOCOL], &[OLD_APP_ID_PREFIX]),
+        Ok(None) => Vec::new(),
+        Err(why) => vec![why],
+    }
 }
 
 /// Removes DSA's keys from the classes of the user `sid`, whose local application data folder
 /// is `local_app_data`. Returns what could not be removed, to report.
 pub fn remove_user_keys(sid: &str, local_app_data: &Path) -> Vec<String> {
-    if let Some(classes) = open(HKEY_USERS, &format!("{sid}_Classes")) {
-        let problems = remove_from(classes);
-        // SAFETY: opened above, closed once.
-        unsafe { RegCloseKey(classes) };
-        return problems;
-    }
-    let hive = local_app_data
-        .join("Microsoft")
-        .join("Windows")
-        .join("UsrClass.dat");
-    if !hive.exists() {
-        return Vec::new();
-    }
-    for privilege in ["SeBackupPrivilege", "SeRestorePrivilege"] {
-        if let Err(why) = enable_privilege(privilege) {
-            return vec![format!("{sid}: {why}")];
-        }
-    }
-    let (mount, file) = (wide(MOUNT), wide(&hive.to_string_lossy()));
-    // SAFETY: NUL-terminated names; the hive is unloaded below.
-    let code = unsafe { RegLoadKeyW(HKEY_USERS, mount.as_ptr(), file.as_ptr()) };
-    if code != ERROR_SUCCESS {
-        return vec![format!(
-            "{sid}: loading {}: {}",
-            hive.display(),
-            std::io::Error::from_raw_os_error(code as i32)
-        )];
-    }
-    let problems = match open(HKEY_USERS, MOUNT) {
-        Some(classes) => {
-            let problems = remove_from(classes);
-            // SAFETY: opened above, closed once, before the hive is unloaded.
-            unsafe { RegCloseKey(classes) };
-            problems
-        }
-        None => vec![format!("{sid}: opening the loaded {}", hive.display())],
-    };
-    // SAFETY: the hive loaded above.
-    unsafe { RegUnLoadKeyW(HKEY_USERS, mount.as_ptr()) };
-    problems
+    crate::user_hive::remove_from(sid, &Hive::Classes(local_app_data), remove_from)
 }

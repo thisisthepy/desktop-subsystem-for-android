@@ -28,7 +28,14 @@ public final class WidgetsViewModel: ObservableObject {
     @Published public private(set) var list: WidgetList?
     @Published public private(set) var error: String?
     @Published public private(set) var message: String?
+    /// The widget whose stack the next widget placed joins, when a widget's Create widget stack
+    /// opened this page as the widget picker; 0 for none. The page says so until a widget joins
+    /// or the user cancels.
+    @Published public var stackWith = 0
+    /// Whether the page is the picker of a widget for a widget stack.
+    public var isPickingForStack: Bool { stackWith > 0 }
     @Published public private(set) var isBusy = false
+    @Published public private(set) var androidNotRunning = false
     /// The icons of the apps whose widgets have no preview, by package, which stand in for it.
     @Published public private(set) var appIcons: [String: Data] = [:]
 
@@ -38,8 +45,19 @@ public final class WidgetsViewModel: ObservableObject {
         self.stream = stream
     }
 
-    public var hasNoOffers: Bool { list?.offers.isEmpty == true }
-    public var hasNoPlaced: Bool { list?.placed.isEmpty == true }
+    public var hasNoOffers: Bool { !androidNotRunning && list?.offers.isEmpty == true }
+    public var hasNoPlaced: Bool { !androidNotRunning && list?.placed.isEmpty == true }
+
+    /// Whether `news` moved Android between stopped and running, so the page should read the
+    /// list again without starting Android.
+    public func shouldRefresh(for news: StatusNews) -> Bool {
+        guard case .status(let status) = news else {
+            return false
+        }
+        let running = status.state == .active || status.state == .dozing || status.state == .frozen
+        return (running && androidNotRunning)
+            || (status.state == .stopped && !androidNotRunning && list != nil)
+    }
 
     private static func appName(_ appLabel: String, _ package: String) -> String { appLabel.isEmpty ? package : appLabel }
 
@@ -73,7 +91,7 @@ public final class WidgetsViewModel: ObservableObject {
         if wanted.isEmpty || wanted.isSubset(of: Set(appIcons.keys)) {
             return
         }
-        guard let apps = try? await service.runJson(["apps", "list"]) else {
+        guard let apps = try? await service.runJson(["apps", "list", "--if-running"]) else {
             return
         }
         var icons = appIcons
@@ -104,9 +122,13 @@ public final class WidgetsViewModel: ObservableObject {
         message = nil
         do {
             message = try await work()
-            list = try await service.widgets()
+            let fetched = try await service.widgets()
+            androidNotRunning = !fetched.running
+            list = fetched
             error = nil
-            await readAppIcons()
+            if fetched.running {
+                await readAppIcons()
+            }
         } catch {
             self.error = Format.problem(text, error)
         }
@@ -116,11 +138,18 @@ public final class WidgetsViewModel: ObservableObject {
     /// Reads the widgets on offer and the ones placed.
     public func refresh() async { await run { nil } }
 
-    /// Places a widget of `provider` on the desktop.
+    /// Places a widget of `provider` on the desktop: in the widget stack of `stackWith` while the
+    /// page is that stack's picker, which it then is no longer. A widget the stack refuses
+    /// leaves the page the picker, so another can be chosen.
     public func add(_ provider: String) async {
+        let stack = stackWith
         await run {
-            let placed = try await service.addWidget(provider)
-            return text.format("Widgets_Placed", placed.label.isEmpty ? placed.provider : placed.label)
+            let placed = try await service.addWidget(provider, stackWith: stack)
+            if stack > 0 {
+                stackWith = 0
+            }
+            return text.format(stack > 0 ? "Widgets_AddedToStack" : "Widgets_Placed",
+                               placed.label.isEmpty ? placed.provider : placed.label)
         }
     }
 
@@ -150,7 +179,7 @@ public final class WidgetsViewModel: ObservableObject {
         case .removed(let id):
             placed.removeAll { $0.id == id }
         }
-        list = WidgetList(offers: list?.offers ?? [], placed: placed)
+        list = WidgetList(offers: list?.offers ?? [], placed: placed, running: !androidNotRunning)
     }
 
     /// Watches the placed widgets once, through `dsa widgets watch`, until it ends or the task
@@ -166,20 +195,11 @@ public final class WidgetsViewModel: ObservableObject {
         }
     }
 
-    /// Watches the placed widgets until the task is cancelled, watching again after `retry`
-    /// seconds whenever the watch ends, as it does when Android stops.
-    public func watch(retry: Double) async {
-        while !Task.isCancelled {
-            do {
-                try await watchOnce()
-            } catch {
-                // Android stopped or the service is away: the page keeps what it shows, and
-                // the watch starts again below.
-            }
-            if Task.isCancelled {
-                return
-            }
-            try? await Task.sleep(nanoseconds: UInt64(retry * 1_000_000_000))
-        }
+    /// Watches the placed widgets until the task is cancelled. When the watch ends, as it does
+    /// when Android stops or the service is away, it watches again once `news` says a status:
+    /// the app's one watch of the status says one when the service listens again and when
+    /// Android's state changes, so nothing wakes here while neither happens.
+    public func watch(news: AsyncStream<StatusNews>) async {
+        await watchAgainOnStatus(news) { try await self.watchOnce() }
     }
 }

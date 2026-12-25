@@ -42,11 +42,23 @@ import io.github.thisisthepy.dsa.agent.toasts.ToastRequest
  * those. They are read too and handed to [toasts], which draws them ([AndroidToasts]); their
  * arguments are the same in Android 16 and 17.
  *
+ * BiometricService asks the status bar for the dialog that checks the user (BiometricPrompt,
+ * the device credential, KeyguardManager's confirm credential) with showAuthenticationDialog,
+ * and takes it back with hideAuthenticationDialog. Ignored, an app that asked waited for good.
+ * It also tells the dialog how the sensor's authentication went (onBiometricAuthenticated,
+ * onBiometricError), and waits for the dialog to be dismissed after. All four are read too and
+ * handed to [auth] ([AndroidAuthDialogs]), which asks the host's own check; their arguments
+ * are the same in Android 16 and 17.
+ *
  * None of these classes are in the SDK; they are reached by reflection, which a platform app
  * may do. When any of it is missing, the agent says so once and reports no appearance, so the
  * host reads the tone from the app's pixels.
  */
-class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = null) {
+class AndroidSystemBars(
+    private val log: Log,
+    private val toasts: ToastCalls? = null,
+    private val auth: AuthDialogCalls? = null,
+) {
     // Held so the status bar service's binder stays alive in this process.
     private var callback: Binder? = null
 
@@ -59,7 +71,7 @@ class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = 
             val stub = Class.forName("$STATUS_BAR\$Stub")
             val code = transaction(stub, BARS_CHANGED)
             val regions = AppearanceRegions(Class.forName(APPEARANCE_REGION))
-            val bar = StatusBarBinder(code, regions, log, onReport, toastCodes(stub), toasts)
+            val bar = StatusBarBinder(code, regions, log, onReport, toastCodes(stub), toasts, authCodes(stub), auth)
             val service = ServiceManager.getService(STATUS_BAR_SERVICE)
                 ?: throw IllegalStateException("the guest has no status bar service")
             val barService = Class.forName("$STATUS_BAR_SERVICE_INTERFACE\$Stub")
@@ -104,6 +116,31 @@ class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = 
             Pair(transaction(stub, SHOW_TOAST), transaction(stub, HIDE_TOAST))
         } catch (e: ReflectiveOperationException) {
             log.warn("this framework's status bar takes no text toasts; apps' text toasts are not drawn", e)
+            null
+        }
+    }
+
+    /** The transaction numbers of the authentication dialog's calls. */
+    class AuthCodes(val show: Int, val hide: Int, val authenticated: Int, val error: Int) {
+        fun has(code: Int) = code == show || code == hide || code == authenticated || code == error
+    }
+
+    /**
+     * The transaction numbers of showAuthenticationDialog, hideAuthenticationDialog,
+     * onBiometricAuthenticated and onBiometricError; null when nothing answers them, or when
+     * this framework's status bar has no such calls.
+     */
+    private fun authCodes(stub: Class<*>): AuthCodes? {
+        if (auth == null) return null
+        return try {
+            AuthCodes(
+                transaction(stub, SHOW_AUTH),
+                transaction(stub, HIDE_AUTH),
+                transaction(stub, BIOMETRIC_AUTHENTICATED),
+                transaction(stub, BIOMETRIC_ERROR),
+            )
+        } catch (e: ReflectiveOperationException) {
+            log.warn("this framework's status bar takes no authentication dialog; apps cannot check the user", e)
             null
         }
     }
@@ -179,9 +216,75 @@ class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = 
         private val onReport: (BarsReport) -> Unit,
         private val toastCodes: Pair<Int, Int>?,
         private val toasts: ToastCalls?,
+        private val authCodes: AuthCodes?,
+        private val auth: AuthDialogCalls?,
     ) : Binder() {
         private var warned = false
         private var warnedToast = false
+        private var warnedAuth = false
+
+        /**
+         * Reads showAuthenticationDialog (the prompt's PromptInfo, BiometricService's receiver,
+         * the sensors, whether the credential is allowed, whether a confirmation is required,
+         * the user, the operation, the app's package and the request) or
+         * hideAuthenticationDialog (the request), and hands it on.
+         */
+        private fun authDialog(codes: AuthCodes, code: Int, data: Parcel) {
+            val sink = auth ?: return
+            try {
+                data.enforceInterface(STATUS_BAR)
+                when (code) {
+                    codes.hide -> {
+                        sink.hide(data.readLong())
+                        return
+                    }
+                    codes.authenticated -> {
+                        sink.authenticated()
+                        return
+                    }
+                    codes.error -> {
+                        data.readInt() // modality
+                        sink.error(data.readInt())
+                        return
+                    }
+                }
+                @Suppress("UNCHECKED_CAST")
+                val creator = Class.forName(PROMPT_INFO).getField("CREATOR").get(null) as Parcelable.Creator<Any?>
+                val info = data.readTypedObject(creator)
+                val receiver = data.readStrongBinder() ?: return
+                val sensorIds = data.createIntArray() ?: IntArray(0)
+                val credentialAllowed = data.readInt() != 0
+                val requireConfirmation = data.readInt() != 0
+                val userId = data.readInt()
+                val operationId = data.readLong()
+                val packageName = data.readString() ?: return
+                val requestId = data.readLong()
+                fun text(getter: String): String = try {
+                    (info?.javaClass?.getMethod(getter)?.invoke(info) as CharSequence?)?.toString().orEmpty()
+                } catch (e: ReflectiveOperationException) {
+                    ""
+                }
+                sink.show(
+                    AuthDialogRequest(
+                        requestId = requestId,
+                        packageName = packageName,
+                        userId = userId,
+                        operationId = operationId,
+                        title = text("getTitle"),
+                        description = text("getDescription"),
+                        credentialAllowed = credentialAllowed,
+                        sensorIds = sensorIds,
+                        requireConfirmation = requireConfirmation,
+                        receiver = receiver,
+                    ),
+                )
+            } catch (e: Exception) {
+                if (!warnedAuth) {
+                    warnedAuth = true
+                    log.warn("could not read an authentication dialog sent to the status bar", e)
+                }
+            }
+        }
 
         init {
             attachInterface(null, STATUS_BAR)
@@ -227,6 +330,10 @@ class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = 
                 toast(code == toastCodes.first, data)
                 return true
             }
+            if (authCodes != null && authCodes.has(code)) {
+                authDialog(authCodes, code, data)
+                return true
+            }
             if (code != barsCode) return true
             try {
                 data.enforceInterface(STATUS_BAR)
@@ -260,6 +367,11 @@ class AndroidSystemBars(private val log: Log, private val toasts: ToastCalls? = 
         const val BARS_CHANGED = "onSystemBarAttributesChanged"
         const val SHOW_TOAST = "showToast"
         const val HIDE_TOAST = "hideToast"
+        const val SHOW_AUTH = "showAuthenticationDialog"
+        const val HIDE_AUTH = "hideAuthenticationDialog"
+        const val BIOMETRIC_AUTHENTICATED = "onBiometricAuthenticated"
+        const val BIOMETRIC_ERROR = "onBiometricError"
+        const val PROMPT_INFO = "android.hardware.biometrics.PromptInfo"
 
         // More than IStatusBar has methods, for the search by transaction name.
         const val MAX_METHODS = 400

@@ -75,8 +75,8 @@ const MAX_TRIES: usize = 20;
 
 /// The user's desktop folder, wherever they moved it.
 pub fn default_desktop() -> Option<PathBuf> {
-    use windows_sys::Win32::UI::Shell::{FOLDERID_Desktop, KF_FLAG_DEFAULT};
-    crate::app_window::screenshot::known_folder(&FOLDERID_Desktop, KF_FLAG_DEFAULT)
+    use crate::user_folders::{own_folder, UserFolder};
+    own_folder(UserFolder::Desktop).ok()
 }
 
 /// The note of the desktop shortcuts made: `%LOCALAPPDATA%\DSA\desktop-shortcuts.json`.
@@ -282,6 +282,11 @@ pub struct Desktop {
 impl Desktop {
     /// The user's own desktop and note. `None` when either cannot be told.
     pub fn default_for_user() -> Option<Desktop> {
+        // A portable installation puts nothing on the desktop: its shortcuts are in the
+        // portable folder's `apps`.
+        if crate::paths::app_shortcuts_folder().is_some() {
+            return None;
+        }
         Some(Desktop {
             dir: default_desktop()?,
             note: default_note()?,

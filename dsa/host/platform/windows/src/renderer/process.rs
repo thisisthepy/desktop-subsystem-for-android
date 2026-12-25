@@ -1,11 +1,12 @@
 //! `dsa-gfx.exe`: the graphics renderer process on Windows.
 //!
-//! It dials the window manager that started it (`--window-manager <pipe>`), loads
-//! `gfxstream_backend.dll` on the GPU the window manager's `Start` asks for, and serves the
-//! guest's graphics streams on the Hyper-V sockets of the VM the window manager names. Each
-//! display's frame is copied on the GPU into the texture the window manager hands over (its
-//! NT handle duplicated into this process), and the window manager is told once the copy is
-//! done.
+//! It dials the window manager that started it (`--window-manager <pipe>`), starts the
+//! gfxstream renderer linked into it on the GPU the window manager's `Start` asks for, and
+//! serves the guest's graphics streams on the Hyper-V sockets of the VM the window manager
+//! names. Each display's frame is copied on the GPU into the texture the window manager hands
+//! over (its NT handle duplicated into this process), and the window manager is told once the
+//! copy is done. Where the Vulkan driver refuses those textures, each frame is read back to
+//! memory and written into a section the window manager hands over instead.
 //!
 //! A window manager that stops the renderer, or says the VM it served is gone, ends it at once.
 //! One that ends without a word (it crashed, or was ended from outside) leaves it waiting on
@@ -15,10 +16,12 @@
 //! after the window manager restarts. When no window manager takes it over in that time, it
 //! ends, so a renderer is never left holding the VM's graphics ports for nobody.
 
+use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use dsa_host_core::accept_wait::{accept_until_stopped, Hold};
 use dsa_host_core::compositor::{GraphicsRenderer, GraphicsStreamKind};
 use dsa_host_core::loaded_modules::ModuleWatch;
 use dsa_host_core::renderer::{
@@ -29,7 +32,7 @@ use dsa_host_core::renderer::{
 use dsa_protocol::renderer::types::{envelope::Body, FrameDone, FramePath, Note, Start, Started};
 use dsa_protocol::renderer::{decode_body, send};
 use dsa_transport::local::LocalListener;
-use dsa_transport::{Connection, Connector, Listener, TransportError};
+use dsa_transport::{Connection, Connector, Listener, Stop, TransportError};
 use windows_sys::Win32::Foundation::{CloseHandle, HANDLE, HMODULE};
 use windows_sys::Win32::System::ProcessStatus::{
     K32EmptyWorkingSet, K32EnumProcessModules, K32GetModuleBaseNameW, K32GetProcessMemoryInfo,
@@ -39,6 +42,7 @@ use windows_sys::Win32::System::Threading::{GetCurrentProcess, TerminateProcess}
 
 use super::{adoption_pipe, report_gpu, report_vulkan_driver, request_of, vulkan_driver_of};
 use crate::compositor::adapter::{DisplayPresenter, DisplaySink, GfxstreamAdapter};
+use crate::compositor::frame_section::FrameView;
 use crate::guid::Guid;
 use crate::hvsocket::RawHvSocketListener;
 use crate::pipe::{current_user_only_sddl, NamedPipeListener, SameUserPipeConnector};
@@ -66,6 +70,8 @@ fn end_now(code: u32) -> ! {
 pub struct RemoteSink {
     link: Arc<WindowManagerLink>,
     held: Mutex<HeldTargets<isize>>,
+    /// The sections read-back frames go into, by their handle, mapped once while held.
+    views: Mutex<HashMap<isize, FrameView>>,
 }
 
 fn close(handle: isize) {
@@ -81,7 +87,17 @@ impl RemoteSink {
             // window outgrows it (`RemoteWindow::texture`), so the one it replaced is closed
             // here as soon as the new one is open rather than kept with nothing to use it.
             held: Mutex::new(HeldTargets::keeping(1)),
+            views: Mutex::new(HashMap::new()),
         }
+    }
+
+    /// Lets go of a texture's or a section's handle, and of this process's view of a section.
+    fn release(&self, handle: isize) {
+        self.views
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .remove(&handle);
+        close(handle);
     }
 
     /// The window manager that gave the textures is gone: every display lets go of its texture,
@@ -117,7 +133,7 @@ impl RemoteSink {
             .unwrap_or_else(|e| e.into_inner())
             .forget(display_id);
         for handle in released {
-            close(handle);
+            self.release(handle);
         }
     }
 }
@@ -137,7 +153,7 @@ impl DisplaySink for RemoteSink {
             |target| (target.handle != 0).then_some(target.handle as usize as isize),
         );
         for old in release {
-            close(old);
+            self.release(old);
         }
         write
     }
@@ -155,6 +171,47 @@ impl DisplaySink for RemoteSink {
                 width: content.0,
                 height: content.1,
             }));
+        }
+    }
+
+    fn pixels(&self, display_id: u32, width: u32, height: u32, rgba: &[u8]) {
+        let held = self
+            .held
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .held(display_id);
+        // No answer in time: this frame is dropped, and the section held stays for the next.
+        let Some(target) = self.link.target(display_id, width, height, false, held) else {
+            return;
+        };
+        let (write, release) = self.held.lock().unwrap_or_else(|e| e.into_inner()).take(
+            display_id,
+            &target,
+            |target| (target.handle != 0).then_some(target.handle as usize as isize),
+        );
+        for old in release {
+            self.release(old);
+        }
+        let Some(section) = write else {
+            return;
+        };
+        let written = {
+            let mut views = self.views.lock().unwrap_or_else(|e| e.into_inner());
+            let view = match views.entry(section) {
+                std::collections::hash_map::Entry::Occupied(view) => view.into_mut(),
+                std::collections::hash_map::Entry::Vacant(slot) => match FrameView::map(section) {
+                    Ok(view) => slot.insert(view),
+                    Err(why) => {
+                        self.link
+                            .note(&format!("display {display_id}'s read-back frame: {why}"));
+                        return;
+                    }
+                },
+            };
+            view.write(rgba)
+        };
+        if written {
+            self.frame(display_id, (width, height));
         }
     }
 }
@@ -299,7 +356,10 @@ fn device_costs(adapter: &GfxstreamAdapter) -> Option<String> {
 }
 
 /// Accepts the guest's streams of `kind` on `port` of the VM `vm` names, and serves each
-/// through `renderer` on a thread of its own, for as long as the process runs.
+/// through `renderer` on a thread of its own, for as long as the process runs. A listener that
+/// cannot listen for the VM says so and sleeps until the VM changes, since binding for the same
+/// VM again would fail the same way, or until one of its streams ends, which gives back the
+/// handles and memory a new one needs; so each failure is said once.
 fn serve_port(
     renderer: Arc<GfxstreamAdapter>,
     vm: VmIdSlot,
@@ -315,40 +375,34 @@ fn serve_port(
     let _ = thread::Builder::new()
         .name(format!("dsa-gfx-{port}"))
         .spawn(move || {
-            let mut reported = false;
-            loop {
-                match listener.accept(Duration::from_millis(200)) {
-                    Ok(connection) => {
-                        reported = false;
-                        let renderer = Arc::clone(&renderer);
-                        let link = Arc::clone(&link);
-                        let _ = thread::Builder::new()
-                            .name(format!("dsa-gfx-stream-{port}"))
-                            .spawn(move || {
-                                if let Err(why) = renderer.serve_stream(kind, connection) {
-                                    link.note(&format!("a stream on port {port} ended: {why}"));
-                                }
-                            });
-                    }
-                    Err(TransportError::Timeout) => {}
-                    Err(error) => {
-                        if !reported {
-                            link.note(&format!(
-                                "the guest's graphics streams cannot be taken on port {port}: \
-                                 {error}"
-                            ));
-                            reported = true;
+            let failed = |error: &TransportError| {
+                link.note(&format!(
+                    "the guest's graphics streams cannot be taken on port {port}: {error}"
+                ));
+            };
+            let serve = |connection: Box<dyn Connection>, hold: Hold| {
+                let renderer = Arc::clone(&renderer);
+                let link = Arc::clone(&link);
+                let _ = thread::Builder::new()
+                    .name(format!("dsa-gfx-stream-{port}"))
+                    .spawn(move || {
+                        if let Err(why) = renderer.serve_stream(kind, connection) {
+                            link.note(&format!("a stream on port {port} ended: {why}"));
                         }
-                        thread::sleep(Duration::from_millis(500));
-                    }
-                }
-            }
+                        drop(hold);
+                    });
+            };
+            // Nothing stops the port before the process ends, which it does when its window
+            // manager does.
+            let _ = accept_until_stopped(&mut listener, &Stop::new(), failed, serve);
         });
 }
 
-/// Runs the renderer for the window manager `args` names. Never returns: the process ends
-/// when its window manager does.
-pub fn run(args: &[String]) -> ! {
+/// Runs the renderer for the window manager `args` names, with `renderer` the gfxstream
+/// renderer linked into this program (`dsa_gfx_sys::linked!`); a program built without it passes
+/// `None`, and its task windows show no frames. Never returns: the process ends when its window
+/// manager does.
+pub fn run(args: &[String], renderer: Option<&'static dsa_gfx_sys::EntryPoints>) -> ! {
     let Some(pipe) = address_from(args) else {
         eprintln!(
             "dsa-gfx is the graphics renderer of Desktop Subsystem for Android; the window \
@@ -431,17 +485,16 @@ pub fn run(args: &[String]) -> ! {
         link.note(&line);
     }
     let request = plan.request.clone().unwrap_or_else(|| request_of(&start));
-    // `GFXSTREAM_BACKEND_PATH` names another backend library, as the renderer's tests do;
-    // otherwise it is the one installed beside this program.
-    let backend = std::env::var_os("GFXSTREAM_BACKEND_PATH")
-        .map(std::path::PathBuf::from)
-        .filter(|path| path.is_file());
-    let adapter = Arc::new(if plan.outcome == DriverOutcome::None {
+    let adapter = Arc::new(match renderer {
         // Nothing to run on: gfxstream would only fail, or settle on a device that cannot
         // take the windows' textures.
-        GfxstreamAdapter::without_backend(plan.reason.clone())
-    } else {
-        GfxstreamAdapter::on_gpu_with(backend, &request, &plan.features)
+        _ if plan.outcome == DriverOutcome::None => {
+            GfxstreamAdapter::without_backend(plan.reason.clone())
+        }
+        Some(renderer) => GfxstreamAdapter::on_gpu_with(renderer, &request, &plan.features),
+        None => GfxstreamAdapter::without_backend(
+            "this dsa-gfx was built without the gfxstream renderer".into(),
+        ),
     });
     if let Some(line) = modules.note("gfxstream started on its device", loaded_modules()) {
         link.note(&line);
@@ -515,6 +568,7 @@ pub fn run(args: &[String]) -> ! {
     if let Err(why) = follow_device_state(
         Arc::clone(&link),
         Box::new(move || (watched.device_losses(), watched.device_generation())),
+        |changed| adapter.on_device_state(changed),
     ) {
         link.note(&format!(
             "the renderer's device state cannot be followed, so the window manager learns of \
@@ -532,7 +586,7 @@ pub fn run(args: &[String]) -> ! {
         memory_by_owner(&adapter, &sink, &memory(&adapter))
     ));
 
-    let vm: VmIdSlot = Arc::default();
+    let vm = VmIdSlot::default();
     let mut served = ServedVm::new();
     for (kind, port) in [
         (GraphicsStreamKind::Command, start.command_port),
@@ -540,7 +594,7 @@ pub fn run(args: &[String]) -> ! {
     ] {
         serve_port(
             Arc::clone(&adapter),
-            Arc::clone(&vm),
+            vm.clone(),
             kind,
             port,
             Arc::clone(&link),
@@ -603,7 +657,7 @@ fn wait_to_be_taken_over(
         if left.is_zero() {
             return None;
         }
-        let mut connection = match listener.accept(left.min(Duration::from_millis(500))) {
+        let mut connection = match listener.accept(Some(left)) {
             Ok((connection, _)) => connection,
             Err(TransportError::Timeout) => continue,
             Err(_) => return None,
@@ -691,7 +745,7 @@ fn serve_window_manager(
                         }
                     }
                 };
-                *vm.lock().unwrap_or_else(|e| e.into_inner()) = id;
+                vm.set(id);
             }
             Body::ForgetDisplay(forget) => {
                 DisplayPresenter::forget_display(&**adapter, forget.display_id);

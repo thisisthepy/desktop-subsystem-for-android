@@ -23,6 +23,7 @@ use windows_sys::Win32::UI::Shell::{
 };
 
 use crate::pipe::{current_user_sid, OwnedHandle};
+use crate::user_folders::UserFolder;
 
 /// The folder in Android's shared storage the user's folders go under.
 pub const LOCATION: &str = dsa_host_core::file_share::LOCATION;
@@ -36,6 +37,19 @@ fn known_folder(name: &str) -> Option<GUID> {
         "Music" => FOLDERID_Music,
         "Videos" => FOLDERID_Videos,
         "Desktop" => FOLDERID_Desktop,
+        _ => return None,
+    })
+}
+
+/// The same, for the user this process runs as.
+fn own_folder(name: &str) -> Option<UserFolder> {
+    Some(match name {
+        "Documents" => UserFolder::Documents,
+        "Downloads" => UserFolder::Downloads,
+        "Pictures" => UserFolder::Pictures,
+        "Music" => UserFolder::Music,
+        "Videos" => UserFolder::Videos,
+        "Desktop" => UserFolder::Desktop,
         _ => return None,
     })
 }
@@ -55,16 +69,24 @@ impl UserFolders {
     /// The user's token, or `None` when this process is the user's own (`dsa-hostd serve`
     /// run by hand), which needs none.
     fn token(&self) -> io::Result<Option<OwnedHandle>> {
-        if current_user_sid().is_ok_and(|me| me == self.sid) {
+        if self.is_this_process() {
             return Ok(None);
         }
         crate::window_manager::user_token(&self.sid).map(Some)
+    }
+
+    fn is_this_process(&self) -> bool {
+        current_user_sid().is_ok_and(|me| me == self.sid)
     }
 }
 
 impl ShareHost for UserFolders {
     fn folder(&self, name: &str) -> Option<PathBuf> {
         let id = known_folder(name)?;
+        if self.is_this_process() {
+            // Windows would go by this process's environment, which whoever started it gave it.
+            return crate::user_folders::own_folder(own_folder(name)?).ok();
+        }
         let token = self.token().ok()?;
         let handle: HANDLE = token.as_ref().map_or(std::ptr::null_mut(), |token| token.0);
         let mut path = std::ptr::null_mut();

@@ -7,7 +7,9 @@
 
 #pragma once
 
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <map>
 #include <optional>
 #include <string>
@@ -76,6 +78,39 @@ class LayerPictures {
 
    private:
     std::map<int64_t, uint32_t> mShown;
+};
+
+// The CPU mappings of the buffers whose planes are copied up, kept while SurfaceFlinger can
+// show the buffer. A gralloc lock maps a minigbm buffer and its unlock unmaps it, and each lock
+// went through a fresh import, so every picture faulted in every page of its buffer again (the
+// hwcomposer took 175576 minor faults in 11 s with four videos playing). Mapped once, the
+// pages fault in once. A buffer SurfaceFlinger can no longer show is forgotten, and so is its
+// mapping, which would otherwise keep the buffer's memory.
+class BufferMappings {
+   public:
+    struct Mapping {
+        const uint8_t* base = nullptr;
+        size_t size = 0;
+        int fd = -1;
+    };
+    // Maps a buffer: a mapping, or a null base when it cannot be mapped.
+    using Map = std::function<Mapping()>;
+    using Unmap = std::function<void(const Mapping&)>;
+    explicit BufferMappings(Unmap unmap) : mUnmap(std::move(unmap)) {}
+    ~BufferMappings() { clear(); }
+    BufferMappings(const BufferMappings&) = delete;
+    BufferMappings& operator=(const BufferMappings&) = delete;
+
+    // The mapping of `id`, made by `map` the first time it is asked for; null when it cannot
+    // be made (tried again next time).
+    const Mapping* of(uint32_t id, const Map& map);
+    void forget(uint32_t id);
+    void clear();
+    size_t size() const { return mMappings.size(); }
+
+   private:
+    Unmap mUnmap;
+    std::map<uint32_t, Mapping> mMappings;
 };
 
 // Says when a failure to copy a buffer up is logged: the first of a run, then one in `every`,

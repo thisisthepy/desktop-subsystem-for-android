@@ -22,7 +22,7 @@ use dsa_host_core::compositor::caption::{BandSample, CaptionBand, CaptionTone};
 use dsa_host_core::compositor::frame_follow::{Arrival, FrameFollow};
 use dsa_host_core::compositor::window_sizing::{
     frame_rect, kept_frame_action, shown_frame_placement, to_task_size, to_window_size,
-    FrameRectRequest, KeptFrame, MoveLoop,
+    turned_rect, FrameRectRequest, KeptFrame, MoveLoop,
 };
 use dsa_host_core::tasks::Bounds;
 use dsa_host_core::ui_text::caption::back_name;
@@ -33,8 +33,8 @@ use objc2::sel;
 
 use super::metal::{FrameRef, Presenter};
 use super::sizing::{
-    fill_colour, holds_size, layer_frame, min_content_points, picture_in_picture, task_pixels,
-    window_points, Rect,
+    fill_colour, holds_size, layer_frame, min_content_points, owned_dialog_origin,
+    picture_in_picture, task_pixels, window_points, Rect,
 };
 use super::surface::Surface;
 use super::title_bar::{
@@ -60,6 +60,8 @@ pub trait WindowEvents {
     /// The title bar band over the window's content is `band` now (empty with a standard
     /// title bar, which sits above the content).
     fn caption(&mut self, _band: CaptionBand) {}
+    /// The title bar's tone or fill changed: what is drawn on it follows.
+    fn title_look(&mut self) {}
     /// The user clicked the title bar's back button: the task should go back.
     fn back_pressed(&mut self) {}
     /// The window's content changed size, or whether it holds its size may have: the window
@@ -190,14 +192,39 @@ unsafe fn x_range(view: *mut AnyObject) -> (f64, f64) {
 /// The band `window`'s title bar takes over its content: none with a standard title bar,
 /// else its height and what the window buttons and a shown back button take at its ends.
 unsafe fn band_of(window: *mut AnyObject) -> CaptionBand {
+    let Some((width, height, mut items)) = band_points(window) else {
+        return CaptionBand::default();
+    };
+    let back = TITLES.with(|titles| {
+        titles
+            .borrow()
+            .get(&(window as usize))
+            .filter(|parts| parts.back)
+            .map(|parts| Retained::as_ptr(&parts.button) as *mut AnyObject)
+    });
+    if let Some(button) = back {
+        items.push(x_range(button));
+    }
+    let scale: f64 = msg_send![window, backingScaleFactor];
+    CaptionBand::from_items(width, height, &items, scale, ITEM_GAP_POINTS)
+}
+
+/// A title bar's measure in points: the content's width, the title bar's height, and the left
+/// and right edges of each item in it.
+type BandPoints = (f64, f64, Vec<(f64, f64)>);
+
+/// What `window`'s title bar takes over its content, in points: the content's width, the
+/// title bar's height, and the left and right edges of the window buttons. None with a
+/// standard title bar.
+unsafe fn band_points(window: *mut AnyObject) -> Option<BandPoints> {
     let mask: usize = msg_send![window, styleMask];
     if mask & STYLE_FULL_SIZE_CONTENT == 0 {
-        return CaptionBand::default();
+        return None;
     }
     let _: () = msg_send![window, layoutIfNeeded];
     let content: *mut AnyObject = msg_send![window, contentView];
     if content.is_null() {
-        return CaptionBand::default();
+        return None;
     }
     let bounds: CGRect = msg_send![content, bounds];
     // The part of the content no title bar covers, in window coordinates (from the bottom).
@@ -215,18 +242,67 @@ unsafe fn band_of(window: *mut AnyObject) -> CaptionBand {
             items.push(x_range(button));
         }
     }
-    let back = TITLES.with(|titles| {
-        titles
-            .borrow()
-            .get(&(window as usize))
-            .filter(|parts| parts.back)
-            .map(|parts| Retained::as_ptr(&parts.button) as *mut AnyObject)
-    });
-    if let Some(button) = back {
-        items.push(x_range(button));
+    Some((bounds.size.width, height, items))
+}
+
+/// The title bar band a task window shows on each screen, with the screen's DPI
+/// ([`super::sizing::dpi_of`] of its backing scale), in its pixels: what a task window there
+/// reports when it opens, back button aside, which the window manager tells the guest for each
+/// screen before any window opens on it. AppKit places the window buttons only in a window, so
+/// they are measured in a window made as a task window is, which is never shown and is closed
+/// at once. Runs on the main thread, when the window manager starts and when the screens
+/// change; empty elsewhere or when AppKit makes no window.
+pub fn screen_bands() -> Vec<(u32, CaptionBand)> {
+    if !crate::objc::is_main_thread() {
+        return Vec::new();
     }
-    let scale: f64 = msg_send![window, backingScaleFactor];
-    CaptionBand::from_items(bounds.size.width, height, &items, scale, ITEM_GAP_POINTS)
+    unsafe {
+        let (Ok(window_class), Ok(screen_class)) = (class(c"NSWindow"), class(c"NSScreen")) else {
+            return Vec::new();
+        };
+        let rect = CGRect {
+            origin: CGPoint::default(),
+            size: CGSize {
+                width: 800.0,
+                height: 600.0,
+            },
+        };
+        let allocated: Allocated<AnyObject> = msg_send![window_class, alloc];
+        let window: Option<Retained<AnyObject>> = msg_send![
+            allocated,
+            initWithContentRect: rect,
+            styleMask: STYLE_TITLED | STYLE_CLOSABLE | STYLE_MINIATURIZABLE | STYLE_RESIZABLE
+                | STYLE_FULL_SIZE_CONTENT,
+            backing: BACKING_BUFFERED,
+            defer: true
+        ];
+        let Some(window) = window else {
+            return Vec::new();
+        };
+        let _: () = msg_send![&*window, setReleasedWhenClosed: false];
+        let _: () = msg_send![&*window, setTitlebarAppearsTransparent: true];
+        let _: () = msg_send![&*window, setTitleVisibility: TITLE_HIDDEN];
+        let points = band_points(Retained::as_ptr(&window) as *mut AnyObject);
+        let _: () = msg_send![&*window, close];
+        let Some((width, height, items)) = points else {
+            return Vec::new();
+        };
+        let screens: *mut AnyObject = msg_send![screen_class, screens];
+        if screens.is_null() {
+            return Vec::new();
+        }
+        let count: usize = msg_send![screens, count];
+        (0..count)
+            .map(|index| {
+                let screen: *mut AnyObject = msg_send![screens, objectAtIndex: index];
+                let scale: f64 = msg_send![screen, backingScaleFactor];
+                (
+                    super::sizing::dpi_of(scale),
+                    CaptionBand::from_items(width, height, &items, scale, ITEM_GAP_POINTS),
+                )
+            })
+            .collect()
+    }
 }
 
 /// The size of the title bar over `window`'s content, in points: the window's width and the
@@ -273,6 +349,18 @@ unsafe fn layout_fill(window: *mut AnyObject) {
 
 /// Shows `look`: the title's tone through the window's appearance, and the band's fill.
 unsafe fn apply_look(window: *mut AnyObject, look: Look) {
+    // Told without `with_events`, whose nested borrow would panic: none of this function's
+    // callers runs inside one of the window's events, and if one ever did it would only skip
+    // this redraw rather than unwind.
+    let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+        EVENTS.with(|events| {
+            if let Ok(mut events) = events.try_borrow_mut() {
+                if let Some(events) = events.get_mut(&(window as usize)) {
+                    events.title_look();
+                }
+            }
+        })
+    }));
     if let Ok(appearances) = class(c"NSAppearance") {
         let name = ns_string(appearance_name(look.tone));
         let appearance: *mut AnyObject = msg_send![appearances, appearanceNamed: &*name];
@@ -474,6 +562,27 @@ unsafe fn add_back_button(
     Ok((button, target))
 }
 
+/// The title bar of `window` as the key map's cells are drawn on it: its tone and fill, and
+/// whether the window is the key window.
+///
+/// # Safety
+///
+/// `window` is a live `NSWindow` of the main thread.
+pub unsafe fn title_bar_look(window: *mut AnyObject) -> dsa_host_core::key_map_hud::TitleBarLook {
+    let look = TONES.with(|tones| {
+        tones
+            .borrow()
+            .get(&(window as usize))
+            .and_then(|t| t.told())
+    });
+    let active: bool = msg_send![window, isKeyWindow];
+    dsa_host_core::key_map_hud::TitleBarLook::of(
+        look.map(|look| look.tone).unwrap_or_default(),
+        active,
+        look.and_then(|look| look.fill),
+    )
+}
+
 fn with_events(window: *mut AnyObject, f: impl FnOnce(&mut dyn WindowEvents)) {
     // A callback that panics must not unwind into AppKit.
     let _ = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
@@ -483,6 +592,15 @@ fn with_events(window: *mut AnyObject, f: impl FnOnce(&mut dyn WindowEvents)) {
             }
         })
     }));
+}
+
+/// The window's content view, the task's input view; `None` for a window without one.
+unsafe fn content_view<'a>(window: *mut AnyObject) -> Option<&'a AnyObject> {
+    if window.is_null() {
+        return None;
+    }
+    let view: *mut AnyObject = msg_send![window, contentView];
+    view.as_ref()
 }
 
 unsafe fn content_pixels(window: *mut AnyObject) -> ((u32, u32), f64) {
@@ -595,23 +713,24 @@ unsafe extern "C-unwind" fn move_check(_this: &AnyObject, _: Sel, timer: *mut An
     if pressed != 0 {
         return;
     }
-    let _: () = msg_send![timer, invalidate];
+    // The timer holds the window as its userInfo, and invalidating it lets go of that hold:
+    // read the window and use it before the timer goes, or it can be freed under us.
     let window: *mut AnyObject = msg_send![timer, userInfo];
-    if window.is_null() {
-        return;
-    }
-    let ended = MOVES.with(|moves| {
-        moves
-            .borrow_mut()
-            .get_mut(&(window as usize))
-            .and_then(MoveLoop::exited)
-    });
-    if let Some(dragging) = ended {
-        with_events(window, |events| {
-            events.dragging(dragging);
-            events.view_changed();
+    if !window.is_null() {
+        let ended = MOVES.with(|moves| {
+            moves
+                .borrow_mut()
+                .get_mut(&(window as usize))
+                .and_then(MoveLoop::exited)
         });
+        if let Some(dragging) = ended {
+            with_events(window, |events| {
+                events.dragging(dragging);
+                events.view_changed();
+            });
+        }
     }
+    let _: () = msg_send![timer, invalidate];
 }
 
 unsafe extern "C-unwind" fn full_screen_changed(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
@@ -627,6 +746,9 @@ unsafe extern "C-unwind" fn should_close(
     _: Sel,
     window: *mut AnyObject,
 ) -> Bool {
+    if let Some(view) = content_view(window) {
+        view::close_requested(view);
+    }
     with_events(window, |events| events.close_requested());
     // The window closes when the guest's task finishes, not before.
     Bool::NO
@@ -635,12 +757,33 @@ unsafe extern "C-unwind" fn should_close(
 unsafe extern "C-unwind" fn did_become_key(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
     let window: *mut AnyObject = msg_send![note, object];
     dim_title(window, false);
+    if let Some(view) = content_view(window) {
+        view::activated(view, true);
+        // A window a dialog of the system is open over hands the keys to the dialog, which
+        // is its child window, as a modal window's owner does.
+        if view::is_blocked(view) {
+            let children: *mut AnyObject = msg_send![window, childWindows];
+            let dialog: *mut AnyObject = if children.is_null() {
+                std::ptr::null_mut()
+            } else {
+                msg_send![children, lastObject]
+            };
+            if !dialog.is_null() {
+                let _: () = msg_send![dialog, makeKeyAndOrderFront: std::ptr::null::<AnyObject>()];
+            }
+        }
+    }
     with_events(window, |events| events.focused(true));
 }
 
 unsafe extern "C-unwind" fn did_resign_key(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
     let window: *mut AnyObject = msg_send![note, object];
     dim_title(window, true);
+    // Another window took the keys (Command-Tab, a click elsewhere): it takes the pointer back
+    // from a pointer capture.
+    if let Some(view) = content_view(window) {
+        view::activated(view, false);
+    }
     with_events(window, |events| events.focused(false));
 }
 
@@ -654,13 +797,25 @@ unsafe extern "C-unwind" fn did_change_backing(_this: &AnyObject, _: Sel, note: 
     report_band(window);
 }
 
+unsafe extern "C-unwind" fn did_change_screen(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
+    // On another screen the window can turn to another size.
+    let window: *mut AnyObject = msg_send![note, object];
+    with_events(window, |events| events.view_changed());
+}
+
 unsafe extern "C-unwind" fn did_miniaturize(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
     let window: *mut AnyObject = msg_send![note, object];
+    if let Some(view) = content_view(window) {
+        view::minimized(view, true);
+    }
     with_events(window, |events| events.shown(false));
 }
 
 unsafe extern "C-unwind" fn did_deminiaturize(_this: &AnyObject, _: Sel, note: *mut AnyObject) {
     let window: *mut AnyObject = msg_send![note, object];
+    if let Some(view) = content_view(window) {
+        view::minimized(view, false);
+    }
     with_events(window, |events| events.shown(true));
 }
 
@@ -709,6 +864,10 @@ fn delegate_class() -> Result<&'static AnyClass, String> {
             builder.add_method(
                 sel!(windowDidChangeBackingProperties:),
                 did_change_backing as unsafe extern "C-unwind" fn(_, _, _),
+            );
+            builder.add_method(
+                sel!(windowDidChangeScreen:),
+                did_change_screen as unsafe extern "C-unwind" fn(_, _, _),
             );
             builder.add_method(
                 sel!(windowDidMiniaturize:),
@@ -772,8 +931,17 @@ pub struct TaskWindow {
     frame_scale: (u32, u32),
     /// Whether the window shows an app overlay window rather than a task.
     overlay: bool,
+    /// For the window of a dialog of the system about one task (an app not responding): that
+    /// task, whose window owns this one ([`TaskWindow::own_dialog`]).
+    dialog_owner: Option<i32>,
     /// How the window's size follows the frames its app draws, as on every host.
     follow: FrameFollow,
+    /// Whether the window manager was last told the window keeps its size
+    /// ([`held_change`](Self::held_change)).
+    told_held: bool,
+    /// The largest content area the window manager was last told the window can have on its
+    /// screen ([`room_change`](Self::room_change)); 0 by 0 until it has been.
+    told_room: (u32, u32),
     /// A frame of another size than the window's, kept out of sight until the window takes
     /// its size: its texture and the task's part of it.
     kept: Option<(u64, (u32, u32))>,
@@ -782,6 +950,41 @@ pub struct TaskWindow {
     waiting: Option<(u64, (u32, u32))>,
     /// The size of the frame on the screen, in task pixels, once there is one.
     on_screen: Option<(u32, u32)>,
+}
+
+thread_local! {
+    /// The borderless windows that may become the key window: the windows of the dialogs of the
+    /// system that take the keys. AppKit lets no other borderless window take them.
+    static KEYABLE: RefCell<std::collections::HashSet<usize>> = RefCell::new(Default::default());
+}
+
+/// `NSWindowAbove`: a child window is ordered above its parent.
+const WINDOW_ABOVE: isize = 1;
+
+/// Whether the window may become the key window: a titled one always, as in AppKit, and a
+/// borderless one only when it shows a dialog of the system that takes the keys ([`KEYABLE`]).
+unsafe extern "C-unwind" fn can_become_key(this: &AnyObject, _: Sel) -> Bool {
+    let style: usize = msg_send![this, styleMask];
+    let key = this as *const AnyObject as usize;
+    Bool::new(style & STYLE_TITLED != 0 || KEYABLE.with(|keyable| keyable.borrow().contains(&key)))
+}
+
+/// `NSWindow`, with [`can_become_key`] so the window of a dialog of the system can take the
+/// keys although it has no title bar.
+fn window_class() -> Result<&'static AnyClass, String> {
+    static CLASS: OnceLock<Result<&'static AnyClass, String>> = OnceLock::new();
+    CLASS
+        .get_or_init(|| unsafe {
+            let superclass = class(c"NSWindow")?;
+            let mut builder = ClassBuilder::new(c"DSATaskWindow", superclass)
+                .ok_or("the task window class is already defined")?;
+            builder.add_method(
+                sel!(canBecomeKeyWindow),
+                can_become_key as unsafe extern "C-unwind" fn(_, _) -> _,
+            );
+            Ok(builder.register())
+        })
+        .clone()
 }
 
 thread_local! {
@@ -804,7 +1007,7 @@ impl TaskWindow {
             return Err("a task window can only be opened on the main thread".into());
         }
         unsafe {
-            let window_class = class(c"NSWindow")?;
+            let window_class = window_class()?;
             let screen_class = class(c"NSScreen")?;
             let screen: *mut AnyObject = msg_send![screen_class, mainScreen];
             let scale: f64 = if screen.is_null() {
@@ -885,7 +1088,10 @@ impl TaskWindow {
                 shown: None,
                 frame_scale: (1, 1),
                 overlay: false,
+                dialog_owner: None,
                 follow: FrameFollow::new(task_pixels((rect.size.width, rect.size.height), scale)),
+                told_held: false,
+                told_room: (0, 0),
                 kept: None,
                 waiting: None,
                 on_screen: None,
@@ -975,6 +1181,45 @@ impl TaskWindow {
             return None;
         }
         self.follow.size_for(proposed)
+    }
+
+    /// Whether the window keeps the size it was given (zoomed or in full screen), once each
+    /// time that changes, for the window manager: a window that keeps its size and whose task
+    /// did not take it in time asks for it once more. Never for an overlay window.
+    pub fn held_change(&mut self) -> Option<bool> {
+        let held = self.follow.held() && !self.overlay;
+        (std::mem::replace(&mut self.told_held, held) != held).then_some(held)
+    }
+
+    /// The largest content area, in pixels, the window can have within its screen's visible
+    /// frame with its title bar and frame around it, when that changed since the window manager
+    /// was last told: a window that turns ([`turn_to`](Self::turn_to)) takes no more, so the
+    /// size Android is told in advance for a turn is the size the window takes.
+    pub fn room_change(&mut self) -> Option<(u32, u32)> {
+        if self.overlay {
+            return None;
+        }
+        let room = unsafe {
+            let screen: *mut AnyObject = msg_send![&*self.window, screen];
+            if screen.is_null() {
+                return None;
+            }
+            let visible: CGRect = msg_send![screen, visibleFrame];
+            let backing: f64 = msg_send![&*self.window, backingScaleFactor];
+            let backing = if backing > 0.0 { backing } else { 1.0 };
+            let frame: CGRect = msg_send![&*self.window, frame];
+            let content: CGRect = msg_send![&*self.window, contentRectForFrameRect: frame];
+            let px = |points: f64| (points * backing).round() as i32;
+            let around = (
+                px(frame.size.width) - px(content.size.width),
+                px(frame.size.height) - px(content.size.height),
+            );
+            (
+                (px(visible.size.width) - around.0).max(1) as u32,
+                (px(visible.size.height) - around.1).max(1) as u32,
+            )
+        };
+        (std::mem::replace(&mut self.told_room, room) != room).then_some(room)
     }
 
     /// The window's content may have changed size, or whether it holds its size may have
@@ -1248,6 +1493,56 @@ impl TaskWindow {
         self.set_content_pixels(pixels);
     }
 
+    /// Turns the window to a content area of `pixels`, the orientation its task's top activity
+    /// declares or back from it: it keeps its centre, and fits the visible frame of its screen
+    /// ([`turned_rect`]). AppKit counts y from the bottom, which turning about a centre and
+    /// keeping within an area do not mind.
+    pub fn turn_to(&mut self, pixels: (u32, u32)) {
+        unsafe {
+            let screen: *mut AnyObject = msg_send![&*self.window, screen];
+            if screen.is_null() {
+                self.resize_to(pixels);
+                return;
+            }
+            let visible: CGRect = msg_send![screen, visibleFrame];
+            let backing: f64 = msg_send![&*self.window, backingScaleFactor];
+            let backing = if backing > 0.0 { backing } else { 1.0 };
+            let frame: CGRect = msg_send![&*self.window, frame];
+            let content: CGRect = msg_send![&*self.window, contentRectForFrameRect: frame];
+            let px = |points: f64| (points * backing).round() as i32;
+            let old = (
+                px(frame.origin.x),
+                px(frame.origin.y),
+                px(frame.size.width),
+                px(frame.size.height),
+            );
+            let around = (
+                px(frame.size.width) - px(content.size.width),
+                px(frame.size.height) - px(content.size.height),
+            );
+            let area = (
+                px(visible.origin.x),
+                px(visible.origin.y),
+                px(visible.size.width),
+                px(visible.size.height),
+            );
+            let ((x, y, width, height), client) = turned_rect(old, pixels, around, area);
+            let points = |pixels: i32| f64::from(pixels) / backing;
+            let target = CGRect {
+                origin: CGPoint {
+                    x: points(x),
+                    y: points(y),
+                },
+                size: CGSize {
+                    width: points(width),
+                    height: points(height),
+                },
+            };
+            self.task = to_task_size(client, self.frame_scale);
+            let _: () = msg_send![&*self.window, setFrame: target, display: true];
+        }
+    }
+
     /// Enters or leaves full screen in its own space.
     pub fn toggle_full_screen(&self) {
         unsafe {
@@ -1285,6 +1580,81 @@ impl TaskWindow {
             };
             let _: () = msg_send![&*self.window, setContentMinSize: smallest];
         }
+    }
+
+    /// Makes the overlay's window the window of a dialog of the system about task `owner_task`,
+    /// whose window is `owner`: a child window of that window, so it stays just above it and
+    /// moves with it, at that window's level rather than above every window, and centred on it
+    /// ([`owned_dialog_origin`]). It takes the keys when the dialog may (`focusable`), and the
+    /// pointer passes through it when the dialog takes no input. The owner takes no input
+    /// meanwhile ([`TaskWindow::set_input_blocked`]); every other window keeps its input.
+    pub fn own_dialog(
+        &mut self,
+        owner_task: i32,
+        owner: &AnyObject,
+        focusable: bool,
+        touchable: bool,
+    ) {
+        let key = self.ptr() as usize;
+        KEYABLE.with(|keyable| {
+            let mut keyable = keyable.borrow_mut();
+            if focusable {
+                keyable.insert(key);
+            } else {
+                keyable.remove(&key);
+            }
+        });
+        unsafe {
+            let _: () = msg_send![&*self.window, setIgnoresMouseEvents: !touchable];
+            if self.dialog_owner != Some(owner_task) {
+                let parent: *mut AnyObject = msg_send![&*self.window, parentWindow];
+                if !parent.is_null() {
+                    let _: () = msg_send![parent, removeChildWindow: &*self.window];
+                }
+                let _: () = msg_send![&*self.window, setLevel: LEVEL_NORMAL];
+                let _: () = msg_send![&*self.window, setCollectionBehavior: 0usize];
+                let _: () = msg_send![owner, addChildWindow: &*self.window, ordered: WINDOW_ABOVE];
+                self.dialog_owner = Some(owner_task);
+            }
+            let mut screen: *mut AnyObject = msg_send![owner, screen];
+            if screen.is_null() {
+                let Ok(screens) = class(c"NSScreen") else {
+                    return;
+                };
+                screen = msg_send![screens, mainScreen];
+            }
+            if screen.is_null() {
+                return;
+            }
+            let visible: CGRect = msg_send![screen, visibleFrame];
+            let owner_frame: CGRect = msg_send![owner, frame];
+            let frame: CGRect = msg_send![&*self.window, frame];
+            let backing: f64 = msg_send![owner, backingScaleFactor];
+            let rect = |r: CGRect| Rect {
+                x: r.origin.x,
+                y: r.origin.y,
+                width: r.size.width,
+                height: r.size.height,
+            };
+            let (x, y) = owned_dialog_origin(
+                rect(owner_frame),
+                (frame.size.width, frame.size.height),
+                rect(visible),
+                backing,
+            );
+            let _: () = msg_send![&*self.window, setFrameOrigin: CGPoint { x, y }];
+        }
+    }
+
+    /// The task whose window owns this one, for the window of a dialog of the system.
+    pub fn dialog_owner(&self) -> Option<i32> {
+        self.dialog_owner
+    }
+
+    /// A dialog of the system about the window's task is open over it (`blocked`), or the last
+    /// one went: the window takes none of the user's input while one is open.
+    pub fn set_input_blocked(&self, blocked: bool) {
+        view::set_blocked(&self.view, blocked);
     }
 
     /// Puts an overlay's window where its app has the overlay: `guest` is the overlay's top
@@ -1487,10 +1857,20 @@ impl Drop for TaskWindow {
     fn drop(&mut self) {
         let window = Retained::as_ptr(&self.window) as usize;
         EVENTS.with(|map| map.borrow_mut().remove(&window));
+        KEYABLE.with(|keyable| keyable.borrow_mut().remove(&window));
+        // A dialog's window leaves its owner before it closes.
+        unsafe {
+            let parent: *mut AnyObject = msg_send![&*self.window, parentWindow];
+            if !parent.is_null() {
+                let _: () = msg_send![parent, removeChildWindow: &*self.window];
+            }
+        }
         BANDS.with(|map| map.borrow_mut().remove(&window));
         TONES.with(|map| map.borrow_mut().remove(&window));
         FILLS.with(|map| map.borrow_mut().remove(&window));
         TITLES.with(|map| map.borrow_mut().remove(&window));
+        // A window that goes frees the pointer it held for a pointer capture, for good.
+        view::closed(&self.view);
         view::forget(&self.view);
         unsafe {
             let _: () = msg_send![&*self.window, setDelegate: std::ptr::null::<AnyObject>()];

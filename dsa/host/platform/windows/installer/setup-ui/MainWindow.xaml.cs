@@ -12,6 +12,7 @@ namespace Dsa.Setup
     using System.Windows.Interop;
     using System.Windows.Media;
     using System.Windows.Media.Imaging;
+    using Dsa.Settings.Core;
     using Shape = System.Windows.Shapes.Shape;
     using WixToolset.BootstrapperApplicationApi;
 
@@ -24,6 +25,7 @@ namespace Dsa.Setup
         private const int WmSettingChange = 0x001A;
         private const string InstallFolder = "InstallFolder";
         private const string DataFolder = "DataFolder";
+        private const string UserDataFolderVariable = "UserDataFolder";
 
         private readonly SetupApplication app;
         private bool dark;
@@ -86,6 +88,27 @@ namespace Dsa.Setup
             this.Announce(ScreenReader.Announcement(Text.NewerHeader, Text.NewerText));
         }
 
+        /// <summary>
+        /// The ARM64 package on an ARM64 PC without .NET Framework 4.8.1: setup has changed
+        /// nothing and stops here. It says what is needed and how to get it (Windows Update, or
+        /// Microsoft's download page as a link), and offers only Close.
+        /// </summary>
+        internal void ShowNetFrameworkNeeded()
+        {
+            this.SetResult(Badge.Error, Text.NetFrameworkHeader, null, false);
+            var text = this.ResultText.Inlines;
+            text.Add(new Run(Text.NetFrameworkBefore));
+            var link = this.Link(Text.NetFrameworkLink, () => SetupApplication.Open(NetFrameworkCheck.DownloadUrl));
+            // The address, for a mouse pointer and a screen reader, beside the words the link shows.
+            link.ToolTip = NetFrameworkCheck.DownloadUrl;
+            AutomationProperties.SetHelpText(link, NetFrameworkCheck.DownloadUrl);
+            text.Add(link);
+            text.Add(new Run(Text.NetFrameworkAfter));
+            this.Show(Screen.Result, close: true);
+            this.Announce(ScreenReader.Announcement(Text.NetFrameworkHeader,
+                Text.NetFrameworkBefore + Text.NetFrameworkLink + Text.NetFrameworkAfter));
+        }
+
         internal void ShowHelp()
         {
             this.Show(Screen.Help, close: true);
@@ -102,7 +125,7 @@ namespace Dsa.Setup
             AutomationProperties.SetName(this.Progress, this.ProgressTitle.Text);
             this.Progress.Value = 0;
             this.ProgressPercent.Text = "0%";
-            this.ProgressDetail.Text = Text.ProgressPreparing;
+            Show(this.ProgressDetail, Text.ProgressPreparing);
             this.CancelButton.IsEnabled = true;
             this.Show(Screen.Progress);
         }
@@ -117,13 +140,13 @@ namespace Dsa.Setup
 
             if (detail != null && this.CancelButton.IsEnabled)
             {
-                this.ProgressDetail.Text = detail;
+                Show(this.ProgressDetail, detail);
             }
         }
 
         internal void ShowCancelling()
         {
-            this.ProgressDetail.Text = Text.ProgressCancelling;
+            Show(this.ProgressDetail, Text.ProgressCancelling);
             this.CancelButton.IsEnabled = false;
         }
 
@@ -154,6 +177,23 @@ namespace Dsa.Setup
             this.SetResult(Badge.Success, title, text, restart);
             this.Show(Screen.Result, done: !restart, close: restart, restart: restart);
             this.Announce(ScreenReader.Announcement(title, text, restart ? Text.RestartText : null));
+        }
+
+        /// <summary>
+        /// The user asked to stop, but the engine had already finished: what was done stays
+        /// done. The screen says so rather than closing or showing "Installed" as if nothing had
+        /// been asked, and it does not start the window manager as a finished installation does.
+        /// </summary>
+        internal void ShowCancelTooLate(LaunchAction action, bool restart)
+        {
+            var title =
+                action == LaunchAction.Uninstall ? Text.SuccessUninstall
+                : action == LaunchAction.Repair ? Text.SuccessRepair
+                : action == LaunchAction.Layout ? Text.SuccessLayout
+                : Text.SuccessInstall;
+            this.SetResult(Badge.Info, title, Text.CancelTooLate, restart);
+            this.Show(Screen.Result, done: !restart, close: restart, restart: restart);
+            this.Announce(ScreenReader.Announcement(title, Text.CancelTooLate, restart ? Text.RestartText : null));
         }
 
         internal void ShowFailure(LaunchAction action, string message, bool cancelled, bool restart)
@@ -317,14 +357,29 @@ namespace Dsa.Setup
                 badge == Badge.Success ? "M3.5,8.5 L6.5,11.5 L12.5,4.5"
                 : badge == Badge.Error ? "M5.5,5.5 L10.5,10.5 M10.5,5.5 L5.5,10.5"
                 : "M8,7.5 L8,11.5 M8,4.6 L8,4.7");
-            this.ResultTitle.Text = title;
+            Show(this.ResultTitle, title);
             this.ResultText.Inlines.Clear();
             if (text != null)
             {
-                this.AddWithCode(this.ResultText.Inlines, text);
+                this.AddWithCode(this.ResultText.Inlines, Words(text));
+                AutomationProperties.SetName(this.ResultText, text);
             }
 
             this.ResultRestart.Visibility = Visible(restart);
+        }
+
+        /// <summary>A text that wraps, made to wrap only between words in Korean, as Korean is
+        /// read: WPF would otherwise break a line between any two Hangul syllables.</summary>
+        private static string Words(string text) =>
+            Text.Language == UiLanguage.Korean ? KoreanWords.Keep(text) : text;
+
+        /// <summary>Draws <paramref name="text"/> in <paramref name="block"/> with Korean words
+        /// kept whole, and names the block with the plain text, so a screen reader and UI
+        /// Automation get no word joiners.</summary>
+        private static void Show(TextBlock block, string text)
+        {
+            block.Text = Words(text);
+            AutomationProperties.SetName(block, text);
         }
 
         // ---- Filling in ----
@@ -336,7 +391,7 @@ namespace Dsa.Setup
             this.HeroTitle.Text = Text.Title;
             this.HeroPublisher.Text = Text.Publisher;
             this.VersionChip.Text = string.Format(Text.VersionChip, this.app.Version);
-            this.ArchitectureChip.Text = Text.Architecture;
+            this.ArchitectureChip.Text = Text.Architecture(this.app.PackageArchitecture);
             if (string.IsNullOrEmpty(this.app.AndroidMajor))
             {
                 this.AndroidChipFrame.Visibility = Visibility.Collapsed;
@@ -348,24 +403,28 @@ namespace Dsa.Setup
             }
 
             this.FillLocation();
-            this.InstallText.Text = this.app.BundledImage ? Text.InstallTextBundledImage : Text.InstallText;
-            this.LegalText.Inlines.Add(new Run(Text.LegalBefore));
+            Show(this.InstallText, this.app.BundledImage ? Text.InstallTextBundledImage : Text.InstallText);
+            this.LegalText.Inlines.Add(new Run(Words(Text.LegalBefore)));
             this.LegalText.Inlines.Add(this.Link(Text.LegalLink, () => SetupApplication.Open(Text.LicenseUrl)));
-            this.LegalText.Inlines.Add(new Run(Text.LegalAfter));
-            this.OptionsNote.Text = Text.OptionsDataNote;
-            this.MaintenanceText.Text = Text.ModifyText;
+            this.LegalText.Inlines.Add(new Run(Words(Text.LegalAfter)));
+            AutomationProperties.SetName(this.LegalText, Text.LegalBefore + Text.LegalLink + Text.LegalAfter);
+            Show(this.OptionsNote, Text.OptionsDataNote);
+            Show(this.MaintenanceText, Text.ModifyText);
             this.HelpText.Text = Text.HelpText;
-            this.ResultRestart.Text = Text.RestartText;
+            Show(this.ResultRestart, Text.RestartText);
             this.LocationHeader.Text = Text.LocationHeader;
             this.OptionsHeader.Text = Text.OptionsHeader;
             this.OptionsProgramLabel.Text = Text.OptionsProgramLabel;
             this.OptionsDataLabel.Text = Text.OptionsDataLabel;
+            this.OptionsUserLabel.Text = Text.OptionsUserLabel;
+            AutomationProperties.SetName(this.UserFolderBox, Text.OptionsUserLabel);
             AutomationProperties.SetName(this.ProgramFolderBox, Text.OptionsProgramLabel);
             AutomationProperties.SetName(this.DataFolderBox, Text.OptionsDataLabel);
             this.HelpHeader.Text = Text.HelpHeader;
             this.ChangeButton.Content = Text.ChangeButton;
             this.BrowseProgram.Content = Text.BrowseButton;
             this.BrowseData.Content = Text.BrowseButton;
+            this.BrowseUser.Content = Text.BrowseButton;
             this.CancelButton.Content = Text.CancelButton;
             this.CloseButton.Content = Text.CloseButton;
             this.UninstallButton.Content = Text.UninstallButton;
@@ -384,6 +443,7 @@ namespace Dsa.Setup
             AutomationProperties.SetHelpText(this.ChangeButton, Text.LocationHeader);
             AutomationProperties.SetHelpText(this.BrowseProgram, Text.BrowseProgramTitle);
             AutomationProperties.SetHelpText(this.BrowseData, Text.BrowseDataTitle);
+            AutomationProperties.SetHelpText(this.BrowseUser, Text.BrowseUserTitle);
             // The progress bar's name until a task names it for what it measures.
             AutomationProperties.SetName(this.Progress, Text.ProgressInstall);
         }
@@ -523,8 +583,24 @@ namespace Dsa.Setup
             this.CaptionBar.Opacity = 0.6;
         }
 
+        /// <summary>One line in the setup log for each button pressed, with the screen it was on,
+        /// so a log tells which button started or stopped a run.</summary>
+        private void Pressed(object sender)
+        {
+            var element = sender as FrameworkElement;
+            var name = element == null ? "a button" : AutomationProperties.GetAutomationId(element);
+            if (string.IsNullOrEmpty(name))
+            {
+                name = element?.Name ?? "a button";
+            }
+
+            this.app.LogWindow("pressed " + name + " on the " + this.screen + " screen");
+        }
+
         protected override void OnClosing(CancelEventArgs e)
         {
+            // The caption's close button, Alt+F4, or setup closing the window itself.
+            this.app.LogWindow("the window is closing on the " + this.screen + " screen");
             base.OnClosing(e);
             if (!this.app.CanClose())
             {
@@ -534,31 +610,37 @@ namespace Dsa.Setup
 
         private void OnCaptionMinimize(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.WindowState = WindowState.Minimized;
         }
 
         private void OnCaptionClose(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.Close();
         }
 
         private void OnInstall(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.app.Start(LaunchAction.Install);
         }
 
         private void OnRepair(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.app.Start(LaunchAction.Repair);
         }
 
         private void OnUninstall(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.app.Start(LaunchAction.Uninstall);
         }
 
         private void OnCancel(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             switch (this.screen)
             {
                 case Screen.Options:
@@ -575,19 +657,23 @@ namespace Dsa.Setup
 
         private void OnClose(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.Close();
         }
 
         private void OnRestart(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.app.AcceptRestart();
             this.Close();
         }
 
         private void OnChange(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.ProgramFolderBox.Text = this.app.GetFolder(InstallFolder);
             this.DataFolderBox.Text = this.app.GetFolder(DataFolder);
+            this.UserFolderBox.Text = this.ShownUserFolder();
             // Showing the screen puts the focus in its first field.
             this.Show(Screen.Options);
             this.ProgramFolderBox.SelectAll();
@@ -595,12 +681,33 @@ namespace Dsa.Setup
 
         private void OnBrowseProgram(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.Browse(this.ProgramFolderBox, Text.BrowseProgramTitle);
         }
 
         private void OnBrowseData(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             this.Browse(this.DataFolderBox, Text.BrowseDataTitle);
+        }
+
+        private void OnBrowseUser(object sender, RoutedEventArgs e)
+        {
+            this.Pressed(sender);
+            this.Browse(this.UserFolderBox, Text.BrowseUserTitle);
+        }
+
+        /// <summary>The folder for each user's data as chosen now, as an earlier installation
+        /// recorded it, or the default.</summary>
+        private string ShownUserFolder()
+        {
+            var chosen = this.app.GetFolder(UserDataFolderVariable);
+            if (!string.IsNullOrWhiteSpace(chosen))
+            {
+                return chosen;
+            }
+
+            return UserDataFolder.Installed() ?? UserDataFolder.Default;
         }
 
         private void Browse(TextBox box, string title)
@@ -621,8 +728,17 @@ namespace Dsa.Setup
 
         private void OnOptionsOk(object sender, RoutedEventArgs e)
         {
+            this.Pressed(sender);
             var program = Clean(this.ProgramFolderBox.Text);
             var data = Clean(this.DataFolderBox.Text);
+            var user = UserDataFolder.Normalize(this.UserFolderBox.Text);
+            if (user == null)
+            {
+                MessageBox.Show(this, Text.OptionsInvalid, Text.Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
+                this.UserFolderBox.Focus();
+                return;
+            }
+
             if (program == null || data == null)
             {
                 MessageBox.Show(this, Text.OptionsInvalid, Text.Caption, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -632,6 +748,7 @@ namespace Dsa.Setup
 
             this.app.SetFolder(InstallFolder, program);
             this.app.SetFolder(DataFolder, data);
+            this.app.SetFolder(UserDataFolderVariable, user);
             this.ShowInstall();
         }
 

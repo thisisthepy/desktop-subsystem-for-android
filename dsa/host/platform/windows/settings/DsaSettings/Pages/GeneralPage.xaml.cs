@@ -1,25 +1,24 @@
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Threading;
 using Dsa.Settings.Core;
 
 namespace Dsa.Settings.Pages;
 
 public partial class GeneralPage : Page
 {
-    private readonly DispatcherTimer _timer = new() { Interval = TimeSpan.FromSeconds(3) };
-
     private static GeneralViewModel ViewModel => App.General;
 
     public GeneralPage()
     {
         InitializeComponent();
         DataContext = ViewModel;
-        _timer.Tick += PollingTimers.Once(ViewModel.PollAsync);
-        PollingTimers.Attach(this, _timer);
+        StartAtSignInCard.DataContext = App.Settings;
+        // The status as the watch says it, at each change; nothing is asked on a timer.
+        StatusFollow.Attach(this, StatusFollow.Once(ViewModel.FollowAsync));
         Loaded += async (_, _) =>
         {
             await ViewModel.RefreshAsync();
+            await App.Settings.LoadAsync();
         };
     }
 
@@ -36,6 +35,10 @@ public partial class GeneralPage : Page
     }
 
     private async void OnStop(object sender, RoutedEventArgs e) => await ViewModel.StopAsync();
+
+    // Only a click sends a change; the switch shows what the service keeps once it answers.
+    private async void OnStartAtSignInToggled(object sender, RoutedEventArgs e) =>
+        await App.Settings.SetStartAtSignInAsync(StartAtSignInSwitch.IsChecked == true);
 
     /// <summary>[Fix and restart]: the view model shows what changes, runs the change through
     /// Windows' administrator prompt, and asks whether to restart.</summary>

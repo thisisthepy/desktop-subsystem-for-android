@@ -4,10 +4,10 @@
 use std::collections::VecDeque;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::sync::{Arc, Condvar, Mutex};
 use std::thread::JoinHandle;
 
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use dsa_host_core::boot_signs::BootSigns;
 use dsa_host_core::console_log::rotate_if_large;
@@ -19,26 +19,63 @@ const ROTATE_BYTES: u64 = 8 << 20;
 
 /// The last lines of a console, shared with the thread that reads it.
 #[derive(Default, Clone)]
-pub struct Tail(Arc<Mutex<VecDeque<String>>>);
+pub struct Tail(Arc<(Mutex<Kept>, Condvar)>);
+
+#[derive(Default)]
+struct Kept {
+    lines: VecDeque<String>,
+    /// The console has ended: no line comes any more.
+    ended: bool,
+}
+
+impl Kept {
+    fn contains(&self, needle: &str) -> bool {
+        self.lines.iter().any(|line| line.contains(needle))
+    }
+}
 
 impl Tail {
+    fn kept(&self) -> std::sync::MutexGuard<'_, Kept> {
+        self.0 .0.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
     pub fn push(&self, line: String) {
-        let mut lines = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        if lines.len() == TAIL_LINES {
-            lines.pop_front();
+        let mut kept = self.kept();
+        if kept.lines.len() == TAIL_LINES {
+            kept.lines.pop_front();
         }
-        lines.push_back(line);
+        kept.lines.push_back(line);
+        drop(kept);
+        self.0 .1.notify_all();
+    }
+
+    /// Says the console has ended.
+    fn end(&self) {
+        self.kept().ended = true;
+        self.0 .1.notify_all();
     }
 
     pub fn text(&self) -> String {
-        let lines = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        lines.iter().cloned().collect::<Vec<_>>().join("\n")
+        let kept = self.kept();
+        kept.lines.iter().cloned().collect::<Vec<_>>().join("\n")
     }
 
     /// Whether any kept line contains `needle`.
     pub fn contains(&self, needle: &str) -> bool {
-        let lines = self.0.lock().unwrap_or_else(|e| e.into_inner());
-        lines.iter().any(|line| line.contains(needle))
+        self.kept().contains(needle)
+    }
+
+    /// Waits until a kept line contains `needle`, the console ends or `timeout` passes.
+    /// Returns whether one does.
+    pub fn wait_for(&self, needle: &str, timeout: Duration) -> bool {
+        let (kept, _) = self
+            .0
+             .1
+            .wait_timeout_while(self.kept(), timeout, |kept| {
+                !kept.ended && !kept.contains(needle)
+            })
+            .unwrap_or_else(|e| e.into_inner());
+        kept.contains(needle)
     }
 }
 
@@ -50,13 +87,14 @@ pub fn capture(
     tail: Tail,
     signs: Arc<Mutex<BootSigns>>,
 ) -> std::io::Result<JoinHandle<()>> {
+    // Before this returns, so that what is captured into the same file next comes after it.
+    let mut file = log.as_deref().and_then(open_log);
+    if let (Some(file), Some(header)) = (file.as_mut(), header) {
+        let _ = write!(file, "{header}");
+    }
     std::thread::Builder::new()
         .name("dsa-console".into())
         .spawn(move || {
-            let mut file = log.as_deref().and_then(open_log);
-            if let (Some(file), Some(header)) = (file.as_mut(), header) {
-                let _ = write!(file, "{header}");
-            }
             let mut reader = BufReader::new(source);
             let mut bytes = Vec::new();
             loop {
@@ -78,6 +116,7 @@ pub fn capture(
                     }
                 }
             }
+            tail.end();
         })
 }
 
@@ -129,5 +168,49 @@ mod tests {
         assert!(tail.text().ends_with("line 49"));
         assert!(tail.contains("line 10") && !tail.contains("line 9\n"));
         std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn fr2_the_header_opens_the_log_before_anything_else_is_captured() {
+        let dir = std::env::temp_dir().join(format!("dsa-console-header-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let log = dir.join("console.log");
+        // Many boots, since a header written later would only sometimes be late.
+        for boot in 0..50 {
+            let _ = std::fs::remove_file(&log);
+            let read = capture(
+                std::io::Cursor::new(b"from the guest\n".to_vec()),
+                Some(log.clone()),
+                Some("==== the header\n".into()),
+                Tail::default(),
+                Arc::default(),
+            )
+            .unwrap();
+            let kept = std::fs::read_to_string(&log).unwrap_or_default();
+            assert!(kept.starts_with("==== the header\n"), "boot {boot}: {kept}");
+            read.join().unwrap();
+        }
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr2_a_stop_waits_for_the_kernels_own_word_and_no_longer_than_the_console_lasts() {
+        let long = Duration::from_secs(60);
+        let tail = Tail::default();
+        let writer = tail.clone();
+        let wrote = std::thread::spawn(move || {
+            writer.push("[   90.1] sysrq: Emergency Remount R/O".into());
+            writer.push("[   90.2] Emergency Remount complete".into());
+        });
+        assert!(tail.wait_for(crate::crosvm::READ_ONLY_SAID, long));
+        wrote.join().unwrap();
+        // A VM that ends without a word ends the wait too.
+        let tail = Tail::default();
+        let writer = tail.clone();
+        let ended = std::thread::spawn(move || writer.end());
+        assert!(!tail.wait_for(crate::crosvm::READ_ONLY_SAID, long));
+        ended.join().unwrap();
+        assert!(!Tail::default().wait_for("anything", Duration::ZERO));
     }
 }

@@ -44,7 +44,7 @@ public class Fr18SettingsAccessibilityTests
         var app = SettingsFolder();
         return Directory.EnumerateFiles(app, "*.xaml", SearchOption.AllDirectories)
             .Where(f => !f.Split(Path.DirectorySeparatorChar).Any(p => p is "bin" or "obj"))
-            .Select(f => (Path.GetRelativePath(app, f), XDocument.Load(f, LoadOptions.SetLineInfo)))
+            .Select(f => (Compat.GetRelativePath(app, f), XDocument.Load(f, LoadOptions.SetLineInfo)))
             .ToList();
     }
 
@@ -89,16 +89,46 @@ public class Fr18SettingsAccessibilityTests
 
     private static readonly XName[] RowControls =
     {
-        Wpf + "Button", Ui + "Button", Ui + "HyperlinkButton", Ui + "ToggleSwitch", Wpf + "ComboBox", Wpf + "CheckBox",
+        Wpf + "Button", Ui + "Button", Ui + "HyperlinkButton", Local + "SettingSwitch", Wpf + "ComboBox", Local + "SettingCheckBox",
     };
 
     [Fact]
     public void Fr18_every_toggle_has_an_automation_name()
     {
-        var offenders = Unnamed(Ui + "ToggleSwitch");
+        var offenders = Unnamed(Local + "SettingSwitch");
         Assert.True(offenders.Count == 0,
             "these switches have no AutomationProperties.Name, so a screen reader reads only \"On\" or \"Off\": "
             + string.Join("; ", offenders));
+    }
+
+    /// <summary>UI Automation turns WPF's own switches without a Click, so one that acts on Click
+    /// moves for a screen reader and saves nothing. The app's own ones press instead.</summary>
+    [Fact]
+    public void Fr18_a_switch_turned_by_a_screen_reader_does_what_a_click_does()
+    {
+        var own = new[] { "SettingSwitch", "SettingCheckBox", "SettingRadioButton" };
+        var plain = new[] { "ToggleSwitch", "CheckBox", "RadioButton", "ToggleButton" };
+        var offenders = AllXaml()
+            .SelectMany(x => x.Xaml.Descendants()
+                .Where(e => plain.Contains(e.Name.LocalName) && e.Attribute("Click") is not null)
+                .Select(e => Where(x.File, e)))
+            .ToList();
+        Assert.True(offenders.Count == 0,
+            "these act on a Click, which UI Automation does not raise for them; use "
+            + string.Join(", ", own) + ": " + string.Join("; ", offenders));
+
+        // The check above looks at something: the app has all three, and each has a peer that
+        // presses it.
+        var used = AllXaml().SelectMany(x => x.Xaml.Descendants()).Where(e => e.Name.Namespace == Local)
+            .Select(e => e.Name.LocalName).ToList();
+        var code = Code("Switches.cs");
+        foreach (var control in own)
+        {
+            Assert.Contains(control, used);
+            Assert.Contains($"OnCreateAutomationPeer() => new {control}AutomationPeer(this, OnClick)", code);
+        }
+        Assert.Equal(2, Regex.Matches(code, @"void IToggleProvider\.Toggle\(\) => AutomationPress\.Start\(").Count);
+        Assert.Contains("AutomationPress.Start(Button, _click);", code);
     }
 
     [Fact]
@@ -193,7 +223,7 @@ public class Fr18SettingsAccessibilityTests
         string? Level(string key) => app.Descendants(Wpf + "Style")
             .Single(s => (string?)s.Attribute(X + "Key") == key)
             .Elements(Wpf + "Setter")
-            .FirstOrDefault(s => (string?)s.Attribute("Property") == "AutomationProperties.HeadingLevel")
+            .FirstOrDefault(s => (string?)s.Attribute("Property") == "l:Heading.Level")
             ?.Attribute("Value")?.Value;
         Assert.Equal("Level1", Level("PageTitle"));
         Assert.Equal("Level2", Level("SectionHeader"));
@@ -206,7 +236,8 @@ public class Fr18SettingsAccessibilityTests
             Assert.True(xaml.Descendants(Wpf + "TextBlock").Any(t => (string?)t.Attribute("Style") == "{StaticResource PageTitle}"),
                 file + " has no TextBlock in the PageTitle style");
             Assert.DoesNotContain(xaml.Descendants(),
-                e => e.Attribute(XName.Get("AutomationProperties.HeadingLevel")) is { Value: "None" });
+                e => e.Attribute(XName.Get("AutomationProperties.HeadingLevel")) is { Value: "None" }
+                     || e.Attribute(XName.Get("{clr-namespace:Dsa.Settings}Heading.Level")) is { Value: "None" });
         }
     }
 
@@ -228,7 +259,9 @@ public class Fr18SettingsAccessibilityTests
         Assert.True(restyled.Count == 0, "these notice bars replace the style that announces them: " + string.Join("; ", restyled));
 
         var announce = Code("Announce.cs");
-        Assert.Contains("RaiseNotificationEvent", announce);
+        Assert.Contains("UiaNotification.Send(", announce);
+        // Sent through the method the framework has: 4.8.1 has it, 4.8 shows the words only.
+        Assert.Contains("\"RaiseNotificationEvent\"", Code("UiaNotification.cs"));
         foreach (var property in new[] { "InfoBar.IsOpenProperty", "InfoBar.TitleProperty", "InfoBar.MessageProperty" })
         {
             Assert.Contains(property, announce);

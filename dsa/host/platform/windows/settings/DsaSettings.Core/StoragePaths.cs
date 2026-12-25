@@ -8,7 +8,9 @@ public static class StoragePaths
 {
     /// <summary>This user's DSA folder.</summary>
     public static string UserRoot => Path.Combine(
-        Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData), "DSA");
+        UserFolders.Find("LOCALAPPDATA")
+            ?? throw new DirectoryNotFoundException("Windows has no profile folder for this user"),
+        "DSA");
 
     /// <summary>The logs of this user's window manager and app windows.</summary>
     public static string UserLogs => Path.Combine(UserRoot, "logs");
@@ -24,7 +26,7 @@ public static class StoragePaths
     {
         if (!string.IsNullOrEmpty(reported))
         {
-            return reported;
+            return reported!;
         }
         var root = string.IsNullOrEmpty(machineRoot) ? DefaultMachineRoot : machineRoot;
         return Path.Combine(root, "logs");

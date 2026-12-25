@@ -82,7 +82,8 @@ Dates after today are expected dates, not releases.
   **Screenshot**, **Aspect ratio**, **Open by default** and **App info**.
 - Live resize without recreating the app, and maximize that fills the monitor's work area.
 - An app's full screen request, such as a video player's full screen button, fills the
-  screen; the title bar appears when the pointer touches the top edge. Apps that only hide
+  screen; Alt shows the title bar, and so can the pointer at the top edge if you turn that
+  on (it is off so it never covers a game). Apps that only hide
   their bars, such as a feed of short videos, stay in their window. Both are a choice in DSA
   Settings, for all apps or for each app, and F11 always switches full screen.
 - Sharp output on every monitor. When you move an app to a monitor of another scale, it
@@ -363,8 +364,8 @@ signature, size or hash does not match.
 - **Turning updates off.** Administrators can turn off **Update DSA automatically** and
   **Update the Android image automatically** on the **Updates** page.
 
-Stable releases are made only from `main`, after review. Builds of `develop` are
-pre-releases or test builds for contributors.
+Stable releases are made only from `release`, after review. Builds of `preview`, where the
+next release is prepared, are pre-releases or test builds for contributors.
 
 ## Quick start
 
@@ -496,8 +497,9 @@ fix in hand.
 - **Want to ask first or just talk it through?** Come to the
   [DSA Discord](https://discord.gg/MtpQnR4eQQ). Questions, what you are trying to run, and early feedback are all
   welcome there.
-- **Sending a change?** Work happens on the `develop` branch; `main` is published from it.
-  Open pull requests against `develop`, with one logical change per commit and a test for
+- **Sending a change?** Work happens on the `develop` branch; releases are prepared on
+  `preview`, and `main` shows the published code.
+  Open bug fixes against `preview` and new features against `develop`, with one logical change per commit and a test for
   every behaviour change. Generated protocol code is never edited by hand. Please do not use
   em dashes in text: a repository check rejects them.
 
@@ -510,6 +512,9 @@ Each shipped third-party component keeps its own licence, listed in the installe
 
 Android is a trademark of Google LLC. Windows is a trademark of the Microsoft group of
 companies. DSA is not affiliated with, endorsed by or sponsored by Microsoft or Google.
+
+The Android robot is reproduced or modified from work created and shared by Google and used
+according to terms described in the Creative Commons 3.0 Attribution License.
 
 ## Star history
 

@@ -170,8 +170,11 @@ struct LayerFill {
 // bounds exactly. Until then the task's own surface still has its old size. When a task
 // shrinks, SurfaceFlinger clips the old, larger surface to the task, so its frame fills the
 // bounds at once; that layer shows part of a larger buffer 1:1, which is the old picture cut
-// off, and does not count.
-bool drawnAtSize(const Rect& bounds, const std::vector<LayerFill>& layers);
+// off, and does not count. That is so only while a resize is pending: at the size last posted,
+// such a layer is how the app draws (a game that renders into a larger buffer and shows part of
+// it), and it counts.
+bool drawnAtSize(const Rect& bounds, const std::vector<LayerFill>& layers,
+                 bool resizePending = true);
 
 // A value that changes when the app changes its drawn layers: where they are in the task, and
 // the size of their buffers. It does not change when the task moves or clips an old surface, or

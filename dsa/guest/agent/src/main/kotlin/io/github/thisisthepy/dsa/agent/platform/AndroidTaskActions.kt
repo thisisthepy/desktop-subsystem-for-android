@@ -105,11 +105,18 @@ class AndroidTaskActions(
             // Settings' UserAspectRatioAppActivity, which takes the package as its data.
             SettingsPage.ASPECT_RATIO -> ACTION_MANAGE_USER_ASPECT_RATIO_SETTINGS
             SettingsPage.OPEN_BY_DEFAULT -> Settings.ACTION_APP_OPEN_BY_DEFAULT_SETTINGS
+            SettingsPage.NOTIFICATIONS -> Settings.ACTION_APP_NOTIFICATION_SETTINGS
         }
         val data = Uri.fromParts("package", packageName, null)
         if (action == Settings.ACTION_APPLICATION_DETAILS_SETTINGS) return startSettings(Intent(action, data), packageName)
+        // The app's notification settings take the package as an extra, not as data.
+        val intent = if (page == SettingsPage.NOTIFICATIONS) {
+            Intent(action).putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+        } else {
+            Intent(action, data)
+        }
         return try {
-            startSettings(Intent(action, data), packageName, rethrowMissing = true)
+            startSettings(intent, packageName, rethrowMissing = true)
         } catch (e: ActivityNotFoundException) {
             // A Settings without this page still has the app's info, where the user finds it.
             if (missingPages.add(action)) log.warn("Settings has no $action page; the app's info opens instead", e)
@@ -358,12 +365,18 @@ class AndroidTaskActions(
      * inset of 0, and the decor paints the app's status bar colour, or its window background,
      * in the band. DecorView does not do so for a window that asks for a transparent caption
      * bar background, which keeps its caption inset.
+     *
+     * Without [statusBar] the task gets only the caption bar source, as the framework's own
+     * desktop windowing gives every freeform task (WindowDecoration.relayout adds a caption bar
+     * source and no status bar one), with [boundingRects] on it; a status bar source given
+     * before is taken away.
      */
     override fun setCaptionInset(
         taskId: Int,
         frame: TaskBounds?,
         boundingRects: List<TaskBounds>,
         opaque: Boolean,
+        statusBar: Boolean,
     ): Boolean = try {
         val token = taskToken(taskId)
         if (token == null) {
@@ -374,9 +387,10 @@ class AndroidTaskActions(
             val transaction = transactionClass.getConstructor().newInstance()
             val types = listOf(WindowInsets.Type.statusBars(), WindowInsets.Type.captionBar())
             for ((index, type) in types.withIndex()) {
-                // A task below the title bar has no status bar inset; one it was given while
-                // it was still expected under the unified title bar is taken away.
-                if (frame == null || (opaque && type == WindowInsets.Type.statusBars())) {
+                // A task below the title bar, or given the desktop caption insets, has no status
+                // bar inset; one it was given while it was still expected under the unified
+                // title bar is taken away.
+                if (frame == null || ((opaque || !statusBar) && type == WindowInsets.Type.statusBars())) {
                     transactionClass.getMethod(
                         "removeInsetsSource",
                         tokenClass,
@@ -474,6 +488,33 @@ class AndroidTaskActions(
     }
 
     /**
+     * Asks the window manager's dsa-caption-band shell command, which DSA's framework adds, to
+     * answer. An image without that change answers "Unknown command", which [serviceShell]
+     * turns into a failure.
+     */
+    override fun captionBandSupported(): Boolean = try {
+        serviceShell(WINDOW_SERVICE, CAPTION_BAND_COMMAND) == "supported"
+    } catch (e: Exception) {
+        log.info("the window manager has no $CAPTION_BAND_COMMAND command (${e.message})")
+        false
+    }
+
+    /**
+     * Gives the task the height of the host's title bar band, or takes it away with 0, through
+     * the window manager's dsa-caption-band shell command (`cmd window dsa-caption-band <task>
+     * <pixels>`), which needs the MANAGE_ACTIVITY_TASKS permission the agent holds. The window
+     * manager tells the task's activity windows, which then find their app's controls in the
+     * band themselves. The framework keeps the band with the task, so it ends with the task.
+     */
+    override fun setCaptionBand(taskId: Int, height: Int): Boolean = try {
+        serviceShell(WINDOW_SERVICE, CAPTION_BAND_COMMAND, taskId.toString(), height.toString())
+        true
+    } catch (e: Exception) {
+        log.warn("the window manager did not take the title bar band of task $taskId", e)
+        false
+    }
+
+    /**
      * Asks the window manager's dsa-keep-focus shell command, which DSA's framework adds, to
      * answer. An image without that change answers "Unknown command", which [serviceShell]
      * turns into a failure.
@@ -500,6 +541,59 @@ class AndroidTaskActions(
     }
 
     /**
+     * Asks the window manager's dsa-return-size shell command, which DSA's framework adds, to
+     * answer. An image without that change answers "Unknown command", which [serviceShell]
+     * turns into a failure.
+     */
+    override fun returnSizeSupported(): Boolean = try {
+        serviceShell(WINDOW_SERVICE, RETURN_SIZE_COMMAND) == "supported"
+    } catch (e: Exception) {
+        log.info("the window manager has no $RETURN_SIZE_COMMAND command (${e.message})")
+        false
+    }
+
+    /**
+     * Gives the task's top activity the size the task returns to when it finishes, or takes it
+     * away with 0 by 0, through the window manager's dsa-return-size shell command (`cmd window
+     * dsa-return-size <task> <width> <height>`), which needs the MANAGE_ACTIVITY_TASKS
+     * permission the agent holds. The framework keeps the size with that activity, so it ends
+     * with the activity.
+     */
+    override fun setReturnSize(taskId: Int, width: Int, height: Int): Boolean = try {
+        serviceShell(WINDOW_SERVICE, RETURN_SIZE_COMMAND, taskId.toString(), width.toString(), height.toString())
+        true
+    } catch (e: Exception) {
+        log.warn("the window manager did not take the size task $taskId returns to", e)
+        false
+    }
+
+    /**
+     * Asks the window manager's dsa-turn-size shell command, which DSA's framework adds, to
+     * answer. An image without that change answers "Unknown command", which [serviceShell]
+     * turns into a failure.
+     */
+    override fun turnSizeSupported(): Boolean = try {
+        serviceShell(WINDOW_SERVICE, TURN_SIZE_COMMAND) == "supported"
+    } catch (e: Exception) {
+        log.info("the window manager has no $TURN_SIZE_COMMAND command (${e.message})")
+        false
+    }
+
+    /**
+     * Gives the task the size it takes when an activity of another fixed orientation starts on
+     * it, or takes it away with 0 by 0, through the window manager's dsa-turn-size shell command
+     * (`cmd window dsa-turn-size <task> <width> <height>`), which needs the
+     * MANAGE_ACTIVITY_TASKS permission the agent holds.
+     */
+    override fun setTurnSize(taskId: Int, width: Int, height: Int): Boolean = try {
+        serviceShell(WINDOW_SERVICE, TURN_SIZE_COMMAND, taskId.toString(), width.toString(), height.toString())
+        true
+    } catch (e: Exception) {
+        log.warn("the window manager did not take the size task $taskId turns to", e)
+        false
+    }
+
+    /**
      * Asks the window manager's dsa-overlay-density shell command, which DSA's framework adds,
      * to answer. An image without that change answers "Unknown command", which [serviceShell]
      * turns into a failure.
@@ -522,6 +616,20 @@ class AndroidTaskActions(
         true
     } catch (e: Exception) {
         log.warn("the window manager did not give overlay window $window $densityDpi dpi", e)
+        false
+    }
+
+    /**
+     * Lets the dialog of the system whose window is [window] take the keys, or none with null,
+     * through the window manager's dsa-dialog-focus shell command (`cmd window dsa-dialog-focus
+     * <window>|none`), which DSA's framework adds and which needs the MANAGE_ACTIVITY_TASKS
+     * permission the agent holds. The window manager computes the focus again at once.
+     */
+    override fun setDialogFocus(window: String?): Boolean = try {
+        serviceShell(WINDOW_SERVICE, DIALOG_FOCUS_COMMAND, window ?: "none")
+        true
+    } catch (e: Exception) {
+        log.warn("the window manager did not give the keys to system dialog ${window ?: "none"}", e)
         false
     }
 
@@ -646,8 +754,12 @@ class AndroidTaskActions(
         // framework adds to it.
         const val WINDOW_SERVICE = "window"
         const val FORCED_DENSITY_COMMAND = "dsa-forced-density"
+        const val CAPTION_BAND_COMMAND = "dsa-caption-band"
         const val KEEP_FOCUS_COMMAND = "dsa-keep-focus"
+        const val DIALOG_FOCUS_COMMAND = "dsa-dialog-focus"
         const val OVERLAY_DENSITY_COMMAND = "dsa-overlay-density"
+        const val RETURN_SIZE_COMMAND = "dsa-return-size"
+        const val TURN_SIZE_COMMAND = "dsa-turn-size"
 
         // InsetsSource.FLAG_FORCE_CONSUMING (1 shl 2) and
         // FLAG_FORCE_CONSUMING_OPAQUE_CAPTION_BAR (1 shl 4), the same in Android 16 and 17:

@@ -359,9 +359,11 @@ void TaskComposer::compose(Frame& frame, double presentedMs) {
             if (leavesLastFrameUndrawn(fills, output.posted)) {
                 continue;
             }
+            const bool resizePending =
+                !output.onHost || output.width != width || output.height != height;
             const ResizeGate::Decision decision = mResizeGate.decide(
                 task.task, output.onHost ? output.width : 0, output.onHost ? output.height : 0,
-                task.bounds, drawnAtSize(task.bounds, fills), now,
+                task.bounds, drawnAtSize(task.bounds, fills, resizePending), now,
                 drawnGeometry(task.bounds, fills));
             if (decision == ResizeGate::Decision::HoldSlow) {
                 HWC_LOGW("task %d has not drawn at %lldx%lld after %lld ms; its window keeps its "

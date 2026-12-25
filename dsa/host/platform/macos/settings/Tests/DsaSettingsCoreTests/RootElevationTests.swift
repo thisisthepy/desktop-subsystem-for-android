@@ -74,7 +74,7 @@ final class RootElevationTests: XCTestCase {
 
     func test_fr35_each_app_shows_its_root_level_off_ask_or_remember() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", apps)
+        cli.answer("apps list --if-running --json", apps)
         let vm = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await vm.refresh()
         XCTAssertNil(vm.error)
@@ -91,7 +91,7 @@ final class RootElevationTests: XCTestCase {
 
     func test_fr35_apps_sharing_a_user_id_are_approved_as_one_group() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[{"package":"com.example.zeta","label":"Zeta","root":"ask","shared_user_id":"com.example.shared"},{"package":"com.example.middle","label":"Middle","root":"off"},{"package":"com.example.alpha","label":"Alpha","root":"ask","shared_user_id":"com.example.shared"}]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[{"package":"com.example.zeta","label":"Zeta","root":"ask","shared_user_id":"com.example.shared"},{"package":"com.example.middle","label":"Middle","root":"off"},{"package":"com.example.alpha","label":"Alpha","root":"ask","shared_user_id":"com.example.shared"}]}"#)
         let vm = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await vm.refresh()
         XCTAssertNil(vm.error)
@@ -107,7 +107,7 @@ final class RootElevationTests: XCTestCase {
 
     func test_fr35_no_app_level_can_be_chosen_while_root_elevation_is_off_for_the_mac() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", #"{"apps":[{"package":"com.example.backup","label":"Backup","root":"unavailable"}]}"#)
+        cli.answer("apps list --if-running --json", #"{"apps":[{"package":"com.example.backup","label":"Backup","root":"unavailable"}]}"#)
         let vm = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await vm.refresh()
         XCTAssertTrue(vm.rootUnavailable)
@@ -118,7 +118,7 @@ final class RootElevationTests: XCTestCase {
 
         // A dsa from before root levels says nothing; the list cannot be used either.
         let older = FakeCli()
-        older.answer("apps list --json", #"{"apps":[{"package":"com.example.notes","label":"Notes"}]}"#)
+        older.answer("apps list --if-running --json", #"{"apps":[{"package":"com.example.notes","label":"Notes"}]}"#)
         let old = AppsViewModel(service: AppsService(cli: older), text: KeyText())
         await old.refresh()
         XCTAssertFalse(old.rootUnavailable)
@@ -128,11 +128,11 @@ final class RootElevationTests: XCTestCase {
 
     func test_fr35_choosing_a_level_goes_through_dsa_apps_root() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", apps)
+        cli.answer("apps list --if-running --json", apps)
         cli.answer("apps root com.example.notes ask --json", #"{"package":"com.example.notes","level":"ask"}"#)
         let vm = AppsViewModel(service: AppsService(cli: cli), text: KeyText())
         await vm.refresh()
-        cli.answer("apps list --json", apps.replacingOccurrences(of: #""label":"Notes","root":"off""#, with: #""label":"Notes","root":"ask""#))
+        cli.answer("apps list --if-running --json", apps.replacingOccurrences(of: #""label":"Notes","root":"off""#, with: #""label":"Notes","root":"ask""#))
         await vm.setRoot("com.example.notes", RootLevel.ask.index)
         XCTAssertNil(vm.error)
         XCTAssertTrue(cli.called("apps root com.example.notes ask --json"))
@@ -147,7 +147,7 @@ final class RootElevationTests: XCTestCase {
 
     func test_fr35_remember_without_an_administrators_approval_is_refused_with_the_services_words() async {
         let cli = FakeCli()
-        cli.answer("apps list --json", apps)
+        cli.answer("apps list --if-running --json", apps)
         cli.fail("apps root com.example.backup remember --json",
                  "dsa: not changed: com.example.backup: letting an app keep root without asking needs an administrator")
         let vm = AppsViewModel(service: AppsService(cli: cli), text: RootText())

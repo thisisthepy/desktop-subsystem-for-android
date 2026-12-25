@@ -9,7 +9,8 @@ package io.github.thisisthepy.dsa.control.v1;
  * posted before under the same key, which replaces it. Only notifications a person would see
  * come: not the ongoing notice of a foreground service, and not a group's summary, whose
  * members come one by one. The icon is a PNG image of at most 96 pixels on a side and 64 KiB;
- * a larger one is left out.
+ * a larger one is left out. The text is what Android's shade shows expanded: the big text,
+ * an inbox's lines, or a conversation's latest messages with their senders.
  * </pre>
  *
  * Protobuf type {@code dsa.control.v1.GuestNotification}
@@ -27,6 +28,12 @@ public  final class GuestNotification extends
     text_ = "";
     iconPng_ = com.google.protobuf.ByteString.EMPTY;
     buttons_ = emptyProtobufList();
+    appIconPng_ = com.google.protobuf.ByteString.EMPTY;
+    subText_ = "";
+    group_ = "";
+    groupTitle_ = "";
+    pictureJpeg_ = com.google.protobuf.ByteString.EMPTY;
+    category_ = "";
   }
   public static final int KEY_FIELD_NUMBER = 1;
   private java.lang.String key_;
@@ -327,7 +334,8 @@ public  final class GuestNotification extends
   private com.google.protobuf.ByteString iconPng_;
   /**
    * <pre>
-   * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+   * The notification's large icon (a contact's picture, an album's cover), or the latest
+   * sender's picture in a conversation, as a PNG image; empty for none.
    * </pre>
    *
    * <code>bytes icon_png = 6;</code>
@@ -339,7 +347,8 @@ public  final class GuestNotification extends
   }
   /**
    * <pre>
-   * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+   * The notification's large icon (a contact's picture, an album's cover), or the latest
+   * sender's picture in a conversation, as a PNG image; empty for none.
    * </pre>
    *
    * <code>bytes icon_png = 6;</code>
@@ -352,7 +361,8 @@ public  final class GuestNotification extends
   }
   /**
    * <pre>
-   * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+   * The notification's large icon (a contact's picture, an album's cover), or the latest
+   * sender's picture in a conversation, as a PNG image; empty for none.
    * </pre>
    *
    * <code>bytes icon_png = 6;</code>
@@ -672,6 +682,610 @@ public  final class GuestNotification extends
     buttons_.remove(index);
   }
 
+  public static final int PROGRESS_FIELD_NUMBER = 12;
+  private int progress_;
+  /**
+   * <pre>
+   * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+   * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+   * `progress_indeterminate` says the work goes on with no known end.
+   * </pre>
+   *
+   * <code>int32 progress = 12;</code>
+   * @return The progress.
+   */
+  @java.lang.Override
+  public int getProgress() {
+    return progress_;
+  }
+  /**
+   * <pre>
+   * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+   * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+   * `progress_indeterminate` says the work goes on with no known end.
+   * </pre>
+   *
+   * <code>int32 progress = 12;</code>
+   * @param value The progress to set.
+   */
+  private void setProgress(int value) {
+    
+    progress_ = value;
+  }
+  /**
+   * <pre>
+   * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+   * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+   * `progress_indeterminate` says the work goes on with no known end.
+   * </pre>
+   *
+   * <code>int32 progress = 12;</code>
+   */
+  private void clearProgress() {
+    
+    progress_ = 0;
+  }
+
+  public static final int PROGRESS_MAX_FIELD_NUMBER = 13;
+  private int progressMax_;
+  /**
+   * <code>int32 progress_max = 13;</code>
+   * @return The progressMax.
+   */
+  @java.lang.Override
+  public int getProgressMax() {
+    return progressMax_;
+  }
+  /**
+   * <code>int32 progress_max = 13;</code>
+   * @param value The progressMax to set.
+   */
+  private void setProgressMax(int value) {
+    
+    progressMax_ = value;
+  }
+  /**
+   * <code>int32 progress_max = 13;</code>
+   */
+  private void clearProgressMax() {
+    
+    progressMax_ = 0;
+  }
+
+  public static final int PROGRESS_INDETERMINATE_FIELD_NUMBER = 14;
+  private boolean progressIndeterminate_;
+  /**
+   * <code>bool progress_indeterminate = 14;</code>
+   * @return The progressIndeterminate.
+   */
+  @java.lang.Override
+  public boolean getProgressIndeterminate() {
+    return progressIndeterminate_;
+  }
+  /**
+   * <code>bool progress_indeterminate = 14;</code>
+   * @param value The progressIndeterminate to set.
+   */
+  private void setProgressIndeterminate(boolean value) {
+    
+    progressIndeterminate_ = value;
+  }
+  /**
+   * <code>bool progress_indeterminate = 14;</code>
+   */
+  private void clearProgressIndeterminate() {
+    
+    progressIndeterminate_ = false;
+  }
+
+  public static final int APP_ICON_PNG_FIELD_NUMBER = 15;
+  private com.google.protobuf.ByteString appIconPng_;
+  /**
+   * <pre>
+   * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+   * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+   * none. `icon_png` is the notification's own large icon only.
+   * </pre>
+   *
+   * <code>bytes app_icon_png = 15;</code>
+   * @return The appIconPng.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString getAppIconPng() {
+    return appIconPng_;
+  }
+  /**
+   * <pre>
+   * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+   * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+   * none. `icon_png` is the notification's own large icon only.
+   * </pre>
+   *
+   * <code>bytes app_icon_png = 15;</code>
+   * @param value The appIconPng to set.
+   */
+  private void setAppIconPng(com.google.protobuf.ByteString value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    appIconPng_ = value;
+  }
+  /**
+   * <pre>
+   * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+   * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+   * none. `icon_png` is the notification's own large icon only.
+   * </pre>
+   *
+   * <code>bytes app_icon_png = 15;</code>
+   */
+  private void clearAppIconPng() {
+    
+    appIconPng_ = getDefaultInstance().getAppIconPng();
+  }
+
+  public static final int SUB_TEXT_FIELD_NUMBER = 16;
+  private java.lang.String subText_;
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @return The subText.
+   */
+  @java.lang.Override
+  public java.lang.String getSubText() {
+    return subText_;
+  }
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @return The bytes for subText.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getSubTextBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(subText_);
+  }
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @param value The subText to set.
+   */
+  private void setSubText(
+      java.lang.String value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    subText_ = value;
+  }
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   */
+  private void clearSubText() {
+    
+    subText_ = getDefaultInstance().getSubText();
+  }
+  /**
+   * <pre>
+   * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+   * account); empty for none.
+   * </pre>
+   *
+   * <code>string sub_text = 16;</code>
+   * @param value The bytes for subText to set.
+   */
+  private void setSubTextBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    subText_ = value.toStringUtf8();
+    
+  }
+
+  public static final int ALERT_ONCE_FIELD_NUMBER = 17;
+  private boolean alertOnce_;
+  /**
+   * <pre>
+   * Whether the app asked for it to sound and pop up only the first time
+   * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+   * </pre>
+   *
+   * <code>bool alert_once = 17;</code>
+   * @return The alertOnce.
+   */
+  @java.lang.Override
+  public boolean getAlertOnce() {
+    return alertOnce_;
+  }
+  /**
+   * <pre>
+   * Whether the app asked for it to sound and pop up only the first time
+   * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+   * </pre>
+   *
+   * <code>bool alert_once = 17;</code>
+   * @param value The alertOnce to set.
+   */
+  private void setAlertOnce(boolean value) {
+    
+    alertOnce_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the app asked for it to sound and pop up only the first time
+   * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+   * </pre>
+   *
+   * <code>bool alert_once = 17;</code>
+   */
+  private void clearAlertOnce() {
+    
+    alertOnce_ = false;
+  }
+
+  public static final int GROUP_FIELD_NUMBER = 18;
+  private java.lang.String group_;
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @return The group.
+   */
+  @java.lang.Override
+  public java.lang.String getGroup() {
+    return group_;
+  }
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @return The bytes for group.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGroupBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(group_);
+  }
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @param value The group to set.
+   */
+  private void setGroup(
+      java.lang.String value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    group_ = value;
+  }
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   */
+  private void clearGroup() {
+    
+    group_ = getDefaultInstance().getGroup();
+  }
+  /**
+   * <pre>
+   * The app's group of notifications (Notification.getGroup()), and the group's title, from
+   * its summary or its conversation; empty for none.
+   * </pre>
+   *
+   * <code>string group = 18;</code>
+   * @param value The bytes for group to set.
+   */
+  private void setGroupBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    group_ = value.toStringUtf8();
+    
+  }
+
+  public static final int GROUP_TITLE_FIELD_NUMBER = 19;
+  private java.lang.String groupTitle_;
+  /**
+   * <code>string group_title = 19;</code>
+   * @return The groupTitle.
+   */
+  @java.lang.Override
+  public java.lang.String getGroupTitle() {
+    return groupTitle_;
+  }
+  /**
+   * <code>string group_title = 19;</code>
+   * @return The bytes for groupTitle.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getGroupTitleBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(groupTitle_);
+  }
+  /**
+   * <code>string group_title = 19;</code>
+   * @param value The groupTitle to set.
+   */
+  private void setGroupTitle(
+      java.lang.String value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    groupTitle_ = value;
+  }
+  /**
+   * <code>string group_title = 19;</code>
+   */
+  private void clearGroupTitle() {
+    
+    groupTitle_ = getDefaultInstance().getGroupTitle();
+  }
+  /**
+   * <code>string group_title = 19;</code>
+   * @param value The bytes for groupTitle to set.
+   */
+  private void setGroupTitleBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    groupTitle_ = value.toStringUtf8();
+    
+  }
+
+  public static final int PICTURE_JPEG_FIELD_NUMBER = 20;
+  private com.google.protobuf.ByteString pictureJpeg_;
+  /**
+   * <pre>
+   * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+   * pixels and 512 KiB; empty for none.
+   * </pre>
+   *
+   * <code>bytes picture_jpeg = 20;</code>
+   * @return The pictureJpeg.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString getPictureJpeg() {
+    return pictureJpeg_;
+  }
+  /**
+   * <pre>
+   * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+   * pixels and 512 KiB; empty for none.
+   * </pre>
+   *
+   * <code>bytes picture_jpeg = 20;</code>
+   * @param value The pictureJpeg to set.
+   */
+  private void setPictureJpeg(com.google.protobuf.ByteString value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    pictureJpeg_ = value;
+  }
+  /**
+   * <pre>
+   * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+   * pixels and 512 KiB; empty for none.
+   * </pre>
+   *
+   * <code>bytes picture_jpeg = 20;</code>
+   */
+  private void clearPictureJpeg() {
+    
+    pictureJpeg_ = getDefaultInstance().getPictureJpeg();
+  }
+
+  public static final int ICON_IS_PERSON_FIELD_NUMBER = 21;
+  private boolean iconIsPerson_;
+  /**
+   * <pre>
+   * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+   * </pre>
+   *
+   * <code>bool icon_is_person = 21;</code>
+   * @return The iconIsPerson.
+   */
+  @java.lang.Override
+  public boolean getIconIsPerson() {
+    return iconIsPerson_;
+  }
+  /**
+   * <pre>
+   * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+   * </pre>
+   *
+   * <code>bool icon_is_person = 21;</code>
+   * @param value The iconIsPerson to set.
+   */
+  private void setIconIsPerson(boolean value) {
+    
+    iconIsPerson_ = value;
+  }
+  /**
+   * <pre>
+   * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+   * </pre>
+   *
+   * <code>bool icon_is_person = 21;</code>
+   */
+  private void clearIconIsPerson() {
+    
+    iconIsPerson_ = false;
+  }
+
+  public static final int ONGOING_FIELD_NUMBER = 22;
+  private boolean ongoing_;
+  /**
+   * <pre>
+   * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+   * </pre>
+   *
+   * <code>bool ongoing = 22;</code>
+   * @return The ongoing.
+   */
+  @java.lang.Override
+  public boolean getOngoing() {
+    return ongoing_;
+  }
+  /**
+   * <pre>
+   * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+   * </pre>
+   *
+   * <code>bool ongoing = 22;</code>
+   * @param value The ongoing to set.
+   */
+  private void setOngoing(boolean value) {
+    
+    ongoing_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+   * </pre>
+   *
+   * <code>bool ongoing = 22;</code>
+   */
+  private void clearOngoing() {
+    
+    ongoing_ = false;
+  }
+
+  public static final int SILENCED_FIELD_NUMBER = 23;
+  private boolean silenced_;
+  /**
+   * <pre>
+   * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+   * pop up.
+   * </pre>
+   *
+   * <code>bool silenced = 23;</code>
+   * @return The silenced.
+   */
+  @java.lang.Override
+  public boolean getSilenced() {
+    return silenced_;
+  }
+  /**
+   * <pre>
+   * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+   * pop up.
+   * </pre>
+   *
+   * <code>bool silenced = 23;</code>
+   * @param value The silenced to set.
+   */
+  private void setSilenced(boolean value) {
+    
+    silenced_ = value;
+  }
+  /**
+   * <pre>
+   * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+   * pop up.
+   * </pre>
+   *
+   * <code>bool silenced = 23;</code>
+   */
+  private void clearSilenced() {
+    
+    silenced_ = false;
+  }
+
+  public static final int CATEGORY_FIELD_NUMBER = 24;
+  private java.lang.String category_;
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @return The category.
+   */
+  @java.lang.Override
+  public java.lang.String getCategory() {
+    return category_;
+  }
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @return The bytes for category.
+   */
+  @java.lang.Override
+  public com.google.protobuf.ByteString
+      getCategoryBytes() {
+    return com.google.protobuf.ByteString.copyFromUtf8(category_);
+  }
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @param value The category to set.
+   */
+  private void setCategory(
+      java.lang.String value) {
+    java.lang.Class<?> valueClass = value.getClass();
+  
+    category_ = value;
+  }
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   */
+  private void clearCategory() {
+    
+    category_ = getDefaultInstance().getCategory();
+  }
+  /**
+   * <pre>
+   * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+   * ...); empty for none.
+   * </pre>
+   *
+   * <code>string category = 24;</code>
+   * @param value The bytes for category to set.
+   */
+  private void setCategoryBytes(
+      com.google.protobuf.ByteString value) {
+    checkByteStringIsUtf8(value);
+    category_ = value.toStringUtf8();
+    
+  }
+
   public static io.github.thisisthepy.dsa.control.v1.GuestNotification parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -759,7 +1373,8 @@ public  final class GuestNotification extends
    * posted before under the same key, which replaces it. Only notifications a person would see
    * come: not the ongoing notice of a foreground service, and not a group's summary, whose
    * members come one by one. The icon is a PNG image of at most 96 pixels on a side and 64 KiB;
-   * a larger one is left out.
+   * a larger one is left out. The text is what Android's shade shows expanded: the big text,
+   * an inbox's lines, or a conversation's latest messages with their senders.
    * </pre>
    *
    * Protobuf type {@code dsa.control.v1.GuestNotification}
@@ -1082,7 +1697,8 @@ public  final class GuestNotification extends
 
     /**
      * <pre>
-     * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+     * The notification's large icon (a contact's picture, an album's cover), or the latest
+     * sender's picture in a conversation, as a PNG image; empty for none.
      * </pre>
      *
      * <code>bytes icon_png = 6;</code>
@@ -1094,7 +1710,8 @@ public  final class GuestNotification extends
     }
     /**
      * <pre>
-     * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+     * The notification's large icon (a contact's picture, an album's cover), or the latest
+     * sender's picture in a conversation, as a PNG image; empty for none.
      * </pre>
      *
      * <code>bytes icon_png = 6;</code>
@@ -1108,7 +1725,8 @@ public  final class GuestNotification extends
     }
     /**
      * <pre>
-     * The notification's large icon, else the app's icon, as a PNG image; empty for none.
+     * The notification's large icon (a contact's picture, an album's cover), or the latest
+     * sender's picture in a conversation, as a PNG image; empty for none.
      * </pre>
      *
      * <code>bytes icon_png = 6;</code>
@@ -1451,6 +2069,634 @@ public  final class GuestNotification extends
       return this;
     }
 
+    /**
+     * <pre>
+     * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+     * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+     * `progress_indeterminate` says the work goes on with no known end.
+     * </pre>
+     *
+     * <code>int32 progress = 12;</code>
+     * @return The progress.
+     */
+    @java.lang.Override
+    public int getProgress() {
+      return instance.getProgress();
+    }
+    /**
+     * <pre>
+     * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+     * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+     * `progress_indeterminate` says the work goes on with no known end.
+     * </pre>
+     *
+     * <code>int32 progress = 12;</code>
+     * @param value The progress to set.
+     * @return This builder for chaining.
+     */
+    public Builder setProgress(int value) {
+      copyOnWrite();
+      instance.setProgress(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * How far its work has come (Notification.EXTRA_PROGRESS and EXTRA_PROGRESS_MAX): `progress`
+     * of `progress_max`. A `progress_max` of 0 means it shows no progress, unless
+     * `progress_indeterminate` says the work goes on with no known end.
+     * </pre>
+     *
+     * <code>int32 progress = 12;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearProgress() {
+      copyOnWrite();
+      instance.clearProgress();
+      return this;
+    }
+
+    /**
+     * <code>int32 progress_max = 13;</code>
+     * @return The progressMax.
+     */
+    @java.lang.Override
+    public int getProgressMax() {
+      return instance.getProgressMax();
+    }
+    /**
+     * <code>int32 progress_max = 13;</code>
+     * @param value The progressMax to set.
+     * @return This builder for chaining.
+     */
+    public Builder setProgressMax(int value) {
+      copyOnWrite();
+      instance.setProgressMax(value);
+      return this;
+    }
+    /**
+     * <code>int32 progress_max = 13;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearProgressMax() {
+      copyOnWrite();
+      instance.clearProgressMax();
+      return this;
+    }
+
+    /**
+     * <code>bool progress_indeterminate = 14;</code>
+     * @return The progressIndeterminate.
+     */
+    @java.lang.Override
+    public boolean getProgressIndeterminate() {
+      return instance.getProgressIndeterminate();
+    }
+    /**
+     * <code>bool progress_indeterminate = 14;</code>
+     * @param value The progressIndeterminate to set.
+     * @return This builder for chaining.
+     */
+    public Builder setProgressIndeterminate(boolean value) {
+      copyOnWrite();
+      instance.setProgressIndeterminate(value);
+      return this;
+    }
+    /**
+     * <code>bool progress_indeterminate = 14;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearProgressIndeterminate() {
+      copyOnWrite();
+      instance.clearProgressIndeterminate();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+     * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+     * none. `icon_png` is the notification's own large icon only.
+     * </pre>
+     *
+     * <code>bytes app_icon_png = 15;</code>
+     * @return The appIconPng.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString getAppIconPng() {
+      return instance.getAppIconPng();
+    }
+    /**
+     * <pre>
+     * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+     * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+     * none. `icon_png` is the notification's own large icon only.
+     * </pre>
+     *
+     * <code>bytes app_icon_png = 15;</code>
+     * @param value The appIconPng to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAppIconPng(com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setAppIconPng(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The app's own icon, as a PNG image of at most 96 pixels on a side and 64 KiB, drawn from
+     * its adaptive icon with the launcher's mask, for the host to show the app by; empty for
+     * none. `icon_png` is the notification's own large icon only.
+     * </pre>
+     *
+     * <code>bytes app_icon_png = 15;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAppIconPng() {
+      copyOnWrite();
+      instance.clearAppIconPng();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+     * account); empty for none.
+     * </pre>
+     *
+     * <code>string sub_text = 16;</code>
+     * @return The subText.
+     */
+    @java.lang.Override
+    public java.lang.String getSubText() {
+      return instance.getSubText();
+    }
+    /**
+     * <pre>
+     * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+     * account); empty for none.
+     * </pre>
+     *
+     * <code>string sub_text = 16;</code>
+     * @return The bytes for subText.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getSubTextBytes() {
+      return instance.getSubTextBytes();
+    }
+    /**
+     * <pre>
+     * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+     * account); empty for none.
+     * </pre>
+     *
+     * <code>string sub_text = 16;</code>
+     * @param value The subText to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSubText(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setSubText(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+     * account); empty for none.
+     * </pre>
+     *
+     * <code>string sub_text = 16;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSubText() {
+      copyOnWrite();
+      instance.clearSubText();
+      return this;
+    }
+    /**
+     * <pre>
+     * The line Android shows beside the app's name (Notification.EXTRA_SUB_TEXT, such as an
+     * account); empty for none.
+     * </pre>
+     *
+     * <code>string sub_text = 16;</code>
+     * @param value The bytes for subText to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSubTextBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setSubTextBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether the app asked for it to sound and pop up only the first time
+     * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+     * </pre>
+     *
+     * <code>bool alert_once = 17;</code>
+     * @return The alertOnce.
+     */
+    @java.lang.Override
+    public boolean getAlertOnce() {
+      return instance.getAlertOnce();
+    }
+    /**
+     * <pre>
+     * Whether the app asked for it to sound and pop up only the first time
+     * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+     * </pre>
+     *
+     * <code>bool alert_once = 17;</code>
+     * @param value The alertOnce to set.
+     * @return This builder for chaining.
+     */
+    public Builder setAlertOnce(boolean value) {
+      copyOnWrite();
+      instance.setAlertOnce(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the app asked for it to sound and pop up only the first time
+     * (FLAG_ONLY_ALERT_ONCE): a new version of it replaces the old one quietly.
+     * </pre>
+     *
+     * <code>bool alert_once = 17;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearAlertOnce() {
+      copyOnWrite();
+      instance.clearAlertOnce();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The app's group of notifications (Notification.getGroup()), and the group's title, from
+     * its summary or its conversation; empty for none.
+     * </pre>
+     *
+     * <code>string group = 18;</code>
+     * @return The group.
+     */
+    @java.lang.Override
+    public java.lang.String getGroup() {
+      return instance.getGroup();
+    }
+    /**
+     * <pre>
+     * The app's group of notifications (Notification.getGroup()), and the group's title, from
+     * its summary or its conversation; empty for none.
+     * </pre>
+     *
+     * <code>string group = 18;</code>
+     * @return The bytes for group.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGroupBytes() {
+      return instance.getGroupBytes();
+    }
+    /**
+     * <pre>
+     * The app's group of notifications (Notification.getGroup()), and the group's title, from
+     * its summary or its conversation; empty for none.
+     * </pre>
+     *
+     * <code>string group = 18;</code>
+     * @param value The group to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroup(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGroup(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The app's group of notifications (Notification.getGroup()), and the group's title, from
+     * its summary or its conversation; empty for none.
+     * </pre>
+     *
+     * <code>string group = 18;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGroup() {
+      copyOnWrite();
+      instance.clearGroup();
+      return this;
+    }
+    /**
+     * <pre>
+     * The app's group of notifications (Notification.getGroup()), and the group's title, from
+     * its summary or its conversation; empty for none.
+     * </pre>
+     *
+     * <code>string group = 18;</code>
+     * @param value The bytes for group to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroupBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGroupBytes(value);
+      return this;
+    }
+
+    /**
+     * <code>string group_title = 19;</code>
+     * @return The groupTitle.
+     */
+    @java.lang.Override
+    public java.lang.String getGroupTitle() {
+      return instance.getGroupTitle();
+    }
+    /**
+     * <code>string group_title = 19;</code>
+     * @return The bytes for groupTitle.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getGroupTitleBytes() {
+      return instance.getGroupTitleBytes();
+    }
+    /**
+     * <code>string group_title = 19;</code>
+     * @param value The groupTitle to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroupTitle(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setGroupTitle(value);
+      return this;
+    }
+    /**
+     * <code>string group_title = 19;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearGroupTitle() {
+      copyOnWrite();
+      instance.clearGroupTitle();
+      return this;
+    }
+    /**
+     * <code>string group_title = 19;</code>
+     * @param value The bytes for groupTitle to set.
+     * @return This builder for chaining.
+     */
+    public Builder setGroupTitleBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setGroupTitleBytes(value);
+      return this;
+    }
+
+    /**
+     * <pre>
+     * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+     * pixels and 512 KiB; empty for none.
+     * </pre>
+     *
+     * <code>bytes picture_jpeg = 20;</code>
+     * @return The pictureJpeg.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString getPictureJpeg() {
+      return instance.getPictureJpeg();
+    }
+    /**
+     * <pre>
+     * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+     * pixels and 512 KiB; empty for none.
+     * </pre>
+     *
+     * <code>bytes picture_jpeg = 20;</code>
+     * @param value The pictureJpeg to set.
+     * @return This builder for chaining.
+     */
+    public Builder setPictureJpeg(com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setPictureJpeg(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * The big picture of a BigPictureStyle notification, as a JPEG image of at most 720 by 720
+     * pixels and 512 KiB; empty for none.
+     * </pre>
+     *
+     * <code>bytes picture_jpeg = 20;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearPictureJpeg() {
+      copyOnWrite();
+      instance.clearPictureJpeg();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+     * </pre>
+     *
+     * <code>bool icon_is_person = 21;</code>
+     * @return The iconIsPerson.
+     */
+    @java.lang.Override
+    public boolean getIconIsPerson() {
+      return instance.getIconIsPerson();
+    }
+    /**
+     * <pre>
+     * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+     * </pre>
+     *
+     * <code>bool icon_is_person = 21;</code>
+     * @param value The iconIsPerson to set.
+     * @return This builder for chaining.
+     */
+    public Builder setIconIsPerson(boolean value) {
+      copyOnWrite();
+      instance.setIconIsPerson(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether `icon_png` is a person (the sender of a message), which the host shows round.
+     * </pre>
+     *
+     * <code>bool icon_is_person = 21;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearIconIsPerson() {
+      copyOnWrite();
+      instance.clearIconIsPerson();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+     * </pre>
+     *
+     * <code>bool ongoing = 22;</code>
+     * @return The ongoing.
+     */
+    @java.lang.Override
+    public boolean getOngoing() {
+      return instance.getOngoing();
+    }
+    /**
+     * <pre>
+     * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+     * </pre>
+     *
+     * <code>bool ongoing = 22;</code>
+     * @param value The ongoing to set.
+     * @return This builder for chaining.
+     */
+    public Builder setOngoing(boolean value) {
+      copyOnWrite();
+      instance.setOngoing(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the app keeps it until its work ends (FLAG_ONGOING_EVENT).
+     * </pre>
+     *
+     * <code>bool ongoing = 22;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearOngoing() {
+      copyOnWrite();
+      instance.clearOngoing();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+     * pop up.
+     * </pre>
+     *
+     * <code>bool silenced = 23;</code>
+     * @return The silenced.
+     */
+    @java.lang.Override
+    public boolean getSilenced() {
+      return instance.getSilenced();
+    }
+    /**
+     * <pre>
+     * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+     * pop up.
+     * </pre>
+     *
+     * <code>bool silenced = 23;</code>
+     * @param value The silenced to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSilenced(boolean value) {
+      copyOnWrite();
+      instance.setSilenced(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether Android's Do Not Disturb holds it back: it is kept, but makes no sound and does not
+     * pop up.
+     * </pre>
+     *
+     * <code>bool silenced = 23;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSilenced() {
+      copyOnWrite();
+      instance.clearSilenced();
+      return this;
+    }
+
+    /**
+     * <pre>
+     * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+     * ...); empty for none.
+     * </pre>
+     *
+     * <code>string category = 24;</code>
+     * @return The category.
+     */
+    @java.lang.Override
+    public java.lang.String getCategory() {
+      return instance.getCategory();
+    }
+    /**
+     * <pre>
+     * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+     * ...); empty for none.
+     * </pre>
+     *
+     * <code>string category = 24;</code>
+     * @return The bytes for category.
+     */
+    @java.lang.Override
+    public com.google.protobuf.ByteString
+        getCategoryBytes() {
+      return instance.getCategoryBytes();
+    }
+    /**
+     * <pre>
+     * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+     * ...); empty for none.
+     * </pre>
+     *
+     * <code>string category = 24;</code>
+     * @param value The category to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCategory(
+        java.lang.String value) {
+      copyOnWrite();
+      instance.setCategory(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+     * ...); empty for none.
+     * </pre>
+     *
+     * <code>string category = 24;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearCategory() {
+      copyOnWrite();
+      instance.clearCategory();
+      return this;
+    }
+    /**
+     * <pre>
+     * What it is about, as Android names it (Notification.category: "call", "alarm", "msg",
+     * ...); empty for none.
+     * </pre>
+     *
+     * <code>string category = 24;</code>
+     * @param value The bytes for category to set.
+     * @return This builder for chaining.
+     */
+    public Builder setCategoryBytes(
+        com.google.protobuf.ByteString value) {
+      copyOnWrite();
+      instance.setCategoryBytes(value);
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dsa.control.v1.GuestNotification)
   }
   @java.lang.Override
@@ -1479,11 +2725,25 @@ public  final class GuestNotification extends
             "whenMillis_",
             "buttons_",
             io.github.thisisthepy.dsa.control.v1.NotificationButton.class,
+            "progress_",
+            "progressMax_",
+            "progressIndeterminate_",
+            "appIconPng_",
+            "subText_",
+            "alertOnce_",
+            "group_",
+            "groupTitle_",
+            "pictureJpeg_",
+            "iconIsPerson_",
+            "ongoing_",
+            "silenced_",
+            "category_",
           };
           java.lang.String info =
-              "\u0000\u000b\u0000\u0000\u0001\u000b\u000b\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
+              "\u0000\u0018\u0000\u0000\u0001\u0018\u0018\u0000\u0001\u0000\u0001\u0208\u0002\u0208" +
               "\u0003\u0208\u0004\u0208\u0005\u0208\u0006\n\u0007\u0004\b\u0007\t\u0007\n\u0002" +
-              "\u000b\u001b";
+              "\u000b\u001b\f\u0004\r\u0004\u000e\u0007\u000f\n\u0010\u0208\u0011\u0007\u0012\u0208" +
+              "\u0013\u0208\u0014\n\u0015\u0007\u0016\u0007\u0017\u0007\u0018\u0208";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

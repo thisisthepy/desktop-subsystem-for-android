@@ -56,6 +56,9 @@ class Repository(unittest.TestCase):
         f"{tm.SETTINGS}/Strings.ko.resx",
         f"{tm.SETTINGS}/Pages/AboutPage.xaml",
         f"{tm.APK_INSTALLER}/InstallerWindow.xaml.cs",
+        tm.RESOURCES,
+        f"{tm.SETUP_UI}/DsaSetup.csproj",
+        f"{tm.WINDOWS}/settings/Directory.Build.props",
     ]
 
     def setUp(self):
@@ -109,9 +112,30 @@ class Repository(unittest.TestCase):
         self.assertTrue(any("WindowTitle" in p and "Windows" in p for p in tm.check(self.root)))
 
     def test_nfr6_service_display_name_with_microsoft_mark_fails(self):
-        self.edit(f"{tm.WINDOWS}/installer/dsa.wxs", 'DisplayName="Desktop Subsystem for Android Service"',
+        self.edit(f"{tm.WINDOWS}/installer/dsa.wxs", 'DisplayName="Desktop Subsystem for Android&#x2122; Service"',
                   'DisplayName="Windows Android Service"')
         self.assertTrue(any("ServiceInstall DisplayName" in p for p in tm.check(self.root)))
+
+    def unmarked(self, rel, old, new, where):
+        self.edit(rel, old, new)
+        problems = tm.check(self.root)
+        self.assertTrue(any(where in p and "Android™" in p for p in problems), problems)
+
+    def test_nfr6_service_name_without_trademark_symbol_fails(self):
+        self.unmarked(f"{tm.WINDOWS}/installer/dsa.wxs", "for Android&#x2122; Service",
+                      "for Android Service", "service name")
+
+    def test_nfr6_program_description_without_trademark_symbol_fails(self):
+        self.unmarked(tm.RESOURCES, r'"Graphics renderer for Android\u{2122}";',
+                      '"Graphics renderer for Android";', "RENDERER")
+
+    def test_nfr6_product_name_without_trademark_symbol_fails(self):
+        self.unmarked(f"{tm.WINDOWS}/settings/Directory.Build.props", "for Android&#x2122;</Product>",
+                      "for Android</Product>", "Product")
+
+    def test_nfr6_setup_title_without_trademark_symbol_fails(self):
+        self.unmarked(f"{tm.SETUP_UI}/DsaSetup.csproj", "for Android&#x2122; Setup", "for Android Setup",
+                      "AssemblyTitle")
 
     def test_nfr6_binary_named_android_first_fails(self):
         crate = self.root / "dsa/host/x"

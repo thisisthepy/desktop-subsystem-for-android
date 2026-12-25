@@ -50,6 +50,12 @@ data class TaskSnapshot(
     val statusBar: StatusBarAppearance = StatusBarAppearance.UNKNOWN,
     /** The status bar color the app set, as ARGB; 0 when it set none. */
     val statusBarColor: Int = 0,
+    /**
+     * The colour the app gives the task as its own, as ARGB: its task description's primary
+     * colour, which is the theme's colorPrimary unless the app set one; 0 when none. The host's
+     * title bar key map buttons take their accent from it.
+     */
+    val primaryColor: Int = 0,
     /** The orientation the task's top activity is locked to, which the host's window keeps. */
     val orientation: TaskOrientation = TaskOrientation.UNSPECIFIED,
     /** Which kind of full screen the task's app asks for, if any ([fullScreenRequest]). */
@@ -67,6 +73,13 @@ data class TaskSnapshot(
      * background), as apps do on Android's own desktop windows.
      */
     val transparentCaption: Boolean = false,
+    /**
+     * Whether the task is reported with [transparentCaption] because the agent forced the title
+     * bar contract on its app ([io.github.thisisthepy.dsa.agent.windowing.TitleBarContract]):
+     * filled in by the agent. Such an app never asked and is given no inset, so it draws its top
+     * bar from the window's left edge, and the host's window draws no icon cell there.
+     */
+    val titleBarContractForced: Boolean = false,
     /**
      * Whether the task's app starts below the title bar, as the host's user chose for the app:
      * filled in by the agent ([io.github.thisisthepy.dsa.agent.windowing.BelowTitleBar]). Such

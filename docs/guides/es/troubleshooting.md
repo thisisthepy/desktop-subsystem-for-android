@@ -31,6 +31,7 @@ La página **General** de DSA Settings muestra el mismo estado.
 | Una aplicación se abre con un tamaño incorrecto | `dsa app-window <package> reset` |
 | Android no arranca después de una actualización de imagen | Nada. DSA vuelve por sí solo a la imagen anterior, y `dsa status` lo indica |
 | Android no tiene red | Abra la página **Network** (red) de DSA Settings, o ejecute `dsa network`. Muestra el modo, la dirección, los servidores DNS y cualquier problema |
+| Tras configurar un bloqueo de pantalla dentro de Android, solo aparecen unas pocas apps al reiniciar Android | El inicio de sesión del PC es ahora el bloqueo de Android, y un bloqueo configurado antes dentro de Android sigue bloqueado. Restablezca los datos de Android (más abajo) o vuelva a instalar DSA |
 | Android está dañado y nada más funciona | Restablezca los datos de Android (más abajo) |
 
 ### Restablecer los datos de Android

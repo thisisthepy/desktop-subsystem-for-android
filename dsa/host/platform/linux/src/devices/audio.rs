@@ -11,9 +11,13 @@
 //! API instead ([`super::pulse_stream`]), as the app it plays, at the app's volume, in the
 //! desktop's sound mixer, which is the only volume the guest's sound has.
 //!
-//! The guest's format (48 kHz, stereo, 16-bit) is what each stream asks for; the sound
-//! server converts it to the device's. A microphone the user has muted or a computer that has
-//! none fails the stream with the server's reason, which the guest is told.
+//! Each output asks for the guest's rate and sample type (48 kHz, 16-bit) and the output's own
+//! speakers, up to 7.1, as its channel map; the sound server places them on the device's and
+//! converts the rest. The guest's outputs use the default device's speakers, which
+//! [`super::pulse_layout`] reads and follows. The microphone is stereo.
+//!
+//! A microphone the user has muted or a computer that has none fails the stream with the
+//! server's reason, which the guest is told.
 
 use std::ffi::{c_char, c_int, c_void, CStr, CString};
 use std::path::PathBuf;
@@ -23,7 +27,8 @@ use std::thread::{self, JoinHandle};
 
 use dsa_host_core::app_audio::AppVolumes;
 use dsa_host_core::audio::{
-    AudioDevice, CaptureSink, DeviceFormat, Playback, Recording, Renderer, SampleType, SharedBuffer,
+    AudioDevice, CaptureSink, DeviceFormat, OutputWatch, Playback, Recording, Renderer, SampleType,
+    SharedBuffer, SpeakerLayout, SpeakerSink,
 };
 
 /// The guest's rate.
@@ -34,9 +39,11 @@ pub(super) const CHANNELS: u8 = 2;
 pub(super) const FRAME_BYTES: usize = 4;
 /// Frames written or read at a time: 10 ms.
 pub(super) const CHUNK_FRAMES: usize = (RATE as usize) / 100;
-/// How much the server keeps queued for playback, in bytes: 40 ms. Short, so the guest's own
+/// How much the server keeps queued for playback, in frames: 40 ms. Short, so the guest's own
 /// timing stays close to what is heard.
-pub(super) const TARGET_BYTES: u32 = (RATE / 25) * FRAME_BYTES as u32;
+pub(super) const TARGET_FRAMES: u32 = RATE / 25;
+/// The same in bytes of the guest's stereo format.
+pub(super) const TARGET_BYTES: u32 = TARGET_FRAMES * FRAME_BYTES as u32;
 
 /// `PA_SAMPLE_S16LE`.
 pub(super) const PA_SAMPLE_S16LE: c_int = 3;
@@ -290,7 +297,7 @@ impl Recording for Running {
     }
 }
 
-/// The format the stream is opened in, which the renderer fills.
+/// The format a stereo stream is opened in, which the renderer fills.
 pub fn stream_format() -> DeviceFormat {
     DeviceFormat {
         sample_rate: RATE,
@@ -301,14 +308,37 @@ pub fn stream_format() -> DeviceFormat {
 
 impl AudioDevice for PulseAudio {
     fn play(&self, name: &str, source: SharedBuffer) -> Result<Box<dyn Playback>, String> {
-        let renderer = Renderer::new(stream_format(), source)?;
+        // The stream plays the output's own speakers, so each channel goes to its speaker as
+        // it is, and the server places them on the device's.
+        let layout = source.lock().layout();
+        let format = DeviceFormat {
+            sample_rate: RATE,
+            channels: layout.channels() as u16,
+            sample: SampleType::I16,
+        };
+        let renderer = Renderer::with_speakers(format, layout, source)?;
         let playback = super::pulse_stream::play(
             name,
+            layout,
             renderer,
             Arc::clone(&self.volumes),
             self.icon_theme.clone(),
         )?;
         Ok(Box::new(playback))
+    }
+
+    fn output_speakers(&self) -> SpeakerLayout {
+        super::pulse_layout::default_speakers().unwrap_or_else(|why| {
+            eprintln!(
+                "sound: the output device's speakers cannot be read, so the guest plays stereo: \
+                 {why}"
+            );
+            SpeakerLayout::STEREO
+        })
+    }
+
+    fn watch_output(&self, changed: SpeakerSink) -> Result<Box<dyn OutputWatch>, String> {
+        Ok(Box::new(super::pulse_layout::SinkWatch::start(changed)?))
     }
 
     fn record(&self, name: &str, mut sink: CaptureSink) -> Result<Box<dyn Recording>, String> {

@@ -6,7 +6,13 @@
 #include <android/hardware_buffer.h>
 #include <cutils/native_handle.h>
 #include <dlfcn.h>
+#include <fcntl.h>
+#include <linux/dma-buf.h>
+#include <sys/ioctl.h>
+#include <sys/mman.h>
 #include <unistd.h>
+
+#include <cerrno>
 
 #include <cinttypes>
 #include <cstring>
@@ -93,6 +99,106 @@ std::shared_ptr<GrallocHandle> GrallocHandle::from(
     return owned;
 }
 
+namespace {
+
+void unmapPlanes(const BufferMappings::Mapping& mapping) {
+    munmap(const_cast<uint8_t*>(mapping.base), mapping.size);
+    close(mapping.fd);
+}
+
+// Brackets the CPU's reads of a mapped dma-buf, as its exporter asks.
+bool syncRead(int fd, uint64_t flags) {
+    dma_buf_sync sync = {};
+    sync.flags = flags | DMA_BUF_SYNC_READ;
+    while (ioctl(fd, DMA_BUF_IOCTL_SYNC, &sync) != 0) {
+        if (errno != EINTR && errno != EAGAIN) {
+            return false;
+        }
+    }
+    return true;
+}
+
+}  // namespace
+
+CpuUploads::CpuUploads() : mMappings(unmapPlanes) {}
+
+bool CpuUploads::readPlanes(const BufferRef& buffer,
+                            const std::function<bool(const uint8_t* bytes)>& read, int* result) {
+    *result = 0;
+    const GrallocHandle& owned = *buffer.handle;
+    // A minigbm buffer is one dma-buf, its planes at their offsets: mapped once, read in place.
+    const BufferMappings::Mapping* mapping =
+        owned.fds.empty() || owned.fds[0] < 0 || buffer.planeBytes == 0
+            ? nullptr
+            : mMappings.of(buffer.id, [&owned, &buffer] {
+                  BufferMappings::Mapping made;
+                  const int fd = fcntl(owned.fds[0], F_DUPFD_CLOEXEC, 0);
+                  if (fd < 0) {
+                      return made;
+                  }
+                  void* base = mmap(nullptr, size_t(buffer.planeBytes), PROT_READ, MAP_SHARED, fd, 0);
+                  if (base == MAP_FAILED) {
+                      close(fd);
+                      return made;
+                  }
+                  made.base = static_cast<const uint8_t*>(base);
+                  made.size = size_t(buffer.planeBytes);
+                  made.fd = fd;
+                  return made;
+              });
+    const uint64_t first = buffer.planeCount ? buffer.offsets[0] : 0;
+    if (mapping && first < mapping->size) {
+        if (!syncRead(mapping->fd, DMA_BUF_SYNC_START)) {
+            *result = -errno;
+            mMappings.forget(buffer.id);
+            return false;
+        }
+        const bool ok = read(mapping->base + first);
+        syncRead(mapping->fd, DMA_BUF_SYNC_END);
+        return ok;
+    }
+
+    // Through a gralloc lock: the buffer is imported, mapped and unmapped for this picture.
+    const NativeWindow& calls = NativeWindow::get();
+    if (!calls.ok()) {
+        return false;
+    }
+    // The handle as gralloc laid it out: the descriptors, then the ints.
+    std::vector<uint8_t> storage(sizeof(native_handle_t) +
+                                 (owned.fds.size() + owned.ints.size()) * sizeof(int));
+    auto* native = reinterpret_cast<native_handle_t*>(storage.data());
+    native->version = sizeof(native_handle_t);
+    native->numFds = static_cast<int>(owned.fds.size());
+    native->numInts = static_cast<int>(owned.ints.size());
+    std::memcpy(&native->data[0], owned.fds.data(), owned.fds.size() * sizeof(int));
+    std::memcpy(&native->data[owned.fds.size()], owned.ints.data(), owned.ints.size() * sizeof(int));
+
+    // The buffer as it was allocated: the mapper checks a description against the handle.
+    const dsa::HardwareBufferImport import = dsa::cloneImportFor(dsa::GrallocBufferFacts{
+        buffer.width, buffer.height, buffer.androidFormat, buffer.usage, buffer.pixelStride});
+    AHardwareBuffer_Desc desc = {};
+    desc.width = import.width;
+    desc.height = import.height;
+    desc.layers = import.layers;
+    desc.format = import.format;
+    desc.usage = import.usage;
+    desc.stride = import.stride;
+    AHardwareBuffer* ahb = nullptr;
+    *result = calls.createFromHandle(&desc, native, import.method, &ahb);
+    if (*result != 0 || !ahb) {
+        return false;
+    }
+    void* address = nullptr;
+    *result = calls.lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr, &address);
+    bool ok = *result == 0 && address;
+    if (ok) {
+        ok = read(static_cast<const uint8_t*>(address));
+        calls.unlock(ahb, nullptr);
+    }
+    calls.release(ahb);
+    return ok;
+}
+
 bool CpuUploads::holdsPicture(HostRenderer& host, const BufferRef& buffer) const {
     if (!buffer.cpuWritten()) {
         return true;
@@ -116,46 +222,6 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
         // YUV ColorBuffers, or a format with no upload).
         return true;
     }
-    const NativeWindow& calls = NativeWindow::get();
-    if (!calls.ok()) {
-        mTracker.forget(buffer.id);
-        return false;
-    }
-
-    // The handle as gralloc laid it out: the descriptors, then the ints.
-    const GrallocHandle& owned = *buffer.handle;
-    std::vector<uint8_t> storage(sizeof(native_handle_t) +
-                                 (owned.fds.size() + owned.ints.size()) * sizeof(int));
-    auto* native = reinterpret_cast<native_handle_t*>(storage.data());
-    native->version = sizeof(native_handle_t);
-    native->numFds = static_cast<int>(owned.fds.size());
-    native->numInts = static_cast<int>(owned.ints.size());
-    std::memcpy(&native->data[0], owned.fds.data(), owned.fds.size() * sizeof(int));
-    std::memcpy(&native->data[owned.fds.size()], owned.ints.data(), owned.ints.size() * sizeof(int));
-
-    // The buffer as it was allocated: the mapper checks a description against the handle.
-    const dsa::HardwareBufferImport import = dsa::cloneImportFor(dsa::GrallocBufferFacts{
-        buffer.width, buffer.height, buffer.androidFormat, buffer.usage, buffer.pixelStride});
-    AHardwareBuffer_Desc desc = {};
-    desc.width = import.width;
-    desc.height = import.height;
-    desc.layers = import.layers;
-    desc.format = import.format;
-    desc.usage = import.usage;
-    desc.stride = import.stride;
-    AHardwareBuffer* ahb = nullptr;
-    int result = calls.createFromHandle(&desc, native, import.method, &ahb);
-    if (result != 0 || !ahb) {
-        uint32_t failures = 0;
-        if (mFailures.shouldLog(&failures)) {
-            HWC_LOGE("cannot import gralloc buffer %u (%ux%u, format %#x) to copy what the CPU "
-                     "wrote: %d (%u in a row); its layer shows what the host held before",
-                     buffer.id, buffer.width, buffer.height, buffer.format, result, failures);
-        }
-        mTracker.forget(buffer.id);
-        return false;
-    }
-
     // The lock maps the first plane at its offset; the others follow at theirs.
     const uint32_t planes = buffer.planeCount < 4 ? buffer.planeCount : 4;
     const uint64_t first = planes ? buffer.offsets[0] : 0;
@@ -167,33 +233,32 @@ bool CpuUploads::upload(HostRenderer& host, uint32_t colorBuffer, const BufferRe
     }
     const size_t mapped = buffer.planeBytes > first ? size_t(buffer.planeBytes - first) : 0;
 
-    void* address = nullptr;
-    result = calls.lock(ahb, AHARDWAREBUFFER_USAGE_CPU_READ_OFTEN, -1, nullptr, &address);
+    int result = 0;
     bool send = false;
-    bool ok = result == 0 && address;
     bool noPicture = false;
     uint64_t print = 0;
     uint8_t* packed = nullptr;
-    if (ok) {
-        const uint8_t* bytes = static_cast<const uint8_t*>(address);
+    const bool ok = readPlanes(buffer, [&](const uint8_t* bytes) {
         print = dsa::fingerprint(bytes, mapped, sources, planes, layout);
-        ok = print != 0;
-        if (ok && mTracker.needsUpload(buffer.id, print, fresh)) {
-            // Into the graphics memory the host shares where it offers some: the host reads
-            // the planes there, and they do not cross the stream.
-            packed = host.stagingFor(layout.packedSize());
-            if (!packed) {
-                mStaging.resize(layout.packedSize());
-                packed = mStaging.data();
-            }
-            send = ok = dsa::packPlanes(bytes, mapped, sources, planes, layout, packed);
-            // Zeros where a picture should be (no producer wrote this buffer) never go up:
-            // its ColorBuffer would show solid green. The layer keeps its last picture.
-            noPicture = send && dsa::packedHoldsNoPicture(packed, layout);
+        if (print == 0) {
+            return false;
         }
-        calls.unlock(ahb, nullptr);
-    }
-    calls.release(ahb);
+        if (!mTracker.needsUpload(buffer.id, print, fresh)) {
+            return true;
+        }
+        // Into the graphics memory the host shares where it offers some: the host reads the
+        // planes there, and they do not cross the stream.
+        packed = host.stagingFor(layout.packedSize());
+        if (!packed) {
+            mStaging.resize(layout.packedSize());
+            packed = mStaging.data();
+        }
+        send = dsa::packPlanes(bytes, mapped, sources, planes, layout, packed);
+        // Zeros where a picture should be (no producer wrote this buffer) never go up: its
+        // ColorBuffer would show solid green. The layer keeps its last picture.
+        noPicture = send && dsa::packedHoldsNoPicture(packed, layout);
+        return send;
+    }, &result);
     if (noPicture) {
         mTally.heldNoPicture();
         uint32_t failures = 0;

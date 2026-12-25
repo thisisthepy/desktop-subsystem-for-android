@@ -1,0 +1,87 @@
+Subject: Let only the DSA agent change the screen lock
+
+DSA's guest has no SystemUI, so Android cannot show its lock screen. The PC's sign-in is the
+device's lock instead: the DSA agent sets Android's lock with a random credential the host keeps
+in the user's credential store when the host account has a sign-in lock, opens it at each start
+(which unlocks the user's credential encrypted storage), and removes it when the host has none.
+
+A lock set by anything else (Settings, another app holding the lock permissions, `adb shell
+locksettings`) would keep the user's storage locked at the next start, with only direct boot
+aware apps shown and no screen that opens it (dsa-diagnostics showed "Not unlocking CE storage
+for user 0 yet because user is secured" after a lock was set in Settings). So
+LockSettingsService.setLockCredential now refuses every caller but the agent
+(io.github.thisisthepy.dsa.agent) with a SecurityException that says the PC's sign-in is the
+lock, and LocalService.setLockCredentialWithToken (an escrow token, which device policy apps
+reset the password with) refuses to change it. Checking a credential is unchanged.
+
+Applies to frameworks/base at 94b4c163b7dfe5ce3607f7bb8456f9573f7de57d (Android 17), after 0031.
+---
+diff --git a/services/core/java/com/android/server/locksettings/LockSettingsService.java b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+index e5054ea40..b34872edc 100644
+--- a/services/core/java/com/android/server/locksettings/LockSettingsService.java
++++ b/services/core/java/com/android/server/locksettings/LockSettingsService.java
+@@ -1323,6 +1323,33 @@ public class LockSettingsService extends ILockSettings.Stub {
+         }
+     }
+ 
++    /** DSA's agent, the one caller that sets the lock: the PC's sign-in is this device's lock. */
++    private static final String DSA_AGENT_PACKAGE = "io.github.thisisthepy.dsa.agent";
++
++    /**
++     * DSA: refuses a change of the lock from anything but DSA's agent. Settings, other apps
++     * and `adb shell locksettings` all reach setLockCredential, and a lock they set would
++     * keep the user's storage locked at the next start, which no screen in the guest opens.
++     */
++    private void enforceDsaLockOwner() {
++        final int uid = Binder.getCallingUid();
++        final long identity = Binder.clearCallingIdentity();
++        try {
++            final String[] packages = mContext.getPackageManager().getPackagesForUid(uid);
++            if (packages != null) {
++                for (String packageName : packages) {
++                    if (DSA_AGENT_PACKAGE.equals(packageName)) {
++                        return;
++                    }
++                }
++            }
++        } finally {
++            Binder.restoreCallingIdentity(identity);
++        }
++        throw new SecurityException("The PC's sign-in is this device's screen lock. Change it "
++                + "on the PC.");
++    }
++
+     private void checkWritePermission() {
+         checkAccessSecureStoragePermission("LockSettingsWrite");
+     }
+@@ -2075,6 +2102,9 @@ public class LockSettingsService extends ILockSettings.Stub {
+                                 + "ACCESS_KEYGUARD_SECURE_STORAGE");
+             }
+         }
++        // DSA: the PC's sign-in is this device's lock. Only DSA's agent sets it, with the
++        // credential the host keeps, so nothing else may change it.
++        enforceDsaLockOwner();
+ 
+         final long identity = Binder.clearCallingIdentity();
+         try {
+@@ -4120,16 +4150,10 @@ public class LockSettingsService extends ILockSettings.Stub {
+         @Override
+         public boolean setLockCredentialWithToken(LockscreenCredential credential, long tokenHandle,
+                 byte[] token, int userId) {
+-            if (!mHasSecureLockScreen && credential.getType() != CREDENTIAL_TYPE_NONE) {
+-                throw new UnsupportedOperationException(
+-                        "This operation requires the lock screen feature.");
+-            }
+-            if (!LockSettingsService.this.setLockCredentialWithToken(
+-                    credential, tokenHandle, token, userId)) {
+-                return false;
+-            }
+-            onPostLockCredentialChanged(credential, userId);
+-            return true;
++            // DSA: the PC's sign-in is this device's lock, which no escrow token changes.
++            Slog.w(TAG, "Refusing to change the lock with an escrow token: the PC's sign-in is "
++                    + "this device's lock");
++            return false;
+         }
+ 
+         @Override

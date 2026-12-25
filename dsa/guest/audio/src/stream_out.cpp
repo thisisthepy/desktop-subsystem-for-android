@@ -11,6 +11,7 @@
 #include <cstring>
 
 #include "log.h"
+#include "speaker_layout.h"
 #include "stream_support.h"
 
 namespace dsa::audio {
@@ -19,8 +20,6 @@ using core::StreamDescriptor;
 using namespace support;
 
 namespace {
-
-constexpr int32_t kFrameBytes = 4;
 
 class QueueSource final : public PcmSource {
    public:
@@ -33,20 +32,22 @@ class QueueSource final : public PcmSource {
 
 }  // namespace
 
-StreamOut::StreamOut(int32_t portConfigId, int64_t bufferFrames,
+StreamOut::StreamOut(int32_t portConfigId, int64_t bufferFrames, uint32_t channelMask,
                      std::function<void(int32_t)> onClosed)
     : mPortConfigId(portConfigId),
       mBufferFrames(bufferFrames),
+      mChannelMask(channelMask),
       mOnClosed(std::move(onClosed)),
       mCommands(sizeof(StreamDescriptor::Command), sizeof(StreamDescriptor::Command), true),
       mReplies(sizeof(StreamDescriptor::Reply), sizeof(StreamDescriptor::Reply), true),
-      mData(1, static_cast<size_t>(bufferFrames) * kFrameBytes, false) {}
+      mData(1, static_cast<size_t>(bufferFrames) * frameBytes(channelMask), false) {}
 
 std::shared_ptr<StreamOut> StreamOut::create(int32_t portConfigId, int64_t bufferFrames,
-                                             std::string name,
+                                             uint32_t channelMask, std::string name,
                                              std::function<void(int32_t)> onClosed,
                                              StreamDescriptor* descriptor) {
-    auto stream = ndk::SharedRefBase::make<StreamOut>(portConfigId, bufferFrames, std::move(onClosed));
+    auto stream = ndk::SharedRefBase::make<StreamOut>(portConfigId, bufferFrames, channelMask,
+                                                     std::move(onClosed));
     if (!stream->mCommands.valid() || !stream->mReplies.valid() || !stream->mData.valid()) {
         AUDIO_LOGE("cannot make the output stream's shared memory");
         // It never opened, so the module is not told it closed: the module is opening it
@@ -56,7 +57,7 @@ std::shared_ptr<StreamOut> StreamOut::create(int32_t portConfigId, int64_t buffe
     }
     descriptor->command = describe<StreamDescriptor::Command>(stream->mCommands);
     descriptor->reply = describe<StreamDescriptor::Reply>(stream->mReplies);
-    descriptor->frameSizeBytes = kFrameBytes;
+    descriptor->frameSizeBytes = frameBytes(channelMask);
     descriptor->bufferSizeFrames = bufferFrames;
     descriptor->audio.set<StreamDescriptor::AudioBuffer::Tag::fmq>(describe<int8_t>(stream->mData));
     std::weak_ptr<StreamOut> weak = stream;
@@ -65,7 +66,7 @@ std::shared_ptr<StreamOut> StreamOut::create(int32_t portConfigId, int64_t buffe
         return open != nullptr && open->close();
     });
     stream->mHost = std::make_unique<HostLink>(std::move(name), static_cast<uint32_t>(bufferFrames),
-                                               connectToHost);
+                                               channelMask, connectToHost, device_ports::systemPortNews());
     stream->mWorker = std::thread([raw = stream.get()] { raw->work(); });
     return stream;
 }
@@ -96,6 +97,7 @@ void StreamOut::work() {
     QueueSource source(mData);
     StreamFormat format;
     format.bufferFrames = static_cast<uint32_t>(mBufferFrames);
+    format.frameBytes = frameBytes(mChannelMask);
     OutputStreamLogic logic(*mHost, clock, format);
     while (!mClosed.load()) {
         if (mCommands.availableToRead() < sizeof(StreamDescriptor::Command)) {

@@ -1,0 +1,17 @@
+diff --git a/drivers/hv/hv_balloon.c b/drivers/hv/hv_balloon.c
+index 2b4080e..066cc44 100644
+--- a/drivers/hv/hv_balloon.c
++++ b/drivers/hv/hv_balloon.c
+@@ -1705,8 +1705,11 @@ static int hot_add_enabled(void)
+ 	 * however ARM64's memory_add_physaddr_to_nid() always return 0 and
+ 	 * DM_MEM_HOT_ADD_REQUEST doesn't have the NUMA node information for
+ 	 * add_memory().
++	 *
++	 * A kernel without NUMA has one node, 0, so the node it returns is always
++	 * the right one, and the guest can be given memory while it runs.
+ 	 */
+-	if (IS_ENABLED(CONFIG_ARM64)) {
++	if (IS_ENABLED(CONFIG_ARM64) && IS_ENABLED(CONFIG_NUMA)) {
+ 		pr_info("Memory hot add disabled on ARM64\n");
+ 		return 0;
+ 	}

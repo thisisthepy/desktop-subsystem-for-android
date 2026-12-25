@@ -492,3 +492,69 @@ fn fr7_the_pin_question_is_a_windows_11_dialog_with_add_as_its_accent_button() {
     assert!(accepted(Answer::Confirmed { checked: false }));
     assert!(!accepted(Answer::Cancelled));
 }
+
+#[test]
+fn fr46_portable_apps_rewrite_keeps_only_the_current_accounts_apps_at_current_paths() {
+    use dsa_host_windows::start_menu::rewrite_for_account;
+    let root = fresh_dir("portable-apps");
+    let apps = root.join("apps");
+    std::fs::create_dir_all(&apps).unwrap();
+    // Another account's shortcut and one of this account's from an older drive letter.
+    std::fs::write(apps.join("Other.lnk"), b"").unwrap();
+    std::fs::write(apps.join("Chat.lnk"), b"").unwrap();
+    let account = root.join("datas").join("S-1-5-21-1-2-3-1001");
+    let program = account.join("apps").join(CHAT).join("Chat.exe");
+    std::fs::create_dir_all(program.parent().unwrap()).unwrap();
+    std::fs::write(&program, b"").unwrap();
+    let note = account.join("start-menu.json");
+    std::fs::write(
+        &note,
+        format!(r#"{{"shortcuts":{{"{CHAT}":"Chat.lnk","com.example.gone":"Gone.lnk"}}}}"#),
+    )
+    .unwrap();
+    let links = FakeLinks::default();
+    let problems = rewrite_for_account(&apps, &note, &account.join("apps"), &links);
+    assert!(!apps.join("Other.lnk").exists());
+    let chat = links.read(&apps.join("Chat.lnk")).unwrap();
+    assert_eq!(chat.target, program);
+    assert_eq!(chat.app_user_model_id, app_user_model_id(CHAT));
+    assert!(links.read(&apps.join("Gone.lnk")).is_err());
+    assert!(
+        problems.iter().any(|p| p.contains("com.example.gone")),
+        "{problems:?}"
+    );
+    let kept = std::fs::read_to_string(&note).unwrap();
+    assert!(kept.contains(CHAT) && !kept.contains("com.example.gone"));
+}
+
+#[test]
+fn fr46_portable_apps_window_manager_writes_on_install_and_removes_on_uninstall() {
+    use dsa_host_windows::start_menu::{MenuEntry, StartMenu};
+    let root = fresh_dir("portable-apps-wm");
+    let menu = StartMenu {
+        dir: root.join("apps"),
+        note: root
+            .join("datas")
+            .join("S-1-5-21-1")
+            .join("start-menu.json"),
+    };
+    std::fs::create_dir_all(&menu.dir).unwrap();
+    let entry = MenuEntry {
+        package: CHAT.into(),
+        label: "Chat".into(),
+        program: root
+            .join("datas")
+            .join("S-1-5-21-1")
+            .join("apps")
+            .join(CHAT)
+            .join("Chat.exe"),
+    };
+    let links = FakeLinks::default();
+    assert!(menu.update(std::slice::from_ref(&entry), &links).is_empty());
+    assert_eq!(
+        links.read(&menu.dir.join("Chat.lnk")).unwrap().target,
+        entry.program
+    );
+    assert!(menu.update(&[], &links).is_empty());
+    assert!(!menu.dir.join("Chat.lnk").exists());
+}

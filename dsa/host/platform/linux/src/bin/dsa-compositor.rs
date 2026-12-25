@@ -7,6 +7,8 @@
 //!   entry's actions.
 //! - `dsa-compositor --launch-shortcut <package> <id>`: starts one of the app's shortcuts, as
 //!   the entry's shortcut actions and a pinned shortcut on the desktop do.
+//! - `dsa-compositor --boot-animation`: plays the boot animation the waiting window shows, until
+//!   the window is closed, without starting Android, for the settings app's About page.
 //! - `dsa-compositor --install-autostart`: starts the compositor with every session.
 
 #[cfg(not(target_os = "linux"))]
@@ -45,6 +47,17 @@ fn main() -> std::process::ExitCode {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(why) => {
                     session::log(&why);
+                    ExitCode::FAILURE
+                }
+            }
+        }
+        Some(arg) if arg == dsa_host_core::compositor::boot_splash::PREVIEW_ARGUMENT => {
+            // The settings app's About page: the waiting window's boot animation until the
+            // user closes it. It starts nothing and asks the service nothing.
+            match dsa_host_linux::compositor::starting_splash::run_preview() {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(why) => {
+                    session::log(&format!("the boot animation is not shown: {why}"));
                     ExitCode::FAILURE
                 }
             }
@@ -104,7 +117,18 @@ fn single_instance() -> Result<Option<std::fs::File>, String> {
         .map_err(|error| format!("cannot open {}: {error}", path.display()))?;
     // SAFETY: locks a file this process holds open.
     let locked = unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } == 0;
-    Ok(locked.then_some(file))
+    if !locked {
+        return Ok(None);
+    }
+    // The lock says which process holds it, so the panel icon's [Stop all] can end this one.
+    let mut file = file;
+    {
+        use std::io::Write;
+        let _ = file.set_len(0);
+        let _ = write!(file, "{}", std::process::id());
+        let _ = file.flush();
+    }
+    Ok(Some(file))
 }
 
 /// Writes an XDG autostart entry that starts this program with the session.

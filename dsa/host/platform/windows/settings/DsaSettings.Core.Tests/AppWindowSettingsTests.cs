@@ -36,7 +36,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_each_app_shows_whether_its_windows_resize_and_the_size_they_open_at()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", Windows));
         await vm.RefreshAsync();
         await vm.LoadWindowSettingsAsync();
@@ -54,7 +54,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_the_user_makes_an_apps_windows_fixed_in_size_and_opens_them_as_a_tablet()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[]}")
             .Answer("app-window com.example.notes --fixed-size on --start-size auto --dpi-scaling auto --fullscreen default --immersive default --json",
                 "{\"apps\":[{\"package\":\"com.example.notes\",\"fixed_size\":true,\"start_size\":null}]}")
@@ -82,7 +82,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_a_service_that_keeps_no_window_settings_leaves_every_app_at_the_defaults()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Fail("app-window --json", "dsa: unexpected \"app-window\""));
         await vm.RefreshAsync();
         await vm.LoadWindowSettingsAsync();
@@ -94,7 +94,7 @@ public class AppWindowSettingsTests
     public async Task Fr4_dpi_scaling_choice_is_read_and_sent()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json",
                 "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":false,\"start_size\":null,\"dpi_scaling\":\"system\"}]," +
                 "\"system_forced_available\":false}")
@@ -125,7 +125,7 @@ public class AppWindowSettingsTests
     public async Task Fr4_system_forced_is_marked_not_available_yet()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json",
                 "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":false,\"start_size\":null,\"dpi_scaling\":\"system-forced\"}]}");
         var vm = Make(cli);
@@ -149,7 +149,7 @@ public class AppWindowSettingsTests
     public async Task Fr4_system_forced_is_offered_plainly_once_android_can_do_it()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[],\"system_forced_available\":true}"));
         await vm.RefreshAsync();
         await vm.LoadWindowSettingsAsync();
@@ -163,7 +163,7 @@ public class AppWindowSettingsTests
     {
         var list = List.Replace("com.example.reader", "com.google.android.youtube");
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", list)
+            .Answer("apps list --if-running --json", list)
             .Answer("app-window --json",
                 "{\"apps\":[],\"system_forced_available\":false," +
                 "\"system_scaled_by_default\":[\"com.google.android.youtube\"]}"));
@@ -189,7 +189,7 @@ public class AppWindowSettingsTests
     {
         var list = List.Replace("com.example.reader", "com.google.android.youtube");
         var cli = new FakeCli()
-            .Answer("apps list --json", list)
+            .Answer("apps list --if-running --json", list)
             .Answer("app-window --json",
                 "{\"apps\":[],\"system_scaled_by_default\":[\"com.google.android.youtube\"]}")
             .Answer("app-window com.google.android.youtube --fixed-size off --start-size auto --dpi-scaling app --fullscreen default --immersive default --json",
@@ -209,7 +209,7 @@ public class AppWindowSettingsTests
     public async Task Fr4_a_dsa_that_names_no_built_in_list_scales_every_app_its_own_way()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[]}"));
         await vm.RefreshAsync();
         await vm.LoadWindowSettingsAsync();
@@ -229,7 +229,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_an_apps_full_screen_choice_wins_over_the_default()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json",
                 "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":false,\"start_size\":null," +
                 "\"dpi_scaling\":\"auto\",\"fullscreen\":\"window\",\"immersive\":\"default\"}]," +
@@ -266,7 +266,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_follow_the_default_says_where_the_default_shows_now()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[],\"defaults\":{\"fullscreen\":\"window\",\"immersive\":\"screen\"}}"));
         // Before dsa says, the lists name DSA's own defaults.
         Assert.Equal("Apps_FullScreen_DefaultScreen", vm.FullScreenChoices[0].Label);
@@ -338,7 +338,7 @@ public class AppWindowSettingsTests
     {
         var list = List.Replace("com.example.reader", "com.google.android.youtube");
         var vm = new AppsViewModel(new AppsService(new FakeCli()
-            .Answer("apps list --json", list)
+            .Answer("apps list --if-running --json", list)
             .Answer("app-window --json", "{\"apps\":[],\"system_scaled_by_default\":[\"com.google.android.youtube\"]}")),
             TableText.Of(file));
         await vm.RefreshAsync();
@@ -352,7 +352,7 @@ public class AppWindowSettingsTests
     public async Task Fr30_the_below_title_bar_switch_is_read_and_changed()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", ThreeApps)
+            .Answer("apps list --if-running --json", ThreeApps)
             .Answer("app-window --json",
                 "{\"apps\":[" +
                 "{\"package\":\"com.example.reader\",\"fixed_size\":false,\"start_size\":null,\"below_title_bar\":true}," +
@@ -391,10 +391,111 @@ public class AppWindowSettingsTests
     }
 
     [Fact]
+    public async Task Fr30_the_top_edge_reveal_is_read_and_changed_for_each_app()
+    {
+        var cli = new FakeCli()
+            .Answer("apps list --if-running --json", ThreeApps)
+            .Answer("app-window --json",
+                "{\"apps\":[" +
+                "{\"package\":\"com.example.reader\",\"fixed_size\":false,\"start_size\":null,\"top_edge_reveal\":\"on\"}," +
+                "{\"package\":\"com.example.player\",\"fixed_size\":true,\"start_size\":null,\"top_edge_reveal\":\"off\"}," +
+                "{\"package\":\"com.example.notes\",\"fixed_size\":true,\"start_size\":null}]," +
+                "\"defaults\":{\"fullscreen\":\"screen\",\"immersive\":\"window\",\"top_edge_reveal\":false}}")
+            .Answer("app-window com.example.notes --top-edge-reveal on --json",
+                "{\"apps\":[{\"package\":\"com.example.notes\",\"fixed_size\":true,\"start_size\":null,\"top_edge_reveal\":\"on\"}]}")
+            .Answer("app-window com.example.notes --top-edge-reveal default --json",
+                "{\"apps\":[{\"package\":\"com.example.notes\",\"fixed_size\":true,\"start_size\":null,\"top_edge_reveal\":\"default\"}]}");
+        var vm = Make(cli);
+        await vm.RefreshAsync();
+        await vm.LoadWindowSettingsAsync();
+        Assert.False(vm.HasError, vm.Error);
+        // Off for every app by default, and the first choice says so.
+        Assert.False(vm.DefaultTopEdgeReveal);
+        Assert.Equal(
+            new[] { "Apps_TopEdgeReveal_DefaultOff", "Apps_TopEdgeReveal_On", "Apps_TopEdgeReveal_Off" },
+            vm.TopEdgeRevealChoices.Select(choice => choice.Label));
+        // On, off, and an entry from a dsa that does not name the choice, which follows the default.
+        Assert.Equal((int)TopEdgeReveal.On, vm.Rows.Single(r => r.Package == "com.example.reader").TopEdgeRevealIndex);
+        Assert.Equal((int)TopEdgeReveal.Off, vm.Rows.Single(r => r.Package == "com.example.player").TopEdgeRevealIndex);
+        Assert.Equal((int)TopEdgeReveal.Default, vm.Rows.Single(r => r.Package == "com.example.notes").TopEdgeRevealIndex);
+
+        await vm.SetTopEdgeRevealAsync("com.example.notes", (int)TopEdgeReveal.On);
+        Assert.False(vm.HasError, vm.Error);
+        Assert.Equal("app-window com.example.notes --top-edge-reveal on --json", cli.Calls[^1]);
+        var notes = vm.Rows.Single(r => r.Package == "com.example.notes");
+        Assert.Equal((int)TopEdgeReveal.On, notes.TopEdgeRevealIndex);
+        // The app's other window settings stay as they were.
+        Assert.False(notes.Resizable);
+        // Choosing what the app has already sends nothing.
+        var calls = cli.Calls.Count;
+        await vm.SetTopEdgeRevealAsync("com.example.notes", (int)TopEdgeReveal.On);
+        Assert.Equal(calls, cli.Calls.Count);
+
+        await vm.SetTopEdgeRevealAsync("com.example.notes", (int)TopEdgeReveal.Default);
+        Assert.False(vm.HasError, vm.Error);
+        Assert.Equal("app-window com.example.notes --top-edge-reveal default --json", cli.Calls[^1]);
+        Assert.Equal((int)TopEdgeReveal.Default,
+            vm.Rows.Single(r => r.Package == "com.example.notes").TopEdgeRevealIndex);
+    }
+
+    [Fact]
+    public async Task Fr30_the_display_pages_top_edge_reveal_switch_is_off_by_default_and_the_apps_follow_it()
+    {
+        const string Settings =
+            "{\"render_gpu\":\"display\",\"freeze\":false,\"program_updates\":true,\"image_updates\":true," +
+            "\"program_updates_available\":true,\"image_updates_available\":false,\"version\":\"0.0.9\"," +
+            "\"developer_mode\":false,\"adb_port\":58526,\"app_fullscreen\":\"screen\",\"app_immersive\":\"window\"," +
+            "\"app_top_edge_reveal\":false}";
+        var cli = new FakeCli()
+            .Answer("settings --json", Settings)
+            .Fail("gpus --json", "dsa: no GPU list")
+            .Answer("settings set app-top-edge-reveal on --json",
+                Settings.Replace("\"app_top_edge_reveal\":false", "\"app_top_edge_reveal\":true"));
+        var settings = new SettingsViewModel(new DsaService(cli), new KeyText());
+        var vm = Make(cli);
+        vm.Follow(settings);
+        await settings.LoadAsync();
+        Assert.False(settings.AppTopEdgeReveal);
+        Assert.Equal("Apps_TopEdgeReveal_DefaultOff", vm.TopEdgeRevealChoices[0].Label);
+        await settings.SetAppTopEdgeRevealAsync(true);
+        Assert.Equal("settings set app-top-edge-reveal on --json", cli.Calls[^1]);
+        Assert.True(settings.AppTopEdgeReveal);
+        Assert.Equal("Apps_TopEdgeReveal_DefaultOn", vm.TopEdgeRevealChoices[0].Label);
+        // Choosing what it is already sends nothing.
+        var calls = cli.Calls.Count;
+        await settings.SetAppTopEdgeRevealAsync(true);
+        Assert.Equal(calls, cli.Calls.Count);
+    }
+
+    [Fact]
+    public async Task Fr30_a_service_older_than_the_top_edge_reveal_reads_as_off()
+    {
+        var cli = new FakeCli()
+            .Answer("settings --json",
+                "{\"render_gpu\":\"display\",\"freeze\":false,\"program_updates\":true,\"image_updates\":true," +
+                "\"version\":\"0.0.9\",\"developer_mode\":false,\"adb_port\":58526}")
+            .Fail("gpus --json", "dsa: no GPU list");
+        var settings = new SettingsViewModel(new DsaService(cli), new KeyText());
+        await settings.LoadAsync();
+        Assert.False(settings.AppTopEdgeReveal);
+    }
+
+    [Theory]
+    [InlineData("Strings.resx", "Follow the default (off)", "Follow the default (on)")]
+    [InlineData("Strings.ko.resx", "기본값 따르기 (꺼짐)", "기본값 따르기 (켜짐)")]
+    public void Fr30_follow_the_default_says_whether_the_top_edge_reveal_is_on(string file, string off, string on)
+    {
+        var vm = new AppsViewModel(new AppsService(new FakeCli()), TableText.Of(file));
+        Assert.Equal(off, vm.TopEdgeRevealChoices[0].Label);
+        vm.FollowTopEdgeRevealDefault(true);
+        Assert.Equal(on, vm.TopEdgeRevealChoices[0].Label);
+    }
+
+    [Fact]
     public async Task Fr30_an_app_on_the_built_in_list_starts_below_the_title_bar_until_the_user_says_otherwise()
     {
         var cli = new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[],\"below_title_bar_by_default\":[\"com.example.reader\"]}")
             .Answer("app-window com.example.reader --fixed-size on --start-size auto --dpi-scaling auto --fullscreen default --immersive default --json",
                 "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":true,\"start_size\":null,\"below_title_bar\":true}]}")
@@ -430,10 +531,71 @@ public class AppWindowSettingsTests
     }
 
     [Fact]
+    public async Task Fr30_the_title_bar_contract_switch_is_read_and_changed()
+    {
+        // The reader stands for an app on DSA's built-in list (Firefox, in DSA itself).
+        var cli = new FakeCli()
+            .Answer("apps list --if-running --json", List)
+            .Answer("app-window --json", "{\"apps\":[],\"title_bar_contract_by_default\":[\"com.example.reader\"]}")
+            .Answer("app-window com.example.reader --fixed-size on --start-size auto --dpi-scaling auto --fullscreen default --immersive default --json",
+                "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":true,\"start_size\":null,\"title_bar_contract\":true}]}")
+            .Answer("app-window com.example.reader --title-bar-contract off --json",
+                "{\"apps\":[{\"package\":\"com.example.reader\",\"fixed_size\":true,\"start_size\":null,\"title_bar_contract\":false}]}")
+            .Answer("app-window com.example.notes --title-bar-contract on --json",
+                "{\"apps\":[{\"package\":\"com.example.notes\",\"fixed_size\":false,\"start_size\":null,\"title_bar_contract\":true}]}");
+        var vm = Make(cli);
+        await vm.RefreshAsync();
+        await vm.LoadWindowSettingsAsync();
+        Assert.False(vm.HasError, vm.Error);
+        // An app on the list, with no choice of the user's, shows as on; any other app as off.
+        Assert.True(vm.TitleBarContractByDefault("com.example.reader"));
+        Assert.True(vm.Rows.Single(r => r.Package == "com.example.reader").TitleBarContract);
+        Assert.False(vm.TitleBarContractByDefault("com.example.notes"));
+        Assert.False(vm.Rows.Single(r => r.Package == "com.example.notes").TitleBarContract);
+
+        // Changing another window setting never sends the switch, so the app keeps following the list.
+        await vm.SetResizableAsync("com.example.reader", false);
+        Assert.False(vm.HasError, vm.Error);
+        Assert.DoesNotContain("--title-bar-contract", cli.Calls[^1]);
+        Assert.True(vm.Rows.Single(r => r.Package == "com.example.reader").TitleBarContract);
+
+        // The user's choice wins over the list, and the app's other settings stay.
+        await vm.SetTitleBarContractAsync("com.example.reader", false);
+        Assert.False(vm.HasError, vm.Error);
+        Assert.Equal("app-window com.example.reader --title-bar-contract off --json", cli.Calls[^1]);
+        Assert.Equal("Apps_WindowChanged", vm.Message);
+        var reader = vm.Rows.Single(r => r.Package == "com.example.reader");
+        Assert.False(reader.TitleBarContract);
+        Assert.False(reader.Resizable);
+        // Choosing what the app has already sends nothing.
+        var calls = cli.Calls.Count;
+        await vm.SetTitleBarContractAsync("com.example.reader", false);
+        Assert.Equal(calls, cli.Calls.Count);
+
+        // An app off the list is turned on by the user.
+        await vm.SetTitleBarContractAsync("com.example.notes", true);
+        Assert.False(vm.HasError, vm.Error);
+        Assert.Equal("app-window com.example.notes --title-bar-contract on --json", cli.Calls[^1]);
+        Assert.True(vm.Rows.Single(r => r.Package == "com.example.notes").TitleBarContract);
+    }
+
+    [Fact]
+    public async Task Fr30_a_dsa_that_names_no_title_bar_contract_list_lets_no_app_draw_in_the_title_bar()
+    {
+        var vm = Make(new FakeCli()
+            .Answer("apps list --if-running --json", List)
+            .Answer("app-window --json", "{\"apps\":[]}"));
+        await vm.RefreshAsync();
+        await vm.LoadWindowSettingsAsync();
+        Assert.False(vm.HasError, vm.Error);
+        Assert.All(vm.Rows, row => Assert.False(row.TitleBarContract));
+    }
+
+    [Fact]
     public async Task Fr30_a_dsa_that_names_no_below_title_bar_list_starts_no_app_below_the_title_bar()
     {
         var vm = Make(new FakeCli()
-            .Answer("apps list --json", List)
+            .Answer("apps list --if-running --json", List)
             .Answer("app-window --json", "{\"apps\":[]}"));
         await vm.RefreshAsync();
         await vm.LoadWindowSettingsAsync();

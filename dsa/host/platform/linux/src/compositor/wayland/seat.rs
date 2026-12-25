@@ -5,8 +5,12 @@ use std::time::{Duration, Instant};
 
 use dsa_host_core::compositor::caption::{CaptionButton, CaptionHit};
 use dsa_host_core::compositor::window_hosts::FromHost;
+use dsa_host_core::compositor::window_mode::SwipeStep;
+use dsa_host_core::ime::ImeCursor;
 use dsa_host_core::input::{buttons, ContactPhase, PointerTool, WindowInput};
+use dsa_host_core::key_map::MapEnd;
 use dsa_host_core::keys::{keycode, KeyInput};
+use dsa_host_core::pointer_lock::RawMouse;
 use wayland_client::protocol::{
     wl_keyboard::{self, WlKeyboard},
     wl_pointer::{self, WlPointer},
@@ -86,8 +90,11 @@ pub struct SeatState {
     /// Whether the window's app has the pointer's buttons, so the title bar keeps out.
     pointer_in_app: bool,
     shape: Option<Shape>,
-    enter_serial: u32,
+    pub(crate) enter_serial: u32,
     touches: HashMap<i32, (i32, (f64, f64))>,
+    /// A touch on a caption button of a full screen window's revealed title bar: its id, its
+    /// window, the button it pressed and where it landed, in pixels of the window.
+    band_touch: Option<(i32, i32, CaptionButton, (f64, f64))>,
     pen: Pen,
     /// The locks on, as the guest names them.
     locks: u32,
@@ -125,6 +132,7 @@ impl Default for SeatState {
             shape: None,
             enter_serial: 0,
             touches: HashMap::new(),
+            band_touch: None,
             pen: Pen::default(),
             locks: 0,
             repeat_rate: 0,
@@ -305,6 +313,36 @@ impl State {
         } else {
             WindowHit::Caption(CaptionHit::Client)
         };
+        // The title bar's key map cells act on the left button's release, and neither move the
+        // window nor reach the app.
+        if code == evdev_button::LEFT && !in_app {
+            if let Some(cell) = window.key_map_cell_at(x, y) {
+                if !down {
+                    self.key_map_caption_click(task_id, cell);
+                }
+                return;
+            }
+        }
+        // A button the app's key map works touches the game instead of reaching it, pressed in
+        // the app; its release is the map's wherever it comes.
+        if (hit == WindowHit::Caption(CaptionHit::Client) || !down)
+            && self.key_map_mouse(task_id, code, down)
+        {
+            return;
+        }
+        // A press on the edge or the title bar hands the pointer to the desktop (a move, a
+        // resize, the window menu), which takes the keys and buttons before the map sees them.
+        if down
+            && matches!(
+                hit,
+                WindowHit::Resize(_) | WindowHit::Caption(CaptionHit::Caption)
+            )
+        {
+            self.key_map_ended(task_id, MapEnd::SystemLoop);
+        }
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
         let left = code == evdev_button::LEFT;
         let right = code == evdev_button::RIGHT;
         // A press on the back arrow that ends elsewhere sends nothing.
@@ -317,6 +355,13 @@ impl State {
         }
         match hit {
             WindowHit::Caption(CaptionHit::Client) => {
+                // A press in the app takes away a title bar a touch brought out.
+                if down && window.model.press_in_app() {
+                    self.redraw(task_id);
+                }
+                let Some(window) = self.windows.get_mut(&task_id) else {
+                    return;
+                };
                 if left {
                     self.data_state.leave.pressed(down);
                     if down {
@@ -372,18 +417,7 @@ impl State {
                 } else {
                     window.caption.pressed = None;
                     if self.seat_state.pressed_button.take() == Some(button) {
-                        match button {
-                            // In full screen the middle button leaves it, as F11 does.
-                            CaptionButton::Maximize if window.model.is_full_screen() => {
-                                self.toggle_fullscreen(task_id)
-                            }
-                            CaptionButton::Minimize => window.toplevel.set_minimized(),
-                            CaptionButton::Maximize if window.model.states.maximized => {
-                                window.toplevel.unset_maximized()
-                            }
-                            CaptionButton::Maximize => window.toplevel.set_maximized(),
-                            CaptionButton::Close => self.report(FromHost::Closed { task_id }),
-                        }
+                        self.caption_button_clicked(task_id, button);
                     }
                 }
                 self.redraw(task_id);
@@ -429,6 +463,64 @@ impl State {
                     self.seat_state.pressed_button = None;
                 }
             }
+        }
+    }
+
+    /// Does what a click on a caption button of the window does.
+    fn caption_button_clicked(&mut self, task_id: i32, button: CaptionButton) {
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
+        match button {
+            // In full screen the middle button leaves it, as F11 does.
+            CaptionButton::Maximize if window.model.is_full_screen() => {
+                self.toggle_fullscreen(task_id)
+            }
+            CaptionButton::Minimize => window.toplevel.set_minimized(),
+            CaptionButton::Maximize if window.model.states.maximized => {
+                window.toplevel.unset_maximized()
+            }
+            CaptionButton::Maximize => window.toplevel.set_maximized(),
+            CaptionButton::Close => self.report(FromHost::Closed { task_id }),
+        }
+    }
+
+    /// The caption button under a touch at `position` (pixels of the window) on a full screen
+    /// window whose title bar shows, so a computer without a keyboard reaches minimize and
+    /// close once a swipe from the top brought the bar out.
+    fn full_screen_button_at(&self, task_id: i32, (x, y): (f64, f64)) -> Option<CaptionButton> {
+        let window = self.windows.get(&task_id)?;
+        if !window.model.is_full_screen() || !window.model.has_caption() {
+            return None;
+        }
+        let layout = window.model.caption_layout();
+        match window_hit(
+            &layout,
+            window.model.shown,
+            0,
+            x as i32,
+            y as i32,
+            &window.title_bar,
+        ) {
+            WindowHit::Caption(CaptionHit::Button(button)) => Some(button),
+            _ => None,
+        }
+    }
+
+    /// A touch on a task window, at `time` milliseconds. In a full screen window with the
+    /// title bar hidden, a touch dragged down from the top edge brings it out as Alt does on
+    /// the other hosts, and is cancelled in the app; every other touch goes to the app.
+    fn task_touch(&mut self, task_id: i32, input: WindowInput, time: u32) {
+        let Some(window) = self.windows.get_mut(&task_id) else {
+            return;
+        };
+        let (step, revealed) = window.model.touch(input, time);
+        if revealed {
+            self.redraw(task_id);
+        }
+        match step {
+            SwipeStep::Deliver(input) | SwipeStep::Reveal(input) => self.contact(task_id, input),
+            SwipeStep::Drop => {}
         }
     }
 
@@ -496,6 +588,16 @@ impl State {
         action: crate::accessibility::objects::TitleAction,
     ) {
         use crate::accessibility::objects::TitleAction;
+        if let TitleAction::KeyMap(cell) = action {
+            // Only while the band shows the cells, as a click finds them.
+            let shown = self.windows.get(&task_id).is_some_and(|window| {
+                window.key_map_caption.is_some() && !window.title_bar.app_drawn
+            });
+            if shown {
+                self.key_map_caption_click(task_id, cell);
+            }
+            return;
+        }
         let Some(window) = self.windows.get(&task_id) else {
             return;
         };
@@ -510,6 +612,8 @@ impl State {
             TitleAction::Maximize => window.toplevel.set_maximized(),
             TitleAction::Restore => window.toplevel.unset_maximized(),
             TitleAction::Close => self.report(FromHost::Closed { task_id }),
+            // Pressed above, before the window was borrowed.
+            TitleAction::KeyMap(_) => {}
         }
     }
 
@@ -560,6 +664,22 @@ impl State {
         let repeated = self.seat_state.repeat.as_ref().map(|(key, _, _)| *key);
         if !down && repeated == Some(code) {
             self.seat_state.repeat = None;
+        }
+        // A key the app's key map takes (or a shortcut of the map, or any key while its editor
+        // is open) never types or reaches the app, and is not repeated.
+        // While the key map's editor types a control's name, the key's text goes into it.
+        if down && self.key_map_naming(task_id) {
+            if let Some(Typed::Text(text)) = self.xkb.as_mut().map(|xkb| xkb.press(code)) {
+                self.key_map_typed(task_id, &text);
+            }
+        }
+        if let Some(key_code) = guest_key(code) {
+            if self.key_map_key(task_id, key_code, down) {
+                if repeated == Some(code) {
+                    self.seat_state.repeat = None;
+                }
+                return;
+            }
         }
         if down {
             let typed = self.xkb.as_mut().map(|xkb| xkb.press(code));
@@ -649,6 +769,8 @@ impl State {
         let Some(task_id) = self.seat_state.keyboard_focus.take() else {
             return;
         };
+        // The keys' releases go to another window now: the map's touches lift.
+        self.key_map_ended(task_id, MapEnd::FocusLost);
         let time = self.key_time(Instant::now());
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
@@ -675,10 +797,16 @@ impl State {
         let Some(text_input) = self.text_input.clone() else {
             return;
         };
+        // A control's name typed in the key map editor takes the input method from the app's.
+        let name = self.key_map_name_editor(task_id).map(|(editor, _)| editor);
         let Some(window) = self.windows.get_mut(&task_id) else {
             return;
         };
-        let Some(kind) = window.ime.editor().map(|editor| editor.kind) else {
+        let Some(kind) = name
+            .as_ref()
+            .or(window.ime.editor())
+            .map(|editor| editor.kind)
+        else {
             return;
         };
         if !kind.takes_text() {
@@ -695,13 +823,17 @@ impl State {
             text_input.enable();
             self.text_input_enabled = true;
         }
-        if let Some(surrounding) = window.ime.surrounding() {
+        let surrounding = match &name {
+            Some(name) => window.ime.surrounding_of(name),
+            None => window.ime.surrounding(),
+        };
+        if let Some(surrounding) = surrounding {
             text_input.set_surrounding_text(
                 surrounding.text,
                 surrounding.cursor,
                 surrounding.anchor,
             );
-            text_input.set_text_change_cause(if window.ime.is_composing() {
+            text_input.set_text_change_cause(if name.is_some() || window.ime.is_composing() {
                 ChangeCause::InputMethod
             } else {
                 ChangeCause::Other
@@ -720,11 +852,22 @@ impl State {
 
     /// Puts the input method's windows beside the cursor of the guest's focused editor.
     pub(crate) fn place_input_method(&mut self, task_id: i32) {
+        let caret = self
+            .key_map_name_editor(task_id)
+            .map(|(_, caret)| caret)
+            .map(|caret| {
+                caret.map(|r| ImeCursor {
+                    left: r[0].floor() as i32,
+                    top: r[1].floor() as i32,
+                    right: r[2].ceil() as i32,
+                    bottom: r[3].ceil() as i32,
+                })
+            });
         let (Some(text_input), Some(window)) = (&self.text_input, self.windows.get(&task_id))
         else {
             return;
         };
-        let Some(cursor) = window.ime_cursor else {
+        let Some(cursor) = caret.unwrap_or(window.ime_cursor) else {
             return;
         };
         let scale = window.model.scale.max(1) as i32;
@@ -919,7 +1062,22 @@ impl Dispatch<WlPointer, ()> for State {
                     state.seat_state.pointer_focus = None;
                     return;
                 }
+                // The key map's editor over a game takes the pointer while it is open.
+                if let Some(task_id) = state.key_map_overlay_of(&surface) {
+                    state.seat_state.pointer_focus = None;
+                    state.set_shape(Shape::Default);
+                    state.key_map_pointer(task_id, (surface_x, surface_y));
+                    return;
+                }
                 state.seat_state.pointer_focus = task_of(&surface);
+                // A window that holds the pointer for a pointer capture keeps it hidden, and
+                // the app hears no hover.
+                if state.seat_state.pointer_focus.is_some()
+                    && state.locked_task() == state.seat_state.pointer_focus
+                {
+                    state.hide_locked_pointer();
+                    return;
+                }
                 let offset = state
                     .seat_state
                     .pointer_focus
@@ -939,7 +1097,17 @@ impl Dispatch<WlPointer, ()> for State {
                 if state.widget_pointer_leave() {
                     return;
                 }
+                if state.key_map_has_pointer() {
+                    state.key_map_pointer_left();
+                    return;
+                }
                 if let Some(task_id) = state.seat_state.pointer_focus.take() {
+                    // A mapped button held as the pointer leaves will not be heard coming up
+                    // here: the touches it holds lift.
+                    if state.key_map_holds_mouse(task_id) {
+                        state.key_map_ended(task_id, MapEnd::MouseLost);
+                    }
+                    state.key_map_pointer_at(task_id, None);
                     if let Some(window) = state.windows.get_mut(&task_id) {
                         let caption = window.hover(None);
                         let back = window.title_bar.hover_back(false);
@@ -965,9 +1133,19 @@ impl Dispatch<WlPointer, ()> for State {
                 if state.widget_pointer_motion((surface_x, surface_y)) {
                     return;
                 }
+                if let Some((task_id, _)) = state.key_maps_pointer_on() {
+                    state.key_map_pointer(task_id, (surface_x, surface_y));
+                    return;
+                }
+                // A locked pointer stands still; its motion comes as relative motion.
+                if state.locked_task().is_some() {
+                    return;
+                }
                 let offset = state.seat_state.offset;
                 state.seat_state.position = (surface_x + offset.0, surface_y + offset.1);
                 if let Some(task_id) = state.seat_state.pointer_focus {
+                    let position = state.seat_state.position;
+                    state.key_map_pointer_at(task_id, Some(position));
                     state.pointer_moved(task_id);
                 }
             }
@@ -978,6 +1156,26 @@ impl Dispatch<WlPointer, ()> for State {
                 ..
             } => {
                 let down = button_state == wl_pointer::ButtonState::Pressed;
+                // While a window holds the pointer for the key map's mouse view, the buttons
+                // the map works touch the game, and the others go nowhere: the pointer is
+                // hidden.
+                if let Some(task_id) = state
+                    .locked_task()
+                    .filter(|task_id| state.view_has_mouse(*task_id))
+                {
+                    state.serial = serial;
+                    state.key_map_mouse(task_id, button, down);
+                    return;
+                }
+                // While a window holds the pointer for a pointer capture, its buttons are the
+                // app's capture's, never the title bar's or the window's.
+                if let Some(task_id) = state.locked_task() {
+                    state.serial = serial;
+                    if let Some(pressed) = mouse_button(button) {
+                        state.locked_raw(task_id, RawMouse::button(pressed, down));
+                    }
+                    return;
+                }
                 if state.seat_state.on_menu {
                     state.serial = serial;
                     let position = state.seat_state.menu_position;
@@ -986,6 +1184,10 @@ impl Dispatch<WlPointer, ()> for State {
                 }
                 state.serial = serial;
                 if state.widget_pointer_button(serial, button, down) {
+                    return;
+                }
+                if state.key_map_has_pointer() {
+                    state.key_map_button(serial, button, down);
                     return;
                 }
                 if let Some(task_id) = state.seat_state.pointer_focus {
@@ -1012,9 +1214,31 @@ impl Dispatch<WlPointer, ()> for State {
                 let Some(notches) = state.seat_state.scroll.take() else {
                     return;
                 };
+                if let Some(task_id) = state.locked_task() {
+                    state.locked_raw(
+                        task_id,
+                        RawMouse {
+                            wheel: notches,
+                            ..RawMouse::default()
+                        },
+                    );
+                    return;
+                }
+                if state.widget_wheel(notches) {
+                    return;
+                }
+                // The editor over a window gives the wheel to the selected control.
+                if let Some((task_id, _)) = state.key_maps_pointer_on() {
+                    state.key_map_wheel(task_id, notches.1);
+                    return;
+                }
                 let Some(task_id) = state.seat_state.pointer_focus else {
                     return;
                 };
+                // A control bound to the wheel takes it from the app.
+                if state.key_map_wheel(task_id, notches.1) {
+                    return;
+                }
                 let Some(window) = state.windows.get(&task_id) else {
                     return;
                 };
@@ -1119,6 +1343,7 @@ impl Dispatch<WlTouch, ()> for State {
                 id,
                 x,
                 y,
+                time,
                 ..
             } => {
                 state.serial = serial;
@@ -1140,10 +1365,25 @@ impl Dispatch<WlTouch, ()> for State {
                     return;
                 };
                 let position = window.model.point_to_pixels((x, y));
+                // A caption button of a full screen window's revealed title bar.
+                if let Some(button) = state.full_screen_button_at(task_id, position) {
+                    if let Some(window) = state.windows.get_mut(&task_id) {
+                        window.caption.pressed = Some(button);
+                    }
+                    state.seat_state.band_touch = Some((id, task_id, button, position));
+                    state.redraw(task_id);
+                    return;
+                }
+                // A touch in the app takes away a title bar a touch brought out.
+                if let Some(window) = state.windows.get_mut(&task_id) {
+                    if window.model.press_in_app() {
+                        state.redraw(task_id);
+                    }
+                }
                 state.seat_state.touches.insert(id, (task_id, position));
-                state.contact(task_id, touch(id, ContactPhase::Down, position));
+                state.task_touch(task_id, touch(id, ContactPhase::Down, position), time);
             }
-            wl_touch::Event::Motion { id, x, y, .. } => {
+            wl_touch::Event::Motion { id, x, y, time, .. } => {
                 if state.widget_touch_motion(id, (x, y)) {
                     return;
                 }
@@ -1155,21 +1395,42 @@ impl Dispatch<WlTouch, ()> for State {
                 };
                 let position = window.model.point_to_pixels((x, y));
                 state.seat_state.touches.insert(id, (task_id, position));
-                state.contact(task_id, touch(id, ContactPhase::Move, position));
+                state.task_touch(task_id, touch(id, ContactPhase::Move, position), time);
             }
-            wl_touch::Event::Up { id, .. } => {
+            wl_touch::Event::Up { id, time, .. } => {
                 if state.widget_touch_up(id) {
                     return;
                 }
+                // A touch on a revealed caption button presses it when it lifts.
+                if let Some((touch_id, task_id, button, position)) = state.seat_state.band_touch {
+                    if touch_id == id {
+                        state.seat_state.band_touch = None;
+                        if let Some(window) = state.windows.get_mut(&task_id) {
+                            window.caption.pressed = None;
+                        }
+                        state.redraw(task_id);
+                        if state.full_screen_button_at(task_id, position) == Some(button) {
+                            state.caption_button_clicked(task_id, button);
+                        }
+                        return;
+                    }
+                }
                 if let Some((task_id, position)) = state.seat_state.touches.remove(&id) {
-                    state.contact(task_id, touch(id, ContactPhase::Up, position));
+                    state.task_touch(task_id, touch(id, ContactPhase::Up, position), time);
                 }
             }
             wl_touch::Event::Cancel => {
                 state.widget_touch_cancel();
+                if let Some((_, task_id, _, _)) = state.seat_state.band_touch.take() {
+                    if let Some(window) = state.windows.get_mut(&task_id) {
+                        window.caption.pressed = None;
+                    }
+                    state.redraw(task_id);
+                }
                 let touches: Vec<_> = state.seat_state.touches.drain().collect();
                 for (id, (task_id, position)) in touches {
-                    state.contact(task_id, touch(id, ContactPhase::Cancel, position));
+                    // A cancel ends the contact whatever the time.
+                    state.task_touch(task_id, touch(id, ContactPhase::Cancel, position), 0);
                 }
             }
             _ => {}
@@ -1245,14 +1506,18 @@ impl Dispatch<ZwpTextInputV3, ()> for State {
                 }
             }
             zwp_text_input_v3::Event::Done { .. } => {
-                let events = match state
-                    .seat_state
-                    .keyboard_focus
-                    .and_then(|task_id| state.windows.get_mut(&task_id))
-                {
+                let task_id = state.seat_state.keyboard_focus;
+                let events = match task_id.and_then(|task_id| state.windows.get_mut(&task_id)) {
                     Some(window) => window.ime.done(),
                     None => Vec::new(),
                 };
+                // While a control's name is typed in the key map editor, it is the name's.
+                if let Some(task_id) = task_id.filter(|task_id| state.key_map_naming(*task_id)) {
+                    for event in events {
+                        state.key_map_name_ime(task_id, &event);
+                    }
+                    return;
+                }
                 for event in events {
                     state.input(event);
                 }
