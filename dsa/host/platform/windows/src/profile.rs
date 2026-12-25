@@ -21,7 +21,12 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 /// Reads a string value; `None` when the key or value is absent.
-fn read_string(root: HKEY, key: &str, value: &str, expand: bool) -> Result<Option<String>, String> {
+pub(crate) fn read_string(
+    root: HKEY,
+    key: &str,
+    value: &str,
+    expand: bool,
+) -> Result<Option<String>, String> {
     let (key_w, value_w) = (wide(key), wide(value));
     let flags = RRF_RT_REG_SZ | RRF_RT_REG_EXPAND_SZ | if expand { 0 } else { RRF_NOEXPAND };
     let mut size = 0u32;
