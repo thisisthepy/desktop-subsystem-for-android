@@ -91,6 +91,8 @@ pub mod app_exe;
 #[cfg(windows)]
 pub mod app_window;
 pub mod background_process;
+#[cfg(windows)]
+pub mod bounded;
 pub mod camera_capture;
 pub mod capability_access;
 pub mod child_probe;
@@ -126,6 +128,8 @@ pub mod guid;
 pub mod hcn;
 #[cfg(windows)]
 pub mod hcs;
+#[cfg(windows)]
+pub mod held_folder;
 #[cfg(windows)]
 pub mod host_certificates;
 pub mod host_config;
