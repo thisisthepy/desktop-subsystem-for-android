@@ -12,8 +12,7 @@ use windows_sys::Win32::Foundation::{
 };
 use windows_sys::Win32::Security::Authorization::{
     ConvertSecurityDescriptorToStringSecurityDescriptorW, ConvertSidToStringSidW,
-    ConvertStringSecurityDescriptorToSecurityDescriptorW, GetSecurityInfo, SDDL_REVISION_1,
-    SE_FILE_OBJECT,
+    ConvertStringSecurityDescriptorToSecurityDescriptorW, SDDL_REVISION_1,
 };
 use windows_sys::Win32::Security::{
     LookupAccountSidW, SetKernelObjectSecurity, DACL_SECURITY_INFORMATION,
@@ -23,49 +22,33 @@ use windows_sys::Win32::Security::{
 use windows_sys::Win32::Storage::FileSystem::{READ_CONTROL, WRITE_DAC, WRITE_OWNER};
 
 use crate::held_folder::{kind, shown, HeldFolder, Kind};
+use crate::user_rights::Stored;
 
 const SYSTEM: &str = "S-1-5-18";
 pub const ADMINISTRATORS: &str = "S-1-5-32-544";
 
-/// The security of an open file, as Windows gives it.
-struct Security {
-    owner: PSID,
-    descriptor: PSECURITY_DESCRIPTOR,
-}
+/// A descriptor Windows made from text.
+struct Made(PSECURITY_DESCRIPTOR);
 
-impl Drop for Security {
+impl Drop for Made {
     fn drop(&mut self) {
         // SAFETY: allocated by Windows, freed once.
-        unsafe { LocalFree(self.descriptor) };
+        unsafe { LocalFree(self.0) };
     }
 }
 
-fn failed(doing: &str, code: u32) -> String {
-    format!("{doing}: {}", io::Error::from_raw_os_error(code as i32))
+/// The owner and access list of an open file.
+struct Security {
+    stored: Stored,
+    owner: PSID,
 }
 
 fn security(file: &File) -> Result<Security, String> {
-    let mut read = Security {
-        owner: std::ptr::null_mut(),
-        descriptor: std::ptr::null_mut(),
-    };
-    // SAFETY: an open handle; the descriptor is freed with `read`, and the owner points into it.
-    let code = unsafe {
-        GetSecurityInfo(
-            file.as_raw_handle() as HANDLE,
-            SE_FILE_OBJECT,
-            OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION,
-            &mut read.owner,
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            std::ptr::null_mut(),
-            &mut read.descriptor,
-        )
-    };
-    match code {
-        ERROR_SUCCESS => Ok(read),
-        code => Err(failed("reading its owner", code)),
-    }
+    let failed = |why| format!("reading its owner: {why}");
+    let parts = OWNER_SECURITY_INFORMATION | DACL_SECURITY_INFORMATION;
+    let stored = Stored::of(file, parts).map_err(failed)?;
+    let owner = stored.owner().map_err(failed)?;
+    Ok(Security { stored, owner })
 }
 
 /// Text Windows allocated, NUL-terminated.
@@ -91,7 +74,7 @@ impl Security {
 
     /// Its access list as text.
     fn access(&self) -> Result<String, String> {
-        access_text(self.descriptor)
+        access_text(self.stored.descriptor())
     }
 
     /// Whether this computer knows its owner. One it does not know has no account here: a drive
@@ -148,16 +131,13 @@ fn named(sddl: &str) -> Vec<&str> {
 /// and on nothing in it. What Windows then has as text.
 fn set(folder: &File, sddl: &str, parts: OBJECT_SECURITY_INFORMATION) -> Result<String, String> {
     let text: Vec<u16> = sddl.encode_utf16().chain(Some(0)).collect();
-    let mut wanted = Security {
-        owner: std::ptr::null_mut(),
-        descriptor: std::ptr::null_mut(),
-    };
+    let mut wanted = Made(std::ptr::null_mut());
     // SAFETY: NUL-terminated text; the descriptor is freed with `wanted`.
     if unsafe {
         ConvertStringSecurityDescriptorToSecurityDescriptorW(
             text.as_ptr(),
             SDDL_REVISION_1,
-            &mut wanted.descriptor,
+            &mut wanted.0,
             std::ptr::null_mut(),
         )
     } == 0
@@ -168,16 +148,13 @@ fn set(folder: &File, sddl: &str, parts: OBJECT_SECURITY_INFORMATION) -> Result<
         ));
     }
     // SAFETY: an open handle and a valid descriptor.
-    if unsafe {
-        SetKernelObjectSecurity(folder.as_raw_handle() as HANDLE, parts, wanted.descriptor)
-    } == 0
-    {
+    if unsafe { SetKernelObjectSecurity(folder.as_raw_handle() as HANDLE, parts, wanted.0) } == 0 {
         return Err(format!(
             "making it the service's: {}",
             io::Error::last_os_error()
         ));
     }
-    access_text(wanted.descriptor)
+    access_text(wanted.0)
 }
 
 /// Whether `folder` belongs to SYSTEM, to Administrators or to whom this process runs as.
