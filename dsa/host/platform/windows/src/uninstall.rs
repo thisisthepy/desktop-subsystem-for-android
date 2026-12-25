@@ -69,51 +69,47 @@ pub fn remove_downloaded_updates(dir: &Path) -> Result<(), String> {
     std::fs::remove_dir_all(dir).map_err(|e| format!("removing {}: {e}", dir.display()))
 }
 
-/// Removes the Start menu shortcuts the window manager made for one user: the ones its note
-/// (`start-menu.json` in the user's `%LOCALAPPDATA%\DSA`) names, in the user's Start menu
-/// `programs` folder, and then the note. A shortcut the note does not name is left alone, and
-/// so is a name that is not a plain `.lnk` file name, so a damaged note cannot remove anything
-/// else. Returns how many shortcuts were removed; a user with no note has none.
-pub fn remove_start_menu_shortcuts(note: &Path, programs: &Path) -> Result<usize, String> {
-    let text = match std::fs::read_to_string(note) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(format!("reading {}: {error}", note.display())),
+/// The most of a note that is read. A note of a thousand apps is far smaller.
+pub(crate) const MOST_OF_A_NOTE: u64 = 16 << 20;
+
+/// The note at `path`; `None` when there is none.
+fn read_note(path: &Path) -> Result<Option<String>, String> {
+    use std::io::Read;
+    let read = |e: std::io::Error| format!("reading {}: {e}", path.display());
+    let file = match std::fs::File::open(path) {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        Err(error) => return Err(read(error)),
     };
-    let parsed: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("reading {}: {e}", note.display()))?;
-    let mut removed = 0;
-    if let Some(shortcuts) = parsed.get("shortcuts").and_then(|s| s.as_object()) {
-        for file in shortcuts.values().filter_map(|file| file.as_str()) {
-            let plain = !file.contains(['\\', '/', ':'])
-                && file.to_ascii_lowercase().ends_with(".lnk")
-                && file != ".lnk";
-            if !plain {
-                continue;
-            }
-            match std::fs::remove_file(programs.join(file)) {
-                Ok(()) => removed += 1,
-                Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-                Err(error) => return Err(format!("removing {file}: {error}")),
-            }
-        }
-    }
-    std::fs::remove_file(note).map_err(|e| format!("removing {}: {e}", note.display()))?;
-    Ok(removed)
+    let mut text = String::new();
+    file.take(MOST_OF_A_NOTE)
+        .read_to_string(&mut text)
+        .map_err(read)?;
+    Ok(Some(text))
 }
 
-/// Removes the desktop shortcuts to apps that the window manager and `dsa` made for one user:
-/// the ones its note (`desktop-shortcuts.json` in the user's `%LOCALAPPDATA%\DSA`) names, and
-/// then the note. Only absolute paths to `.lnk` files are removed, so a damaged note cannot
-/// remove anything else. Returns how many shortcuts were removed; a user with no note has none.
-pub fn remove_desktop_shortcuts(note: &Path) -> Result<usize, String> {
-    let text = match std::fs::read_to_string(note) {
-        Ok(text) => text,
-        Err(error) if error.kind() == std::io::ErrorKind::NotFound => return Ok(0),
-        Err(error) => return Err(format!("reading {}: {error}", note.display())),
-    };
-    let parsed: serde_json::Value =
-        serde_json::from_str(&text).map_err(|e| format!("reading {}: {e}", note.display()))?;
+/// The names of the shortcuts in the Start menu that the note `text` names. A name that is not
+/// a plain `.lnk` file name is left out, so a damaged note cannot remove anything else.
+pub(crate) fn start_menu_shortcuts_in(text: &str) -> Result<Vec<String>, String> {
+    let parsed: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    let shortcuts = parsed.get("shortcuts").and_then(|s| s.as_object());
+    Ok(shortcuts
+        .into_iter()
+        .flat_map(|shortcuts| shortcuts.values())
+        .filter_map(|file| file.as_str())
+        .filter(|file| {
+            !file.contains(['\\', '/', ':'])
+                && file.to_ascii_lowercase().ends_with(".lnk")
+                && *file != ".lnk"
+        })
+        .map(str::to_string)
+        .collect())
+}
+
+/// The paths of the desktop shortcuts that the note `text` names. Only absolute paths to `.lnk`
+/// files count, so a damaged note cannot remove anything else.
+pub(crate) fn desktop_shortcuts_in(text: &str) -> Result<Vec<String>, String> {
+    let parsed: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
     let mut paths = Vec::new();
     for made in parsed
         .get("apps")
@@ -126,22 +122,61 @@ pub fn remove_desktop_shortcuts(note: &Path) -> Result<usize, String> {
             paths.extend(shortcuts.values().filter_map(|path| path.as_str()));
         }
     }
-    let mut removed = 0;
-    for path in paths {
-        let plain = is_absolute_windows_path(path)
+    paths.retain(|path| {
+        is_absolute_windows_path(path)
             && path.to_ascii_lowercase().ends_with(".lnk")
-            && !path.ends_with("\\.lnk");
-        if !plain {
-            continue;
+            && !path.ends_with("\\.lnk")
+    });
+    Ok(paths.into_iter().map(str::to_string).collect())
+}
+
+/// Removes the shortcuts at `paths`, which `note` names, and then the note. The note stays when
+/// a shortcut could not be removed, so that it can still be found by it.
+fn remove_noted(note: &Path, paths: Vec<PathBuf>) -> Result<usize, String> {
+    let mut removed = 0;
+    let mut problems = Vec::new();
+    for path in paths {
+        if let Err(why) = step() {
+            problems.push(format!("removing {}: {why}", path.display()));
+            break;
         }
-        match std::fs::remove_file(path) {
+        match std::fs::remove_file(&path) {
             Ok(()) => removed += 1,
             Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
-            Err(error) => return Err(format!("removing {path}: {error}")),
+            Err(error) => problems.push(format!("removing {}: {error}", path.display())),
         }
+    }
+    if !problems.is_empty() {
+        return Err(problems.join("; "));
     }
     std::fs::remove_file(note).map_err(|e| format!("removing {}: {e}", note.display()))?;
     Ok(removed)
+}
+
+/// Removes the Start menu shortcuts the window manager made for one user: the ones its note
+/// (`start-menu.json` in the user's `%LOCALAPPDATA%\DSA`) names, in the user's Start menu
+/// `programs` folder, and then the note. A shortcut the note does not name is left alone, and
+/// so is a name that is not a plain `.lnk` file name. Returns how many shortcuts were removed; a
+/// user with no note has none.
+pub fn remove_start_menu_shortcuts(note: &Path, programs: &Path) -> Result<usize, String> {
+    let Some(text) = read_note(note)? else {
+        return Ok(0);
+    };
+    let files =
+        start_menu_shortcuts_in(&text).map_err(|e| format!("reading {}: {e}", note.display()))?;
+    remove_noted(note, files.iter().map(|file| programs.join(file)).collect())
+}
+
+/// Removes the desktop shortcuts to apps that the window manager and `dsa` made for one user:
+/// the ones its note (`desktop-shortcuts.json` in the user's `%LOCALAPPDATA%\DSA`) names, and
+/// then the note. Returns how many shortcuts were removed; a user with no note has none.
+pub fn remove_desktop_shortcuts(note: &Path) -> Result<usize, String> {
+    let Some(text) = read_note(note)? else {
+        return Ok(0);
+    };
+    let paths =
+        desktop_shortcuts_in(&text).map_err(|e| format!("reading {}: {e}", note.display()))?;
+    remove_noted(note, paths.into_iter().map(PathBuf::from).collect())
 }
 
 /// Whether `path` is an absolute Windows path (`C:\...` or `\\server\...`), told by its text so
@@ -166,28 +201,90 @@ fn remove_entry(path: &Path) -> Result<(), String> {
     }
 }
 
+/// [`remove_entry`] for what a user's programs can use meanwhile: everything in a folder is a step
+/// of its own, and what cannot go is left without keeping the rest.
+fn remove_users_entry(path: &Path) -> Result<(), String> {
+    use std::io::ErrorKind;
+    step().map_err(|why| format!("removing {}: {why}", path.display()))?;
+    let failed = |error: std::io::Error| match error.kind() {
+        ErrorKind::NotFound => Ok(()),
+        _ => Err(format!("removing {}: {error}", path.display())),
+    };
+    let what = match std::fs::symlink_metadata(path) {
+        Ok(what) => what,
+        Err(error) => return failed(error),
+    };
+    if !what.is_dir() {
+        // A link to a folder goes as a folder does.
+        let mut access = what.permissions();
+        if access.readonly() && !what.file_type().is_symlink() {
+            #[allow(clippy::permissions_set_readonly_false)]
+            access.set_readonly(false);
+            let _ = std::fs::set_permissions(path, access);
+        }
+        return std::fs::remove_file(path)
+            .or_else(|error| std::fs::remove_dir(path).map_err(|_| error))
+            .or_else(failed);
+    }
+    // One by one, so that each file is a step of its own.
+    let mut problems = Vec::new();
+    match std::fs::read_dir(path) {
+        Ok(entries) => {
+            for entry in entries.filter_map(Result::ok) {
+                problems.extend(remove_users_entry(&entry.path()).err());
+            }
+        }
+        Err(error) => return failed(error),
+    }
+    if !problems.is_empty() {
+        return Err(problems.join("; "));
+    }
+    std::fs::remove_dir(path).or_else(failed)
+}
+
+/// Says that the work goes on; see `bounded`.
+fn step() -> Result<(), String> {
+    #[cfg(windows)]
+    crate::bounded::step()?;
+    Ok(())
+}
+
 /// Removes one user's DSA files: the Start menu shortcuts the window manager made (in
 /// `programs`) and the desktop shortcuts to apps, then everything in their DSA folder but the
 /// Android disk and the image version recorded with it. The folder itself goes when nothing is
-/// left in it. Returns what could not be removed, to report; the rest is removed either way.
+/// left in it. Returns what could not be removed, to report; the rest is removed either way. A
+/// note stays when a shortcut it names does.
+///
+/// It goes by the paths, links included, so it is for a process or thread with that user's own
+/// rights; `uninstall_user` calls it so.
 pub fn remove_user_files(root: &UserRoot, programs: &Path) -> Vec<String> {
     let mut problems = Vec::new();
-    if let Err(why) = remove_start_menu_shortcuts(&root.start_menu_note(), programs) {
+    let mut kept_notes = Vec::new();
+    let (start_menu, desktop) = (root.start_menu_note(), root.desktop_shortcuts_note());
+    if let Err(why) = remove_start_menu_shortcuts(&start_menu, programs) {
         problems.push(why);
+        kept_notes.extend(start_menu.file_name().map(|name| name.to_os_string()));
     }
-    if let Err(why) = remove_desktop_shortcuts(&root.desktop_shortcuts_note()) {
+    if let Err(why) = remove_desktop_shortcuts(&desktop) {
         problems.push(why);
+        kept_notes.extend(desktop.file_name().map(|name| name.to_os_string()));
     }
-    if let Ok(entries) = std::fs::read_dir(root.dir()) {
-        for entry in entries.filter_map(Result::ok) {
-            let name = entry.file_name().to_string_lossy().into_owned();
-            if UserRoot::kept_on_uninstall(&name) {
-                continue;
-            }
-            if let Err(why) = remove_entry(&entry.path()) {
-                problems.push(why);
+    match std::fs::read_dir(root.dir()) {
+        Ok(entries) => {
+            for entry in entries.filter_map(Result::ok) {
+                let name = entry.file_name();
+                if UserRoot::kept_on_uninstall(&name.to_string_lossy())
+                    || kept_notes.contains(&name)
+                {
+                    continue;
+                }
+                if let Err(why) = remove_users_entry(&entry.path()) {
+                    problems.push(why);
+                }
             }
         }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {}
+        Err(error) => problems.push(format!("reading {}: {error}", root.dir().display())),
     }
     let _ = std::fs::remove_dir(root.dir());
     problems
@@ -220,4 +317,41 @@ pub fn remove_machine_files(root: &MachineRoot) -> Vec<String> {
 /// separators are not part of the folder.
 pub fn installer_folder(argument: &str) -> PathBuf {
     PathBuf::from(argument.trim_end_matches('"').trim_end_matches(['\\', '/']))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fr19_what_a_user_has_open_stays_and_the_rest_of_the_folder_goes() {
+        let dir = std::env::temp_dir().join(format!("dsa-uninstall-tree-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let inner = dir.join("apps").join("pkg");
+        std::fs::create_dir_all(&inner).unwrap();
+        for name in ["a", "b", "c"] {
+            std::fs::write(inner.join(name), name).unwrap();
+        }
+        let mut access = std::fs::metadata(inner.join("c")).unwrap().permissions();
+        access.set_readonly(true);
+        std::fs::set_permissions(inner.join("c"), access).unwrap();
+        #[cfg(windows)]
+        {
+            use std::os::windows::fs::OpenOptionsExt;
+            let open = std::fs::OpenOptions::new()
+                .read(true)
+                .share_mode(0)
+                .open(inner.join("b"))
+                .unwrap();
+            let why = remove_users_entry(&dir.join("apps")).unwrap_err();
+            assert!(why.contains("b"), "{why}");
+            assert!(!inner.join("a").exists() && !inner.join("c").exists());
+            assert!(inner.join("b").exists());
+            drop(open);
+        }
+        remove_users_entry(&dir.join("apps")).unwrap();
+        remove_users_entry(&dir.join("apps")).unwrap();
+        assert_eq!(std::fs::read_dir(&dir).unwrap().count(), 0);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
 }

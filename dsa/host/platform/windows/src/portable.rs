@@ -11,6 +11,8 @@
 //! user's own process, so an administrator who elevates for another user is never mistaken
 //! for the account that runs DSA.
 
+use std::ffi::OsStr;
+use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::Duration;
@@ -18,6 +20,10 @@ use std::time::Duration;
 use dsa_host_core::portable::{PortableAccount, PortableFile, PortableLayout};
 use dsa_host_core::ui_language::UiLanguage;
 
+use windows_sys::Win32::Storage::FileSystem::DELETE;
+
+use crate::folder_owner::ADMINISTRATORS;
+use crate::held_folder::{kind, rename_open, HeldFolder, Kind, Reach};
 use crate::scm;
 
 /// The folders' access list for `configs` and `images`: SYSTEM and Administrators change them,
@@ -168,19 +174,36 @@ pub fn run_setup(layout: &PortableLayout) -> Result<(), String> {
 /// The administrator's part, in the elevated copy (`--prepare`): the account's folder taken
 /// from `old_sid` to `sid`, the access lists of every folder, the installation's registry
 /// values and the service pointed at this folder, and the service restarted on the new paths.
+///
+/// Each folder is held until it has its owner and access list, so they are given to that folder.
 pub fn prepare(layout: &PortableLayout, old_sid: Option<&str>, sid: &str) -> Result<(), String> {
+    prepare_folders(layout, old_sid, sid, ADMINISTRATORS)?;
+    repoint(layout)
+}
+
+/// The folders' part of [`prepare`]: each belongs to `owner` afterwards. The drive may come from
+/// another computer, whose accounts mean nothing here.
+fn prepare_folders(
+    layout: &PortableLayout,
+    old_sid: Option<&str>,
+    sid: &str,
+    owner: &str,
+) -> Result<(), String> {
     let account = layout.account_dir(sid);
+    let datas = HeldFolder::make(&layout.datas, Reach::Shares)?;
     if let Some(old_sid) = old_sid.filter(|old| !old.eq_ignore_ascii_case(sid)) {
         let old = layout.account_dir(old_sid);
-        if old.is_dir() {
-            if account.exists() {
+        let theirs = datas.open_entry(OsStr::new(old_sid), DELETE)?;
+        let is_folder = |file: &File| kind(file).is_ok_and(|kind| kind == Kind::Folder);
+        if let Some(theirs) = theirs.filter(is_folder) {
+            if datas.open_entry(OsStr::new(sid), 0)?.is_some() {
                 return Err(format!(
                     "{} is not taken over: {} is there already",
                     old.display(),
                     account.display()
                 ));
             }
-            std::fs::rename(&old, &account).map_err(|e| {
+            rename_open(&theirs, &datas.path().join(sid)).map_err(|e| {
                 format!(
                     "{} cannot be renamed to {}: {e}",
                     old.display(),
@@ -189,22 +212,27 @@ pub fn prepare(layout: &PortableLayout, old_sid: Option<&str>, sid: &str) -> Res
             })?;
         }
     }
-    for dir in [
-        &layout.configs,
-        &layout.images,
+    let protect = |folder: &HeldFolder, path: &Path, sddl: &str| {
+        crate::folder_owner::take(folder, owner, sddl)?;
+        // And on what is in it.
+        crate::user_disk::protect_folder_as(path, sddl)
+    };
+    let theirs = datas.make_below(OsStr::new(sid))?;
+    protect(&theirs, &account, &account_dir_sddl(sid))?;
+    drop(theirs);
+    protect(
+        &datas,
         &layout.datas,
-        &layout.apps,
-        &account,
+        crate::user_data_folder::USERS_DIR_SDDL,
+    )?;
+    for (path, sddl) in [
+        (&layout.configs, MACHINE_FOLDER_SDDL),
+        (&layout.images, MACHINE_FOLDER_SDDL),
+        (&layout.apps, &apps_dir_sddl(sid)),
     ] {
-        std::fs::create_dir_all(dir).map_err(|e| format!("making {}: {e}", dir.display()))?;
+        protect(&HeldFolder::make(path, Reach::Shares)?, path, sddl)?;
     }
-    let protect = crate::user_disk::protect_folder_as;
-    protect(&layout.configs, MACHINE_FOLDER_SDDL)?;
-    protect(&layout.images, MACHINE_FOLDER_SDDL)?;
-    protect(&layout.datas, crate::user_data_folder::USERS_DIR_SDDL)?;
-    protect(&account, &account_dir_sddl(sid))?;
-    protect(&layout.apps, &apps_dir_sddl(sid))?;
-    repoint(layout)
+    Ok(())
 }
 
 /// Points the installation at `layout`: the registry values the host reads, and the service's
@@ -690,5 +718,35 @@ mod tests {
         ] {
             assert!(arguments.iter().any(|a| a == expected), "{expected}");
         }
+    }
+
+    #[test]
+    fn fr46_portable_folders_are_made_and_an_accounts_folder_takes_its_new_name() {
+        let me = crate::pipe::current_user_sid().unwrap();
+        let dir = std::env::temp_dir().join(format!("dsa-portable-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file =
+            PortableFile::parse(r#"{"setup": "setup.exe", "setupVersion": "1.0.0"}"#).unwrap();
+        let layout = file.layout(&dir).unwrap();
+        let old_sid = "S-1-5-21-1-2-3-1001";
+        std::fs::create_dir_all(layout.account_dir(old_sid)).unwrap();
+        std::fs::write(layout.account_dir(old_sid).join("android.vhdx"), b"disk").unwrap();
+        let prepared = prepare_folders(&layout, Some(old_sid), &me, &me);
+        // Whoever runs the test may not get into every folder that is only an administrator's.
+        assert!(!layout.account_dir(old_sid).exists());
+        let disk = layout.account_dir(&me).join("android.vhdx");
+        assert_eq!(std::fs::read(disk).unwrap(), b"disk", "{prepared:?}");
+        prepared.unwrap();
+        for folder in [&layout.configs, &layout.images, &layout.apps] {
+            assert!(folder.is_dir(), "{}", folder.display());
+        }
+        // An account's folder that is there already is not replaced.
+        std::fs::create_dir_all(dir.join("second").join("datas").join(old_sid)).unwrap();
+        std::fs::create_dir_all(dir.join("second").join("datas").join(&me)).unwrap();
+        let second = file.layout(&dir.join("second")).unwrap();
+        let why = prepare_folders(&second, Some(old_sid), &me, &me).unwrap_err();
+        assert!(why.contains("is not taken over"), "{why}");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }

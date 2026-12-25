@@ -469,40 +469,6 @@ mod system {
         (&CODECAPI_AVLowLatencyMode, "low latency"),
     ];
 
-    #[cfg(test)]
-    mod settings_tests {
-        use super::*;
-
-        #[test]
-        fn pr4_every_stream_asks_for_its_pictures_without_the_decoders_delay() {
-            assert!(SETTINGS_ON
-                .iter()
-                .any(|(setting, _)| **setting == CODECAPI_AVLowLatencyMode));
-            assert!(SETTINGS_ON
-                .iter()
-                .any(|(setting, _)| **setting == CODECAPI_AVDecVideoDropPicWithMissingRef));
-        }
-
-        #[test]
-        fn pr4_settings_go_to_the_decoder_as_the_unsigned_integer_its_h264_decoder_takes() {
-            // Media Foundation's H.264 decoder takes these settings as a VT_UI4; a VT_BOOL,
-            // which other decoders take, was refused without a word, so low latency never
-            // reached the decoder that needed it most.
-            let on = variant_on(VT_UI4);
-            // SAFETY: reading the union member the tag says is there.
-            unsafe {
-                assert_eq!(on.Anonymous.Anonymous.vt, VT_UI4);
-                assert_eq!(on.Anonymous.Anonymous.Anonymous.ulVal, 1);
-            }
-            let on = variant_on(VT_BOOL);
-            // SAFETY: as above.
-            unsafe {
-                assert_eq!(on.Anonymous.Anonymous.vt, VT_BOOL);
-                assert_eq!(on.Anonymous.Anonymous.Anonymous.boolVal, VARIANT_TRUE);
-            }
-        }
-    }
-
     /// A VARIANT that turns a setting on, as a VT_UI4 holding 1 or a VT_BOOL holding
     /// VARIANT_TRUE. Neither holds anything to free.
     fn variant_on(vt: VARENUM) -> VARIANT {
@@ -1506,6 +1472,40 @@ mod system {
             let slots = PictureSlots::open(view)?;
             *held = Arc::downgrade(&slots);
             Ok(slots)
+        }
+    }
+
+    #[cfg(test)]
+    mod settings_tests {
+        use super::*;
+
+        #[test]
+        fn pr4_every_stream_asks_for_its_pictures_without_the_decoders_delay() {
+            assert!(SETTINGS_ON
+                .iter()
+                .any(|(setting, _)| **setting == CODECAPI_AVLowLatencyMode));
+            assert!(SETTINGS_ON
+                .iter()
+                .any(|(setting, _)| **setting == CODECAPI_AVDecVideoDropPicWithMissingRef));
+        }
+
+        #[test]
+        fn pr4_settings_go_to_the_decoder_as_the_unsigned_integer_its_h264_decoder_takes() {
+            // Media Foundation's H.264 decoder takes these settings as a VT_UI4; a VT_BOOL,
+            // which other decoders take, was refused without a word, so low latency never
+            // reached the decoder that needed it most.
+            let on = variant_on(VT_UI4);
+            // SAFETY: reading the union member the tag says is there.
+            unsafe {
+                assert_eq!(on.Anonymous.Anonymous.vt, VT_UI4);
+                assert_eq!(on.Anonymous.Anonymous.Anonymous.ulVal, 1);
+            }
+            let on = variant_on(VT_BOOL);
+            // SAFETY: as above.
+            unsafe {
+                assert_eq!(on.Anonymous.Anonymous.vt, VT_BOOL);
+                assert_eq!(on.Anonymous.Anonymous.Anonymous.boolVal, VARIANT_TRUE);
+            }
         }
     }
 }

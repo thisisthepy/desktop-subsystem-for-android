@@ -91,6 +91,8 @@ pub mod app_exe;
 #[cfg(windows)]
 pub mod app_window;
 pub mod background_process;
+#[cfg(windows)]
+pub mod bounded;
 pub mod camera_capture;
 pub mod capability_access;
 pub mod child_probe;
@@ -116,6 +118,8 @@ pub mod dns_resolver;
 #[cfg(windows)]
 pub mod file_share;
 #[cfg(windows)]
+mod folder_owner;
+#[cfg(windows)]
 pub mod foreground;
 #[cfg(windows)]
 pub mod graphics_device;
@@ -126,6 +130,8 @@ pub mod guid;
 pub mod hcn;
 #[cfg(windows)]
 pub mod hcs;
+#[cfg(windows)]
+pub mod held_folder;
 #[cfg(windows)]
 pub mod host_certificates;
 pub mod host_config;
@@ -188,11 +194,19 @@ pub mod ui_automation;
 pub mod ui_language;
 pub mod uninstall;
 #[cfg(windows)]
+pub mod uninstall_user;
+#[cfg(windows)]
 pub mod user_data_folder;
 #[cfg(windows)]
 pub mod user_disk;
 #[cfg(windows)]
+pub mod user_folders;
+#[cfg(windows)]
+mod user_hive;
+#[cfg(windows)]
 pub mod user_registry;
+#[cfg(windows)]
+mod user_rights;
 #[cfg(windows)]
 pub mod v2_carry;
 pub mod video_decoder;

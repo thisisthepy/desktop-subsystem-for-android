@@ -864,21 +864,13 @@ pub fn serve(
         )))
         .with_host_logs(Arc::new(move |_: &str| {
             vec![
-                HostFile {
-                    name: "host/dsa-hostd.log".into(),
-                    path: logs_user.agent_log(),
-                    only_user: None,
-                },
-                HostFile {
-                    name: "host/android-console.log".into(),
-                    path: logs_user.console_log(),
-                    only_user: None,
-                },
-                HostFile {
-                    name: "host/android-console.1.log".into(),
-                    path: logs_user.console_log().with_extension("1.log"),
-                    only_user: None,
-                },
+                HostFile::open("host/dsa-hostd.log", &logs_user.agent_log(), None),
+                HostFile::open("host/android-console.log", &logs_user.console_log(), None),
+                HostFile::open(
+                    "host/android-console.1.log",
+                    &logs_user.console_log().with_extension("1.log"),
+                    None,
+                ),
             ]
         }))
         .with_device_identities(

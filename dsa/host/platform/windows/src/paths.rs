@@ -237,8 +237,7 @@ impl UserRoot {
     }
 
     /// The user root of the user this process runs as, at the location the installer recorded
-    /// ([`UserDataLocation`]): by default `%LOCALAPPDATA%\DSA`, or
-    /// `%USERPROFILE%\AppData\Local\DSA` when that is not set. `None` when it cannot be found.
+    /// ([`UserDataLocation`]): by default `%LOCALAPPDATA%\DSA`. `None` when it cannot be found.
     pub fn current() -> Option<UserRoot> {
         match UserDataLocation::recorded() {
             Ok(location) if location != UserDataLocation::default() => {
@@ -246,24 +245,17 @@ impl UserRoot {
             }
             _ => {}
         }
-        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
-            return Some(UserRoot::in_local_app_data(Path::new(&local)));
-        }
-        std::env::var_os("USERPROFILE").map(|profile| UserRoot::in_profile(Path::new(&profile)))
+        let local = own_folder_of("LOCALAPPDATA").ok()?;
+        Some(UserRoot::in_local_app_data(&local))
     }
 
-    /// The user root of the user this process runs as at `location`, from this process's own
-    /// environment and SID.
+    /// The user root of the user this process runs as at `location`.
     pub fn current_at(location: &UserDataLocation) -> Result<UserRoot, String> {
         let sid = match location {
             UserDataLocation::Shared(_) | UserDataLocation::PerSid(_) => current_sid()?,
             UserDataLocation::PerUser { .. } => String::new(),
         };
-        location.root_with(&sid, &|variable| {
-            std::env::var_os(variable)
-                .map(PathBuf::from)
-                .ok_or_else(|| format!("%{variable}% is not set"))
-        })
+        location.root_with(&sid, &own_folder_of)
     }
 
     pub fn dir(&self) -> &Path {
@@ -673,12 +665,31 @@ pub fn user_root_of(sid: &str) -> Result<UserRoot, String> {
 /// The value of one of [`USER_FOLDER_VARIABLES`] for the user with SID `sid`.
 #[cfg(windows)]
 pub fn user_folder_of(sid: &str, variable: &str) -> Result<PathBuf, String> {
+    crate::user_folders::folder_of(sid, user_folder_named(variable)?)
+}
+
+/// The value of one of [`USER_FOLDER_VARIABLES`] for the user this process runs as, whatever its
+/// environment says: that is of whoever started it.
+#[cfg(windows)]
+pub fn own_folder_of(variable: &str) -> Result<PathBuf, String> {
+    crate::user_folders::own_folder(user_folder_named(variable)?)
+}
+
+/// This process's user's folder: on other platforms only the environment has one.
+#[cfg(not(windows))]
+pub fn own_folder_of(variable: &str) -> Result<PathBuf, String> {
+    std::env::var_os(variable)
+        .map(PathBuf::from)
+        .ok_or_else(|| format!("%{variable}% is not set"))
+}
+
+#[cfg(windows)]
+fn user_folder_named(variable: &str) -> Result<crate::user_folders::UserFolder, String> {
+    use crate::user_folders::UserFolder;
     match variable {
-        "LOCALAPPDATA" => crate::profile::local_app_data(sid),
-        // The roaming application data folder: the user's "AppData" setting, or
-        // `AppData\Roaming` in their profile.
-        "APPDATA" => crate::profile::moved_folder(sid, "AppData", r"AppData\Roaming"),
-        "USERPROFILE" => crate::profile::profile_folder(sid),
+        "LOCALAPPDATA" => Ok(UserFolder::LocalAppData),
+        "APPDATA" => Ok(UserFolder::RoamingAppData),
+        "USERPROFILE" => Ok(UserFolder::Profile),
         other => Err(format!("%{other}% is not one of the user's own folders")),
     }
 }
@@ -729,12 +740,9 @@ pub fn addon_disk_beside(android_disk: &Path) -> PathBuf {
 /// menu `Programs` folder, for each app's shortcut. `%APPDATA%\Microsoft\Windows\Start
 /// Menu\Programs` for this process's user.
 pub fn start_menu_programs() -> Option<PathBuf> {
-    std::env::var_os("APPDATA").map(|dir| {
-        join(
-            Path::new(&dir),
-            &["Microsoft", "Windows", "Start Menu", "Programs"],
-        )
-    })
+    own_folder_of("APPDATA")
+        .ok()
+        .map(|dir| join(&dir, &["Microsoft", "Windows", "Start Menu", "Programs"]))
 }
 
 /// The folders where Windows keeps the copies of shortcuts it makes when the user pins an app
@@ -745,11 +753,11 @@ pub fn taskbar_pins() -> Vec<PathBuf> {
     if app_shortcuts_folder().is_some() {
         return Vec::new();
     }
-    let Some(dir) = std::env::var_os("APPDATA") else {
+    let Ok(dir) = own_folder_of("APPDATA") else {
         return Vec::new();
     };
     let pinned = join(
-        Path::new(&dir),
+        &dir,
         &[
             "Microsoft",
             "Internet Explorer",

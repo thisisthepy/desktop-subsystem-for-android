@@ -435,10 +435,13 @@ mod windows_host {
     /// keys DSA made for them, keeping their Android disk. A user whose local application data
     /// was moved is found where it went, and also where it would be by default.
     fn remove_every_users_data() {
+        use dsa_host_windows::bounded;
+        use dsa_host_windows::installed_apps::remove_for_user;
         use dsa_host_windows::paths::{
             default_local_app_data, start_menu_programs_in_profile, UserRoot,
         };
-        use dsa_host_windows::uninstall::remove_user_files;
+        use dsa_host_windows::uninstall_user::remove_users_files;
+        use dsa_host_windows::user_registry::remove_user_keys;
         for (sid, profile) in dsa_host_windows::profile::profiles() {
             let programs = start_menu_programs_in_profile(&profile);
             let default_local = default_local_app_data(&profile);
@@ -454,16 +457,27 @@ mod windows_host {
                     roots.push(root);
                 }
             }
-            for root in &roots {
-                for why in remove_user_files(root, &programs) {
-                    eprintln!("{sid}: {why}");
+            let user = sid.clone();
+            // The files are ones the user's programs can use meanwhile, and the uninstaller
+            // waits for none of them.
+            let problems = bounded::run(bounded::PATIENCE, move || {
+                let mut problems = Vec::new();
+                for root in &roots {
+                    problems.extend(remove_users_files(&user, root, &programs));
                 }
-            }
-            for why in dsa_host_windows::user_registry::remove_user_keys(&sid, &local) {
+                let _ = bounded::step();
+                problems.extend(remove_user_keys(&user, &local));
+                let _ = bounded::step();
+                let named = format!("{user}: ");
+                problems.extend(
+                    remove_for_user(&user, &profile)
+                        .into_iter()
+                        .map(|why| why.strip_prefix(&named).unwrap_or(&why).to_string()),
+                );
+                problems
+            });
+            for why in problems {
                 eprintln!("{sid}: {why}");
-            }
-            for why in dsa_host_windows::installed_apps::remove_for_user(&sid, &profile) {
-                eprintln!("{why}");
             }
         }
     }

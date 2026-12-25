@@ -99,7 +99,7 @@ namespace Dsa.Setup
             var bestLength = -1;
             foreach (var name in Variables)
             {
-                var value = (Environment.GetEnvironmentVariable(name) ?? string.Empty).TrimEnd('\\', '/');
+                var value = (Settings.Core.UserFolders.Find(name) ?? string.Empty).TrimEnd('\\', '/');
                 if (value.Length == 0 || value.Length <= bestLength)
                 {
                     continue;
