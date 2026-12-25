@@ -118,6 +118,8 @@ pub mod dns_resolver;
 #[cfg(windows)]
 pub mod file_share;
 #[cfg(windows)]
+mod folder_owner;
+#[cfg(windows)]
 pub mod foreground;
 #[cfg(windows)]
 pub mod graphics_device;
