@@ -575,6 +575,11 @@ pub struct SetOverlay {
     /// dialog is open. 0 for any other overlay.
     #[prost(int32, tag = "8")]
     pub owner_task_id: i32,
+    /// Whether the overlay is a dialog of the system rather than an app's overlay. Its window
+    /// appears in front without taking the focus, and is then an ordinary window that others may
+    /// cover; the window of an app's overlay stays above every other.
+    #[prost(bool, tag = "9")]
+    pub system_dialog: bool,
 }
 /// Window manager to window host: how the task's window is shown, as the app asks and the
 /// user's settings for the app say. Sent when the window opens unless the window is an

@@ -198,7 +198,7 @@ pub struct TaskUpdated {
 /// apps" permission (SYSTEM_ALERT_WINDOW), such as floating lyrics, a chat head or a screen
 /// filter. It is not part of any task, so the agent reports it as a window of its own, in a
 /// TaskUpdated with `overlay` set, and the host shows it in a borderless window of its own that
-/// stays above the others. The hwcomposer sends its frames as it sends a task's (TaskFrames),
+/// stays above the others (a dialog of the system, `system_dialog`, does not). The hwcomposer sends its frames as it sends a task's (TaskFrames),
 /// and TaskRemoved ends it: when its app removes or hides it, when the app's process dies.
 ///
 /// An overlay's ID is in the same space as task IDs and never equals one: the agent numbers
@@ -244,6 +244,12 @@ pub struct OverlayWindow {
     /// app with no task, which the host shows on its own. `package_name` is then that app's.
     #[prost(int32, tag = "5")]
     pub owner_task_id: i32,
+    /// Whether the window is a dialog of the system rather than an app's overlay, about an app or
+    /// about none. The type does not say it: an app built for Android 7.1 or older adds its
+    /// overlays with the same types. The host's window of a dialog of the system is an ordinary
+    /// one among the user's windows, which others may cover; an app's overlay stays above them.
+    #[prost(bool, tag = "6")]
+    pub system_dialog: bool,
 }
 /// Host to guest: the apps whose tasks start below the title bar, as the user chose for each
 /// (the per-app window setting). A task of one of these packages gets no status bar inset,

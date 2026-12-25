@@ -71,6 +71,10 @@ use crate::input::xkb::Keyboard;
 
 pub use window::{AppLook, Window};
 
+/// The `app_id` of a dialog of the system about no app. The package has an entry of this name
+/// (`packaging/desktop`), which gives it DSA's name and icon and stays out of the app menu.
+pub const SYSTEM_DIALOG_APP_ID: &str = "io.github.thisisthepy.DSA.SystemDialog";
+
 /// What the windows report, for the session to act on.
 #[derive(Debug, Clone)]
 pub enum Event {
@@ -574,4 +578,27 @@ impl Dispatch<WlBuffer, Arc<AtomicBool>> for State {
 /// The task a surface shows, from the user data it was made with.
 pub(crate) fn task_of(surface: &WlSurface) -> Option<i32> {
     surface.data::<i32>().copied()
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn fr41_a_system_dialog_without_an_owner_is_in_the_taskbar() {
+        // One about no app is listed under DSA's name and icon, by the entry of its app ID that
+        // the package installs, which no app's window has and no app menu shows.
+        use dsa_host_core::compositor::overlay_windows::{dialog_shows_product, PRODUCT};
+        let id = super::SYSTEM_DIALOG_APP_ID;
+        let folder = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("packaging/desktop");
+        let entry = std::fs::read_to_string(folder.join(format!("{id}.desktop")))
+            .expect("the package has the entry of the dialog's app ID");
+        let has = |line: String| entry.lines().any(|had| had == line);
+        assert!(has(format!("Name={PRODUCT}")));
+        assert!(has("Icon=io.github.thisisthepy.DSA".into()));
+        assert!(has("NoDisplay=true".into()));
+        assert!(has(format!("StartupWMClass={id}")));
+        let package = dsa_host_core::compositor::window_hosts::SYSTEM_PACKAGE;
+        assert_ne!(id, crate::shell::desktop_entry::app_id(package));
+        assert!(dialog_shows_product(package));
+        assert!(!dialog_shows_product("com.example.notes"));
+    }
 }

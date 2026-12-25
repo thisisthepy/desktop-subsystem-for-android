@@ -76,6 +76,8 @@ data class OverlaySnapshot(
      * whose host window owns the dialog's. 0 for an app's overlay and a dialog about no task.
      */
     val ownerTaskId: Int = 0,
+    /** Whether it is a dialog of the system ([OverlayRules.isSystemDialog]), not an app's overlay. */
+    val systemDialog: Boolean = false,
 )
 
 /**
@@ -339,6 +341,7 @@ class OverlayReporter(
                 densityDpi = maxOf(0, densityDpi),
                 windowDensityDpi = densities[overlayId]?.drawnAt ?: 0,
                 ownerTaskId = about?.let(taskOf) ?: 0,
+                systemDialog = dialog,
             )
             if (!stale && told[overlayId] == snapshot) continue
             if (send(overlayUpdated(snapshot, display))) told[overlayId] = snapshot else allSent = false
@@ -418,7 +421,8 @@ class OverlayReporter(
                         .setFocusable(overlay.focusable)
                         .setTouchable(overlay.touchable)
                         .setDensityDpi(overlay.windowDensityDpi)
-                        .setOwnerTaskId(overlay.ownerTaskId),
+                        .setOwnerTaskId(overlay.ownerTaskId)
+                        .setSystemDialog(overlay.systemDialog),
                 )
             if (display != null && display.width > 0 && display.height > 0) {
                 update.setMaxWidth(display.width).setMaxHeight(display.height)

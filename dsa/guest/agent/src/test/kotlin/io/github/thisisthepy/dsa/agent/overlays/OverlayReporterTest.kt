@@ -266,6 +266,23 @@ class OverlayReporterTest {
     }
 
     @Test
+    fun fr41_a_system_dialog_is_told_from_an_apps_overlay_of_the_same_type() {
+        val reporter = withTasks()
+        // About an app with a task, and about the system itself, which has no owner.
+        reporter.update(listOf(anrDialog(), anrDialog("system", "20ca75c")), display, 262)
+        assertEquals(listOf(42, 0), updates().map { it.overlay.ownerTaskId })
+        assertEquals(listOf(true, true), updates().map { it.overlay.systemDialog })
+
+        // An app built for old Android adds its overlay with the type of the system's dialog.
+        sent.clear()
+        val overlay = anrDialog(identity = "77aa").copy(packageName = "com.example.old", ownerUid = 10157, title = "Old")
+        reporter.update(listOf(overlay), display, 262)
+        val update = updates().single()
+        assertEquals(2010, update.overlay.windowType)
+        assertFalse(update.overlay.systemDialog)
+    }
+
+    @Test
     fun fr41_a_system_anr_dialog_opens_a_host_window_over_its_apps_window() {
         val reporter = withTasks()
         reporter.update(listOf(anrDialog()), display, 262)

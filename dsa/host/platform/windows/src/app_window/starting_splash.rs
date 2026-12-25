@@ -647,85 +647,9 @@ fn use_robot_icons(hwnd: HWND, dpi: u32) {
 /// keeps that button from being pinned, as nothing could be started from it. `None` clears
 /// both, which the shell asks of a window before it is destroyed.
 fn taskbar_item(hwnd: HWND, name: Option<&str>) -> Result<(), String> {
-    use std::mem::ManuallyDrop;
-    use windows::core::PWSTR;
-    use windows::Win32::Foundation::{PROPERTYKEY, VARIANT_BOOL};
-    use windows::Win32::System::Com::StructuredStorage::{
-        PROPVARIANT, PROPVARIANT_0, PROPVARIANT_0_0, PROPVARIANT_0_0_0,
-    };
-    use windows::Win32::System::Variant::{VARENUM, VT_BOOL, VT_LPWSTR};
-    use windows::Win32::UI::Shell::PropertiesSystem::{
-        IPropertyStore, SHGetPropertyStoreForWindow,
-    };
-    /// `System.AppUserModel.ID` and `System.AppUserModel.PreventPinning`.
-    const FORMAT: windows::core::GUID =
-        windows::core::GUID::from_u128(0x9f4c2855_9f79_4b39_a8d0_e1d42de1d5f3);
-    const ID: PROPERTYKEY = PROPERTYKEY {
-        fmtid: FORMAT,
-        pid: 5,
-    };
-    const PREVENT_PINNING: PROPERTYKEY = PROPERTYKEY {
-        fmtid: FORMAT,
-        pid: 9,
-    };
-    // A value that borrows what it points at: never cleared, so nothing it borrows is freed.
-    fn value(vt: VARENUM, inner: PROPVARIANT_0_0_0) -> ManuallyDrop<PROPVARIANT> {
-        ManuallyDrop::new(PROPVARIANT {
-            Anonymous: PROPVARIANT_0 {
-                Anonymous: ManuallyDrop::new(PROPVARIANT_0_0 {
-                    vt,
-                    wReserved1: 0,
-                    wReserved2: 0,
-                    wReserved3: 0,
-                    Anonymous: inner,
-                }),
-            },
-        })
-    }
-    let id = name.map(|name| wide(&crate::start_menu::app_user_model_id(name)));
-    let fail = |what: &str, e: windows::core::Error| format!("{what}: {e}");
-    crate::compositor::widgets::png::with_com(|| {
-        // SAFETY: COM calls on this thread's window; each value borrows `id`, which outlives
-        // the calls, and the store keeps copies.
-        unsafe {
-            let store: IPropertyStore =
-                SHGetPropertyStoreForWindow(windows::Win32::Foundation::HWND(hwnd))
-                    .map_err(|e| fail("the window's properties", e))?;
-            match &id {
-                // Pinning is ruled out before the ID is given, as the shell asks.
-                Some(id) => {
-                    let pinning = value(
-                        VT_BOOL,
-                        PROPVARIANT_0_0_0 {
-                            boolVal: VARIANT_BOOL(-1),
-                        },
-                    );
-                    store
-                        .SetValue(&PREVENT_PINNING, &*pinning)
-                        .map_err(|e| fail("the button's pinning", e))?;
-                    let id = value(
-                        VT_LPWSTR,
-                        PROPVARIANT_0_0_0 {
-                            pwszVal: PWSTR(id.as_ptr() as *mut u16),
-                        },
-                    );
-                    store
-                        .SetValue(&ID, &*id)
-                        .map_err(|e| fail("the window's app ID", e))?;
-                }
-                None => {
-                    let empty = PROPVARIANT::default();
-                    store
-                        .SetValue(&ID, &empty)
-                        .map_err(|e| fail("the window's app ID", e))?;
-                    store
-                        .SetValue(&PREVENT_PINNING, &empty)
-                        .map_err(|e| fail("the button's pinning", e))?;
-                }
-            }
-        }
-        Ok(())
-    })
+    let id = name.map(crate::start_menu::app_user_model_id);
+    // SAFETY: this thread's window.
+    unsafe { super::taskbar::own_item(hwnd, id.as_deref()) }
 }
 
 /// The button a hit test code names; the band has no maximize button.

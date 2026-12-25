@@ -1,0 +1,8 @@
+[Desktop Entry]
+Type=Application
+Name=Desktop Subsystem for Android™
+Exec=/usr/lib/dsa/bin/dsa-settings
+Icon=io.github.thisisthepy.DSA
+Terminal=false
+NoDisplay=true
+StartupWMClass=io.github.thisisthepy.DSA.SystemDialog

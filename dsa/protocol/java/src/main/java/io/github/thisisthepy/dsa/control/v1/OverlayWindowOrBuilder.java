@@ -67,4 +67,17 @@ public interface OverlayWindowOrBuilder extends
    * @return The ownerTaskId.
    */
   int getOwnerTaskId();
+
+  /**
+   * <pre>
+   * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+   * about none. The type does not say it: an app built for Android 7.1 or older adds its
+   * overlays with the same types. The host's window of a dialog of the system is an ordinary
+   * one among the user's windows, which others may cover; an app's overlay stays above them.
+   * </pre>
+   *
+   * <code>bool system_dialog = 6;</code>
+   * @return The systemDialog.
+   */
+  boolean getSystemDialog();
 }

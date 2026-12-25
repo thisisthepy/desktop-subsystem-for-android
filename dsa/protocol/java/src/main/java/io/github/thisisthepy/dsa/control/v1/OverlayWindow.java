@@ -9,7 +9,7 @@ package io.github.thisisthepy.dsa.control.v1;
  * apps" permission (SYSTEM_ALERT_WINDOW), such as floating lyrics, a chat head or a screen
  * filter. It is not part of any task, so the agent reports it as a window of its own, in a
  * TaskUpdated with `overlay` set, and the host shows it in a borderless window of its own that
- * stays above the others. The hwcomposer sends its frames as it sends a task's (TaskFrames),
+ * stays above the others (a dialog of the system, `system_dialog`, does not). The hwcomposer sends its frames as it sends a task's (TaskFrames),
  * and TaskRemoved ends it: when its app removes or hides it, when the app's process dies.
  * An overlay's ID is in the same space as task IDs and never equals one: the agent numbers
  * overlays from 0x40000000 (1073741824), and Android's task IDs stay far below. One window
@@ -258,6 +258,53 @@ public  final class OverlayWindow extends
     ownerTaskId_ = 0;
   }
 
+  public static final int SYSTEM_DIALOG_FIELD_NUMBER = 6;
+  private boolean systemDialog_;
+  /**
+   * <pre>
+   * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+   * about none. The type does not say it: an app built for Android 7.1 or older adds its
+   * overlays with the same types. The host's window of a dialog of the system is an ordinary
+   * one among the user's windows, which others may cover; an app's overlay stays above them.
+   * </pre>
+   *
+   * <code>bool system_dialog = 6;</code>
+   * @return The systemDialog.
+   */
+  @java.lang.Override
+  public boolean getSystemDialog() {
+    return systemDialog_;
+  }
+  /**
+   * <pre>
+   * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+   * about none. The type does not say it: an app built for Android 7.1 or older adds its
+   * overlays with the same types. The host's window of a dialog of the system is an ordinary
+   * one among the user's windows, which others may cover; an app's overlay stays above them.
+   * </pre>
+   *
+   * <code>bool system_dialog = 6;</code>
+   * @param value The systemDialog to set.
+   */
+  private void setSystemDialog(boolean value) {
+    
+    systemDialog_ = value;
+  }
+  /**
+   * <pre>
+   * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+   * about none. The type does not say it: an app built for Android 7.1 or older adds its
+   * overlays with the same types. The host's window of a dialog of the system is an ordinary
+   * one among the user's windows, which others may cover; an app's overlay stays above them.
+   * </pre>
+   *
+   * <code>bool system_dialog = 6;</code>
+   */
+  private void clearSystemDialog() {
+    
+    systemDialog_ = false;
+  }
+
   public static io.github.thisisthepy.dsa.control.v1.OverlayWindow parseFrom(
       java.nio.ByteBuffer data)
       throws com.google.protobuf.InvalidProtocolBufferException {
@@ -345,7 +392,7 @@ public  final class OverlayWindow extends
    * apps" permission (SYSTEM_ALERT_WINDOW), such as floating lyrics, a chat head or a screen
    * filter. It is not part of any task, so the agent reports it as a window of its own, in a
    * TaskUpdated with `overlay` set, and the host shows it in a borderless window of its own that
-   * stays above the others. The hwcomposer sends its frames as it sends a task's (TaskFrames),
+   * stays above the others (a dialog of the system, `system_dialog`, does not). The hwcomposer sends its frames as it sends a task's (TaskFrames),
    * and TaskRemoved ends it: when its app removes or hides it, when the app's process dies.
    * An overlay's ID is in the same space as task IDs and never equals one: the agent numbers
    * overlays from 0x40000000 (1073741824), and Android's task IDs stay far below. One window
@@ -608,6 +655,55 @@ public  final class OverlayWindow extends
       return this;
     }
 
+    /**
+     * <pre>
+     * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+     * about none. The type does not say it: an app built for Android 7.1 or older adds its
+     * overlays with the same types. The host's window of a dialog of the system is an ordinary
+     * one among the user's windows, which others may cover; an app's overlay stays above them.
+     * </pre>
+     *
+     * <code>bool system_dialog = 6;</code>
+     * @return The systemDialog.
+     */
+    @java.lang.Override
+    public boolean getSystemDialog() {
+      return instance.getSystemDialog();
+    }
+    /**
+     * <pre>
+     * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+     * about none. The type does not say it: an app built for Android 7.1 or older adds its
+     * overlays with the same types. The host's window of a dialog of the system is an ordinary
+     * one among the user's windows, which others may cover; an app's overlay stays above them.
+     * </pre>
+     *
+     * <code>bool system_dialog = 6;</code>
+     * @param value The systemDialog to set.
+     * @return This builder for chaining.
+     */
+    public Builder setSystemDialog(boolean value) {
+      copyOnWrite();
+      instance.setSystemDialog(value);
+      return this;
+    }
+    /**
+     * <pre>
+     * Whether the window is a dialog of the system rather than an app's overlay, about an app or
+     * about none. The type does not say it: an app built for Android 7.1 or older adds its
+     * overlays with the same types. The host's window of a dialog of the system is an ordinary
+     * one among the user's windows, which others may cover; an app's overlay stays above them.
+     * </pre>
+     *
+     * <code>bool system_dialog = 6;</code>
+     * @return This builder for chaining.
+     */
+    public Builder clearSystemDialog() {
+      copyOnWrite();
+      instance.clearSystemDialog();
+      return this;
+    }
+
     // @@protoc_insertion_point(builder_scope:dsa.control.v1.OverlayWindow)
   }
   @java.lang.Override
@@ -629,10 +725,11 @@ public  final class OverlayWindow extends
             "touchable_",
             "densityDpi_",
             "ownerTaskId_",
+            "systemDialog_",
           };
           java.lang.String info =
-              "\u0000\u0005\u0000\u0000\u0001\u0005\u0005\u0000\u0000\u0000\u0001\u0004\u0002\u0007" +
-              "\u0003\u0007\u0004\u000b\u0005\u0004";
+              "\u0000\u0006\u0000\u0000\u0001\u0006\u0006\u0000\u0000\u0000\u0001\u0004\u0002\u0007" +
+              "\u0003\u0007\u0004\u000b\u0005\u0004\u0006\u0007";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

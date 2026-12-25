@@ -2000,6 +2000,10 @@ pub struct OverlayWindow {
     /// window owns the overlay's window, which is modal to it. 0 for any other.
     #[prost(int32, tag = "5")]
     pub owner_task_id: i32,
+    /// Whether the window is a dialog of the system rather than an app's overlay. Its window is an
+    /// ordinary one that others may cover, not one that stays above them.
+    #[prost(bool, tag = "6")]
+    pub system_dialog: bool,
 }
 /// The task ended.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]

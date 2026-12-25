@@ -148,6 +148,7 @@ PROTOBUF_CONSTEXPR OverlayWindow::OverlayWindow(
     /*decltype(_impl_.window_type_)*/0
   , /*decltype(_impl_.focusable_)*/false
   , /*decltype(_impl_.touchable_)*/false
+  , /*decltype(_impl_.system_dialog_)*/false
   , /*decltype(_impl_.density_dpi_)*/0u
   , /*decltype(_impl_.owner_task_id_)*/0
   , /*decltype(_impl_._cached_size_)*/{}} {}
@@ -10392,6 +10393,7 @@ OverlayWindow::OverlayWindow(const OverlayWindow& from)
       decltype(_impl_.window_type_){}
     , decltype(_impl_.focusable_){}
     , decltype(_impl_.touchable_){}
+    , decltype(_impl_.system_dialog_){}
     , decltype(_impl_.density_dpi_){}
     , decltype(_impl_.owner_task_id_){}
     , /*decltype(_impl_._cached_size_)*/{}};
@@ -10411,6 +10413,7 @@ inline void OverlayWindow::SharedCtor(
       decltype(_impl_.window_type_){0}
     , decltype(_impl_.focusable_){false}
     , decltype(_impl_.touchable_){false}
+    , decltype(_impl_.system_dialog_){false}
     , decltype(_impl_.density_dpi_){0u}
     , decltype(_impl_.owner_task_id_){0}
     , /*decltype(_impl_._cached_size_)*/{}
@@ -10492,6 +10495,14 @@ const char* OverlayWindow::_InternalParse(const char* ptr, ::_pbi::ParseContext*
         } else
           goto handle_unusual;
         continue;
+      // bool system_dialog = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 48)) {
+          _impl_.system_dialog_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       default:
         goto handle_unusual;
     }  // switch
@@ -10551,6 +10562,12 @@ uint8_t* OverlayWindow::_InternalSerialize(
     target = ::_pbi::WireFormatLite::WriteInt32ToArray(5, this->_internal_owner_task_id(), target);
   }
 
+  // bool system_dialog = 6;
+  if (this->_internal_system_dialog() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(6, this->_internal_system_dialog(), target);
+  }
+
   if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
     target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
         static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
@@ -10579,6 +10596,11 @@ size_t OverlayWindow::ByteSizeLong() const {
 
   // bool touchable = 3;
   if (this->_internal_touchable() != 0) {
+    total_size += 1 + 1;
+  }
+
+  // bool system_dialog = 6;
+  if (this->_internal_system_dialog() != 0) {
     total_size += 1 + 1;
   }
 
@@ -10621,6 +10643,9 @@ void OverlayWindow::MergeFrom(const OverlayWindow& from) {
   }
   if (from._internal_touchable() != 0) {
     _this->_internal_set_touchable(from._internal_touchable());
+  }
+  if (from._internal_system_dialog() != 0) {
+    _this->_internal_set_system_dialog(from._internal_system_dialog());
   }
   if (from._internal_density_dpi() != 0) {
     _this->_internal_set_density_dpi(from._internal_density_dpi());

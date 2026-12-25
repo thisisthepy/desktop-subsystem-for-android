@@ -1859,6 +1859,9 @@ message OverlayWindow {
   // For a dialog of the system about one app's task (an app not responding): that task, whose
   // window owns the overlay's window, which is modal to it. 0 for any other.
   int32 owner_task_id = 5;
+  // Whether the window is a dialog of the system rather than an app's overlay. Its window is an
+  // ordinary one that others may cover, not one that stays above them.
+  bool system_dialog = 6;
 }
 
 // How a task's app asks to fill the screen.

@@ -38,11 +38,28 @@ pub mod screenshot;
 pub mod splash;
 pub mod starting_splash;
 pub mod system_menu;
+pub mod taskbar;
 pub mod text_store;
 pub mod thumb_bar;
 pub mod tsf;
 pub mod window;
 pub mod window_menu;
+
+/// The AppUserModelID of the taskbar button a dialog of the system about no app stands on. It
+/// ends in one word, which no app's package is.
+pub const SYSTEM_DIALOG_ITEM: &str = "Thisisthepy.DSA.SystemDialog";
+
+/// DSA's own icon as a PNG image, its largest. An app's copy of this program carries the app's
+/// icon in its resources and not DSA's.
+pub fn product_icon() -> Option<Vec<u8>> {
+    let icon = include_bytes!("../../installer/setup-ui/assets/logo.ico");
+    dsa_exe_resources::parse_ico(icon)
+        .ok()?
+        .into_iter()
+        // The 256 pixel image is the one an icon file keeps as a PNG, its width written as 0.
+        .find(|image| image.width == 0)
+        .map(|image| image.data)
+}
 
 use std::collections::HashSet;
 use std::sync::atomic::{AtomicU64, Ordering};

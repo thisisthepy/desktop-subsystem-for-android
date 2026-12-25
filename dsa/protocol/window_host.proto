@@ -563,6 +563,10 @@ message SetOverlay {
   // its owner, opens centred on it, and is modal to it: the owner takes no input while the
   // dialog is open. 0 for any other overlay.
   int32 owner_task_id = 8;
+  // Whether the overlay is a dialog of the system rather than an app's overlay. Its window
+  // appears in front without taking the focus, and is then an ordinary window that others may
+  // cover; the window of an app's overlay stays above every other.
+  bool system_dialog = 9;
 }
 
 // Window manager to window host: how the task's window is shown, as the app asks and the

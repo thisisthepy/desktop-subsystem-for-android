@@ -435,6 +435,7 @@ impl GpuResetWindows {
                 focusable,
                 touchable,
                 owner_task_id,
+                system_dialog,
             } => WindowChange::Overlay {
                 task_id: window(task_id),
                 left,
@@ -449,6 +450,7 @@ impl GpuResetWindows {
                 } else {
                     window(owner_task_id)
                 },
+                system_dialog,
             },
         }
     }

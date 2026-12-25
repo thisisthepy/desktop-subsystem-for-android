@@ -15,6 +15,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use dsa_host_core::compositor::caption::CaptionBand;
+use dsa_host_core::compositor::overlay_windows::{dialog_shows_product, in_window_lists};
 use dsa_host_core::compositor::window_hosts::{
     connect_window_host, report_to_wire, to_host_from_wire, FromHost, ToHost,
 };
@@ -27,6 +28,7 @@ use dsa_host_core::ime::ImeCursor;
 use dsa_host_core::input::InputEvent;
 use dsa_host_core::input_relay::InputRelay;
 use dsa_host_core::key_map::MapEnd;
+use dsa_host_core::tasks::OVERLAY_ID_BASE;
 use dsa_host_unix::socket::UnixLocalConnector;
 use dsa_protocol::window_host::types::{envelope::Body, Attach, FramePresented};
 use dsa_protocol::window_host::{decode, encode_body};
@@ -369,6 +371,148 @@ struct State {
     drags: Option<Sender<DragOut>>,
     cursors: Cursors,
     editors: Editors,
+    /// The app's package.
+    package: String,
+    /// What the window manager last said of each overlay's window.
+    overlays: HashMap<i32, OverlayAt>,
+    /// Whether the program was taken out of the Dock, as while it has only app overlays.
+    out_of_dock: bool,
+    /// The app's icon as the window manager last sent it, and whether the Dock shows the
+    /// product's in its place, for a dialog about no app.
+    icon: Option<Vec<u8>>,
+    product_icon: bool,
+}
+
+/// DSA's own icon, as an image file AppKit reads, which the Dock shows for a dialog of the
+/// system about no app.
+const PRODUCT_ICON: &[u8] = include_bytes!("../../packaging/icon/DSA.icns");
+
+/// What the window manager last said of an overlay's window.
+#[derive(Clone, Copy)]
+struct OverlayAt {
+    /// The overlay's top left corner on Android's display, and the display's size.
+    at: (i32, i32),
+    display: (u32, u32),
+    focusable: bool,
+    touchable: bool,
+    /// The task a dialog of the system is about, whether or not it has a window; 0 for none.
+    about: i32,
+    system_dialog: bool,
+    /// Whether the window is in the app's Window menu, once that was decided.
+    listed: Option<bool>,
+}
+
+/// Whether the program is in the Dock and the app switcher while its windows are `windows`: for
+/// each, what it shows when it is an overlay's (a dialog of the system or not, owned or not), and
+/// `None` for a task's. An app's overlays alone keep it in neither ([`in_window_lists`]).
+fn in_dock(windows: impl IntoIterator<Item = Option<(bool, bool)>>) -> bool {
+    windows
+        .into_iter()
+        .any(|overlay| overlay.is_none_or(|(system, owned)| in_window_lists(system, owned)))
+}
+
+/// Shows the overlay's window as what it is now: a dialog of the system about one of the app's
+/// tasks goes over that task's window while there is one, and any other overlay where its app
+/// has it.
+fn follow_overlay(state: &mut State, task_id: i32) {
+    let Some(overlay) = state.overlays.get(&task_id).copied() else {
+        return;
+    };
+    let owner = (overlay.about != 0)
+        .then(|| state.windows.get(&overlay.about))
+        .flatten()
+        .map(|owner| owner.ns_window() as *const AnyObject);
+    let alone = (state.overlays.len() == 1).then_some(overlay.at);
+    let Some(window) = state.windows.get_mut(&task_id) else {
+        return;
+    };
+    let (focusable, touchable) = (overlay.focusable, overlay.touchable);
+    match owner {
+        // SAFETY: the owner's window stays in the state on this thread meanwhile.
+        Some(owner) => unsafe {
+            window.own_dialog(overlay.about, &*owner, focusable, touchable);
+        },
+        None => {
+            window.disown_dialog(alone);
+            window.place_overlay(
+                overlay.at,
+                overlay.display,
+                touchable,
+                overlay.system_dialog,
+            );
+        }
+    }
+    let listed = in_window_lists(overlay.system_dialog, owner.is_some());
+    if overlay.listed != Some(listed) {
+        window.list_in_window_menu(listed);
+        if let Some(overlay) = state.overlays.get_mut(&task_id) {
+            overlay.listed = Some(listed);
+        }
+    }
+    block_owners(&state.windows);
+}
+
+/// The window of task `about` opened, or is no longer among the windows and closes: the dialogs
+/// of the system about it that are open go over it, or stand alone.
+fn follow_dialogs(state: &mut State, about: i32) {
+    let dialogs: Vec<i32> = state
+        .overlays
+        .iter()
+        .filter(|(_, overlay)| overlay.about == about)
+        .map(|(task_id, _)| *task_id)
+        .collect();
+    for task_id in dialogs {
+        follow_overlay(state, task_id);
+    }
+}
+
+/// Puts the program in the Dock and the app switcher, or takes it out, for the windows it has
+/// now, and gives the Dock the product's icon while a dialog about no app is listed there.
+fn follow_dock(state: &mut State) {
+    let shown = in_dock(state.windows.iter().map(|(task_id, window)| {
+        state
+            .overlays
+            .get(task_id)
+            .map(|overlay| (overlay.system_dialog, window.dialog_owner().is_some()))
+    }));
+    set_in_dock(state, shown);
+    let product = dialog_shows_product(&state.package)
+        && state
+            .overlays
+            .values()
+            .any(|overlay| overlay.listed == Some(true));
+    if std::mem::replace(&mut state.product_icon, product) != product {
+        set_dock_icon(if product {
+            Some(PRODUCT_ICON)
+        } else {
+            state.icon.as_deref()
+        });
+    }
+}
+
+/// Makes the program an app of the Dock and the app switcher, or one that is in neither. Its
+/// windows stay as they are.
+fn set_in_dock(state: &mut State, shown: bool) {
+    if std::mem::replace(&mut state.out_of_dock, !shown) != shown {
+        return;
+    }
+    // SAFETY: AppKit calls on the main thread, where the window host handles its messages.
+    unsafe {
+        let Ok(app_class) = class(c"NSApplication") else {
+            return;
+        };
+        let app: *mut AnyObject = msg_send![app_class, sharedApplication];
+        if app.is_null() {
+            return;
+        }
+        // A regular app, or an accessory one.
+        let policy: isize = if shown { 0 } else { 1 };
+        let _: bool = msg_send![app, setActivationPolicy: policy];
+        if !shown {
+            // macOS may hide the windows of a program that leaves the Dock.
+            let _: () = msg_send![app, unhideWithoutActivation];
+        }
+    }
 }
 
 thread_local! {
@@ -630,10 +774,29 @@ fn handle(message: ToHost) {
             width,
             height,
             focused,
-        } => show(task_id, &title, (width, height), focused),
+        } => {
+            if task_id < OVERLAY_ID_BASE {
+                // Before a task's window opens, so it opens in a program of the Dock.
+                STATE.with(|state| set_in_dock(&mut state.borrow_mut(), true));
+            }
+            show(task_id, &title, (width, height), focused);
+            // A dialog of the system about the task that was there first is this window's now.
+            STATE.with(|state| {
+                let mut state = state.borrow_mut();
+                follow_dialogs(&mut state, task_id);
+                if task_id < OVERLAY_ID_BASE {
+                    follow_dock(&mut state);
+                }
+            });
+        }
         ToHost::Retitle { task_id, title } => STATE.with(|state| {
-            if let Some(window) = state.borrow().windows.get(&task_id) {
+            let state = state.borrow();
+            if let Some(window) = state.windows.get(&task_id) {
                 window.set_title(&title);
+                let overlay = state.overlays.get(&task_id);
+                if overlay.is_some_and(|overlay| overlay.listed == Some(true)) {
+                    window.list_in_window_menu(true);
+                }
             }
         }),
         ToHost::Resize {
@@ -661,7 +824,12 @@ fn handle(message: ToHost) {
         ToHost::Close { task_id } => STATE.with(|state| {
             super::key_map::window_closed(task_id);
             let mut state = state.borrow_mut();
-            state.windows.remove(&task_id);
+            state.overlays.remove(&task_id);
+            let closed = state.windows.remove(&task_id);
+            // A dialog of the system about the task leaves the window before it closes, which
+            // would take it along.
+            follow_dialogs(&mut state, task_id);
+            drop(closed);
             // A dialog of the system that went gives its owner's input back.
             block_owners(&state.windows);
             state.textures.retain(|_, (task, _)| *task != task_id);
@@ -669,6 +837,8 @@ fn handle(message: ToHost) {
             if state.windows.is_empty() {
                 // The app has no window left: its Dock icon goes with this process.
                 quit();
+            } else {
+                follow_dock(&mut state);
             }
         }),
         ToHost::TaskSize {
@@ -746,24 +916,25 @@ fn handle(message: ToHost) {
             focusable,
             touchable,
             owner_task_id,
+            system_dialog,
         } => STATE.with(|state| {
             let mut state = state.borrow_mut();
-            // A dialog of the system about one of the app's tasks goes over that task's window;
-            // any other overlay where its app has it.
-            let owner = (owner_task_id != 0)
-                .then(|| state.windows.get(&owner_task_id))
-                .flatten()
-                .map(|owner| owner.ns_window() as *const AnyObject);
-            if let Some(window) = state.windows.get_mut(&task_id) {
-                match owner {
-                    // SAFETY: the owner's window stays in the state on this thread meanwhile.
-                    Some(owner) => unsafe {
-                        window.own_dialog(owner_task_id, &*owner, focusable, touchable)
-                    },
-                    None => window.place_overlay((left, top), display, touchable),
-                }
+            if !state.windows.contains_key(&task_id) {
+                return;
             }
-            block_owners(&state.windows);
+            let listed = state.overlays.get(&task_id).and_then(|known| known.listed);
+            let overlay = OverlayAt {
+                at: (left, top),
+                display,
+                focusable,
+                touchable,
+                about: owner_task_id,
+                system_dialog,
+                listed,
+            };
+            state.overlays.insert(task_id, overlay);
+            follow_overlay(&mut state, task_id);
+            follow_dock(&mut state);
         }),
         // An app that starts below the title bar gets the standard one; every other window
         // has the unified title bar, whose name is hidden while the app draws its own. A forced
@@ -840,19 +1011,26 @@ fn handle(message: ToHost) {
         // window's input goes to the task it shows; the window itself shows the same.
         ToHost::ShownTask { .. } => {}
         ToHost::AppMenu { new_window } => menu_bar::set_new_window(new_window),
-        ToHost::AppIcon { icon_png, .. } => set_dock_icon(&icon_png),
+        ToHost::AppIcon { icon_png, .. } => STATE.with(|state| {
+            let mut state = state.borrow_mut();
+            if !state.product_icon {
+                set_dock_icon(Some(&icon_png));
+            }
+            state.icon = Some(icon_png);
+        }),
         // The media buttons are a Windows taskbar preview's; macOS has no such preview.
         ToHost::AppMedia { .. } => {}
     }
 }
 
-/// Shows `png` as the app's icon in the Dock and the app switcher at once, when the guest
-/// gives a new one while the app's windows are open. The bundle's own icon takes it the next
-/// time the bundle is made.
-fn set_dock_icon(png: &[u8]) {
+/// Shows `image` as the app's icon in the Dock and the app switcher at once, when the guest
+/// gives a new one while the app's windows are open, or the bundle's own with `None`. The
+/// bundle's own icon takes the app's new one the next time the bundle is made.
+fn set_dock_icon(image: Option<&[u8]>) {
     use objc2::rc::{Allocated, Retained};
-    let Ok(data) = crate::objc::ns_data(png) else {
-        return;
+    let data = match image.map(crate::objc::ns_data).transpose() {
+        Ok(data) => data,
+        Err(_) => return,
     };
     // SAFETY: AppKit calls on the main thread, where the window host handles its messages,
     // on objects that live through them.
@@ -860,17 +1038,23 @@ fn set_dock_icon(png: &[u8]) {
         let Ok(image_class) = class(c"NSImage") else {
             return;
         };
-        let image: Allocated<AnyObject> = msg_send![image_class, alloc];
-        let image: Option<Retained<AnyObject>> = msg_send![image, initWithData: &*data];
-        let Some(image) = image else {
-            return;
-        };
+        let mut icon: Option<Retained<AnyObject>> = None;
+        if let Some(data) = &data {
+            let image: Allocated<AnyObject> = msg_send![image_class, alloc];
+            icon = msg_send![image, initWithData: &**data];
+            if icon.is_none() {
+                return;
+            }
+        }
+        let icon = icon
+            .as_deref()
+            .map_or(std::ptr::null(), |icon| icon as *const AnyObject);
         let Ok(app_class) = class(c"NSApplication") else {
             return;
         };
         let app: *mut AnyObject = msg_send![app_class, sharedApplication];
         if !app.is_null() {
-            let _: () = msg_send![app, setApplicationIconImage: &*image];
+            let _: () = msg_send![app, setApplicationIconImage: icon];
         }
     }
 }
@@ -1232,6 +1416,7 @@ pub fn run(setup: HostSetup) -> Result<(), String> {
         state.input = Some(input);
         state.files = Some(files);
         state.drags = Some(drags);
+        state.package = setup.package.clone();
     });
     watch_screen_parameters();
     watch_reduce_motion();
@@ -1301,6 +1486,20 @@ mod tests {
     use dsa_transport::{Connection, TransportError};
 
     const USER: &str = "test-user";
+
+    #[test]
+    fn fr41_a_system_dialog_without_an_owner_is_in_the_taskbar() {
+        // Its program is in the Dock and the app switcher for it, also beside an app's overlay.
+        assert!(in_dock([Some((true, false))]));
+        assert!(in_dock([Some((false, false)), Some((true, false))]));
+        // An app's overlays alone do not put it there; a task's window does as always, with or
+        // without a dialog over it.
+        assert!(!in_dock([Some((false, false)), Some((false, false))]));
+        assert!(in_dock([None]));
+        assert!(in_dock([None, Some((true, true))]));
+        // A dialog a window owns is not a reason of its own.
+        assert!(!in_dock([Some((true, true))]));
+    }
 
     #[test]
     fn fr41_a_system_dialog_does_not_block_input_to_other_tasks() {

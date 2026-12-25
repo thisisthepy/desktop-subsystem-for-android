@@ -59,7 +59,10 @@ pub struct X11Pip {
     root_depth: u8,
     root_visual: u32,
     screen_size: (u16, u16),
-    above: [u32; 2],
+    /// `_NET_WM_STATE`, and the states of a picture-in-picture or an overlay's window: above
+    /// the others, in neither the task bar nor the pager.
+    state: u32,
+    above: Vec<u32>,
     delete_window: u32,
     windows: HashMap<i32, PipWindow>,
     by_window: Arc<Mutex<HashMap<u32, i32>>>,
@@ -193,7 +196,14 @@ impl X11Pip {
             .find(|visual| visual.class == VisualClass::TRUE_COLOR)
             .map(|visual| visual.visual_id);
         let state = atom(&connection, b"_NET_WM_STATE")?;
-        let above = atom(&connection, b"_NET_WM_STATE_ABOVE")?;
+        let above = [
+            &b"_NET_WM_STATE_ABOVE"[..],
+            b"_NET_WM_STATE_SKIP_TASKBAR",
+            b"_NET_WM_STATE_SKIP_PAGER",
+        ]
+        .iter()
+        .map(|name| atom(&connection, name))
+        .collect::<Option<Vec<u32>>>()?;
         let delete_window = atom(&connection, b"WM_DELETE_WINDOW")?;
         let dri3 = connection
             .dri3_query_version(1, 2)
@@ -293,7 +303,8 @@ impl X11Pip {
             root_depth,
             root_visual,
             screen_size,
-            above: [state, above],
+            state,
+            above,
             delete_window,
             windows: HashMap::new(),
             by_window,
@@ -499,7 +510,8 @@ impl X11Pip {
     }
 
     /// Opens the task's picture-in-picture window, `size` pixels, in the screen's bottom
-    /// right corner, above the other windows.
+    /// right corner, above the other windows and in neither the desktop's window list nor its
+    /// switcher.
     pub fn open(&mut self, task_id: i32, size: (u32, u32), title: &str) -> bool {
         if self.windows.contains_key(&task_id) {
             return true;
@@ -546,9 +558,9 @@ impl X11Pip {
         let _ = c.change_property32(
             PropMode::REPLACE,
             window,
-            self.above[0],
+            self.state,
             AtomEnum::ATOM,
-            &[self.above[1]],
+            &self.above,
         );
         if let Some(protocols) = atom(c, b"WM_PROTOCOLS") {
             let _ = c.change_property32(
@@ -569,13 +581,15 @@ impl X11Pip {
             window,
             &ConfigureWindowAux::new().x(i32::from(x)).y(i32::from(y)),
         );
-        // Ask the window manager to keep it above, for one that reads the state only then.
-        let _ = c.send_event(
-            false,
-            self.root,
-            EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
-            ClientMessageEvent::new(32, window, self.above[0], [1, self.above[1], 0, 1, 0]),
-        );
+        // Ask the window manager to keep it so, for one that reads the states only then.
+        for state in &self.above {
+            let _ = c.send_event(
+                false,
+                self.root,
+                EventMask::SUBSTRUCTURE_REDIRECT | EventMask::SUBSTRUCTURE_NOTIFY,
+                ClientMessageEvent::new(32, window, self.state, [1, *state, 0, 1, 0]),
+            );
+        }
         let _ = c.flush();
         if let Ok(mut by_window) = self.by_window.lock() {
             by_window.insert(window, task_id);
@@ -886,7 +900,7 @@ impl X11Pip {
     pub fn maximize(&self, task_id: i32, maximized: bool) {
         if let Some((vertical, horizontal)) = self.wm.maximized {
             let data = [u32::from(maximized), vertical, horizontal, 1, 0];
-            self.ask_wm(task_id, self.above[0], data);
+            self.ask_wm(task_id, self.state, data);
         }
     }
 }

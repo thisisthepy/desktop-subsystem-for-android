@@ -3948,6 +3948,7 @@ class OverlayWindow final :
     kWindowTypeFieldNumber = 1,
     kFocusableFieldNumber = 2,
     kTouchableFieldNumber = 3,
+    kSystemDialogFieldNumber = 6,
     kDensityDpiFieldNumber = 4,
     kOwnerTaskIdFieldNumber = 5,
   };
@@ -3976,6 +3977,15 @@ class OverlayWindow final :
   private:
   bool _internal_touchable() const;
   void _internal_set_touchable(bool value);
+  public:
+
+  // bool system_dialog = 6;
+  void clear_system_dialog();
+  bool system_dialog() const;
+  void set_system_dialog(bool value);
+  private:
+  bool _internal_system_dialog() const;
+  void _internal_set_system_dialog(bool value);
   public:
 
   // uint32 density_dpi = 4;
@@ -4007,6 +4017,7 @@ class OverlayWindow final :
     int32_t window_type_;
     bool focusable_;
     bool touchable_;
+    bool system_dialog_;
     uint32_t density_dpi_;
     int32_t owner_task_id_;
     mutable ::PROTOBUF_NAMESPACE_ID::internal::CachedSize _cached_size_;
@@ -59799,6 +59810,26 @@ inline void OverlayWindow::_internal_set_owner_task_id(int32_t value) {
 inline void OverlayWindow::set_owner_task_id(int32_t value) {
   _internal_set_owner_task_id(value);
   // @@protoc_insertion_point(field_set:dsa.control.v1.OverlayWindow.owner_task_id)
+}
+
+// bool system_dialog = 6;
+inline void OverlayWindow::clear_system_dialog() {
+  _impl_.system_dialog_ = false;
+}
+inline bool OverlayWindow::_internal_system_dialog() const {
+  return _impl_.system_dialog_;
+}
+inline bool OverlayWindow::system_dialog() const {
+  // @@protoc_insertion_point(field_get:dsa.control.v1.OverlayWindow.system_dialog)
+  return _internal_system_dialog();
+}
+inline void OverlayWindow::_internal_set_system_dialog(bool value) {
+  
+  _impl_.system_dialog_ = value;
+}
+inline void OverlayWindow::set_system_dialog(bool value) {
+  _internal_set_system_dialog(value);
+  // @@protoc_insertion_point(field_set:dsa.control.v1.OverlayWindow.system_dialog)
 }
 
 // -------------------------------------------------------------------

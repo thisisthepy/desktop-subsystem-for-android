@@ -9176,6 +9176,7 @@ impl Worker {
                         touchable: overlay.touchable,
                         density_dpi: overlay.density_dpi,
                         owner_task_id: overlay.owner_task_id,
+                        system_dialog: overlay.system_dialog,
                     }),
                     below_title_bar: update.below_title_bar,
                     title_bar_contract_forced: update.title_bar_contract_forced,
