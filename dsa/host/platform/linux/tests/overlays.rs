@@ -355,7 +355,7 @@ fn console_logs() -> String {
     files.reverse();
     files
         .iter()
-        .filter_map(|file| std::fs::read_to_string(&file.path).ok())
+        .filter_map(|file| std::io::read_to_string(file.file.as_ref().ok()?).ok())
         .collect::<Vec<_>>()
         .join("\n")
 }

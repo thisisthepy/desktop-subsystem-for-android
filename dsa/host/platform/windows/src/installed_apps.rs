@@ -205,14 +205,6 @@ impl RegistryKeys {
             path: path.to_string(),
         }
     }
-
-    /// The keys under `HKEY_USERS\<path>`, for a hive the uninstaller found or loaded.
-    pub fn users_at(path: &str) -> RegistryKeys {
-        RegistryKeys {
-            root: registry::Root::Users,
-            path: path.to_string(),
-        }
-    }
 }
 
 impl InstalledAppKeys for RegistryKeys {
@@ -233,55 +225,47 @@ impl InstalledAppKeys for RegistryKeys {
 /// at `profile`: in the user's hive as Windows has it loaded while they are signed in, else in
 /// their `NTUSER.DAT`, loaded for as long as it takes. Returns what could not be removed.
 pub fn remove_for_user(sid: &str, profile: &Path) -> Vec<String> {
-    let loaded = format!("{sid}\\{}", crate::paths::INSTALLED_APPS_KEY);
-    if registry::exists(registry::Root::Users, sid) {
-        return remove_all(&RegistryKeys::users_at(&loaded));
-    }
-    let hive = crate::paths::user_hive_in_profile(profile);
-    if !hive.exists() {
-        return Vec::new();
-    }
-    match registry::with_loaded_hive(&hive, |mount| {
-        remove_all(&RegistryKeys::users_at(&format!(
-            "{mount}\\{}",
-            crate::paths::INSTALLED_APPS_KEY
-        )))
-    }) {
-        Ok(problems) => problems
-            .into_iter()
-            .map(|why| format!("{sid}: {why}"))
-            .collect(),
-        Err(why) => vec![format!("{sid}: {why}")],
-    }
+    let hive = crate::user_hive::Hive::Settings(profile);
+    let problems = crate::user_hive::remove_from(sid, &hive, |settings| {
+        let list = match settings.below(crate::paths::INSTALLED_APPS_KEY) {
+            Ok(Some(list)) => list,
+            Ok(None) => return Vec::new(),
+            Err(why) => return vec![why],
+        };
+        match list.names() {
+            Ok(names) => names
+                .iter()
+                .filter(|name| is_ours(name))
+                .filter_map(|name| list.remove(name).err())
+                .collect(),
+            Err(why) => vec![why],
+        }
+    });
+    problems
+        .into_iter()
+        .map(|why| format!("{sid}: {why}"))
+        .collect()
 }
 
 /// The calls into the registry.
 mod registry {
-    use std::path::Path;
-
     use windows_sys::Win32::Foundation::{ERROR_FILE_NOT_FOUND, ERROR_SUCCESS};
     use windows_sys::Win32::System::Registry::{
         RegCloseKey, RegCreateKeyExW, RegDeleteTreeW, RegDeleteValueW, RegEnumKeyExW,
-        RegEnumValueW, RegLoadKeyW, RegOpenKeyExW, RegSetValueExW, RegUnLoadKeyW, HKEY,
-        HKEY_CURRENT_USER, HKEY_USERS, KEY_ALL_ACCESS, KEY_READ, REG_DWORD,
-        REG_OPTION_NON_VOLATILE, REG_SZ,
+        RegEnumValueW, RegOpenKeyExW, RegSetValueExW, HKEY, HKEY_CURRENT_USER, KEY_ALL_ACCESS,
+        KEY_READ, REG_DWORD, REG_OPTION_NON_VOLATILE, REG_SZ,
     };
 
     use super::Value;
 
-    /// Where a hive is loaded while its keys are removed.
-    const MOUNT: &str = "DSA-Uninstall-User";
-
     #[derive(Debug, Clone, Copy)]
     pub enum Root {
         CurrentUser,
-        Users,
     }
 
     fn handle(root: Root) -> HKEY {
         match root {
             Root::CurrentUser => HKEY_CURRENT_USER,
-            Root::Users => HKEY_USERS,
         }
     }
 
@@ -313,10 +297,6 @@ mod registry {
             ERROR_FILE_NOT_FOUND => Ok(None),
             code => Err(format!("opening {path}: {}", os_error(code))),
         }
-    }
-
-    pub fn exists(root: Root, path: &str) -> bool {
-        matches!(open(root, path, KEY_READ), Ok(Some(_)))
     }
 
     fn enumerate(key: &Key, values: bool) -> Vec<String> {
@@ -446,24 +426,5 @@ mod registry {
             ERROR_SUCCESS | ERROR_FILE_NOT_FOUND => Ok(()),
             code => Err(os_error(code)),
         }
-    }
-
-    /// Loads the hive at `file` under `HKEY_USERS`, runs `work` with the name it is mounted
-    /// as, and unloads it. The privileges loading needs are turned on first, as SYSTEM holds
-    /// them.
-    pub fn with_loaded_hive<T>(file: &Path, work: impl FnOnce(&str) -> T) -> Result<T, String> {
-        for privilege in ["SeBackupPrivilege", "SeRestorePrivilege"] {
-            crate::user_registry::enable_privilege(privilege)?;
-        }
-        let (mount, file_w) = (wide(MOUNT), wide(&file.to_string_lossy()));
-        // SAFETY: NUL-terminated names; the hive is unloaded below.
-        let code = unsafe { RegLoadKeyW(HKEY_USERS, mount.as_ptr(), file_w.as_ptr()) };
-        if code != ERROR_SUCCESS {
-            return Err(format!("loading {}: {}", file.display(), os_error(code)));
-        }
-        let result = work(MOUNT);
-        // SAFETY: the hive loaded above; every key in it this module opened is closed by now.
-        unsafe { RegUnLoadKeyW(HKEY_USERS, mount.as_ptr()) };
-        Ok(result)
     }
 }
