@@ -192,6 +192,8 @@ pub mod ui_automation;
 pub mod ui_language;
 pub mod uninstall;
 #[cfg(windows)]
+pub mod uninstall_user;
+#[cfg(windows)]
 pub mod user_data_folder;
 #[cfg(windows)]
 pub mod user_disk;
@@ -199,6 +201,8 @@ pub mod user_disk;
 mod user_hive;
 #[cfg(windows)]
 pub mod user_registry;
+#[cfg(windows)]
+mod user_rights;
 #[cfg(windows)]
 pub mod v2_carry;
 pub mod video_decoder;
