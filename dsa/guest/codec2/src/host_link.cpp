@@ -13,6 +13,7 @@
 #include <utility>
 
 #include "log.h"
+#include "picture_copy.h"
 #include "picture_region.h"
 
 namespace dsa::codec2 {
@@ -148,11 +149,10 @@ MessageReader::Handler withSharedPictures(MessageReader::Handler onMessage,
     return [onMessage = std::move(onMessage), returns = std::move(returns)](HostMessage message) {
         if (auto* frame = std::get_if<Frame>(&message); frame != nullptr && frame->slot != 0) {
             auto picture = std::make_shared<SharedPicture>();
-            const uint64_t rows = uint64_t{frame->height} + (uint64_t{frame->height} + 1) / 2;
-            const size_t length = static_cast<size_t>(uint64_t{frame->stride} * rows);
+            const size_t length = nv12ByteSize(frame->width, frame->height, frame->stride);
             // A slot outside the memory has no bytes: the picture is not written, and its slot
             // still goes back.
-            picture->data = PictureRegion::instance().slice(frame->slotOffset, length);
+            picture->data = length != 0 ? PictureRegion::instance().slice(frame->slotOffset, length) : nullptr;
             picture->size = picture->data != nullptr ? length : 0;
             const uint32_t slot = frame->slot;
             picture->giveBack = [returns, slot] { returns->giveBack(slot); };

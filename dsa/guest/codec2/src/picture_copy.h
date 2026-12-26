@@ -27,6 +27,10 @@ struct YuvPlanes {
     Plane v;
 };
 
+// Returns the byte size of an NV12 picture of `width` by `height` with row `stride`, or 0 when
+// the dimensions are empty, `stride` cannot hold a chroma row, or the size overflows size_t.
+size_t nv12ByteSize(uint32_t width, uint32_t height, uint32_t stride);
+
 // Copies the `width` by `height` NV12 picture in `nv12` (rows `stride` bytes long, the
 // interleaved chroma after `stride * height` bytes) into `planes`, which must hold at least
 // that size. Returns false, copying nothing, when `nv12` is too short for its size.
