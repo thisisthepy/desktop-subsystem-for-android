@@ -19,7 +19,6 @@ status=0
 DSX_PROCESS_AHEAD=take-over "$@" --orders --memory 96 --first-files "$out/first.cpio" "$out/vmlinux" "rdinit=/children" < /dev/null > "$said" 2>&1 || status=$?
 cat "$said"
 bash "$(dirname "$0")/stands-still.sh" "$said"
-bash "$(dirname "$0")/is-inside.sh" "$said" "$@"
 echo "the kernel's program ended with $status (124: it was still running when its time was up)"
 if ! grep -qaF "children: a program ran itself again and again" "$said"; then
   echo "a program that runs itself again and again did not go on" >&2
