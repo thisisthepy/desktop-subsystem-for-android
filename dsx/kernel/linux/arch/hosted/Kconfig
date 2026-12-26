@@ -169,6 +169,8 @@ config HOSTED_INSIDE
 	default y if HOSTED_X86_64
 	# Windows on ARM64. macOS has a kernel of its own, by its larger pages.
 	default y if HOSTED_ARM64 && !HOSTED_WASM && !HOSTED_GRANULE_16K
+	# macOS.
+	default y if HOSTED_ARM64 && !HOSTED_WASM && HOSTED_GRANULE_16K
 
 config HOSTED_LOCK_WAIT
 	bool "Sleep on the host while a lock is another processor's" if !HOSTED_INSIDE

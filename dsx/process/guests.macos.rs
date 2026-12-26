@@ -62,6 +62,9 @@ impl Host for ThisHost {
         Guest::start_with(&self.program, pool, queue, self.place(), rings, &self.asked)
     }
 
+    /// `HOSTED_INSIDE` in the kernel's Kconfig says the same of its kernel.
+    const RUNS_KERNEL: bool = true;
+
     /// A compartment is given each piece of the kernel's memory by itself, so nothing has to follow.
     fn kernel_inside(&self, place: &KernelPlace) -> bool {
         let (code, constants) = (&place.code, &place.constants);
