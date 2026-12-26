@@ -2893,6 +2893,14 @@ impl<H: Host> Guests<H> {
         space.own_reachable().then(|| space.guest.clone()).flatten()
     }
 
+    /// As [`Guests::reachable`], and first has the process apply what it was told to give back, if that
+    /// is all that is in the way. A process at rest does so for nobody else, and its pages would be out
+    /// of reach for as long as it rests.
+    fn reach(&self, space: u64) -> Option<Arc<H::Process>> {
+        self.reachable(space)
+            .or_else(|| self.applied(space).then(|| self.reachable(space)).flatten())
+    }
+
     /// Has `act` read or write the page of its own that the process `guest` of `space` has at
     /// `at` of the pool, which the kernel last mapped at `placed`. The caller has claimed it.
     ///
@@ -4200,7 +4208,7 @@ impl<H: Host> Spaces for Guests<H> {
         else {
             return false;
         };
-        let Some(guest) = self.reachable(space) else {
+        let Some(guest) = self.reach(space) else {
             return false;
         };
         let Some(at) = self.own_place(space, at) else {
@@ -4251,8 +4259,7 @@ impl<H: Host> Spaces for Guests<H> {
         let Owner::Space { space, guest } = owners.of(page) else {
             return 0;
         };
-        let (Some(process), Some(place)) = (self.reachable(space), self.own_place(space, at))
-        else {
+        let (Some(process), Some(place)) = (self.reach(space), self.own_place(space, at)) else {
             return 0;
         };
         let mut together = first;
