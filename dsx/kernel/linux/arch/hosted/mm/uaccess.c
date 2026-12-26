@@ -311,8 +311,10 @@ static bool reached(struct held *page, unsigned long offset, void *kernel, unsig
 	void *bytes = what == CLEAR_USER ? page_address(ZERO_PAGE(0)) : kernel;
 	u64 since = hosted_spent_now();
 
-	if (what == FROM_USER && count == PAGE_SIZE && hosted_page_filled(kernel, page->at))
+	if (what == FROM_USER && count == PAGE_SIZE && hosted_page_filled(kernel, page->at)) {
+		hosted_spent_did(HOSTED_SPENT_COPIED, since);
 		return true;
+	}
 	if (hosted_host->page_reach(at, bytes, count, what != FROM_USER)) {
 		hosted_spent_reached(count, what != FROM_USER, since);
 		return true;
@@ -630,8 +632,14 @@ static unsigned long user_bytes(unsigned long address, void *kernel, unsigned lo
 	address = untagged_addr(address);
 	if (write)
 		current->thread.inputs = false;
-	/* Inside the program's compartment its memory is there. What is not is done as from outside. */
-	direct = hosted_direct_bytes(address, kernel, count, what);
+	/*
+	 * Inside the program's compartment its memory is there. What is not is done as from outside. So is a
+	 * whole page that fills a new one of the program's: its process copies that in its own memory
+	 * (hosted_page_filled()), and what the kernel copied would have to be moved there afterwards.
+	 */
+	direct = what == FROM_USER && hosted_page_fills(kernel, count) ?
+			 0 :
+			 hosted_direct_bytes(address, kernel, count, what);
 	way.direct = direct;
 	address += direct;
 	kernel += direct;

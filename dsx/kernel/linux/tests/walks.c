@@ -35,7 +35,7 @@ typedef unsigned long word;
 
 enum { READ = 0, WRITE = 1, CLOSE = 3, MMAP = 9, MPROTECT = 10, MUNMAP = 11, PREAD = 17, PWRITE = 18, SCHED_YIELD = 24,
        MINCORE = 27, MADVISE = 28, CLONE = 56, WAIT = 61, FTRUNCATE = 77, MOUNT = 165, REBOOT = 169,
-       CLOCK_GETTIME = 228, EXIT_ALL = 231, OPENAT = 257, MEMFD = 319 };
+       CLOCK_GETTIME = 228, EXIT_ALL = 231, OPENAT = 257, MEMFD = 319, IOCTL = 16, USERFAULTFD = 323 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
 {
@@ -63,7 +63,7 @@ __asm__(
 
 enum { MOUNT = 40, FTRUNCATE = 46, OPENAT = 56, CLOSE = 57, READ = 63, WRITE = 64, PREAD = 67, PWRITE = 68, EXIT_ALL = 94,
        CLOCK_GETTIME = 113, SCHED_YIELD = 124, REBOOT = 142, MUNMAP = 215, CLONE = 220, MMAP = 222,
-       MPROTECT = 226, MINCORE = 232, MADVISE = 233, WAIT = 260, MEMFD = 279 };
+       MPROTECT = 226, MINCORE = 232, MADVISE = 233, WAIT = 260, MEMFD = 279, IOCTL = 29, USERFAULTFD = 282 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
 {
@@ -390,6 +390,51 @@ static void keeps_its_own(void)
 	unmap(pages, count);
 }
 
+#define UFFD_USER_ONLY 1
+#define UFFDIO_API 0xc018aa3fUL
+#define UFFDIO_REGISTER 0xc020aa00UL
+#define UFFDIO_COPY 0xc028aa03UL
+#define ENOSYS 38
+
+/*
+ * A collector of garbage puts what it keeps together in one page and has the kernel fill new pages with that,
+ * one after the other. Each has what was in the page as it was asked for, and not what came there next.
+ */
+static void fills_pages(void)
+{
+	word count = 2 * MIB / PAGE, at, in;
+	char *pages = map(count), *one = map(1);
+	word begin[3] = { 0xaa, 0, 0 }, range[4] = { (word)pages, count * PAGE, 1, 0 };
+	long file = call(USERFAULTFD, UFFD_USER_ONLY, 0, 0, 0, 0, 0);
+
+	if (file == -ENOSYS) {
+		say("walks: this kernel fills no pages for its programs\n");
+		return;
+	}
+	must(file, "userfaultfd");
+	must(call(IOCTL, file, UFFDIO_API, (long)begin, 0, 0, 0), "UFFDIO_API");
+	must(call(IOCTL, file, UFFDIO_REGISTER, (long)range, 0, 0, 0), "UFFDIO_REGISTER");
+	for (at = 0; at < count; at++) {
+		word copy[5] = { (word)(pages + at * PAGE), (word)one, PAGE, 0, 0 };
+
+		for (in = 0; in < PAGE / sizeof(word); in++)
+			((volatile word *)one)[in] = at * 1000 + in;
+		must(call(IOCTL, file, UFFDIO_COPY, (long)copy, 0, 0, 0), "UFFDIO_COPY");
+		if (copy[4] != PAGE)
+			fail("UFFDIO_COPY did not fill the page");
+		/* Some are read and written at once, and the others after all are there. */
+		if (at % 3 == 0 && ((volatile word *)(pages + at * PAGE))[7] != at * 1000 + 7)
+			fail("a page that was filled has other bytes");
+	}
+	for (at = 0; at < count; at++)
+		for (in = 0; in < PAGE / sizeof(word); in++)
+			if (((volatile word *)(pages + at * PAGE))[in] != at * 1000 + in)
+				fail("a page that was filled has the bytes of another");
+	must(call(CLOSE, file, 0, 0, 0, 0, 0), "close");
+	unmap(pages, count);
+	unmap(one, 1);
+}
+
 /* A child and its maker each write to pages that a walk brought, also to some that nobody used. */
 static void forks(void)
 {
@@ -527,6 +572,7 @@ void begin(void)
 	starts_anew();
 	after_the_kernels();
 	keeps_its_own();
+	fills_pages();
 	forks();
 	parts();
 	reads_a_file();

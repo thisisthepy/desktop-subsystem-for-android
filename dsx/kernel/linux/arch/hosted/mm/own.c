@@ -1026,11 +1026,16 @@ int __wrap_shmem_mfill_atomic_pte(pmd_t *dst_pmd, struct vm_area_struct *dst_vma
 #endif
 #endif
 
-bool hosted_page_filled(void *to, const void *from)
+bool hosted_page_fills(const void *to, unsigned long count)
 {
 	/* An interrupt that reads the process's memory meanwhile reads it for itself. */
-	if (!current->thread.fills_pages || !in_task() || !PAGE_ALIGNED(to) ||
-	    !virt_addr_valid(to) || folio_test_large(virt_to_folio(to)))
+	return current->thread.fills_pages && in_task() && count == PAGE_SIZE && PAGE_ALIGNED(to) &&
+	       virt_addr_valid(to) && !folio_test_large(virt_to_folio(to));
+}
+
+bool hosted_page_filled(void *to, const void *from)
+{
+	if (!hosted_page_fills(to, PAGE_SIZE))
 		return false;
 	return hosted_host->page_copy(__pa(to), __pa(from), current->thread.guest);
 }

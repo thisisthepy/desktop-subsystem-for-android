@@ -19,6 +19,8 @@ unsigned long hosted_pieces_again(void);
  * False when it does not, or the page is for something else: the caller copies then.
  */
 bool hosted_page_filled(void *to, const void *from);
+/* Whether the task fills such a page by copying `count` bytes to `to`. */
+bool hosted_page_fills(const void *to, unsigned long count);
 
 /*
  * Whether the bytes of the page at `page` went with the process that had them, which the host or its
