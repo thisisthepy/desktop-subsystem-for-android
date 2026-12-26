@@ -285,6 +285,7 @@ impl Tables {
         for part in at / VIEW..(at + len).div_ceil(VIEW) {
             left.remove(&part);
         }
+        self.pieces.begin_free(at, len);
         self.pieces.commit(at, len)
     }
 
@@ -918,6 +919,17 @@ impl Section {
         match &self.ready {
             Some(ready) => ready.as_ptr().cast(),
             None => std::ptr::null(),
+        }
+    }
+
+    /// Where there is no piece yet in the `len` bytes from `at`, the one to come begins with all its pages
+    /// free. For memory that nobody touches before it was told of: a table, unlike the kernel's own.
+    fn begin_free(&self, at: u64, len: u64) {
+        let mut parts = self.held();
+        for (part, ..) in Self::parts_of(at, len) {
+            if parts.made[part] == 0 {
+                parts.free[part] = marks(0, self.place(part).1);
+            }
         }
     }
 
