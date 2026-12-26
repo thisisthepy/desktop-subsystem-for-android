@@ -183,6 +183,11 @@ pub mod kernel;
     all(target_os = "macos", target_arch = "aarch64")
 ))]
 mod kernel_main;
+#[cfg(any(
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
+mod kernel_place;
 #[cfg(all(target_os = "linux", target_arch = "aarch64"))]
 #[path = "keys.linuxArm64.rs"]
 pub mod keys;

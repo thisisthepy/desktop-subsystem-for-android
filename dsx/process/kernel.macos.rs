@@ -211,6 +211,38 @@ impl Watch {
     }
 }
 
+/// Waits until the child `pid`, which was killed, runs nothing any more. Its end is not taken in meanwhile.
+fn wait_until_gone(pid: libc::pid_t) -> Result<()> {
+    // SAFETY: the call takes nothing.
+    let queue = unsafe { libc::kqueue() };
+    if queue < 0 {
+        return Err(Error::last_os_error());
+    }
+    // SAFETY: made just now, and this function's own.
+    let queue = unsafe { OwnedFd::from_raw_fd(queue) };
+    // SAFETY: zeros are a valid record.
+    let mut event: libc::kevent = unsafe { std::mem::zeroed() };
+    event.ident = pid as usize;
+    event.filter = libc::EVFILT_PROC;
+    event.flags = libc::EV_ADD | libc::EV_ONESHOT;
+    event.fflags = libc::NOTE_EXIT;
+    let mut told = event;
+    loop {
+        // SAFETY: one record to read and one to write, both this frame's.
+        let came =
+            unsafe { libc::kevent(queue.as_raw_fd(), &event, 1, &mut told, 1, std::ptr::null()) };
+        match came {
+            // The host says so in the record where it has no such process to watch: it ended before.
+            1 => return Ok(()),
+            _ => match Error::last_os_error() {
+                error if error.kind() == std::io::ErrorKind::Interrupted => {}
+                error if error.raw_os_error() == Some(libc::ESRCH) => return Ok(()),
+                error => return Err(error),
+            },
+        }
+    }
+}
+
 /// Waits until the child `pid` has ended, and leaves its end to be taken in.
 fn wait_for_end(pid: libc::pid_t) {
     loop {
@@ -687,6 +719,20 @@ impl Guest {
         changes_pages: u64,
         asked: &Asked,
     ) -> Result<Self> {
+        let queue = (changes_at, changes_pages);
+        Self::start_with(program, pool, queue, Default::default(), &[], asked)
+    }
+
+    /// As [`Guest::start`], where the kernel's code is to run in the process's compartment too: `kernel` is
+    /// [`Start::kernel`], and `rings` [`Start::rings`].
+    pub fn start_with(
+        program: &Path,
+        pool: &Arc<Pool>,
+        (changes_at, changes_pages): (u64, u64),
+        kernel: [u64; crate::start::KERNEL],
+        rings: &[usize],
+        asked: &Asked,
+    ) -> Result<Self> {
         let channel = Arc::new(Channel::create(Channel::SPIN)?);
         let control = Arc::new(Channel::create(Channel::SPIN)?);
         let stops = Stops::create()?;
@@ -720,7 +766,13 @@ impl Guest {
         let queue_piece = changes_at - changes_at % VIEW;
         let started = Tie::of(&child).and_then(|tie| {
             let (peer, queue_made) = Peer::meet(child.id(), pool, queue_piece)?;
-            let line = start_line(pool.len(), changes_at, changes_pages);
+            let line = Start {
+                kernel,
+                rings: rings.to_vec(),
+                block: (pool.block().cloned()).unwrap_or_default(),
+                files_end: pool.len() + pool.room(),
+                ..start_line(pool.len(), changes_at, changes_pages)
+            };
             std::fs::File::from(input).write_all(line.to_line().as_bytes())?;
             Ok((peer, queue_made, tie))
         });
@@ -951,8 +1003,11 @@ impl crate::guests::Process for Guest {
     }
 
     fn end_now(&self) {
-        // Nobody goes on with what a thread of it was at: that is none of the kernel's work here.
-        super::over(self.watch.child())
+        // It is not taken in while this waits, so the number stays its own.
+        let _ = self.watch.while_there(|pid| {
+            super::over(self.watch.child());
+            wait_until_gone(pid)
+        });
     }
 
     fn on_thread_end(&self, _thread: u32) -> Option<Box<dyn Send + Sync>> {
@@ -1003,11 +1058,23 @@ impl crate::guests::Process for Guest {
 
     // The piece is named, and made if it went since, as it is sent.
     fn piece_to_give(&self, pool: &Pool, piece: u64) -> Option<(usize, u64)> {
+        // Behind the pool nothing is made for who is given it.
+        if piece >= pool.len() && pool.piece(piece).is_none() {
+            return None;
+        }
         (!crate::guests::Process::holds_piece(self, pool, piece)).then_some((0, 0))
     }
 
     fn give_piece(&self, piece: u64, _handle: usize, _made: u64) -> Result<u64> {
         Guest::give_piece(self, piece)
+    }
+
+    fn give_beside(&self, pool: &Pool, piece: u64) -> Option<u64> {
+        let block = pool.block();
+        if block.is_some_and(|block| block.all.contains(&piece)) || pool.piece(piece).is_none() {
+            return None;
+        }
+        Guest::give_piece(self, piece).ok()
     }
 
     fn has_any_piece(&self, piece: u64) -> bool {

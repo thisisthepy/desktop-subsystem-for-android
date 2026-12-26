@@ -1,7 +1,7 @@
 //! The queue that carries the kernel's changes of an address space to its process.
 #![cfg(windows)]
 
-use dsx_memory::{Access, Change, Changes, Pool, PAGE};
+use dsx_memory::{Access, Change, Changes, Opens, Pool, PAGE};
 use std::sync::Arc;
 
 fn change(number: u64) -> Change {
@@ -182,7 +182,7 @@ fn x_fr33_a_queue_that_both_sides_write_is_one_queue() {
     // SAFETY: the queue's page is there.
     unsafe {
         (*Changes::turn(pool.address(0))).store(7, std::sync::atomic::Ordering::Relaxed);
-        Changes::open(pool.address(0), true);
+        Changes::open(pool.address(0), Opens::ByPage);
     }
     assert_eq!(read(2), 7 | 1 << 32);
     assert_eq!(kernel.written(), 5);

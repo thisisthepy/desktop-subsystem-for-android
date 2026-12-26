@@ -118,11 +118,31 @@ struct hosted_queue {
 	unsigned long applied;
 	/* The lock's word. Whoever queues has it, on both sides. */
 	unsigned int turn;
-	/* Whether a change that is queued here is behind every one before, and somebody reads it. */
+	/*
+	 * Whether a change that is queued here is behind every one before, and somebody reads it: 0 when
+	 * not. With HOSTED_QUEUE_OFFERS new pages go to places that the host names (struct hosted_offers).
+	 */
 	unsigned int open;
 	/* How many changes there is room for. */
 	unsigned long capacity;
 	struct hosted_change changes[];
+};
+
+#define HOSTED_QUEUE_OFFERS	2
+
+/*
+ * On a host whose processes have their own pages side by side, wherever there is room, the next places for
+ * new ones, right behind the queue's changes. They are numbers alone: nothing is kept for them. The kernel
+ * takes them from the first on, under the queue's lock, and leaves in each what page went there. The host
+ * notes those as it has the lock next, and offers others.
+ */
+#define HOSTED_OFFERS	64
+
+struct hosted_offers {
+	/* How many of them the kernel took. */
+	unsigned long taken;
+	/* The place, in pages, plus 1, and 0 for none. Once taken, the byte of the kernel's memory. */
+	unsigned long places[HOSTED_OFFERS];
 };
 
 /* What a change is: pages that the process gets, as asm/host.h has the access. */
@@ -412,6 +432,44 @@ HOSTED_STATIC void hosted_queue_put(struct hosted_queue *queue, unsigned long wr
 bool hosted_page_goes(unsigned long at, unsigned long space, unsigned long guest);
 
 /*
+ * As hosted_queue_new(), where the host offers the places. Each change has as many pages as lie side by side
+ * there. In the lock.
+ */
+HOSTED_STATIC unsigned long hosted_queue_offered(struct hosted_queue *queue, unsigned long space,
+						 unsigned long guest, unsigned long pages,
+						 unsigned long at, unsigned long flags)
+{
+	struct hosted_offers *offers =
+		(struct hosted_offers *)&queue->changes[HOSTED_LOAD(queue->capacity)];
+	unsigned long done = 0;
+
+	while (done < pages) {
+		unsigned long written = HOSTED_LOAD(queue->written);
+		unsigned long first = HOSTED_LOAD(offers->taken), taken = first, place;
+		unsigned long begins = done << PAGE_SHIFT;
+
+		if (first >= HOSTED_OFFERS || !hosted_queue_has_room(queue, written))
+			break;
+		place = HOSTED_LOAD(offers->places[first]);
+		if (!place)
+			break;
+		while (done < pages && taken < HOSTED_OFFERS &&
+		       HOSTED_LOAD(offers->places[taken]) == place + (taken - first) &&
+		       hosted_page_goes(at + (done << PAGE_SHIFT), space, guest + (done << PAGE_SHIFT))) {
+			HOSTED_STORE(offers->places[taken], at + (done << PAGE_SHIFT));
+			taken++;
+			done++;
+		}
+		if (taken == first)
+			break;
+		HOSTED_STORE(offers->taken, taken);
+		hosted_queue_put(queue, written, guest + begins, taken - first, at + begins,
+				 flags | (place - 1) << HOSTED_CHANGE_SLOT);
+	}
+	return done;
+}
+
+/*
  * Has the process get the first of the `pages` new pages from `at` at `guest`, as `access` says, and
  * returns how many. The kernel does this and the next with interrupts off, and with a word of its own
  * that says it may have the lock (door.turn).
@@ -424,7 +482,10 @@ HOSTED_INLINE unsigned long hosted_queue_new(struct hosted_queue *queue, unsigne
 
 	hosted_lock_take(&queue->turn, hosted_lock_me);
 	written = HOSTED_LOAD(queue->written);
-	if (hosted_queue_has_room(queue, written)) {
+	if (HOSTED_LOAD(queue->open) == HOSTED_QUEUE_OFFERS) {
+		done = hosted_queue_offered(queue, space, guest, pages, at,
+					    access | HOSTED_CHANGE_MAP | HOSTED_CHANGE_OWN);
+	} else if (hosted_queue_has_room(queue, written)) {
 		while (done < pages &&
 		       hosted_page_goes(at + (done << PAGE_SHIFT), space, guest + (done << PAGE_SHIFT)))
 			done++;

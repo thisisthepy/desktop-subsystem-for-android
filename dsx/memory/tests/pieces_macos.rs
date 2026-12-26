@@ -2,7 +2,9 @@
 //! gone once all its pages are free and nobody maps it any more.
 #![cfg(target_os = "macos")]
 
-use dsx_memory::{Access, Gathered, OwnPages, Peer, Pool, Window, PAGE, VIEW};
+use dsx_memory::pool::Block;
+use dsx_memory::table::Table;
+use dsx_memory::{Access, CodeFile, Gathered, OwnPages, Peer, Pool, Window, PAGE, VIEW};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -199,12 +201,22 @@ struct Other {
 }
 
 const LEN: &str = "DSX_PIECES_LEN";
+/// How long it is with what is behind it, and where the block is that is given whole, if there is one.
+const REACH: &str = "DSX_PIECES_REACH";
+const BLOCK: &str = "DSX_PIECES_BLOCK";
 
 impl Other {
     fn start(pool: &Pool) -> Self {
         let mut child = Command::new(std::env::current_exe().unwrap())
             .args(["--exact", "other_process", "--nocapture"])
             .env(LEN, pool.len().to_string())
+            .env(REACH, pool.inside_len().to_string())
+            .env(
+                BLOCK,
+                pool.block().map_or(String::new(), |it| {
+                    format!("{} {} {}", it.all.start, it.file_end, it.all.end)
+                }),
+            )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .spawn()
@@ -247,7 +259,20 @@ fn other_process() {
     let len: u64 = len.parse().unwrap();
     let (pieces, own) = dsx_memory::peer::meet().unwrap();
     let _own = OwnPages::of(own, len).unwrap();
-    let pool = Pool::open(pieces, len).unwrap();
+    let reach = std::env::var(REACH).unwrap().parse().unwrap();
+    let mut pool = Pool::open_with_window(pieces, len, reach).unwrap();
+    let block = std::env::var(BLOCK).unwrap();
+    let block: Vec<u64> = (block.split_whitespace())
+        .map(|at| at.parse().unwrap())
+        .collect();
+    if let [start, file_end, end] = block[..] {
+        let block = Block {
+            all: start..end,
+            file_end,
+            from: 0,
+        };
+        pool = pool.with_block(block).unwrap();
+    }
     println!("## met");
     for line in std::io::stdin().lines() {
         let line = line.unwrap();
@@ -258,6 +283,14 @@ fn other_process() {
             "give" => format!("{}", pool.give(at, value).is_ok()),
             "take" => format!("{}", pool.take(at).is_ok()),
             "read" => format!("{}", byte(&pool, at)),
+            "has" => format!("{} {}", pool.has_given(at), pool.piece_len(at)),
+            // The pool's own reads and writes are of its pages alone.
+            // SAFETY: the test gave the process the piece that holds the byte.
+            "look" => format!("{}", unsafe { pool.address(at).read_volatile() }),
+            // SAFETY: as above.
+            "put" => format!("{:?}", unsafe {
+                pool.address(at).write_volatile(value as u8)
+            }),
             "write" => format!("{}", pool.write(at, &[value as u8]).is_ok()),
             _ => unreachable!("{what}"),
         };
@@ -365,4 +398,167 @@ fn fr48_a_piece_that_finds_no_room_is_sent_again_after_the_process_took_others()
     other.child.wait().unwrap();
     let error = peer.send_piece(&pool, VIEW).unwrap_err();
     assert_ne!(error.kind(), ErrorKind::WouldBlock);
+}
+
+const ROOM: u64 = 2 * VIEW;
+
+#[test]
+fn x_fr33_another_process_is_given_the_windows_own_memory_in_pieces() {
+    let (pool, window) = Pool::for_kernel_with_window(4 * VIEW, ROOM, 16 * VIEW, 0, MIB).unwrap();
+    let behind = 4 * VIEW + ROOM;
+    assert_eq!(pool.inside_len(), behind + 16 * VIEW);
+    assert_eq!(window.address(), pool.address(behind));
+    assert_eq!(pool.address(0) as u64 % MIB, 0);
+    pool.commit(0, PAGE).unwrap();
+    window.own(VIEW, 8 * VIEW).unwrap();
+    let at = behind + 3 * VIEW;
+    assert!(pool.piece(at).is_none(), "nothing is there before a commit");
+    window.commit(3 * VIEW, VIEW).unwrap();
+    assert!(pool.piece(at - VIEW).is_none() && pool.piece(at + VIEW).is_none());
+    // SAFETY: the page is there.
+    let place = |at: u64| unsafe { window.address().add(at as usize) };
+    // SAFETY: as above.
+    unsafe { place(3 * VIEW + 5).write_volatile(7) };
+
+    let mut other = Other::start(&pool);
+    let (peer, _) = Peer::meet(other.child.id(), &pool, 0).unwrap();
+    assert_eq!(other.hear(), "met");
+    assert!(
+        peer.send_piece(&pool, at + VIEW).is_err(),
+        "none is made for it"
+    );
+    let (number, made) = peer.send_piece(&pool, at).unwrap();
+    assert_eq!(pool.piece(at).unwrap().1, made);
+    assert_eq!(other.ask("has", at, 0), format!("false {VIEW}"));
+    assert_eq!(other.ask("give", at, number), "true");
+    assert_eq!(other.ask("has", at, 0), format!("true {VIEW}"));
+    assert_eq!(other.ask("look", at + 5, 0), "7");
+    assert_eq!(other.ask("put", at + 6, 8), "()");
+    // SAFETY: as above.
+    assert_eq!(unsafe { place(3 * VIEW + 6).read_volatile() }, 8);
+
+    // The kernel is done with a part of it, and then with the rest.
+    assert_eq!(window.give_back(&pool, 3 * VIEW, 4 * PAGE).unwrap(), []);
+    // SAFETY: as above.
+    assert_eq!(unsafe { place(3 * VIEW + 5).read_volatile() }, 0);
+    let gone = window
+        .give_back(&pool, 3 * VIEW + 4 * PAGE, VIEW - 4 * PAGE)
+        .unwrap();
+    assert_eq!(gone, [(at, made)]);
+    assert_eq!(other.ask("take", at, 0), "true");
+    // A touch has it made again, as the fault's handler does.
+    assert!(window.touched(place(3 * VIEW) as u64));
+    assert!(
+        !window.touched(place(12 * VIEW) as u64),
+        "that is none of its own memory"
+    );
+    // Either may go first.
+    drop(pool);
+    // SAFETY: as above.
+    unsafe { place(3 * VIEW).write_volatile(1) };
+}
+
+#[test]
+fn x_fr33_the_kernels_code_is_given_whole_and_to_read_alone() {
+    // The image file has the first piece from its second one on.
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pieces-code-file");
+    let mut bytes = vec![0u8; 2 * VIEW as usize];
+    bytes[VIEW as usize + 9] = 5;
+    std::fs::write(&path, &bytes).unwrap();
+    let file = CodeFile::open(&path).unwrap();
+    let (pool, _window) = Pool::for_kernel_with_window(8 * VIEW, 0, VIEW, 0, MIB).unwrap();
+    pool.commit(0, VIEW).unwrap();
+    let block = Block {
+        all: 2 * VIEW..5 * VIEW,
+        file_end: 3 * VIEW,
+        from: VIEW,
+    };
+    pool.commit_block(&block, Some(&file)).unwrap();
+    let another = Block::of_memory(5 * VIEW..6 * VIEW);
+    assert!(
+        pool.commit_block(&another, None).is_err(),
+        "there is one at the most"
+    );
+    pool.write(4 * VIEW + 9, &[6]).unwrap();
+    assert_eq!(byte(&pool, 2 * VIEW + 9), 5);
+    assert_eq!(pool.start_of(2 * VIEW + 9), 2 * VIEW);
+    assert_eq!(pool.start_of(4 * VIEW + 9), 3 * VIEW);
+    let number = |at| pool.piece(at).unwrap().1;
+    assert_eq!(number(4 * VIEW), number(3 * VIEW));
+    assert_ne!(number(2 * VIEW), number(3 * VIEW));
+    // Sealed, as the kernel's code is, it can still be given.
+    pool.seal_code(2 * VIEW, 2 * VIEW).unwrap();
+    let mut other = Other::start(&pool);
+    let (peer, _) = Peer::meet(other.child.id(), &pool, 0).unwrap();
+    assert_eq!(other.hear(), "met");
+    for at in [2 * VIEW, 3 * VIEW] {
+        let (number, _) = peer.send_piece(&pool, at).unwrap();
+        assert_eq!(other.ask("give", at, number), "true");
+    }
+    assert_eq!(other.ask("has", 2 * VIEW, 0), format!("true {VIEW}"));
+    assert_eq!(other.ask("has", 3 * VIEW, 0), format!("true {}", 2 * VIEW));
+    assert_eq!(other.ask("look", 2 * VIEW + 9, 0), "5");
+    assert_eq!(other.ask("has", 4 * VIEW, 0), format!("true {VIEW}"));
+    assert_eq!(other.ask("look", 4 * VIEW + 9, 0), "6");
+    assert_eq!(other.ask("take", 2 * VIEW, 0), "false", "it stays");
+    // The host ends a process that writes there.
+    writeln!(other.asks, "put {} 1", 4 * VIEW + 9).unwrap();
+    assert!(!other.child.wait().unwrap().success());
+    assert_eq!(byte(&pool, 4 * VIEW + 9), 6);
+}
+
+#[test]
+fn x_fr33_a_table_behind_the_window_goes_once_others_let_go_of_it() {
+    let len = 3 * VIEW;
+    let (pool, window) = Pool::for_kernel_with_window(4 * VIEW, ROOM, 16 * VIEW, len, MIB).unwrap();
+    let from = 4 * VIEW + ROOM + 16 * VIEW;
+    // Behind the table is one piece more, which says what is ready of the pool.
+    assert_eq!(pool.inside_len(), from + len + VIEW);
+    assert_eq!(pool.parts() as u64, pool.address(from + len) as u64);
+    pool.commit(VIEW, VIEW).unwrap();
+    assert!(ready(&pool, VIEW) && !ready(&pool, 0));
+    assert!(pool.piece(from + len).is_some());
+
+    assert!(Table::beside(&pool, len as usize + 1).is_err());
+    let table = Table::beside(&pool, len as usize).unwrap();
+    assert_eq!(table.address(), pool.address(from));
+    let page = Table::part();
+    let at = |part: usize| table.address().wrapping_add(part * page).cast::<u64>();
+    // Two pages of the second piece.
+    let first = VIEW as usize / page;
+    table.have(first * page, 2 * page).unwrap();
+    let place = from + VIEW;
+    assert!(pool.piece(from).is_none() && pool.piece(place).is_some());
+    // SAFETY: the pages are there, and this test alone has the table.
+    unsafe {
+        at(first).write_volatile(7);
+        at(first + 1).write_volatile(8);
+    }
+    let (_, had) = pool.piece(place).unwrap();
+    // SAFETY: nobody touches the page before it is there again.
+    let gone = unsafe { table.let_go(first * page, page) }.unwrap();
+    assert_eq!(gone, [(place, had)]);
+    table.release(&gone).unwrap();
+    table.have(first * page, page).unwrap();
+    // SAFETY: as above.
+    unsafe {
+        assert_eq!(at(first).read_volatile(), 0);
+        assert_eq!(at(first + 1).read_volatile(), 8, "the other stays");
+    }
+    // The piece stays until every other process let go of it, and is the same if a page comes first.
+    // SAFETY: as above.
+    let gone = unsafe { table.let_go(first * page, 2 * page) }.unwrap();
+    assert!(pool.piece(place).is_some());
+    table.have(first * page, page).unwrap();
+    table.release(&gone).unwrap();
+    assert!(pool.piece(place).is_some());
+    // SAFETY: as above.
+    let gone = unsafe { table.let_go(first * page, page) }.unwrap();
+    table.release(&gone).unwrap();
+    assert!(pool.piece(place).is_none());
+    // Any of the three may go first.
+    drop((pool, window));
+    table.have(0, page).unwrap();
+    // SAFETY: the page is there.
+    unsafe { at(0).write_volatile(1) };
 }

@@ -22,3 +22,9 @@ pub fn usable() -> Result<(), Unusable> {
         false => Err(Unusable::NotForPrograms),
     }
 }
+
+/// Nothing turns it on: it is there but in a virtual machine.
+pub fn how(why: Unusable) -> Option<&'static str> {
+    (why == Unusable::NotForPrograms)
+        .then_some("macOS runs in a virtual machine here, and has it only on the Mac itself")
+}

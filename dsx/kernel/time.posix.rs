@@ -13,34 +13,10 @@ use std::io;
 use std::sync::{Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-/// What one of the kernel's processors sleeps on while it has nothing to do.
-pub(super) struct Ring(Condvar);
-
-impl Ring {
-    pub(super) fn new() -> io::Result<Ring> {
-        Ok(Ring(Condvar::new()))
-    }
-
-    /// Wakes who sleeps on it. The caller has the lock that whoever sleeps waits with.
-    pub(super) fn ring(&self) {
-        self.0.notify_one();
-    }
-
-    /// No other process rings it: no kernel's code runs in a compartment on these hosts.
-    pub(super) fn number(&self) -> Option<usize> {
-        None
-    }
-
-    /// Lets go of `held`, sleeps until [`Ring::ring`], and takes the lock again. It may also return
-    /// earlier.
-    pub(super) fn wait<'a, T>(
-        &self,
-        held: MutexGuard<'a, T>,
-        _lock: &'a Mutex<T>,
-    ) -> MutexGuard<'a, T> {
-        self.0.wait(held).unwrap_or_else(|held| held.into_inner())
-    }
-}
+#[cfg_attr(target_os = "linux", path = "ring.linux.rs")]
+#[cfg_attr(target_os = "macos", path = "ring.macos.rs")]
+mod ring;
+pub(super) use ring::Ring;
 
 /// What the kernel's timer thread sleeps on until the first time a processor asked for, or
 /// until a processor asks for one before it.

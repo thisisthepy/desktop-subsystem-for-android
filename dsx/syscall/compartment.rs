@@ -214,8 +214,8 @@ impl Compartment {
 
     /// Where the memory of `kernel` begins in every compartment of this computer that has a place for
     /// it ([`Compartment::resting_with`]).
-    pub fn place_for(kernel: Kernel) -> Option<u64> {
-        <Inside>::new(kernel, end()).map(|inside| inside.at())
+    pub fn place_for(kernel: Kernel) -> Result<Option<u64>, Error> {
+        Ok(<Inside>::new(kernel, end()).map(|inside| inside.at()))
     }
 
     fn around(

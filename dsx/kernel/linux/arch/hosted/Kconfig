@@ -163,9 +163,14 @@ config HOSTED_DOOR
 	  (kernel/door.c). WebAssembly is no code of the processor's that a compartment could run.
 
 # The processors whose kernels always run in the compartments of their programs, where the host has any.
-# One whose host has them on as well (RUNS_KERNEL in dsx/process/guests.mingw.rs) is added to this line.
+# Each host has its own word for the same, RUNS_KERNEL in dsx/process/guests.*.rs.
 config HOSTED_INSIDE
-	def_bool HOSTED_X86_64
+	bool
+	default y if HOSTED_X86_64
+	# Windows on ARM64. macOS has a kernel of its own, by its larger pages.
+	default y if HOSTED_ARM64 && !HOSTED_WASM && !HOSTED_GRANULE_16K
+	# macOS.
+	default y if HOSTED_ARM64 && !HOSTED_WASM && HOSTED_GRANULE_16K
 
 config HOSTED_LOCK_WAIT
 	bool "Sleep on the host while a lock is another processor's" if !HOSTED_INSIDE

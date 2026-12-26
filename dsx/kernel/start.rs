@@ -2285,7 +2285,7 @@ fn note_refusal(done: io::Result<()>) -> io::Result<()> {
 /// the touch on a stack of its own, so one from the kernel's stacks is like any other.
 #[cfg(target_os = "macos")]
 pub(crate) fn touched(address: u64) -> bool {
-    mapped().is_some_and(|mapped| mapped.memory.touched(address))
+    mapped().is_some_and(|mapped| mapped.memory.touched(address) || mapped.window.touched(address))
 }
 
 /// Whether what the host wrote on the thread's stack when its code was at `stack`, down to `here`,
@@ -2938,7 +2938,7 @@ fn kernel_commit(address: u64, length: u64) -> u64 {
 
 kernel_abi! {
 fn kernel_free(address: u64, length: u64) -> u64 {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let free = |window: &Window, at, len| {
         let Some(mapped) = mapped() else {
             return Ok(());
@@ -2950,7 +2950,7 @@ fn kernel_free(address: u64, length: u64) -> u64 {
         }
         Ok(())
     };
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let free = Window::discard;
     own_memory(address, length, free)
 }
@@ -4357,11 +4357,13 @@ fn addresses_left(addresses: u64, host_pages: u64) -> Result<(), StartError> {
     Ok(())
 }
 
-/// Where the code of `image` and its read-only data are, in whole pages.
+/// Where the code of `image` and its read-only data are, in whole pages. Code in a segment of its own behind
+/// those is what the kernel frees once it has started (macOS), and runs in no compartment.
 fn constants(image: &Image<'_>) -> [Range<u64>; 2] {
     let whole = |execute: bool| {
         let parts = (image.segments().iter())
-            .filter(|it| it.size > 0 && !it.access.write && it.access.execute == execute);
+            .filter(|it| it.size > 0 && !it.access.write && it.access.execute == execute)
+            .take(if execute { 1 } else { usize::MAX });
         let page = dsx_memory::PAGE;
         parts.fold(0..0, |all: Range<u64>, it| {
             let (from, to) = (it.address / page * page, it.address + it.size);
@@ -4376,7 +4378,7 @@ fn constants(image: &Image<'_>) -> [Range<u64>; 2] {
 
 /// The code of `image` and its constants, where each compartment can be given them at once, with the pieces
 /// at their start that are the file's as they are. `from_file` says where each piece of the image is there.
-#[cfg(windows)]
+#[cfg(any(windows, target_os = "macos"))]
 fn given_at_once(
     image: &Image<'_>,
     from_file: &[Option<u64>],
@@ -4436,7 +4438,7 @@ fn run_from(
     let span = image.span();
     let view = dsx_memory::VIEW;
     // Where each piece of the image comes from: a piece of its file, or a copy.
-    #[cfg_attr(not(windows), allow(unused_mut))]
+    #[cfg_attr(not(any(windows, target_os = "macos")), allow(unused_mut))]
     let mut from_file: Vec<Option<u64>> = (0..span as u64)
         .step_by(view as usize)
         .map(|at| image_file.and(image.file_piece(at, view)))
@@ -4444,7 +4446,7 @@ fn run_from(
     // Each compartment has the kernel's code and its constants at once. The kernel never frees them, and
     // nothing else is in their pieces. All processes have the same bytes there, so of the file are only
     // the pieces before the first that this process writes an address in.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let given = match inside {
         true => {
             let given = given_at_once(&image, &from_file)?;
@@ -4483,7 +4485,7 @@ fn run_from(
     let memory = match &options.memory_in {
         #[cfg(target_os = "linux")]
         Some(folder) => Pool::for_kernel_in(len, room, block, folder).and_then(beside),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         _ if inside => {
             // The table of who has which page is in the kernel's reach there too.
             let tables = crate::owners::Owners::table_len(len).next_multiple_of(dsx_memory::VIEW);
@@ -4498,7 +4500,7 @@ fn run_from(
     spaces.begin(&memory);
     let (user_start, user_end) = spaces.addresses();
     addresses_left(user_end - user_start, spaces.host_pages())?;
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if let Some(given) = &given {
         (memory.commit_block(given, image_file)).map_err(StartError::Memory)?;
     }

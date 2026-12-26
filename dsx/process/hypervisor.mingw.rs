@@ -66,6 +66,27 @@ pub fn usable() -> Result<(), Unusable> {
     judge(running(), present == Some(1), exits)
 }
 
+/// What the user turns on, where a setting is why.
+pub fn how(why: Unusable) -> Option<&'static str> {
+    match why {
+        Unusable::NotRunning => Some(
+            "turn on virtualization in the computer's firmware (UEFI) settings and Windows Hypervisor \
+             Platform under \"Turn Windows features on or off\", then restart the computer",
+        ),
+        Unusable::NotForPrograms if cfg!(target_arch = "x86_64") => Some(
+            "turn on Windows Hypervisor Platform under \"Turn Windows features on or off\", then \
+             restart the computer",
+        ),
+        // Its processor does not say whether one runs, so it may be either.
+        Unusable::NotForPrograms => Some(
+            "turn on Windows Hypervisor Platform under \"Turn Windows features on or off\", and \
+             virtualization in the computer's firmware (UEFI) settings if it is off there, then restart \
+             the computer",
+        ),
+        Unusable::HostTooOld => None,
+    }
+}
+
 /// Whether a hypervisor runs, as the processor says; `None` where it has nothing that says it.
 fn running() -> Option<bool> {
     #[cfg(target_arch = "x86_64")]
@@ -117,6 +138,15 @@ mod tests {
             true => assert_eq!(answer, Err(Unusable::HostTooOld)),
             false => assert_eq!(answer, Ok(())),
         }
+    }
+
+    #[test]
+    fn fr1_each_setting_that_is_off_has_a_way_to_turn_it_on() {
+        for off in [Unusable::NotRunning, Unusable::NotForPrograms] {
+            let how = how(off).expect("a setting");
+            assert!(how.contains("Windows Hypervisor Platform"), "{how}");
+        }
+        assert_eq!(how(Unusable::HostTooOld), None);
     }
 
     #[test]

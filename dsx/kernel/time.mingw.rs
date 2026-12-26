@@ -10,6 +10,7 @@
 //! for this wait alone.
 
 use std::io;
+use std::sync::atomic::AtomicU64;
 use std::sync::{Mutex, MutexGuard, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -65,7 +66,8 @@ fn event() -> io::Result<Owned> {
 pub(super) struct Ring(Owned);
 
 impl Ring {
-    pub(super) fn new() -> io::Result<Ring> {
+    /// `_word` is the processor's word of waiting interrupts.
+    pub(super) fn new(_word: &AtomicU64) -> io::Result<Ring> {
         event().map(Ring)
     }
 

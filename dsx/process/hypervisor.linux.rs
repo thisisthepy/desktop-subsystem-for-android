@@ -6,3 +6,7 @@ use super::Unusable;
 pub fn usable() -> Result<(), Unusable> {
     Ok(())
 }
+
+pub fn how(_why: Unusable) -> Option<&'static str> {
+    None
+}

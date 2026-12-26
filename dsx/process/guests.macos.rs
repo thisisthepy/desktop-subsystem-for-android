@@ -6,15 +6,21 @@
 
 use super::{Begins, Guests, Host};
 use crate::kernel::{Asked, Guest};
+use crate::kernel_place::Place;
 use crate::named::Program;
+use dsx_kernel::spaces::{KernelMaps, KernelPlace};
 use dsx_memory::Pool;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 
 /// The macOS host: guest processes that are each a run of `program`.
 pub struct ThisHost {
     program: PathBuf,
     asked: Asked,
+    /// Where the kernel's memory is, once its code is to run in the compartments of the processes too.
+    kernel: Place,
+    /// Where each processor's word of interrupts is, which it sleeps on.
+    rings: OnceLock<Vec<usize>>,
 }
 
 impl Host for ThisHost {
@@ -39,7 +45,32 @@ impl Host for ThisHost {
         // Every process of this host is a run of the one program.
         _program: Option<&Program>,
     ) -> std::io::Result<Guest> {
-        Guest::start(&self.program, pool, queue_at, queue_pages, &self.asked)
+        let rings = self.rings.get().map_or(&[][..], Vec::as_slice);
+        let queue = (queue_at, queue_pages);
+        Guest::start_with(
+            &self.program,
+            pool,
+            queue,
+            self.kernel.told()?,
+            rings,
+            &self.asked,
+        )
+    }
+
+    /// `HOSTED_INSIDE` in the kernel's Kconfig says the same of its kernel.
+    const RUNS_KERNEL: bool = true;
+
+    /// A compartment is given each piece of the kernel's memory by itself, so nothing has to follow.
+    fn kernel_inside(&self, place: &KernelPlace) -> bool {
+        self.kernel.memory(place)
+    }
+
+    fn kernel_rings(&self, rings: &[usize]) -> bool {
+        self.kernel.is_inside() && self.rings.set(rings.to_vec()).is_ok()
+    }
+
+    fn kernel_maps(&self, maps: &KernelMaps) -> Option<u64> {
+        self.kernel.maps(maps)
     }
 
     fn on_asked(&self, asked: Box<dyn Fn() + Send + Sync>) {
@@ -63,6 +94,8 @@ impl Guests<ThisHost> {
         Self::with_host(ThisHost {
             program,
             asked: Asked::default(),
+            kernel: Place::default(),
+            rings: OnceLock::new(),
         })
     }
 }
