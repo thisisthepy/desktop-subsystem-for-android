@@ -7,7 +7,7 @@
 use std::io::{self, Read, Write};
 use std::mem::{size_of, zeroed};
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use dsa_transport::stream::{accept_when_ready, FramedConnection, StreamSocket};
 use dsa_transport::{Closer, Connection, Connector, Listener, TransportError};
@@ -116,14 +116,77 @@ impl Write for VsockSocket {
     }
 }
 
+fn timeout_to_timeval(timeout: Option<Duration>) -> libc::timeval {
+    let Some(timeout) = timeout else {
+        return libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        };
+    };
+    if timeout.is_zero() {
+        return libc::timeval {
+            tv_sec: 0,
+            tv_usec: 0,
+        };
+    }
+    let max_secs = libc::time_t::MAX as u64;
+    if timeout.as_secs() >= max_secs {
+        return libc::timeval {
+            tv_sec: libc::time_t::MAX,
+            tv_usec: 999_999 as libc::suseconds_t,
+        };
+    }
+    let tv_sec = timeout.as_secs() as libc::time_t;
+    let mut tv_usec = timeout.subsec_micros() as libc::suseconds_t;
+    // A zero timeval means "no timeout"; round positive sub-microsecond timeouts up to 1 us.
+    if tv_sec == 0 && tv_usec == 0 {
+        tv_usec = 1;
+    }
+    libc::timeval { tv_sec, tv_usec }
+}
+
+fn poll_timeout_millis(timeout: Duration) -> libc::c_int {
+    timeout
+        .as_nanos()
+        .div_ceil(1_000_000)
+        .min(libc::c_int::MAX as u128) as libc::c_int
+}
+
+fn wait_writable(fd: RawFd, timeout: Duration) -> Result<(), TransportError> {
+    let deadline = Instant::now().checked_add(timeout);
+    loop {
+        let remaining = match deadline {
+            Some(deadline) => deadline.saturating_duration_since(Instant::now()),
+            None => timeout,
+        };
+        let mut poll = libc::pollfd {
+            fd,
+            events: libc::POLLOUT,
+            revents: 0,
+        };
+        let millis = poll_timeout_millis(remaining);
+        // SAFETY: one valid pollfd.
+        let ready = unsafe { libc::poll(&mut poll, 1, millis) };
+        if ready < 0 {
+            let error = last_error();
+            if error.raw_os_error() == Some(libc::EINTR) {
+                if deadline.is_some_and(|d| Instant::now() >= d) {
+                    return Err(TransportError::Timeout);
+                }
+                continue;
+            }
+            return Err(error.into());
+        }
+        if ready == 0 {
+            return Err(TransportError::Timeout);
+        }
+        return Ok(());
+    }
+}
+
 impl StreamSocket for VsockSocket {
     fn set_read_timeout(&mut self, timeout: Option<Duration>) -> io::Result<()> {
-        // A zero timeval means "no timeout"; FramedConnection never passes a zero timeout.
-        let timeout = timeout.unwrap_or(Duration::ZERO);
-        let value = libc::timeval {
-            tv_sec: timeout.as_secs() as libc::time_t,
-            tv_usec: timeout.subsec_micros() as libc::suseconds_t,
-        };
+        let value = timeout_to_timeval(timeout);
         // SAFETY: the option value is a timeval that outlives the call.
         check(unsafe {
             libc::setsockopt(
@@ -230,17 +293,7 @@ impl Connector for VsockConnector {
             if error.raw_os_error() != Some(libc::EINPROGRESS) {
                 return Err(error.into());
             }
-            let mut poll = libc::pollfd {
-                fd: socket.fd(),
-                events: libc::POLLOUT,
-                revents: 0,
-            };
-            let millis = timeout.as_millis().min(libc::c_int::MAX as u128) as libc::c_int;
-            // SAFETY: one valid pollfd.
-            let ready = check(unsafe { libc::poll(&mut poll, 1, millis) })?;
-            if ready == 0 {
-                return Err(TransportError::Timeout);
-            }
+            wait_writable(socket.fd(), timeout)?;
             let mut status: libc::c_int = 0;
             let mut len = size_of::<libc::c_int>() as libc::socklen_t;
             // SAFETY: SO_ERROR writes one c_int.
@@ -259,5 +312,51 @@ impl Connector for VsockConnector {
         }
         socket.set_nonblocking(false)?;
         Ok(Box::new(FramedConnection::new(socket)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn timeout_to_timeval_clamps_large_and_rounds_sub_microsecond() {
+        let none = timeout_to_timeval(None);
+        assert_eq!((none.tv_sec, none.tv_usec), (0, 0));
+
+        let zero = timeout_to_timeval(Some(Duration::ZERO));
+        assert_eq!((zero.tv_sec, zero.tv_usec), (0, 0));
+
+        let sub_us = timeout_to_timeval(Some(Duration::from_nanos(500)));
+        assert_eq!((sub_us.tv_sec, sub_us.tv_usec), (0, 1));
+
+        let max = timeout_to_timeval(Some(Duration::MAX));
+        assert_eq!(max.tv_sec, libc::time_t::MAX);
+        assert_eq!(max.tv_usec, 999_999);
+
+        let normal = timeout_to_timeval(Some(Duration::new(2, 345_000)));
+        assert_eq!((normal.tv_sec, normal.tv_usec), (2, 345));
+    }
+
+    #[test]
+    fn poll_timeout_millis_rounds_up_sub_millisecond_and_clamps_max() {
+        assert_eq!(poll_timeout_millis(Duration::ZERO), 0);
+        assert_eq!(poll_timeout_millis(Duration::from_nanos(1)), 1);
+        assert_eq!(poll_timeout_millis(Duration::from_micros(500)), 1);
+        assert_eq!(poll_timeout_millis(Duration::from_millis(25)), 25);
+        assert_eq!(poll_timeout_millis(Duration::MAX), libc::c_int::MAX);
+    }
+
+    #[test]
+    fn wait_writable_succeeds_on_writable_fd_and_handles_max_timeout() {
+        let mut fds = [0 as libc::c_int; 2];
+        // SAFETY: valid 2-element array for pipe2.
+        assert_eq!(unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) }, 0);
+        // SAFETY: fresh descriptors returned by pipe2.
+        let _read_end = unsafe { OwnedFd::from_raw_fd(fds[0]) };
+        let write_end = unsafe { OwnedFd::from_raw_fd(fds[1]) };
+
+        assert!(wait_writable(write_end.as_raw_fd(), Duration::from_nanos(500)).is_ok());
+        assert!(wait_writable(write_end.as_raw_fd(), Duration::MAX).is_ok());
     }
 }
