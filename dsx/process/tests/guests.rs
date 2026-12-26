@@ -783,6 +783,31 @@ fn fr44_the_kernel_reads_and_writes_a_processs_own_page_where_it_is() {
     guest.guests.close(space, false);
 }
 
+/// A process at rest was told to give a page back, and does that once its code runs again. The kernel
+/// reads and writes its other pages where they are meanwhile, and none comes into the kernel's memory for it.
+#[test]
+fn x_nfr7_the_pages_of_a_process_at_rest_are_in_reach_after_one_was_given_back() {
+    let Some(guest) = Adders::new() else { return };
+    let (space, thread) = guest.process(0);
+    guest.hand_out(space);
+    let owners = guest.guests.owners().unwrap();
+    let other = PAGE_AT + PAGE;
+    owners.set(other, Owner::New);
+    (guest.guests).map(space, DATA_AT + PAGE, 1, other, Access::READ_WRITE);
+    assert_eq!(guest.add(thread), Left::Syscall);
+    for word in [1, 42] {
+        guest.guests.unmap(space, DATA_AT + PAGE, 1);
+        guest.guests.drop_pages(other, 1);
+        assert_eq!(guest.own_word(PAGE_AT), Some(word));
+        assert!(guest.set_own_word(PAGE_AT, 41));
+        assert_eq!(guest.add(thread), Left::Syscall);
+        // There is one to give back once more.
+        owners.set(other, Owner::New);
+        (guest.guests).map(space, DATA_AT + PAGE, 1, other, Access::READ_WRITE);
+    }
+    guest.guests.close(space, false);
+}
+
 /// Much that the kernel copies at once goes to pages that lie side by side in the process's memory. It
 /// ends with the last byte before a page that is not the process's, however many come after it, and the
 /// kernel is told how many bytes that were: the count a program's read returns is made of it.

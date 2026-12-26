@@ -5,7 +5,8 @@
  * part, a part that goes and what the kernel reads or writes there do as they do with any page, and memory
  * that is touched here and there does not grow.
  *
- * mincore() says which pages are there. That is what the checks of how much there is go by.
+ * /proc/self/pagemap says which pages are there, as the guest's tables have them. That is what the checks of how
+ * much there is go by. mincore() is another matter: the kernel of a Linux host answers it by what it has.
  *
  * It is the first program of a kernel of its own (rdinit=/walks), which .github/scripts/kernel/walks.sh runs.
  * It uses no library (cost.c says how it is built). It powers off when all is as it should be, and ends with
@@ -34,7 +35,7 @@ typedef unsigned long word;
 #if defined(__x86_64__)
 
 enum { READ = 0, WRITE = 1, CLOSE = 3, MMAP = 9, MPROTECT = 10, MUNMAP = 11, PREAD = 17, PWRITE = 18, SCHED_YIELD = 24,
-       MINCORE = 27, MADVISE = 28, CLONE = 56, WAIT = 61, FTRUNCATE = 77, MOUNT = 165, REBOOT = 169,
+       MADVISE = 28, CLONE = 56, WAIT = 61, FTRUNCATE = 77, MOUNT = 165, REBOOT = 169,
        CLOCK_GETTIME = 228, EXIT_ALL = 231, OPENAT = 257, MEMFD = 319, IOCTL = 16, USERFAULTFD = 323 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
@@ -63,7 +64,7 @@ __asm__(
 
 enum { MOUNT = 40, FTRUNCATE = 46, OPENAT = 56, CLOSE = 57, READ = 63, WRITE = 64, PREAD = 67, PWRITE = 68, EXIT_ALL = 94,
        CLOCK_GETTIME = 113, SCHED_YIELD = 124, REBOOT = 142, MUNMAP = 215, CLONE = 220, MMAP = 222,
-       MPROTECT = 226, MINCORE = 232, MADVISE = 233, WAIT = 260, MEMFD = 279, IOCTL = 29, USERFAULTFD = 282 };
+       MPROTECT = 226, MADVISE = 233, WAIT = 260, MEMFD = 279, IOCTL = 29, USERFAULTFD = 282 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
 {
@@ -156,16 +157,22 @@ static void unmap(char *pages, word count)
 /* How many of the `count` pages from `pages` on are there. */
 static word there(const char *pages, word count)
 {
-	static unsigned char is[4096];
-	word at, page, sum = 0;
+	static word is[2048];
+	word most = sizeof(is) / sizeof(is[0]), at, page, sum = 0;
+	/* Whoever opens it is told of its own memory, so a child opens it anew. */
+	long map = must(call(OPENAT, AT_CWD, (long)"/proc/self/pagemap", 0, 0, 0, 0), "no /proc/self/pagemap");
 
-	for (at = 0; at < count; at += sizeof(is)) {
-		word some = count - at < sizeof(is) ? count - at : sizeof(is);
+	for (at = 0; at < count; at += most) {
+		word some = count - at < most ? count - at : most;
 
-		must(call(MINCORE, (long)(pages + at * PAGE), (long)(some * PAGE), (long)is, 0, 0, 0), "mincore");
+		if (call(PREAD, map, (long)is, (long)(some * sizeof(is[0])),
+			 (long)(((word)pages / PAGE + at) * sizeof(is[0])), 0, 0) != (long)(some * sizeof(is[0])))
+			fail("/proc/self/pagemap ended early");
+		/* The highest bit: the page is there. */
 		for (page = 0; page < some; page++)
-			sum += is[page] & 1;
+			sum += is[page] >> 63;
 	}
+	must(call(CLOSE, map, 0, 0, 0, 0, 0), "close");
 	return sum;
 }
 
@@ -535,7 +542,6 @@ static void rests(void)
 	char *pages = map(all);
 	long adjustment;
 
-	must(call(MOUNT, (long)"proc", (long)"/proc", (long)"proc", 0, 0, 0), "no /proc");
 	writes(pages, 0, used);
 	/* A run may end just there. */
 	while (there(pages, all) == used)
@@ -567,6 +573,7 @@ void begin(void)
 {
 	word since = now();
 
+	must(call(MOUNT, (long)"proc", (long)"/proc", (long)"proc", 0, 0, 0), "no /proc");
 	in_order();
 	here_and_there();
 	starts_anew();
