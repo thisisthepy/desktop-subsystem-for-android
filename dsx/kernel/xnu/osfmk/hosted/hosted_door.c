@@ -230,7 +230,7 @@ hosted_thread_open(thread_t thread)
 	hosted->debug_changed = thread->machine.ids != NULL;
 	bzero(&hosted->door, sizeof(hosted->door));
 	if (hosted_table->inside) {
-		/* One that the host has no way in for leaves its compartment for each call. */
+		/* One that the host has no way in for does not run: its process is ended. */
 		(void)hosted_table->guest_inside(hosted->number,
 		    (unsigned long)&hosted->registers + sizeof(hosted->registers),
 		    (unsigned long)&hosted->door, (unsigned long)hosted_door_enter);

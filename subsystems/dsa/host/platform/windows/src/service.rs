@@ -565,12 +565,7 @@ fn app_programs(
     let process = config.kernel_process()?;
     let guest_program = process.guest_program();
     let own = crate::pipe::current_user_sid().map_err(|why| why.to_string())?;
-    let ends = Arc::new(AppEnds::new(
-        &program_folder,
-        &guest_program,
-        process.inside,
-        own != sid,
-    ));
+    let ends = Arc::new(AppEnds::new(&program_folder, &guest_program, own != sid));
     let rules = Arc::new(crate::firewall_rules::OfApps {
         program_folder: program_folder.clone(),
     });

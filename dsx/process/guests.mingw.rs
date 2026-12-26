@@ -104,12 +104,14 @@ impl Host for ThisHost {
     }
 
     /// The way into the kernel is written for x86-64 alone.
+    const RUNS_KERNEL: bool = cfg!(target_arch = "x86_64");
+
     fn kernel_inside(&self, place: &KernelPlace) -> bool {
         let (code, constants) = (&place.code, &place.constants);
         let ends = [code.start, code.end, constants.start, constants.end];
         let [a, b, c, d] = ends;
-        let inside = cfg!(target_arch = "x86_64")
-            && (self.kernel.set([place.base, place.len, a, b, c, d])).is_ok();
+        let inside =
+            Self::RUNS_KERNEL && (self.kernel.set([place.base, place.len, a, b, c, d])).is_ok();
         #[cfg(target_arch = "x86_64")]
         if inside {
             // The first process waits for the answer. Without this thread it would ask by itself.

@@ -10,7 +10,7 @@ mod spins;
 
 use dsx_kernel::spaces::{Left, Spaces};
 use dsx_process::contain::Container;
-use dsx_process::told_ends::{follow, keep, Ends, Kept, Told};
+use dsx_process::told_ends::{follow, keep, Ends, Kept};
 use dsx_setup::endings;
 use dsx_syscall::Compartment;
 use spins::Spins;
@@ -54,13 +54,9 @@ fn x_fr35_an_end_from_outside_is_heard_of_before_it_comes() {
     let folders = [program.parent().unwrap(), Path::new(HOST).parent().unwrap()];
     let container = Container::open(&name).unwrap();
     // With another name, as a subsystem has more than one.
-    let told = Told {
-        inside: true,
-        trusted: true,
-    };
-    let kept = keep(Path::new(HOST), &["another (DSX).exe"], notice, told);
+    let kept = keep(Path::new(HOST), &["another (DSX).exe"], notice, true);
     let other = endings::unheard("another (DSX).exe", notice);
-    let again = keep(Path::new(HOST), &[], notice, told);
+    let again = keep(Path::new(HOST), &[], notice, true);
     let gone = endings::unheard("another (DSX).exe", notice);
     let unheard = endings::unheard(file, notice);
     std::env::set_var(INSIDE, Ends::for_kernel());
@@ -85,11 +81,7 @@ fn x_fr35_an_end_from_outside_is_heard_of_before_it_comes() {
     };
     let ran: std::io::Result<_> = run();
     // Taken back however it went.
-    let without = Told {
-        inside: false,
-        ..told
-    };
-    let cleared = keep(Path::new(HOST), &[], notice, without);
+    let cleared = keep(Path::new(HOST), &[], notice, false);
     let after = endings::unheard(file, notice);
     for folder in folders {
         let _ = container.dismiss(folder);
@@ -101,7 +93,7 @@ fn x_fr35_an_end_from_outside_is_heard_of_before_it_comes() {
     assert!(gone.is_some(), "a name that is no more is still there");
     // The code says which end was not heard of first (`dsx_process::exit_code::CUT`).
     assert_eq!(ran.unwrap(), (0, ROUNDS));
-    assert_eq!(cleared, Ok(Kept::NotInside));
+    assert_eq!(cleared, Ok(Kept::NotTrusted));
     assert!(after.is_some(), "what was set is still there");
 }
 

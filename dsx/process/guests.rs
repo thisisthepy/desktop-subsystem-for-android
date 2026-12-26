@@ -69,7 +69,7 @@ use dsx_syscall::{Channel, Frame, Reply, Request};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, Once, OnceLock, TryLockError, Weak};
+use std::sync::{mpsc, Arc, Condvar, Mutex, MutexGuard, OnceLock, TryLockError, Weak};
 use std::time::Duration;
 
 /// EOPNOTSUPP negated: what a call the host does not make returns.
@@ -109,6 +109,9 @@ pub trait Host: Send + Sync + 'static {
     fn breakpoints(&self) -> Option<(u8, u8)> {
         None
     }
+
+    /// As [`Spaces::runs_kernel`].
+    const RUNS_KERNEL: bool = false;
 
     /// As [`Spaces::kernel_inside`]. The processes started from here on are told where it is.
     fn kernel_inside(&self, _place: &spaces::KernelPlace) -> bool {
@@ -1749,6 +1752,9 @@ fn makes_ahead<H: Host>(
 }
 
 impl<H: Host> Guests<H> {
+    /// Whether the kernel's code runs in the guest's processes on this host ([`Spaces::runs_kernel`]).
+    pub const RUNS_KERNEL: bool = H::RUNS_KERNEL;
+
     /// Has the host process `process` finish the kernel's work in it and end, as somebody is about to end
     /// it. `false` when it is none of the guest's.
     pub fn leave_process(&self, process: u32) -> bool {
@@ -3951,6 +3957,10 @@ impl<H: Host> Spaces for Guests<H> {
         }
     }
 
+    fn runs_kernel(&self) -> bool {
+        H::RUNS_KERNEL
+    }
+
     fn kernel_inside(&self, place: &spaces::KernelPlace) -> bool {
         let inside = self.host.kernel_inside(place);
         self.inside.store(inside, Ordering::Relaxed);
@@ -3971,14 +3981,9 @@ impl<H: Host> Spaces for Guests<H> {
             let mut known = locked(&known);
             let said = known.ask(Reply::Enter { stack, door, enter }, done);
             if said == Some(0) {
-                // The same holds for every thread of this computer's.
-                static SAID: Once = Once::new();
-                SAID.call_once(|| {
-                    eprintln!(
-                        "hosted: a program's thread has no way into the kernel, whose code stays out of \
-                         the compartments"
-                    )
-                });
+                // Its calls would go on outside, slower by far, and nobody would hear of it.
+                (known.guest)
+                    .end("a thread has no way into the kernel, whose code runs in this process");
             }
             known.inside = said
                 .and_then(|it| u32::try_from(it).ok())

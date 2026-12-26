@@ -90,10 +90,6 @@ pub struct Options {
     /// guest has the host's devices whose driver takes programs' memory by its address
     /// ([`crate::nvidia`]) only with one. `None` for memory that is in no file system.
     pub memory_in: Option<PathBuf>,
-    /// Whether the kernel's code also runs in the compartments of its programs, which then reach all
-    /// of its memory: it lies in one range of addresses, in pieces that each can be given. Without
-    /// it, what only the kernel's own process reads is that process's alone.
-    pub inside: bool,
     /// The kernel's command line.
     pub command_line: String,
     /// How many processors the kernel may have, at least 1: as many as the host has is
@@ -176,6 +172,8 @@ pub enum StartError {
     Folders(io::Error),
     /// The command line has a zero byte in it.
     CommandLine,
+    /// The kernel's code is to run in the guest's processes on this host, and has no place there.
+    NoPlaceInside,
     /// A kernel is already running in this process.
     AlreadyRunning,
 }
@@ -205,6 +203,11 @@ impl fmt::Display for StartError {
             StartError::CommandLine => {
                 write!(f, "the kernel's command line has a zero byte in it")
             }
+            StartError::NoPlaceInside => write!(
+                f,
+                "the kernel's code runs in the guest's processes on this computer, and there is no \
+                 place for it in them"
+            ),
             StartError::AlreadyRunning => {
                 write!(f, "a kernel is already running in this process")
             }
@@ -4389,10 +4392,14 @@ fn run_from(
     output: &mut dyn FnMut(&[u8]),
     spaces: &dyn Spaces,
 ) -> Result<Ended, StartError> {
+    // The compartments of the programs then reach all of the kernel's memory: it lies in one range of
+    // addresses, in pieces that each can be given. Elsewhere what only the kernel's own process reads
+    // is that process's alone.
+    let inside = spaces.runs_kernel();
     let (bytes, image_file) = match &source {
         Source::Bytes(bytes) => (bytes.as_slice(), None),
         // A compartment is given the kernel's code in pieces, as the rest of its memory.
-        Source::File(code) => (code.bytes(), (!options.inside).then_some(*code)),
+        Source::File(code) => (code.bytes(), (!inside).then_some(*code)),
     };
     let image = Image::parse(bytes)?;
     if Some(image.machine()) != crate::image::Machine::HOST {
@@ -4434,7 +4441,7 @@ fn run_from(
         #[cfg(target_os = "linux")]
         Some(folder) => Pool::for_kernel_in(len, room, block, folder).and_then(beside),
         #[cfg(windows)]
-        _ if options.inside => {
+        _ if inside => {
             // The table of who has which page is in the kernel's reach there too.
             let tables = crate::owners::Owners::table_len(len).next_multiple_of(dsx_memory::VIEW);
             // What the kernel maps begins and ends at a whole GiB of addresses, which its tables for
@@ -4451,7 +4458,7 @@ fn run_from(
     // Where the kernel's code runs in the compartments too, each has all of that code and its constants at
     // once. The kernel never frees them, and nothing else is in their pieces.
     #[cfg(windows)]
-    if options.inside {
+    if inside {
         let [code, constants] = constants(&image);
         if let Some(block) = dsx_memory::pool::constant_block(&code, &constants) {
             (memory.commit_block(block.start, block.end - block.start))
@@ -4488,9 +4495,8 @@ fn run_from(
         None => Vec::new(),
     };
     let address = memory.address(0) as u64;
-    let inside = options.inside && spaces.kernel_inside(&place(&image, address, &memory));
-    if options.inside && !inside {
-        eprintln!("hosted: this host has no way into the kernel, whose code stays out of the compartments");
+    if inside && !spaces.kernel_inside(&place(&image, address, &memory)) {
+        return Err(StartError::NoPlaceInside);
     }
     let shown = |at: u64| {
         from_file

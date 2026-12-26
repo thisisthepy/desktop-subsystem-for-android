@@ -42,7 +42,7 @@
 #define SHOWN_TABLE	(SHOWN_PRESENT | SHOWN_WRITE | SHOWN_ACCESSED)
 #define SHOWN_PLACE	0x000ffffffffff000UL
 
-/* An entry for each 2 MiB from VMALLOC_START on, or NULL where no compartment has the tables. */
+/* An entry for each 2 MiB from VMALLOC_START on, or NULL on a host without compartments. */
 static unsigned long *shown __ro_after_init;
 /* Where the kernel's memory begins in the compartments. */
 static unsigned long begins __ro_after_init;
@@ -62,10 +62,10 @@ int __init hosted_shown_start(void)
 	if (!tables)
 		return -ENOMEM;
 	begins = hosted_host->inside_maps(VMALLOC_START, count, __pa(tables));
-	if (begins)
-		shown = tables;
-	else
-		memblock_free(tables, count * PAGE_SIZE);
+	if (!begins)
+		panic("hosted: the programs' processes have too few addresses for the kernel's memory of %lu MiB, and its code runs in them\n",
+		      hosted_host->memory_size >> 20);
+	shown = tables;
 	return 0;
 }
 

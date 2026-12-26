@@ -186,8 +186,6 @@ pub struct KernelLauncher {
     program: PathBuf,
     /// `dsa-process.exe`, the program of each of Android's processes.
     guest_program: PathBuf,
-    /// As [`KernelProcess::inside`].
-    inside: bool,
     /// Has Windows tell of the ends of Android's processes: none, and nobody hears of them.
     ends: Option<Arc<AppEnds>>,
     console: ConsoleFile,
@@ -464,7 +462,6 @@ impl KernelLauncher {
             graphics: graphics_window(None),
             program: process.program.clone(),
             guest_program: process.guest_program(),
-            inside: process.inside,
             ends: None,
             console,
             boot_dir,
@@ -622,9 +619,6 @@ impl KernelLauncher {
             last_lines,
             self.graphics.is_some(),
         );
-        if self.inside {
-            arguments.insert(0, "--kernel-inside".to_owned());
-        }
 
         let mut admitted = Admitted::open(&kernel_container(&self.user), &self.user)?;
         // Each folder once: what is let in is taken back as often. Android's processes start from
@@ -957,7 +951,6 @@ mod tests {
             "test",
             "S-1-5-21-1-2-3-1001",
             &KernelProcess {
-                inside: false,
                 program: "dsa-kernel.exe".into(),
             },
             ConsoleFile {
