@@ -7,15 +7,18 @@
 //! writes, it writes through its memory and runs through the window.
 
 use crate::mach;
+use crate::pool::Behind;
 use crate::Access;
 use std::io::{Error, ErrorKind, Result};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 pub(crate) struct Range {
     base: *mut u8,
     len: usize,
     own: Mutex<Own>,
+    // Where that part is in pieces instead, which the pool before the window knows as well.
+    behind: Option<Arc<Behind>>,
 }
 
 /// The part of a window that is memory of this process's own.
@@ -39,7 +42,25 @@ impl Range {
             base: mach::reserve(len)?,
             len: len as usize,
             own: Mutex::default(),
+            behind: None,
         })
+    }
+
+    /// The window that `behind` has the addresses of.
+    pub(crate) fn over(behind: Arc<Behind>) -> Self {
+        Self {
+            base: behind.base(),
+            len: behind.len() as usize,
+            own: Mutex::default(),
+            behind: Some(behind),
+        }
+    }
+
+    /// Has the byte at `at` be there after the host refused a touch of it, where the window's own memory is
+    /// in pieces. Whether the touch can be done now. It allocates nothing: a fault's handler calls it.
+    pub(crate) fn touched(&self, at: u64) -> bool {
+        (self.behind.as_ref().and_then(|behind| behind.own()))
+            .is_some_and(|(start, pieces)| pieces.touched(at - start))
     }
 
     pub(crate) fn base(&self) -> *mut u8 {
@@ -57,6 +78,10 @@ impl Range {
     /// Makes the `len` bytes from `at` memory of this process's own. No page of it is a mapping by
     /// itself until it is committed, so addresses nobody uses cost the host nothing.
     pub(crate) fn own(&self, at: u64, len: u64) -> Result<()> {
+        if let Some(behind) = &self.behind {
+            behind.begins(at, len);
+            return Ok(());
+        }
         // SAFETY: the range is inside this window, as `Window` checked, and shows nothing.
         let made = unsafe {
             libc::mmap(
@@ -84,6 +109,9 @@ impl Range {
     /// Has the host pages of the `len` bytes from `at` be mappings by themselves, so that the
     /// memory in each goes back alone. What is in them stays.
     pub(crate) fn commit(&self, at: u64, len: u64) -> Result<()> {
+        if let Some((start, pieces)) = self.behind.as_ref().and_then(|behind| behind.own()) {
+            return pieces.commit(at - start, len);
+        }
         let host_page = mach::host_page();
         let mut own = self.own.lock().unwrap_or_else(|held| held.into_inner());
         let end = (at + len).min(own.from + own.len);
@@ -128,8 +156,14 @@ impl Range {
         Ok(words.iter().any(|word| word.load(Ordering::Relaxed) != 0))
     }
 
-    /// Gives back the pages of the host's that are in the range as a whole.
-    pub(crate) fn discard(&self, at: u64, len: u64) -> Result<()> {
+    /// Gives back the pages of the host's that are in the range as a whole, and names the pieces that other
+    /// processes are to let go of, by their places in the window.
+    pub(crate) fn discard(&self, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
+        if let Some((start, pieces)) = self.behind.as_ref().and_then(|behind| behind.own()) {
+            let mut gone = pieces.discard(at - start, len)?;
+            gone.iter_mut().for_each(|(place, _)| *place += start);
+            return Ok(gone);
+        }
         let host_page = mach::host_page();
         let own = self.own.lock().unwrap_or_else(|held| held.into_inner());
         let first = (at - own.from).div_ceil(host_page);
@@ -145,7 +179,7 @@ impl Range {
                 }
             }
         }
-        Ok(())
+        Ok(Vec::new())
     }
 
     pub(crate) fn hide(&self, at: u64, len: u64) -> Result<()> {
@@ -188,6 +222,10 @@ fn protection(at: u64, from: u64, len: u64, access: Access) -> Result<i32> {
 
 impl Drop for Range {
     fn drop(&mut self) {
+        // The addresses behind a pool go with what has them.
+        if self.behind.is_some() {
+            return;
+        }
         // SAFETY: the range is this value's own.
         unsafe {
             libc::munmap(self.base.cast(), self.len);

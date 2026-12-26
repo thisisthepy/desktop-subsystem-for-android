@@ -23,7 +23,7 @@ pub struct Table {
     len: usize,
     /// What the table is a part of, where it lies behind a pool: its addresses are not its own, and
     /// it begins at the byte of that number, counted from the pool's first page.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     behind: Option<(std::sync::Arc<crate::pool::Behind>, u64)>,
 }
 
@@ -44,7 +44,7 @@ impl Table {
         Ok(Self {
             base: host::reserve(len)?,
             len,
-            #[cfg(windows)]
+            #[cfg(any(windows, target_os = "macos"))]
             behind: None,
         })
     }
@@ -53,7 +53,7 @@ impl Table {
     /// for one ([`Pool::for_kernel_with_window`]), which holds one table. Anywhere else it is as
     /// [`Table::new`] makes it.
     pub fn beside(pool: &Pool, len: usize) -> Result<Self> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some((behind, tables)) = pool.behind().and_then(|it| Some((it, it.tables()?))) {
             if len as u64 > tables.room() {
                 return Err(std::io::Error::new(
@@ -74,7 +74,7 @@ impl Table {
     /// How many bytes the host set aside for the table beyond what is there, which is `there` bytes.
     /// Always none but behind a pool.
     pub fn promised(&self, there: u64) -> u64 {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(tables) = self.behind.as_ref().and_then(|(it, _)| it.tables()) {
             return tables.promised().saturating_sub(there);
         }
@@ -90,7 +90,7 @@ impl Table {
     /// Every other process let go of the pieces `gone`, as [`Table::let_go`] named them. The host has
     /// all of those back that the table has nothing in by now.
     pub fn release(&self, gone: &[(u64, u64)]) -> Result<()> {
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some((behind, from)) = &self.behind {
             if let Some(tables) = behind.tables() {
                 return tables.release(gone.iter().map(|&(place, made)| (place - from, made)));
@@ -109,7 +109,7 @@ impl Table {
     /// one that was keeps what is in it. Fails when the host has no memory left for them.
     pub fn have(&self, at: usize, len: usize) -> Result<()> {
         self.check(at, len);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some(tables) = self.behind.as_ref().and_then(|(it, _)| it.tables()) {
             return tables.have(at as u64, len as u64);
         }
@@ -127,7 +127,7 @@ impl Table {
     /// Nobody touches them from now until [`Table::have`] had them be there again.
     pub unsafe fn let_go(&self, at: usize, len: usize) -> Result<Vec<(u64, u64)>> {
         self.check(at, len);
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if let Some((behind, from)) = &self.behind {
             if let Some(tables) = behind.tables() {
                 let mut gone = tables.let_go(at as u64, len as u64)?;
@@ -143,7 +143,7 @@ impl Table {
 impl Drop for Table {
     fn drop(&mut self) {
         // The addresses behind a pool go with the pool.
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         if self.behind.is_some() {
             return;
         }

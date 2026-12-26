@@ -58,6 +58,18 @@ impl Window {
         }
     }
 
+    /// The window whose addresses `behind` has, right behind the pool that knows the window's own memory by
+    /// it.
+    #[cfg(target_os = "macos")]
+    pub(crate) fn behind(behind: std::sync::Arc<crate::pool::Behind>) -> Self {
+        let len = behind.len();
+        Self {
+            host: host::Range::over(behind),
+            len,
+            own: std::sync::OnceLock::new(),
+        }
+    }
+
     /// Where the window begins in this process.
     pub fn address(&self) -> *mut u8 {
         self.host.base()
@@ -217,6 +229,14 @@ impl Window {
         }
     }
 
+    /// As the other, for the pieces of a window that lies behind its pool. `true` when the touch is to be
+    /// done again. It allocates nothing: a fault's handler calls it.
+    #[cfg(target_os = "macos")]
+    pub fn touched(&self, address: u64) -> bool {
+        let at = address.checked_sub(self.host.base() as u64);
+        at.is_some_and(|at| self.check_own(at - at % PAGE, PAGE).is_ok() && self.host.touched(at))
+    }
+
     /// Gives the host back the memory of the `len` bytes from `at` of the window's own memory, which
     /// are committed. What was in them is lost: they read as zeros then, or as they were, and take
     /// memory again once they are written. Where the host counts what it promised, it still does:
@@ -232,7 +252,7 @@ impl Window {
     /// [`Pool::give_back`] does. A block that is given back whole goes, with what the host promised
     /// for it: nobody may look at it any more. One of which a part stays has another number after it.
     /// None in a window whose own memory is this process's alone.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     pub fn give_back(&self, pool: &Pool, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
         self.check_own(at, len)?;
         let mut gone = self.host.discard(at, len)?;

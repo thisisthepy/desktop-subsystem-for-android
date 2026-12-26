@@ -24,14 +24,20 @@
 //!
 //! A pool with room for files has its room right after the pages, where pieces of files are
 //! mapped shared: their pages are the host's cache of the file and nothing else.
+//!
+//! What the kernel has behind that, its window's own memory and a table of its process's, is in pieces
+//! as well where its code runs in the guest processes too ([`Behind`]): only a piece can be given to one.
+//! There the kernel's code and constants are one block, which a process is given whole and to read alone.
 
 use crate::mach::{self, Right};
 use crate::peer::Pieces;
 use crate::{PAGE, VIEW};
+use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
+use std::ops::Range;
 use std::os::fd::{AsRawFd, FromRawFd, OwnedFd};
 use std::sync::atomic::{AtomicU32, AtomicU64, Ordering};
-use std::sync::{Mutex, MutexGuard};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock};
 
 /// What the maker's view of the pool may be given later: running too, for the kernel's code.
 const MOST: i32 = mach::VM_PROT_READ | mach::VM_PROT_WRITE | mach::VM_PROT_EXECUTE;
@@ -114,6 +120,205 @@ struct Parts {
     free: Vec<Marks>,
 }
 
+/// The bits that say which parts are ready: this process's alone, or behind the window with the table,
+/// where whoever is given the pool's pieces can be given them too.
+enum Ready {
+    Alone(Vec<AtomicU64>),
+    Behind(Arc<Behind>, usize),
+}
+
+impl std::ops::Deref for Ready {
+    type Target = [AtomicU64];
+
+    fn deref(&self) -> &[AtomicU64] {
+        match self {
+            Ready::Alone(words) => words,
+            Ready::Behind(behind, words) => {
+                let tables = behind.tables().expect("the words are behind them");
+                // SAFETY: the words' piece is there as long as `behind` is, and everybody reads and
+                // writes them as atomic words.
+                unsafe {
+                    let at = tables.base().add(tables.room() as usize);
+                    std::slice::from_raw_parts(at.cast(), *words)
+                }
+            }
+        }
+    }
+}
+
+/// How many words have a bit for each part of `len` bytes.
+fn words_for(len: u64) -> usize {
+    len.div_ceil(VIEW).div_ceil(64) as usize
+}
+
+/// The addresses of the window that lies right behind a pool's own ([`crate::Window`]), which both of
+/// them have, and of the table behind the window.
+pub(crate) struct Behind {
+    base: usize,
+    len: u64,
+    // The window's own memory, once there is any: where it begins in the window, and its pieces.
+    own: OnceLock<(u64, Section)>,
+    tables: Option<Tables>,
+}
+
+impl Behind {
+    /// The window of `len` bytes at `base` and the table behind it, whose addresses are the value's.
+    ///
+    /// # Safety
+    ///
+    /// Nothing else uses or lets go of them.
+    unsafe fn new(base: *mut u8, len: u64, tables: Option<Tables>) -> Self {
+        Self {
+            base: base as usize,
+            len,
+            own: OnceLock::new(),
+            tables,
+        }
+    }
+
+    pub(crate) fn base(&self) -> *mut u8 {
+        self.base as *mut u8
+    }
+
+    /// How long the window is.
+    pub(crate) fn len(&self) -> u64 {
+        self.len
+    }
+
+    /// How long the window is with the table behind it.
+    pub(crate) fn whole(&self) -> u64 {
+        self.len + self.tables.as_ref().map_or(0, Tables::len)
+    }
+
+    pub(crate) fn tables(&self) -> Option<&Tables> {
+        self.tables.as_ref()
+    }
+
+    /// The `len` bytes from `at` in the window are its own memory from now on. Once.
+    pub(crate) fn begins(&self, at: u64, len: u64) {
+        // SAFETY: the range is inside the window, as `Window` checked.
+        let place = unsafe { self.base().add(at as usize) };
+        let _ = self.own.set((at, Section::within(place, len)));
+    }
+
+    pub(crate) fn own(&self) -> Option<&(u64, Section)> {
+        self.own.get()
+    }
+
+    /// The pieces that the byte at `at` is in, of the window's own memory or of the table behind it, and
+    /// its place among them.
+    fn pieces(&self, at: u64) -> Option<(&Section, u64)> {
+        if let Some(at) = at.checked_sub(self.len) {
+            let tables = self.tables.as_ref().filter(|it| at < it.len())?;
+            return Some((&tables.pieces, at));
+        }
+        let (start, own) = self.own()?;
+        let at = at.checked_sub(*start).filter(|&at| at < own.len as u64)?;
+        Some((own, at))
+    }
+
+    /// The piece that holds the byte at `at`, as [`Section::piece`] says it.
+    pub(crate) fn piece(&self, at: u64) -> Option<(usize, u64)> {
+        let (pieces, at) = self.pieces(at)?;
+        pieces.piece(at)
+    }
+
+    /// As [`Section::share`]. None is made: what is not there now is nobody's to be given.
+    pub(crate) fn share(&self, at: u64) -> Result<(Right, u64)> {
+        match self.pieces(at) {
+            Some((pieces, at)) if pieces.piece(at).is_some() => pieces.share(at),
+            _ => Err(ErrorKind::NotFound.into()),
+        }
+    }
+}
+
+impl Drop for Behind {
+    fn drop(&mut self) {
+        // SAFETY: the addresses are this value's own, and nothing in it touches them after this.
+        unsafe { libc::munmap(self.base().cast(), self.whole() as usize) };
+    }
+}
+
+/// The pieces of a table of the kernel's process ([`crate::table::Table`]) that lies behind the window.
+/// The host gives a page of one as it is first touched, and sets nothing aside for it before.
+pub(crate) struct Tables {
+    pieces: Section,
+    // How much of it is the table's. What follows are the bits of the pool ([`Ready`]).
+    room: u64,
+    // The pieces with nothing in them, each with the number it had when the last of it went.
+    left: Mutex<BTreeMap<u64, u64>>,
+}
+
+impl Tables {
+    /// How many bytes, whole pieces, follow a table for the bits of a pool of `len` bytes.
+    pub(crate) fn ready_len(len: u64) -> u64 {
+        (words_for(len) as u64 * 8).next_multiple_of(VIEW)
+    }
+
+    pub(crate) fn base(&self) -> *mut u8 {
+        self.pieces.view
+    }
+
+    pub(crate) fn len(&self) -> u64 {
+        self.pieces.len as u64
+    }
+
+    /// How long the table can be.
+    pub(crate) fn room(&self) -> u64 {
+        self.room
+    }
+
+    /// How many bytes the host set aside for the table beyond what is in use: none on this host.
+    pub(crate) fn promised(&self) -> u64 {
+        0
+    }
+
+    fn left(&self) -> MutexGuard<'_, BTreeMap<u64, u64>> {
+        self.left.lock().unwrap_or_else(|held| held.into_inner())
+    }
+
+    /// Has the `len` bytes from `at`, whole pages, be there. A page that was not reads as zeros.
+    pub(crate) fn have(&self, at: u64, len: u64) -> Result<()> {
+        let mut left = self.left();
+        for part in at / VIEW..(at + len).div_ceil(VIEW) {
+            left.remove(&part);
+        }
+        self.pieces.commit(at, len)
+    }
+
+    /// Gives the host back the memory of the `len` bytes from `at`, whole pages, which nobody touches.
+    /// Names the pieces that other processes are to let go of, by their places in the table and with the
+    /// numbers they had: they have others from now on. Also a piece with nothing left stays until
+    /// [`Tables::release`]. If it went now and another came in its place, a process that has yet to let go
+    /// of it would read there what the table said before.
+    pub(crate) fn let_go(&self, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
+        let mut left = self.left();
+        let gone = self.pieces.clear(at, len)?;
+        let mut had = Vec::new();
+        for (place, made, empty) in gone {
+            if empty {
+                left.insert(place / VIEW, made);
+            }
+            had.push((place, made));
+        }
+        Ok(had)
+    }
+
+    /// Every other process let go of `gone`, which [`Tables::let_go`] named. Those that have had nothing
+    /// in them since go.
+    pub(crate) fn release(&self, gone: impl Iterator<Item = (u64, u64)>) -> Result<()> {
+        let mut left = self.left();
+        for (at, made) in gone {
+            let part = at / VIEW;
+            if left.get(&part) == Some(&made) {
+                left.remove(&part);
+                self.pieces.take(at)?;
+            }
+        }
+        Ok(())
+    }
+}
+
 pub(crate) struct Section {
     view: *mut u8,
     len: usize,
@@ -125,7 +330,11 @@ pub(crate) struct Section {
     shown: *const AtomicU64,
     parts: Mutex<Parts>,
     // The maker's: which parts of 64 KiB are ready, a bit each.
-    ready: Option<Vec<AtomicU64>>,
+    ready: Option<Ready>,
+    // The parts that a guest process is given as one piece, to read alone, once there are any.
+    block: OnceLock<Range<u64>>,
+    // The addresses are a part of what `Behind` has, which lets go of them.
+    within: bool,
     // A guest process's: where the pieces it is given come from. `None` for the maker, which runs
     // the kernel's code in its view and makes the pieces.
     from: Option<Mutex<Pieces>>,
@@ -146,9 +355,56 @@ impl Section {
                 "a pool on this host is whole pages of the host's",
             ));
         }
-        let mut section = Self::of(mach::reserve_aligned(len + room, block)?, len, room);
-        let words = len.div_ceil(VIEW).div_ceil(64);
-        section.ready = Some((0..words).map(|_| AtomicU64::new(0)).collect());
+        Self::at(mach::reserve_aligned(len + room, block)?, len, room)
+    }
+
+    /// As [`Section::create`], with the window of `window` bytes right behind the room and `tables` bytes
+    /// for a table behind that, which may be 0, and then the bits that say what is ready behind those. All
+    /// are whole pieces.
+    pub(crate) fn create_with_behind(
+        len: u64,
+        room: u64,
+        window: u64,
+        tables: u64,
+        block: u64,
+    ) -> Result<(Self, Arc<Behind>)> {
+        let after = match tables {
+            0 => 0,
+            tables => tables + Tables::ready_len(len),
+        };
+        let base = mach::reserve_aligned(len + room + window + after, block)?;
+        // SAFETY: inside the range reserved above, each part of which is one value's own from here on.
+        let behind = unsafe { base.add((len + room) as usize) };
+        let tables = (tables != 0).then(|| Tables {
+            // SAFETY: as above.
+            pieces: Self::within(unsafe { behind.add(window as usize) }, after),
+            room: tables,
+            left: Mutex::default(),
+        });
+        // SAFETY: as above.
+        let behind = Arc::new(unsafe { Behind::new(behind, window, tables) });
+        let mut section = Self::at(base, len, room)?;
+        if let Some(tables) = behind.tables() {
+            tables.pieces.commit(tables.room, Tables::ready_len(len))?;
+            section.ready = Some(Ready::Behind(behind.clone(), words_for(len)));
+        }
+        Ok((section, behind))
+    }
+
+    /// The pieces in the `len` bytes at `base`, which are a part of [`Behind`]'s addresses. No file and no
+    /// code is ever among them, and nobody asks which are ready.
+    fn within(base: *mut u8, len: u64) -> Self {
+        let mut section = Self::of(base, len, 0);
+        section.within = true;
+        section
+    }
+
+    /// The kernel's process's pool in the reserved addresses at `base`.
+    fn at(base: *mut u8, len: u64, room: u64) -> Result<Self> {
+        let mut section = Self::of(base, len, room);
+        section.ready = Some(Ready::Alone(
+            (0..words_for(len)).map(|_| AtomicU64::new(0)).collect(),
+        ));
         if room != 0 {
             let words = (room / VIEW) as usize * 8;
             // SAFETY: a new mapping anywhere the host chooses, of pages that read as zeros.
@@ -194,6 +450,8 @@ impl Section {
                 free: vec![0; parts],
             }),
             ready: None,
+            block: OnceLock::new(),
+            within: false,
             from: None,
         }
     }
@@ -211,6 +469,70 @@ impl Section {
                 "only the process that made the pool makes its pieces and gives them back",
             )),
         }
+    }
+
+    /// Has the `len` bytes from `at`, whole pieces of which there is none yet, be one block: a guest process
+    /// is given all of them at once, and to read alone.
+    pub(crate) fn commit_block(&self, at: u64, len: u64) -> Result<()> {
+        self.has_block(at, len)?;
+        self.commit(at, len)?;
+        let mut parts = self.held();
+        let made = NEXT.fetch_add(1, Ordering::Relaxed);
+        for (part, ..) in Self::parts_of(at, len) {
+            parts.made[part] = made;
+        }
+        Ok(())
+    }
+
+    /// The maker has these bytes in one block.
+    pub(crate) fn has_block(&self, at: u64, len: u64) -> Result<()> {
+        if at % VIEW != 0 || len == 0 || len % VIEW != 0 || self.block.set(at..at + len).is_err() {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "a pool has one block at the most, of whole pieces",
+            ));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn block(&self) -> Option<Range<u64>> {
+        self.block.get().cloned()
+    }
+
+    /// How long the block is that this process was given at `at`, if one begins there.
+    pub(crate) fn given_block_at(&self, at: u64) -> Option<u64> {
+        (self.from.as_ref().and(self.block.get()))
+            .filter(|block| block.start == at)
+            .map(|block| block.end - block.start)
+    }
+
+    /// The block that the byte at `at` is in.
+    fn block_of(&self, at: u64) -> Option<&Range<u64>> {
+        self.block.get().filter(|block| block.contains(&at))
+    }
+
+    /// Whether this process was given the piece that holds `at`, and has it.
+    pub(crate) fn has_given(&self, at: u64) -> bool {
+        self.from.is_some() && at < self.len as u64 && self.held().made[(at / VIEW) as usize] != 0
+    }
+
+    /// What is in the `len` bytes from `at` is lost, and no piece goes. Each of them has another number
+    /// after this. Where each was, with the number it had, and whether it has nothing left.
+    fn clear(&self, at: u64, len: u64) -> Result<Vec<(u64, u64, bool)>> {
+        let (mut gone, mut failed) = (Vec::new(), None);
+        let mut parts = self.held();
+        for (part, from, to) in Self::parts_of(at, len) {
+            if parts.made[part] == 0 {
+                continue;
+            }
+            parts.free[part] |= marks(from, to);
+            failed = failed.or(self.let_go(&parts, part, from, to).err());
+            let made = NEXT.fetch_add(1, Ordering::Relaxed);
+            let had = std::mem::replace(&mut parts.made[part], made);
+            let empty = parts.free[part] == marks(0, self.place(part).1);
+            gone.push((part as u64 * VIEW, had, empty));
+        }
+        failed.map_or(Ok(gone), Err)
     }
 
     /// The parts that the `len` bytes from `at` are in: the number of each, and which of its bytes
@@ -275,11 +597,23 @@ impl Section {
             ));
         }
         let mut parts = self.held();
-        let part = (at / VIEW) as usize;
-        let (place, len) = self.place(part);
-        // SAFETY: the part is the view's, and what was there is replaced.
-        unsafe { mach::map_at(place, port.port(), len, READ_WRITE, READ_WRITE)? };
-        parts.made[part] = NEXT.fetch_add(1, Ordering::Relaxed);
+        let (place, len) = self.place((at / VIEW) as usize);
+        let (len, access) = match self.block_of(at) {
+            Some(block) if block.start == at => (block.end - at, mach::VM_PROT_READ),
+            Some(_) => {
+                return Err(Error::new(
+                    ErrorKind::InvalidData,
+                    "the piece is in the middle of a block",
+                ))
+            }
+            None => (len, READ_WRITE),
+        };
+        // SAFETY: the parts are the view's, and what was there is replaced.
+        unsafe { mach::map_at(place, port.port(), len, access, access)? };
+        let made = NEXT.fetch_add(1, Ordering::Relaxed);
+        for (part, ..) in Self::parts_of(at, len) {
+            parts.made[part] = made;
+        }
         Ok(())
     }
 
@@ -300,6 +634,12 @@ impl Section {
     /// Lets go of the piece that holds `at`: nothing is there any more in this process. Returns its
     /// number, if there was one.
     pub(crate) fn take(&self, at: u64) -> Result<Option<u64>> {
+        if self.block_of(at).is_some() {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "the kernel's code stays for as long as its memory",
+            ));
+        }
         let part = (at / VIEW) as usize;
         let mut parts = self.held();
         match parts.made[part] {
@@ -326,7 +666,13 @@ impl Section {
             _ => {}
         }
         let (place, len) = self.place(part);
-        Ok((mach::share(place, len)?, parts.made[part]))
+        if let Some(block) = self.block_of(at) {
+            // SAFETY: inside the view.
+            let place = unsafe { self.view.add(block.start as usize) };
+            let shared = mach::share(place, block.end - block.start, mach::VM_PROT_READ)?;
+            return Ok((shared, parts.made[part]));
+        }
+        Ok((mach::share(place, len, READ_WRITE)?, parts.made[part]))
     }
 
     pub(crate) fn base(&self) -> *mut u8 {
@@ -823,6 +1169,9 @@ impl Section {
 
 impl Drop for Section {
     fn drop(&mut self) {
+        if self.within {
+            return;
+        }
         // SAFETY: the range and the pieces mapped in it are this value's own.
         unsafe { libc::munmap(self.view.cast(), self.len + self.room) };
         if !self.shown.is_null() {

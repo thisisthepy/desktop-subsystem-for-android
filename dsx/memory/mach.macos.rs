@@ -182,9 +182,9 @@ pub(crate) fn own(entry: Port) -> Result<()> {
 }
 
 /// A port that names the `len` bytes mapped at `at` in this process, by which another maps the
-/// same memory to be read and written. They stay for whoever holds it, also once nothing is mapped
+/// same memory, to use it as `access` says at the most. They stay for whoever holds it, also once nothing is mapped
 /// at `at` any more.
-pub(crate) fn share(at: *mut u8, len: u64) -> Result<Right> {
+pub(crate) fn share(at: *mut u8, len: u64, access: i32) -> Result<Right> {
     let mut size = len;
     let mut entry: Port = 0;
     // SAFETY: plain values and pointers to locals; the call makes a port of this task's own.
@@ -193,7 +193,7 @@ pub(crate) fn share(at: *mut u8, len: u64) -> Result<Right> {
             task(),
             &mut size,
             at as u64,
-            VM_PROT_READ | VM_PROT_WRITE | VM_SHARE,
+            access | VM_SHARE,
             &mut entry,
             0,
         )

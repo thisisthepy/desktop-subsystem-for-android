@@ -2282,7 +2282,7 @@ fn note_refusal(done: io::Result<()>) -> io::Result<()> {
 /// the touch on a stack of its own, so one from the kernel's stacks is like any other.
 #[cfg(target_os = "macos")]
 pub(crate) fn touched(address: u64) -> bool {
-    mapped().is_some_and(|mapped| mapped.memory.touched(address))
+    mapped().is_some_and(|mapped| mapped.memory.touched(address) || mapped.window.touched(address))
 }
 
 /// Whether what the host wrote on the thread's stack when its code was at `stack`, down to `here`,
@@ -2935,7 +2935,7 @@ fn kernel_commit(address: u64, length: u64) -> u64 {
 
 kernel_abi! {
 fn kernel_free(address: u64, length: u64) -> u64 {
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     let free = |window: &Window, at, len| {
         let Some(mapped) = mapped() else {
             return Ok(());
@@ -2947,7 +2947,7 @@ fn kernel_free(address: u64, length: u64) -> u64 {
         }
         Ok(())
     };
-    #[cfg(not(windows))]
+    #[cfg(not(any(windows, target_os = "macos")))]
     let free = Window::discard;
     own_memory(address, length, free)
 }
@@ -4354,11 +4354,13 @@ fn addresses_left(addresses: u64, host_pages: u64) -> Result<(), StartError> {
     Ok(())
 }
 
-/// Where the code of `image` and its read-only data are, in whole pages.
+/// Where the code of `image` and its read-only data are, in whole pages. Code in a segment of its own behind
+/// those is what the kernel frees once it has started (macOS), and runs in no compartment.
 fn constants(image: &Image<'_>) -> [Range<u64>; 2] {
     let whole = |execute: bool| {
         let parts = (image.segments().iter())
-            .filter(|it| it.size > 0 && !it.access.write && it.access.execute == execute);
+            .filter(|it| it.size > 0 && !it.access.write && it.access.execute == execute)
+            .take(if execute { 1 } else { usize::MAX });
         let page = dsx_memory::PAGE;
         parts.fold(0..0, |all: Range<u64>, it| {
             let (from, to) = (it.address / page * page, it.address + it.size);
@@ -4433,7 +4435,7 @@ fn run_from(
     let memory = match &options.memory_in {
         #[cfg(target_os = "linux")]
         Some(folder) => Pool::for_kernel_in(len, room, block, folder).and_then(beside),
-        #[cfg(windows)]
+        #[cfg(any(windows, target_os = "macos"))]
         _ if options.inside => {
             // The table of who has which page is in the kernel's reach there too.
             let tables = crate::owners::Owners::table_len(len).next_multiple_of(dsx_memory::VIEW);
@@ -4450,7 +4452,7 @@ fn run_from(
     addresses_left(user_end - user_start, spaces.host_pages())?;
     // Where the kernel's code runs in the compartments too, each has all of that code and its constants at
     // once. The kernel never frees them, and nothing else is in their pieces.
-    #[cfg(windows)]
+    #[cfg(any(windows, target_os = "macos"))]
     if options.inside {
         let [code, constants] = constants(&image);
         if let Some(block) = dsx_memory::pool::constant_block(&code, &constants) {
