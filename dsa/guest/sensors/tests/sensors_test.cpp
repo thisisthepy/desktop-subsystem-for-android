@@ -571,6 +571,49 @@ TEST(fr26_a_wait_on_the_wake_lock_queue_ends_at_its_deadline) {
     EXPECT_EQ(queue.wait(1, monotonicNowNs() + 1'000'000'000), 1u);
 }
 
+TEST(fr26_wake_lock_queue_ignores_unaligned_capacity_and_corrupted_counters) {
+    // Unaligned capacity (not a multiple of sizeof(int32_t)) must not read past the ring.
+    {
+        std::atomic<uint64_t> read{4};
+        std::atomic<uint64_t> write{8};
+        std::vector<uint8_t> ring(5, 0);
+        std::atomic<uint32_t> flag{0};
+        WakeLockQueue queue(&read, &write, ring.data(), ring.size(), &flag);
+        EXPECT_EQ(queue.take(), 0u);
+        EXPECT_EQ(read.load(), 4u);
+    }
+    // Unaligned read counter must not straddle the end of the ring.
+    {
+        std::atomic<uint64_t> read{13};
+        std::atomic<uint64_t> write{17};
+        std::vector<uint8_t> ring(16, 0);
+        std::atomic<uint32_t> flag{0};
+        WakeLockQueue queue(&read, &write, ring.data(), ring.size(), &flag);
+        EXPECT_EQ(queue.take(), 0u);
+        EXPECT_EQ(read.load(), 13u);
+    }
+    // Corrupted counters claiming more bytes than the ring holds must return promptly.
+    {
+        std::atomic<uint64_t> read{0};
+        std::atomic<uint64_t> write{1024};
+        std::vector<uint8_t> ring(16, 0);
+        std::atomic<uint32_t> flag{0};
+        WakeLockQueue queue(&read, &write, ring.data(), ring.size(), &flag);
+        EXPECT_EQ(queue.take(), 0u);
+        EXPECT_EQ(read.load(), 0u);
+    }
+    // Wrapped counters (write behind read) must not spin over UINT64_MAX bytes.
+    {
+        std::atomic<uint64_t> read{16};
+        std::atomic<uint64_t> write{0};
+        std::vector<uint8_t> ring(16, 0);
+        std::atomic<uint32_t> flag{0};
+        WakeLockQueue queue(&read, &write, ring.data(), ring.size(), &flag);
+        EXPECT_EQ(queue.take(), 0u);
+        EXPECT_EQ(read.load(), 16u);
+    }
+}
+
 int main(int argc, char** argv) {
     if (argc != 2) {
         std::fprintf(stderr, "usage: %s <dsa/protocol>\n", argv[0]);
