@@ -139,4 +139,11 @@ int hosted_space_held(void);
  */
 void hosted_own_test_new(void *page);
 
+/*
+ * Has the run hold new pages that lie side by side for its next ones, `most` at the most, without waiting
+ * for any. False when there are no two that do.
+ */
+struct hosted_run;
+bool hosted_run_takes(struct hosted_run *run, unsigned long most);
+
 #endif

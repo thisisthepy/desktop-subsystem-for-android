@@ -514,6 +514,31 @@ void arch_alloc_page(struct page *page, int order)
 	}
 }
 
+bool hosted_run_takes(struct hosted_run *run, unsigned long most)
+{
+	/* As the host's calls are the same: of 2 MiB, 256 KiB, 64 KiB, or whatever there is less of. */
+	static const unsigned int orders[] = { 9, 6, 4 };
+	unsigned int order = most > 1 ? min(ilog2(most), orders[0]) : 0, next = 0;
+	bool leaves = current->thread.leaves_page;
+
+	current->thread.leaves_page = hosted_host->page_owners;
+	run->pages = NULL;
+	while (order && !run->pages) {
+		run->pages = alloc_pages((GFP_TRANSHUGE_LIGHT | __GFP_CMA) & ~__GFP_COMP, order);
+		if (run->pages)
+			break;
+		while (next < ARRAY_SIZE(orders) && orders[next] >= order)
+			next++;
+		order = next < ARRAY_SIZE(orders) ? orders[next] : 0;
+	}
+	current->thread.leaves_page = leaves;
+	if (!run->pages)
+		return false;
+	split_page(run->pages, order);
+	run->left = 1UL << order;
+	return true;
+}
+
 /*
  * A new page for the run of pages that the task is bringing, one that lies beside the one before, or
  * NULL when there is none. The host shows pages that lie side by side to the process with one call, and
@@ -525,20 +550,12 @@ void arch_alloc_page(struct page *page, int order)
 static struct page *page_of_run(struct hosted_run *run, const struct vm_area_struct *vma,
 				unsigned long address)
 {
-	unsigned long most = min3(run->wanted, HOSTED_RUN_BYTES >> PAGE_SHIFT,
+	unsigned long most = min3(run->wanted, HOSTED_RUN_MOST >> PAGE_SHIFT,
 				  (vma->vm_end - address) >> PAGE_SHIFT);
-	unsigned int order = most > 1 ? ilog2(most) : 0;
 
 	if (run->wanted)
 		run->wanted--;
-	if (!run->left && order) {
-		run->pages = alloc_pages((GFP_TRANSHUGE_LIGHT | __GFP_CMA) & ~__GFP_COMP, order);
-		if (run->pages) {
-			split_page(run->pages, order);
-			run->left = 1UL << order;
-		}
-	}
-	if (!run->left)
+	if (!run->left && !hosted_run_takes(run, most))
 		return NULL;
 	run->left--;
 	return run->pages++;
@@ -563,6 +580,8 @@ struct folio *vma_alloc_zeroed_movable_folio(struct vm_area_struct *vma, unsigne
 	current->thread.leaves_page = false;
 	if (folio)
 		clear_for_one(folio_address(folio));
+	if (folio && run)
+		run->came++;
 	return folio;
 }
 

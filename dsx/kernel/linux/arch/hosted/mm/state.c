@@ -21,6 +21,7 @@
 
 #include <asm/host.h>
 #include <asm/state.h>
+#include <asm/walks.h>
 
 /* Android's values (ProcessList.java): what the user notices is at most PERCEPTIBLE_APP_ADJ. */
 #define NOTICED_MOST	200
@@ -59,6 +60,8 @@ static void tell(struct mm_struct *mm)
 		smp_mb();
 	}
 	spin_unlock(&mm->context.telling);
+	if (READ_ONCE(mm->context.state) != HOSTED_STATE_FRONT)
+		hosted_walks_rest(mm);
 }
 
 /*
