@@ -4,7 +4,9 @@
 
 use dsx_kernel::fault::FaultKind;
 use dsx_kernel::image::ImageError;
-use dsx_kernel::spaces::{Left, Page, Recorded, Registers, Spaces, State, Told, ORIG_AX, WHOLE};
+use dsx_kernel::spaces::{
+    KernelPlace, Left, Page, Recorded, Registers, Spaces, State, Told, ORIG_AX, WHOLE,
+};
 use dsx_kernel::start::{
     ask_end, ask_freeze, ask_let_go, ask_power_off, give_input, run, run_with, Ended, Options,
     StartError,
@@ -1346,6 +1348,7 @@ fn nfr1_memory_at_the_kernels_own_addresses_is_there_when_it_asks_and_goes_back(
     for inside in [false, true] {
         let host = OneCall {
             inside,
+            has_place: inside,
             ..OneCall::default()
         };
         let ended = run_with(image_of(&code), options(), &mut |_| {}, &host).unwrap();
@@ -1600,6 +1603,8 @@ struct OneCall {
     seen: std::sync::Mutex<Vec<String>>,
     /// The kernel's code is to run in the guest's processes.
     inside: bool,
+    /// They have a place for it.
+    has_place: bool,
 }
 
 impl OneCall {
@@ -1612,6 +1617,9 @@ impl Spaces for OneCall {
     fn begin(&self, _memory: &Arc<Pool>) {}
     fn runs_kernel(&self) -> bool {
         self.inside
+    }
+    fn kernel_inside(&self, _place: &KernelPlace) -> bool {
+        self.has_place
     }
     fn on_gone(&self, _gone: Box<dyn Fn() + Send + Sync>) {}
     fn gone(&self, _spaces: &mut [u64]) -> usize {
