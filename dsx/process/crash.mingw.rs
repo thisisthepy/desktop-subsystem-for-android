@@ -4,7 +4,7 @@
 
 use std::ffi::c_void;
 use std::fs::File;
-use std::io::{Error, ErrorKind, Result};
+use std::io::{Error, ErrorKind, Result, Seek};
 use std::os::windows::io::AsRawHandle;
 use std::ptr::{null, null_mut};
 use std::sync::Mutex;
@@ -156,6 +156,12 @@ type WriteDump = unsafe extern "system" fn(
     *const MINIDUMP_CALLBACK_INFORMATION,
 ) -> i32;
 
+/// What the library says, `ERROR_BAD_LENGTH` as an `HRESULT`, when the list of the process's modules grew as it
+/// read it: the process loads one. Windows has the caller ask again then (`CreateToolhelp32Snapshot`).
+const GREW: i32 = 0x8007_0018_u32 as i32;
+/// How often it is asked in all: a process loads no more modules than that one after the other.
+const ASKED: usize = 100;
+
 /// The library takes one call at a time.
 static WRITER: Mutex<()> = Mutex::new(());
 
@@ -192,30 +198,43 @@ fn write(process: HANDLE, id: u32, fallen: &Fallen, into: &File) -> Result<()> {
                 // The record is in the memory of the process the dump is of.
                 ClientPointers: 1,
             };
-            let mut stack = readable(process, fallen.stack);
-            let more = MINIDUMP_CALLBACK_INFORMATION {
-                CallbackRoutine: Some(asked),
-                CallbackParam: std::ptr::from_mut(&mut stack).cast(),
+            let once = || {
+                let mut stack = readable(process, fallen.stack);
+                let more = MINIDUMP_CALLBACK_INFORMATION {
+                    CallbackRoutine: Some(asked),
+                    CallbackParam: std::ptr::from_mut(&mut stack).cast(),
+                };
+                // SAFETY: the process and the file are open, and the rest lives for the call.
+                let written = unsafe {
+                    write(
+                        process,
+                        id,
+                        into.as_raw_handle() as HANDLE,
+                        MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
+                        match fallen.exception {
+                            0 => null(),
+                            _ => &exception,
+                        },
+                        null(),
+                        &more,
+                    )
+                };
+                match written {
+                    0 => Err(Error::last_os_error()),
+                    _ => Ok(()),
+                }
             };
-            // SAFETY: the process and the file are open, and the rest lives for the call.
-            let written = unsafe {
-                write(
-                    process,
-                    id,
-                    into.as_raw_handle() as HANDLE,
-                    MiniDumpWithThreadInfo | MiniDumpWithUnloadedModules,
-                    match fallen.exception {
-                        0 => null(),
-                        _ => &exception,
-                    },
-                    null(),
-                    &more,
-                )
-            };
-            match written {
-                0 => Err(Error::last_os_error()),
-                _ => Ok(()),
+            let mut done = once();
+            for _ in 1..ASKED {
+                match &done {
+                    Err(why) if why.raw_os_error() == Some(GREW) => {}
+                    _ => break,
+                }
+                // What the last one wrote of a dump is no part of the next.
+                let mut file = into;
+                done = (file.set_len(0).and_then(|()| file.rewind())).and_then(|()| once());
             }
+            done
         }
     };
     // SAFETY: nothing of the library is used any more.
