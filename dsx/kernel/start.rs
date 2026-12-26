@@ -2977,6 +2977,15 @@ fn file_rest(at: u64, length: u64) {
 }
 
 kernel_abi! {
+fn file_soon(at: u64, length: u64) {
+    if let Some(mapped) = mapped() {
+        // Without it each page comes from the disk as it is touched.
+        let _ = mapped.memory.file_soon(at, length);
+    }
+}
+}
+
+kernel_abi! {
 fn space_open(queue_at: u64, queue_pages: u64) -> u64 {
     // A space is never 0 to the kernel, so a host's own numbering goes up by one.
     spaces()
@@ -3216,6 +3225,15 @@ kernel_abi! {
 fn page_drop(at: u64, pages: u64) {
     if let Some(spaces) = spaces() {
         spaces.drop_pages(at, pages);
+    }
+}
+}
+
+kernel_abi! {
+fn page_behind(pages: *const u64, count: u64) {
+    if let Some(spaces) = spaces() {
+        // SAFETY: the kernel passes that many words of its own, which stay as they are for the call.
+        spaces.left_behind(unsafe { std::slice::from_raw_parts(pages, count as usize) });
     }
 }
 }

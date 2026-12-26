@@ -292,6 +292,15 @@ jobs:
           fi
           bash ../.github/scripts/kernel/astray.sh "timeout 120" target/debug/examples/enter "$DSX_KERNEL_OUT/vmlinux"
 
+      # A Linux host gives a program its memory in its own way, and has the same bounds.
+      - name: Have a program write much new memory in order
+        working-directory: dsx
+        run: |
+          cargo build -q -p dsx-process --bin dsx-process-kernel
+          # A guest process's program has the C library in it: nothing of the host's is loaded beside it.
+          cargo rustc -q -p dsx-process --bin dsx-process-host -- -C target-feature=+crt-static
+          bash ../.github/scripts/kernel/walks.sh "$DSX_KERNEL_OUT" "$RUNNER_TEMP/walks.txt" timeout 120 target/debug/dsx-process-kernel
+
       # The same kernel with nothing said starts its own /init. The example runs no guest
       # process, so what is required is that the kernel gets to starting it; the rest is shown,
       # and says which part of the architecture it stopped at.
@@ -1056,6 +1065,15 @@ jobs:
             exit 0
           fi
           bash ../.github/scripts/kernel/apart.sh ../.scratch/kernel-core/out-arm64 "$RUNNER_TEMP/apart.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
+
+      - name: Have a program write much new memory in order
+        working-directory: dsx
+        run: |
+          if ! target/debug/examples/hypervisor.exe; then
+            echo "::notice::the program did not run: this runner's hypervisor makes no compartments"
+            exit 0
+          fi
+          bash ../.github/scripts/kernel/walks.sh ../.scratch/kernel-core/out-arm64 "$RUNNER_TEMP/walks.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
 
       # What a VM user's data is after it moved: the last version of DSA with a VM makes it, and
       # checks against the same example files that it does. The kernel here mounts it as
@@ -1982,6 +2000,11 @@ jobs:
         working-directory: dsx
         run: |
           bash ../.github/scripts/kernel/apart.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/apart.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
+
+      - name: Have a program write much new memory in order
+        working-directory: dsx
+        run: |
+          bash ../.github/scripts/kernel/walks.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/walks.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
 
   windows-tests:
     name: Run the kernel's own tests of BPF's programs, its memory and its mappings (windows, x64)
