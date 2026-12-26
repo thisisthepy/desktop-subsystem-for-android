@@ -31,7 +31,8 @@ impl Place {
         self.memory.get().is_some()
     }
 
-    /// Whether a process can be told everything there is to tell.
+    /// Whether a process can be told everything there is to tell, for a host that makes some ahead.
+    #[cfg(any(windows, test))]
     pub fn is_whole(&self) -> bool {
         !self.is_inside() || self.maps.get().is_some()
     }
