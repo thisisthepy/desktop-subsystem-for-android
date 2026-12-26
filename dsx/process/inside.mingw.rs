@@ -422,7 +422,7 @@ impl Inside {
     fn call(&self, _process: &Process, _base: u64) -> Option<u64> {
         #[cfg(feature = "settle-dump")]
         {
-            /// Where that is in the kernel's `struct pt_regs`.
+            // Where that is in the kernel's `struct pt_regs`.
             let at = self.stack - door::REGISTERS_LEN + door::NUMBER_AT - _base;
             // SAFETY: the kernel keeps the thread's registers there, and the process has the piece while
             // the lock is held.
