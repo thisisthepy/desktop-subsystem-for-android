@@ -24,6 +24,7 @@ use dsx_base::{heap, wiped_heap};
 use dsx_kernel::spaces::WORD_LOAD;
 use dsx_memory::file::Held;
 use dsx_memory::{AddressSpace, Change, Changes, Pool, VIEW};
+use dsx_syscall::channel::no_way;
 use dsx_syscall::stop as stops;
 use dsx_syscall::{Channel, Compartment, Exit, Reply, Request, Stops, Thread};
 use inside::{Inside, Next};
@@ -1142,7 +1143,7 @@ fn program(life: &mut Life<'_>, mut request: Request) -> Result<Over, Failure> {
                     enter,
                 };
                 let entered = inside.enter(thread, &process.kernel, door, compartment)?;
-                if entered != 0 {
+                if no_way::says(entered).is_none() {
                     let at = door.state - process.kernel[0];
                     place.door.store(at, Ordering::Release);
                 }
