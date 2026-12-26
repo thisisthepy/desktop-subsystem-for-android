@@ -31,6 +31,7 @@
 #include <linux/sched/cputime.h>
 #include <linux/slab.h>
 #include <linux/smp.h>
+#include <linux/spinlock.h>
 #include <linux/string.h>
 #include <linux/thread_info.h>
 
@@ -250,6 +251,27 @@ static unsigned int row_of(long number)
 	if (number < 0 || number >= hosted_syscall_count)
 		return hosted_syscall_count + ROW_REST;
 	return number;
+}
+
+/*
+ * All that wait for a lock leave at the same few places. Who asked for it is on the stack: the first address
+ * of the kernel's code above that is none of a lock's functions. An old one may lie in between, which a few
+ * words are too few for to matter among thousands.
+ */
+unsigned long hosted_spent_place(unsigned long at, unsigned long sp)
+{
+	const unsigned long *word = (const unsigned long *)ALIGN(sp, sizeof(long));
+	const unsigned long *end = min(word + 32, (const unsigned long *)hosted_stack_end());
+
+	if (!in_lock_functions(at))
+		return at;
+	for (; word < end; word++) {
+		unsigned long from = READ_ONCE(*word);
+
+		if (core_kernel_text(from) && !in_lock_functions(from))
+			return from;
+	}
+	return at;
 }
 
 void hosted_spent_left(long number, unsigned long at)

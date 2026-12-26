@@ -35,9 +35,16 @@ enum hosted_spent_what {
 #ifdef CONFIG_HOSTED_TEST_SPENT
 /* The code of a call, HOSTED_SPENT_MEMORY or another request left its compartment at `at` in the middle. */
 void hosted_spent_left(long number, unsigned long at);
+/* The place that one is told by, of code at `at` with its stack at `sp`: who asked for a lock, for a lock's. */
+unsigned long hosted_spent_place(unsigned long at, unsigned long sp);
 #else
 static inline void hosted_spent_left(long number, unsigned long at)
 {
+}
+
+static inline unsigned long hosted_spent_place(unsigned long at, unsigned long sp)
+{
+	return at;
 }
 #endif
 

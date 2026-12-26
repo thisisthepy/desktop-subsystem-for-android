@@ -472,8 +472,8 @@ bool hosted_went_outside(unsigned long irqs_on)
 	/* Of a call of the host's and of hosted_go_outside(), whoever called that. */
 	hosted_spent_left(at_touch(current) ? HOSTED_SPENT_MEMORY :
 					      syscall_get_nr(current, &thread->regs),
-			  host_call(ip) || ip - (unsigned long)hosted_go_outside < 64 ?
-				  hosted_door_caller(words) : ip);
+			  hosted_spent_place(host_call(ip) || ip - (unsigned long)hosted_go_outside < 64 ?
+						     hosted_door_caller(words) : ip, sp));
 	/* The rest of the program's registers were in thread->regs as the call began. */
 	hosted_door_rest(thread, words);
 	thread->whole = true;
