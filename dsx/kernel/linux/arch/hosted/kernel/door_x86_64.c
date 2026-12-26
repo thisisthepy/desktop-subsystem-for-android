@@ -448,6 +448,28 @@ static bool is_code(unsigned long ip)
 	return area && (area->flags & VM_FLUSH_RESET_PERMS);
 }
 
+/*
+ * The place in the kernel's code that left at `ip`: of a call of the host's and of hosted_go_outside(),
+ * whoever called that. A call of the host's is left with the address it returns to on top of the stack.
+ * hosted_go_outside() may have a frame of its own there, with whatever its caller had in the registers it
+ * keeps, so the first of the values that is the kernel's code is its caller.
+ */
+static unsigned long left_from(unsigned long ip, unsigned long sp)
+{
+	const unsigned long *values = (const unsigned long *)sp;
+	unsigned int at;
+
+	if (!host_call(ip) && ip - (unsigned long)hosted_go_outside >= 64)
+		return ip;
+	for (at = 0; at < 8 && (unsigned long)(values + at) < door_stack(); at++) {
+		unsigned long value = READ_ONCE(values[at]);
+
+		if (core_kernel_text(value))
+			return value;
+	}
+	return ip;
+}
+
 /* The flags the kernel's code computes with, and the one that is always set. */
 #define FLAGS_KEPT	0xcd5UL
 #define FLAGS_FIXED	0x202UL
@@ -473,10 +495,8 @@ bool hosted_went_outside(unsigned long irqs_on)
 		       current->comm, task_pid_nr(current), ip, sp);
 		return false;
 	}
-	/* Of a call of the host's and of hosted_go_outside(), whoever called that. */
 	hosted_spent_left(at_touch(thread) ? HOSTED_SPENT_MEMORY : thread->regs.orig_ax,
-			  host_call(ip) || ip - (unsigned long)hosted_go_outside < 64 ?
-				  READ_ONCE(*(unsigned long *)sp) : ip);
+			  left_from(ip, sp));
 	/* The rest of the program's registers were in thread->regs as the call began. */
 	thread->fsbase = words[HOSTED_DOOR_FSBASE];
 	thread->gsbase = words[HOSTED_DOOR_GSBASE];
