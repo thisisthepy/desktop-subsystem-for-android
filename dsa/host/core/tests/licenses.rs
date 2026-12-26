@@ -92,7 +92,11 @@ fn nfr7_licence_bundle_lists_every_rust_crate_in_cargo_lock() {
     let master_notice = temp_dir.join("NOTICE.txt");
     let script_path = dsa_dir.join("host/platform/windows/installer/generate-licenses.py");
 
-    let python = if Command::new("python3").arg("--version").output().is_ok() {
+    let python = if Command::new("python3")
+        .arg("--version")
+        .output()
+        .is_ok_and(|o| o.status.success())
+    {
         "python3"
     } else {
         "python"

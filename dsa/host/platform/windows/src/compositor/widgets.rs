@@ -2548,7 +2548,13 @@ mod win {
                 0
             }
             WM_SIZE => {
-                present(hwnd);
+                // While the window is still hidden during initial placement, `place` draws the
+                // placeholder once right before showing it; skip the redundant resize draw on
+                // high-DPI monitors when `SetWindowPos` adjusts the 96-DPI creation size.
+                // SAFETY: a window of this thread.
+                if unsafe { IsWindowVisible(hwnd) } != 0 {
+                    present(hwnd);
+                }
                 0
             }
             WM_DPICHANGED => {
@@ -5038,6 +5044,9 @@ mod tests {
     fn fr12_a_widget_window_shows_a_placeholder_then_a_see_through_image_it_keeps() {
         use windows_sys::Win32::Foundation::{HWND, RECT};
         use windows_sys::Win32::Graphics::Gdi::{MonitorFromRect, MONITOR_DEFAULTTONULL};
+        use windows_sys::Win32::UI::HiDpi::{
+            SetThreadDpiAwarenessContext, DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2,
+        };
         use windows_sys::Win32::UI::WindowsAndMessaging::{
             GetWindow, GetWindowLongPtrW, GetWindowRect, IsWindowVisible, GWL_EXSTYLE, GW_HWNDNEXT,
             WS_EX_LAYERED,
@@ -5101,7 +5110,12 @@ mod tests {
                 right: 0,
                 bottom: 0,
             };
+            let previous_dpi =
+                SetThreadDpiAwarenessContext(DPI_AWARENESS_CONTEXT_PER_MONITOR_AWARE_V2);
             GetWindowRect(hwnd, &mut rect);
+            if !previous_dpi.is_null() {
+                SetThreadDpiAwarenessContext(previous_dpi);
+            }
             assert_eq!(
                 (rect.right - rect.left, rect.bottom - rect.top),
                 (first.width, first.height)
@@ -5485,11 +5499,19 @@ mod tests {
             a = (a + byte as u32) % 65521;
             b = (b + a) % 65521;
         }
-        let len = raw.len() as u16;
-        let mut z = vec![0x78, 0x01, 0x01];
-        z.extend_from_slice(&len.to_le_bytes());
-        z.extend_from_slice(&(!len).to_le_bytes());
-        z.extend_from_slice(&raw);
+        let mut z = vec![0x78, 0x01];
+        let mut chunks = raw.chunks(u16::MAX as usize).peekable();
+        if chunks.peek().is_none() {
+            z.extend_from_slice(&[0x01, 0x00, 0x00, 0xff, 0xff]);
+        }
+        while let Some(block) = chunks.next() {
+            let final_block = if chunks.peek().is_none() { 0x01 } else { 0x00 };
+            let len = block.len() as u16;
+            z.push(final_block);
+            z.extend_from_slice(&len.to_le_bytes());
+            z.extend_from_slice(&(!len).to_le_bytes());
+            z.extend_from_slice(block);
+        }
         z.extend_from_slice(&((b << 16) | a).to_be_bytes());
         let mut header = Vec::new();
         header.extend_from_slice(&width.to_be_bytes());
