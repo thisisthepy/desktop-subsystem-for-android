@@ -171,6 +171,14 @@ fn send(guest: &mut Box<dyn Connection>, id: u32, pdu: &Pdu) {
     );
 }
 
+/// The messages the modem was asked to send since the last time. What it keeps is read beside that, as soon
+/// as the guest listens.
+fn sent_by(modem: &FakeModem) -> Vec<Asked> {
+    let mut asked = modem.asked();
+    asked.retain(|asked| matches!(asked, Asked::Send(_)));
+    asked
+}
+
 fn without_sim() -> ModemState {
     ModemState {
         sim: Sim::Absent,
@@ -215,7 +223,6 @@ fn fr62_a_message_is_sent_once_and_its_end_comes_back() {
     let (_, mut guest) = computer.start();
     listen(&mut guest);
     assert!(matches!(hears(&mut guest), Body::HostCellular(_)));
-    modem.asked();
 
     modem.next_ends(Err(SendFailure::Failed(Some(38))));
     send(&mut guest, 5, &submit(1));
@@ -224,7 +231,7 @@ fn fr62_a_message_is_sent_once_and_its_end_comes_back() {
     };
     assert_eq!(sent.id, 5);
     assert_eq!(sent.outcome(), control::CellularOutcome::Failed);
-    assert_eq!(modem.asked(), [Asked::Send(submit(1))]);
+    assert_eq!(sent_by(&modem), [Asked::Send(submit(1))]);
 
     // The user turns the feature off: the SIM goes, and nothing is sent any more.
     computer.session.set_cellular(false);
