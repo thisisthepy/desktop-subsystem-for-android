@@ -102,9 +102,8 @@ impl Host for ThisHost {
         Ok(guest.counted(&self.ends))
     }
 
-    /// ARM64 has the way into the kernel too, and is added here once it is on there
-    /// (`HOSTED_INSIDE` in the kernel's Kconfig).
-    const RUNS_KERNEL: bool = cfg!(target_arch = "x86_64");
+    /// On x86-64 and on ARM64 (`HOSTED_INSIDE` in the kernel's Kconfig).
+    const RUNS_KERNEL: bool = true;
 
     fn kernel_inside(&self, place: &KernelPlace) -> bool {
         let (code, constants) = (&place.code, &place.constants);
