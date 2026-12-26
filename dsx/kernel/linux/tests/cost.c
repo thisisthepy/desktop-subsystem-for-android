@@ -19,7 +19,8 @@
  *   cost check    a tenth of the rounds, and status 7 when nothing took far too long
  *   cost write <folder>   what a file of that folder takes to write and read 4 KiB at a time
  *   cost much     what 256 MiB and 2 GiB of new memory take, written in order and here and there. It
- *                 needs that much memory. The same file runs in any Linux, to compare
+ *                 needs that much memory. The same file runs in any Linux, to compare. model.c beside it
+ *                 does so with a large file
  *
  * It also checks that limits on the time on a processor hold for a program that makes no calls, and
  * that whoever reads how long it ran finds what it ran until then. Threads that let go of the same memory
