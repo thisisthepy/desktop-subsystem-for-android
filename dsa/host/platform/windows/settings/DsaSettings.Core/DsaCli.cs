@@ -22,6 +22,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
         IReadOnlyList<string> args,
         [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
     {
+        cancel.ThrowIfCancellationRequested();
         var start = new ProcessStartInfo(_path)
         {
             UseShellExecute = false,
@@ -120,6 +121,7 @@ public sealed class ProcessDsaCli : IDsaCli, ILogStream
 
     public async Task<CliResult> RunAsync(IReadOnlyList<string> args, CancellationToken cancel = default)
     {
+        cancel.ThrowIfCancellationRequested();
         ForegroundHandoff.AllowIfOpeningWindow(args);
         var start = new ProcessStartInfo(_path)
         {

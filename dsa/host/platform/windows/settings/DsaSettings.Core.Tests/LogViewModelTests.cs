@@ -203,4 +203,55 @@ public class LogViewModelTests
         Assert.Equal(LogViewModel.MaxLines, model.Lines.Count);
         Assert.Equal("line 50", model.Lines[0].Message);
     }
+
+    private sealed class DelayedRegisterLogStream : ILogStream
+    {
+        public TaskCompletionSource<bool> Entered { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<bool> Proceed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public TaskCompletionSource<Exception?> RegisterResult { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public bool CallbackRan { get; private set; }
+
+        public async IAsyncEnumerable<string> LinesAsync(
+            IReadOnlyList<string> args,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancel)
+        {
+            Entered.TrySetResult(true);
+            await Proceed.Task.ConfigureAwait(false);
+            try
+            {
+                using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancel);
+                using var registration = cancel.Register(() => CallbackRan = true);
+                RegisterResult.TrySetResult(null);
+                await Task.Delay(Timeout.Infinite, linked.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                yield break;
+            }
+            catch (Exception e)
+            {
+                RegisterResult.TrySetResult(e);
+                throw;
+            }
+            yield break;
+        }
+    }
+
+    [Fact]
+    public async Task Fr21_stopping_the_log_keeps_the_cancellation_token_alive_until_the_stream_exits()
+    {
+        var stream = new DelayedRegisterLogStream();
+        var model = new LogViewModel(stream, new DsaService(new FakeCli()), new KeyText());
+        var run = model.StartAsync();
+        await stream.Entered.Task;
+        model.Stop();
+        // Give StartAsync a moment to finish its loop if it fails to wait on the background pump.
+        await Task.Delay(50);
+        Assert.False(run.IsCompleted);
+        stream.Proceed.TrySetResult(true);
+        var registerError = await stream.RegisterResult.Task;
+        await run;
+        Assert.Null(registerError);
+        Assert.True(stream.CallbackRan);
+    }
 }
