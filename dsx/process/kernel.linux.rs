@@ -85,7 +85,7 @@ pub fn start_line(
         own_at: host_at,
         barriers,
         pool_at: 0,
-        block: 0..0,
+        block: Default::default(),
         files_end: 0,
         empties: false,
         kernel: [0; crate::start::KERNEL],

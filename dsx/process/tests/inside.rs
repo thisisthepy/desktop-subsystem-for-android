@@ -11,6 +11,7 @@ mod spins;
 use dsx_kernel::spaces::{
     Entrance, KernelMaps, KernelPlace, Left, Registers, Spaces, FLAGS, IP, REGISTERS,
 };
+use dsx_memory::pool::Block;
 use dsx_memory::{Access, Change, Changes, Pool, PAGE, VIEW};
 use dsx_process::ahead::Mode;
 use dsx_process::guests::Guests;
@@ -250,7 +251,7 @@ fn finds_all_that_the_kernel_has(block: bool) {
     let (pool, window) = Pool::for_kernel_with_window(len, room, 32 * VIEW, 0, 1 << 20).unwrap();
     let pool = Arc::new(pool);
     if block {
-        pool.commit_block(code, 2 * VIEW).unwrap();
+        (pool.commit_block(&Block::of_memory(code..code + 2 * VIEW), None)).unwrap();
     }
     pool.commit(0, len).unwrap();
     // The window's own memory is one range, with a piece at each end of it here. The page that is only
@@ -749,7 +750,7 @@ fn x_fr33_the_kernels_code_and_constants_come_with_one_request() {
     let (text, code, data) = (2 * PAGE, VIEW, 4 * VIEW);
     let (constants, there) = (2 * VIEW..4 * VIEW, 3 * VIEW + 0x40);
     let pool = Arc::new(Pool::create(5 * VIEW).unwrap());
-    pool.commit_block(code, 3 * VIEW).unwrap();
+    (pool.commit_block(&Block::of_memory(code..code + 3 * VIEW), None)).unwrap();
     pool.commit(0, 5 * VIEW).unwrap();
     let base = pool.address(0) as u64;
     // mov rax, there; syscall

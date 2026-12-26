@@ -168,7 +168,7 @@ unsafe fn attach(process: &Process, channel: &Channel, from: u64) -> Result<(), 
     spent::cycled(channel, On::Running);
     let began = spent::clock();
     let (compartment, pool) = (&process.compartment, &process.pool);
-    match pool.block().is_some_and(|block| block.contains(&from)) {
+    match pool.block().is_some_and(|block| block.all.contains(&from)) {
         // SAFETY: the caller's contract.
         true => unsafe {
             compartment.attach_kernel(from, pool.address(from), pool.piece_len(from) as usize)

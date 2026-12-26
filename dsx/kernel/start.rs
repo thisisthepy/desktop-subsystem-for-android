@@ -4374,6 +4374,32 @@ fn constants(image: &Image<'_>) -> [Range<u64>; 2] {
     [whole(true), whole(false)]
 }
 
+/// The code of `image` and its constants, where each compartment can be given them at once, with the pieces
+/// at their start that are the file's as they are. `from_file` says where each piece of the image is there.
+#[cfg(windows)]
+fn given_at_once(
+    image: &Image<'_>,
+    from_file: &[Option<u64>],
+) -> Result<Option<dsx_memory::pool::Block>, ImageError> {
+    let [code, constants] = constants(image);
+    let Some(all) = dsx_memory::pool::constant_block(&code, &constants) else {
+        return Ok(None);
+    };
+    let view = dsx_memory::VIEW;
+    let piece = |at: u64| from_file.get((at / view) as usize).copied().flatten();
+    let mut given = dsx_memory::pool::Block::of_memory(all);
+    if let Some(from) = piece(given.all.start) {
+        given.from = from;
+        let end = image.first_moved()?.min(given.all.end);
+        while given.file_end + view <= end
+            && piece(given.file_end) == Some(from + (given.file_end - given.all.start))
+        {
+            given.file_end += view;
+        }
+    }
+    Ok(Some(given))
+}
+
 /// Where the kernel's `memory` is, which begins at `address` with `image`.
 fn place(image: &Image<'_>, address: u64, memory: &Pool) -> crate::spaces::KernelPlace {
     let len = memory.inside_len();
@@ -4398,8 +4424,7 @@ fn run_from(
     let inside = spaces.runs_kernel();
     let (bytes, image_file) = match &source {
         Source::Bytes(bytes) => (bytes.as_slice(), None),
-        // A compartment is given the kernel's code in pieces, as the rest of its memory.
-        Source::File(code) => (code.bytes(), (!inside).then_some(*code)),
+        Source::File(code) => (code.bytes(), Some(*code)),
     };
     let image = Image::parse(bytes)?;
     if Some(image.machine()) != crate::image::Machine::HOST {
@@ -4411,10 +4436,28 @@ fn run_from(
     let span = image.span();
     let view = dsx_memory::VIEW;
     // Where each piece of the image comes from: a piece of its file, or a copy.
-    let from_file: Vec<Option<u64>> = (0..span as u64)
+    #[cfg_attr(not(windows), allow(unused_mut))]
+    let mut from_file: Vec<Option<u64>> = (0..span as u64)
         .step_by(view as usize)
         .map(|at| image_file.and(image.file_piece(at, view)))
         .collect();
+    // Each compartment has the kernel's code and its constants at once. The kernel never frees them, and
+    // nothing else is in their pieces. All processes have the same bytes there, so of the file are only
+    // the pieces before the first that this process writes an address in.
+    #[cfg(windows)]
+    let given = match inside {
+        true => {
+            let given = given_at_once(&image, &from_file)?;
+            let first = given.as_ref().map_or(0..0, |it| it.all.start..it.file_end);
+            for (index, from) in from_file.iter_mut().enumerate() {
+                if !first.contains(&(index as u64 * view)) {
+                    *from = None;
+                }
+            }
+            given
+        }
+        false => None,
+    };
     let first_files = options.first_files.len();
     let first_files_room = first_files.next_multiple_of(dsx_memory::PAGE as usize);
     let needed = span.saturating_add(first_files_room);
@@ -4455,15 +4498,9 @@ fn run_from(
     spaces.begin(&memory);
     let (user_start, user_end) = spaces.addresses();
     addresses_left(user_end - user_start, spaces.host_pages())?;
-    // Where the kernel's code runs in the compartments too, each has all of that code and its constants at
-    // once. The kernel never frees them, and nothing else is in their pieces.
     #[cfg(windows)]
-    if inside {
-        let [code, constants] = constants(&image);
-        if let Some(block) = dsx_memory::pool::constant_block(&code, &constants) {
-            (memory.commit_block(block.start, block.end - block.start))
-                .map_err(StartError::Memory)?;
-        }
+    if let Some(given) = &given {
+        (memory.commit_block(given, image_file)).map_err(StartError::Memory)?;
     }
     // The image's code and read-only data are pieces of its file; the rest is committed now,
     // and the rest of the memory when it is first touched.
@@ -4471,6 +4508,8 @@ fn run_from(
         let at = index as u64 * view;
         let len = view.min(span as u64 - at);
         match (image_file, from) {
+            // The programs' processes have them too, and they are there already.
+            (Some(_), Some(_)) if inside => Ok(()),
             (Some(file), Some(from)) => memory.show_code(at, file, *from, view),
             _ => memory.commit(at, len),
         }

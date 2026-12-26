@@ -33,6 +33,39 @@ pub fn constant_block(
         .then(|| code.start..constants.end.next_multiple_of(crate::VIEW))
 }
 
+/// Pieces of a pool side by side that another process is given as one, or as two where the first of them
+/// are of the kernel's image file ([`Pool::commit_block`]).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct Block {
+    /// The bytes of the pool.
+    pub all: std::ops::Range<u64>,
+    /// Up to which of them they are the image file's, whole pieces: the start where none is.
+    pub file_end: u64,
+    /// Which byte of the file is the first one.
+    pub from: u64,
+}
+
+impl Block {
+    /// One with nothing of a file.
+    pub fn of_memory(all: std::ops::Range<u64>) -> Self {
+        Self {
+            file_end: all.start,
+            all,
+            from: 0,
+        }
+    }
+
+    /// What of it is given at once and holds the byte at `at`, and whether that is the file's.
+    pub fn part_at(&self, at: u64) -> Option<(std::ops::Range<u64>, bool)> {
+        let file = at < self.file_end;
+        let part = match file {
+            true => self.all.start..self.file_end,
+            false => self.file_end..self.all.end,
+        };
+        part.contains(&at).then_some((part, file))
+    }
+}
+
 /// One process's view of a pool.
 pub struct Pool {
     host: host::Section,
@@ -346,31 +379,49 @@ impl Pool {
     /// another process is given all of them at once ([`Pool::piece`] says the same of each), and only to
     /// read. For what the kernel never frees and no page of a process is in. The pool has one at the most,
     /// and whoever opens the pool is to know of it ([`Pool::with_block`]).
+    ///
+    /// Its first pieces may be those of `code`, an image file, which take no memory: they are the host's
+    /// cache of the file in every process, and a write to one is a fault in each. `code` stays open as
+    /// long as the pool.
     #[cfg(windows)]
-    pub fn commit_block(&self, at: u64, len: u64) -> Result<()> {
-        self.check(at, len)?;
-        self.host.commit_block(at, len)
+    pub fn commit_block(&self, block: &Block, code: Option<&crate::CodeFile>) -> Result<()> {
+        let all = &block.all;
+        self.check(all.start, all.end.saturating_sub(all.start))?;
+        let of_file = block.file_end - all.start;
+        let there = code.map_or(0, |code| code.bytes().len() as u64);
+        if block
+            .from
+            .checked_add(of_file)
+            .is_none_or(|end| end > there.max(block.from))
+        {
+            return Err(Error::new(
+                ErrorKind::InvalidInput,
+                "the block has more of the image file than there is",
+            ));
+        }
+        self.host.commit_block(block, code.map(|code| &code.host))
     }
 
     /// This pool, which another process made, whose maker has `block` in one ([`Pool::commit_block`]).
     #[cfg(windows)]
-    pub fn with_block(self, block: std::ops::Range<u64>) -> Result<Self> {
-        self.check(block.start, block.end.saturating_sub(block.start))?;
-        self.host.has_block(block.start, block.end - block.start)?;
+    pub fn with_block(self, block: Block) -> Result<Self> {
+        let all = &block.all;
+        self.check(all.start, all.end.saturating_sub(all.start))?;
+        self.host.has_block(block)?;
         Ok(self)
     }
 
     /// What is one block of the pool, if anything is.
     #[cfg(windows)]
-    pub fn block(&self) -> Option<std::ops::Range<u64>> {
+    pub fn block(&self) -> Option<&Block> {
         self.host.block()
     }
 
     /// Where what a process is given for the byte at `at` begins: its piece, or the block it is in.
     pub fn start_of(&self, at: u64) -> u64 {
         #[cfg(windows)]
-        if let Some(block) = self.host.block().filter(|block| block.contains(&at)) {
-            return block.start;
+        if let Some((part, _)) = self.host.block().and_then(|block| block.part_at(at)) {
+            return part.start;
         }
         at - at % crate::VIEW
     }
