@@ -884,6 +884,12 @@ struct hosted_host {
 	 */
 	void (*file_rest)(unsigned long at, unsigned long length);
 	/*
+	 * The program reads the `length` bytes, whole pages, of a host file that file_show showed at byte `at`
+	 * of the kernel's memory, one after the other, and touches them next: the host reads those it does not have
+	 * in its cache from its disk now, many at once. Nothing changes when it does not.
+	 */
+	void (*file_soon)(unsigned long at, unsigned long length);
+	/*
 	 * The program that listens at `place`, a number socket_bind returned, is one of the guest's user
 	 * `user`: the host says so to who asks which ports the guest's programs listen on. The kernel
 	 * calls it before socket_listen.

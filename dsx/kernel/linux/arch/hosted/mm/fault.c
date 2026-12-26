@@ -12,6 +12,7 @@
 #include <asm/inside.h>
 #include <asm/spent.h>
 #include <asm/tlbflush.h>
+#include <asm/walks.h>
 
 /*
  * Whether a touch ends with a new page of the program's own, which the kernel's code brings in the
@@ -31,7 +32,8 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 	vm_flags_t needs = VM_READ | VM_WRITE | VM_EXEC;
 	struct hosted_mapped mapped = { .start = ULONG_MAX };
 	struct vm_area_struct *vma;
-	bool unused, attached, told;
+	bool unused, attached, told, fresh, walks;
+	struct hosted_run run;
 	vm_fault_t fault;
 	int error = -EFAULT, again;
 	vm_fault_t major = 0;
@@ -67,7 +69,8 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 		if (!(vma->vm_flags & needs))
 			break;
 		/* To leave now has nobody wait for what the fault holds, and no part of it is done twice. */
-		if (own && hosted_is_inside() && !brings_new_page(vma, address, access)) {
+		fresh = own && brings_new_page(vma, address, access);
+		if (own && hosted_is_inside() && !fresh) {
 			mmap_read_unlock(mm);
 			hosted_go_outside();
 			error = -EFAULT;
@@ -84,6 +87,10 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 		mapped.around = !(access & HOSTED_ACCESS_WRITE) && vma->vm_ops &&
 				vma->vm_ops->map_pages;
 		current->thread.mapped = &mapped;
+		/* One of a call that names a range is none of a program that walks through its memory. */
+		walks = fresh && !current->thread.run && hosted_walk_begins(vma, address, &run);
+		if (walks)
+			current->thread.run = &run;
 		fault = handle_mm_fault(vma, address, flags, NULL);
 		current->thread.mapped = NULL;
 		/*
@@ -97,6 +104,10 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 			mmap_read_unlock(mm);
 		} else if (!(fault & (VM_FAULT_COMPLETED | VM_FAULT_RETRY))) {
 			hosted_space_mapped(mm, &mapped);
+		}
+		if (walks && (fault & (VM_FAULT_COMPLETED | VM_FAULT_RETRY | VM_FAULT_ERROR))) {
+			hosted_walk_over(mm, &run, !(fault & (VM_FAULT_COMPLETED | VM_FAULT_RETRY)));
+			walks = false;
 		}
 		current->thread.touched = 0;
 		told = current->thread.touched_told;
@@ -144,6 +155,10 @@ int hosted_user_fault(unsigned long address, unsigned int access, bool own)
 					    told && hosted_page_attached(mm, address, access));
 		if (access & HOSTED_ACCESS_WRITE)
 			hosted_space_alone(vma, address);
+		if (walks) {
+			hosted_walk_goes_on(vma, address, &run);
+			hosted_walk_over(mm, &run, true);
+		}
 		/*
 		 * A page that the tables held may be one whose bytes went with another process, as with
 		 * the one this was forked from. The host shows it to nobody before it is read again.
