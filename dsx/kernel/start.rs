@@ -4592,15 +4592,16 @@ fn run_from(
     let pending = Words::first_in(&memory, free, options.processors.max(1));
     let counter = spaces.counter();
     let started = pending.and_then(|pending| {
-        // The kernel's code in the compartments asks for its times by the processor's counter.
-        let asks = match counter.filter(|_| inside) {
-            Some(counter) => {
+        // The kernel's code in the compartments asks for its times by the processor's counter, and says
+        // there which processor sleeps.
+        let asks = match inside {
+            true => {
                 let behind = pending.end(&memory)..first_files_at;
                 let count = crate::asks::Asks::count(options.processors.max(1));
                 let words = Words::first_in(&memory, behind, count)?;
                 Some(crate::asks::Asks::new(words, counter))
             }
-            None => None,
+            false => None,
         };
         Time::new(pending, asks)
     });

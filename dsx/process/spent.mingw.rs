@@ -229,10 +229,7 @@ pub fn ran(_channel: &Channel, _thread: &Thread<'_>, _from: Option<Instant>) {
 
 /// What a thread did until now.
 // Attaching pieces is counted where the kernel's code runs in a compartment, and in a build that counts.
-#[cfg_attr(
-    not(all(feature = "settle-dump", target_arch = "x86_64")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(feature = "settle-dump"), allow(dead_code))]
 #[derive(Clone, Copy, PartialEq)]
 pub enum On {
     Waiting,
@@ -276,7 +273,6 @@ pub fn cycled(_channel: &Channel, _on: On) {
 /// Counts for the thread of `channel` that the kernel's code in the compartment reached for the piece
 /// from byte `from`, which the process `has` or the kernel is asked for, in a build that counts.
 /// `constant` says that it is of the kernel's code or constants, and `behind` that it is behind the pool.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub fn reached(_channel: &Channel, _from: u64, _has: bool, _constant: bool, _behind: bool) {
     #[cfg(feature = "settle-dump")]
     {
@@ -304,7 +300,6 @@ pub fn reached(_channel: &Channel, _from: u64, _has: bool, _constant: bool, _beh
 
 /// Counts for the thread of `channel` that it attached a piece of the kernel's memory since `from`, in a
 /// build that counts.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub fn attached(_channel: &Channel, _from: Option<Instant>) {
     #[cfg(feature = "settle-dump")]
     {
@@ -316,7 +311,6 @@ pub fn attached(_channel: &Channel, _from: Option<Instant>) {
 }
 
 /// Why a thread left the kernel's code in the middle.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 #[derive(Debug, Clone, Copy)]
 pub enum Leaves {
     Fault,
@@ -326,10 +320,7 @@ pub enum Leaves {
 
 /// Counts for the thread of `channel` that it left the kernel's code for `why`, in a build that counts.
 /// `call` is what the kernel's registers have for the call's number, which is none for a touch.
-#[cfg_attr(
-    not(all(feature = "settle-dump", target_arch = "x86_64")),
-    allow(dead_code)
-)]
+#[cfg_attr(not(feature = "settle-dump"), allow(dead_code))]
 pub fn leaves(_channel: &Channel, _why: Leaves, _call: Option<u64>) {
     #[cfg(feature = "settle-dump")]
     {
@@ -350,8 +341,6 @@ pub fn leaves(_channel: &Channel, _why: Leaves, _call: Option<u64>) {
 }
 
 /// Which way a touch of memory went that the process does not have.
-// None goes to the kernel's code on a processor for which that is not written.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub enum Touch {
     /// The kernel's code in the compartment hears of it.
     Heard,
@@ -364,7 +353,6 @@ pub enum Touch {
 }
 
 /// Counts for the thread of `channel` what comes of a touch, in a build that counts.
-#[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
 pub fn touched(_channel: &Channel, _way: Touch) {
     #[cfg(feature = "settle-dump")]
     {

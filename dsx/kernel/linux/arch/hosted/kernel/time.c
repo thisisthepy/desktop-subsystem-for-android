@@ -42,6 +42,7 @@
 #include <linux/workqueue.h>
 #include <vdso/datapage.h>
 
+#include <asm/direct.h>
 #include <asm/door.h>
 #include <asm/host.h>
 #include <asm/inside.h>
@@ -115,11 +116,30 @@ static __always_inline u64 hosted_counter_outside(void)
 }
 #endif
 
+/*
+ * The counter in a program's compartment, as the program reads it. HOSTED_NO_CYCLES elsewhere, and where
+ * the host does not say that it is one with its own.
+ */
+static u64 hosted_counter_inside(void)
+{
+	if (!hosted_host->counter_frequency || !hosted_is_inside())
+		return HOSTED_NO_CYCLES;
+#ifdef CONFIG_HOSTED_WASM
+	return HOSTED_NO_CYCLES;
+#elif defined(CONFIG_HOSTED_ARM64)
+	return hosted_direct_counter(HOSTED_DIRECT_TOLD);
+#else
+	return hosted_vdso_counter(vdso_k_time_data);
+#endif
+}
+
 /* The counter as a guest's program reads it (asm/vdso/gettimeofday.h). */
 static u64 hosted_counter_read(struct clocksource *clock)
 {
 #ifdef CONFIG_HOSTED_ARM64
-	return hosted_host->counter();
+	u64 cycles = hosted_counter_inside();
+
+	return cycles != HOSTED_NO_CYCLES ? cycles : hosted_host->counter();
 #else
 	/*
 	 * In a program's compartment it is the counter that the program reads. Where its processor does
@@ -229,10 +249,9 @@ static u64 due_by_counter(unsigned long *asks, ktime_t expires, unsigned long na
 
 	/* Every tick is at a multiple of its length (tick_init_jiffy_update). */
 	if (nanoseconds <= 3600 * NSEC_PER_SEC) {
-		if (hosted_is_inside())
-			now = hosted_vdso_counter(vdso_k_time_data);
+		now = hosted_counter_inside();
 #ifndef CONFIG_HOSTED_ARM64
-		else
+		if (hosted_host->counter_frequency && !hosted_is_inside())
 			now = hosted_counter_outside();
 #endif
 	}

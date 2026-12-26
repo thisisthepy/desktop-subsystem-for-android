@@ -18,6 +18,9 @@
 //! is set right now and then, does not move. After a sleep of the computer the counter may stand
 //! elsewhere. What was asked for before it is due at once then: the kernel looks what the time is, and
 //! asks again.
+//!
+//! Where no counter is the same for both sides ([`crate::spaces::Spaces::counter`]) the kernel asks for a
+//! time by a call, and has these words to say that it wants none and which of its processors sleep.
 
 use crate::spaces::Counter;
 use crate::time::Words;
@@ -42,7 +45,7 @@ pub(crate) enum Ask {
 pub(crate) struct Asks {
     words: Words,
     processors: usize,
-    counter: Counter,
+    counter: Option<Counter>,
     /// How long the computer had slept at the last look.
     slept: AtomicU64,
 }
@@ -54,8 +57,8 @@ impl Asks {
     }
 
     /// `words` are [`Asks::count`] of them.
-    pub(crate) fn new(words: Words, counter: Counter) -> Self {
-        let slept = AtomicU64::new((counter.slept)());
+    pub(crate) fn new(words: Words, counter: Option<Counter>) -> Self {
+        let slept = AtomicU64::new(counter.map_or(0, |counter| (counter.slept)()));
         // Until its first look the timer's thread is awake.
         words[0].store(0, Ordering::SeqCst);
         Self {
@@ -95,13 +98,14 @@ impl Asks {
         if next == 0 || tick == 0 {
             return None;
         }
-        let now = (self.counter.now)();
+        let counter = self.counter?;
+        let now = (counter.now)();
         let next = match now.checked_sub(next) {
             Some(late) => next.checked_add((late / tick + 1).checked_mul(tick)?)?,
             None => next,
         };
         let left = u128::from(next - now) * 1_000_000_000;
-        let left = left.div_ceil(u128::from(self.counter.frequency.max(1)));
+        let left = left.div_ceil(u128::from(counter.frequency.max(1)));
         (left <= LONGEST).then(|| (next, Duration::from_nanos(left as u64)))
     }
 
@@ -115,18 +119,24 @@ impl Asks {
     /// The timer's thread is awake: tells `asked` what each processor asked for since the last look.
     pub(crate) fn take(&self, mut asked: impl FnMut(usize, Ask)) {
         self.words[0].store(0, Ordering::SeqCst);
-        let slept = (self.counter.slept)();
-        let elsewhere = self.slept.swap(slept, Ordering::Relaxed) != slept;
-        let now = (self.counter.now)();
+        let elsewhere = self.counter.is_some_and(|counter| {
+            let slept = (counter.slept)();
+            self.slept.swap(slept, Ordering::Relaxed) != slept
+        });
+        let (now, frequency) =
+            (self.counter).map_or((0, 1), |it| ((it.now)(), it.frequency.max(1)));
         for (processor, word) in self.asked().iter().enumerate() {
             match word.swap(0, Ordering::SeqCst) {
                 0 => {}
                 NONE => asked(processor, Ask::Nothing),
-                _ if elsewhere => asked(processor, Ask::After(Duration::ZERO)),
+                // Without a counter nobody writes one: it is looked at by a call then.
+                _ if elsewhere || self.counter.is_none() => {
+                    asked(processor, Ask::After(Duration::ZERO))
+                }
                 due => {
                     // It is a time, whatever a word says.
                     let left = u128::from(due.saturating_sub(now)) * 1_000_000_000;
-                    let left = left / u128::from(self.counter.frequency.max(1));
+                    let left = left / u128::from(frequency);
                     let left = Duration::from_nanos(left.min(LONGEST) as u64);
                     asked(processor, Ask::After(left));
                 }
@@ -138,9 +148,9 @@ impl Asks {
     /// `tick`. `false` when a processor asked for an
     /// earlier time meanwhile, and the thread has to look again.
     pub(crate) fn sleeps(&self, time: Option<Duration>, tick: Option<u64>) -> bool {
-        let looks = time.map_or(u64::MAX, |time| {
-            let counts = time.as_nanos() * u128::from(self.counter.frequency) / 1_000_000_000;
-            (self.counter.now)().saturating_add(counts.try_into().unwrap_or(u64::MAX))
+        let looks = (time.zip(self.counter)).map_or(u64::MAX, |(time, counter)| {
+            let counts = time.as_nanos() * u128::from(counter.frequency) / 1_000_000_000;
+            (counter.now)().saturating_add(counts.try_into().unwrap_or(u64::MAX))
         });
         let looks = tick.map_or(looks, |tick| looks.min(tick));
         self.words[0].store(looks, Ordering::SeqCst);
@@ -179,7 +189,7 @@ pub(crate) mod tests {
     fn asks(counter: Counter) -> Asks {
         let memory = Arc::new(Pool::create(dsx_memory::VIEW).unwrap());
         let words = Words::first_in(&memory, 0..memory.len(), Asks::count(3)).unwrap();
-        Asks::new(words, counter)
+        Asks::new(words, Some(counter))
     }
 
     fn taken(asks: &Asks) -> Vec<(usize, Ask)> {
@@ -296,5 +306,18 @@ pub(crate) mod tests {
             said.store(next, Ordering::SeqCst);
             assert_eq!(asks.next_tick(1), None);
         }
+    }
+
+    #[test]
+    fn x_nfr2_without_a_counter_a_processor_still_says_that_it_wants_no_time_and_that_it_sleeps() {
+        let memory = Arc::new(Pool::create(dsx_memory::VIEW).unwrap());
+        let words = Words::first_in(&memory, 0..memory.len(), Asks::count(2)).unwrap();
+        let asks = Asks::new(words, None);
+        asks.words[FIRST + 1].store(NONE, Ordering::SeqCst);
+        assert!(asks.sleeps(Some(Duration::from_nanos(1_000)), None));
+        assert_eq!(taken(&asks), [(1, Ask::Nothing)]);
+        assert_eq!(asks.next_tick(1), None);
+        asks.sleeper(1, true);
+        assert_eq!(asks.words[FIRST + 2 * 2 + 1].load(Ordering::SeqCst), 1);
     }
 }

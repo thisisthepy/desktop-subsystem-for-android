@@ -12,8 +12,16 @@
 //! exception it raises comes to a vector of the fixed pages at EL1, which leaves the compartment
 //! ([`crate::aarch64`]). The thread then stands at that vector's `eret`, and its next run goes
 //! back to the code, where its kernel's answer is.
+//!
+//! The guest's kernel can have a place in the compartment ([`Compartment::resting_with`]). The calls of a
+//! thread that has a way there ([`Thread::open`]) are answered by the kernel's own code, at EL1, and leave
+//! the compartment only when that code does ([`visits`]).
 
 use crate::aarch64::{self, Left, Reg};
+use crate::channel::LEFT_WORDS;
+use crate::door::{self, Door};
+use crate::inside::{self, Cost, Inside, Kernel};
+use crate::kernel_memory::{KernelMemory, NO_PLACE};
 pub use crate::pages::Pages;
 #[cfg(feature = "counts")]
 pub use crate::partition::Settling;
@@ -27,6 +35,9 @@ mod host;
 #[cfg(windows)]
 #[path = "compartment.mingwArm64.rs"]
 mod host;
+#[path = "visits_aarch64.rs"]
+mod visits;
+use visits::{Came, Processor, Visits};
 
 /// The host's part of a compartment, and of a thread: what its hypervisor holds.
 type HostCompartment = crate::partition::Compartment<host::Vm>;
@@ -69,6 +80,30 @@ pub enum Exit {
     Fault { syndrome: u64, address: u64 },
     /// The host asked the thread to stop running, with [`Compartment::stop`].
     Stopped,
+    /// The kernel's code in the compartment left it in the middle of its work, by
+    /// [`crate::door::Doorway::out`]: all that is left to do is in the kernel's memory. The thread's
+    /// processor has nothing more of it, and the thread goes on by [`Thread::set_frame`].
+    Outside,
+    /// The kernel's code reached for its memory from byte `from` on, and that piece
+    /// ([`inside::PIECE`]) is not attached. Once it is, the thread goes on by being run again.
+    KernelMemory { from: u64 },
+    /// The host asked the thread to stop while it runs the kernel's code. It stands between two
+    /// instructions: it goes on by being run again, or whoever has the kernel's memory goes on instead
+    /// ([`Thread::left_words`]).
+    KernelStopped,
+    /// The processor raised an exception in the kernel's code, of which it says `syndrome` and `address`.
+    /// The thread stands as for [`Exit::KernelStopped`], at the instruction that raised it.
+    KernelFault { syndrome: u64, address: u64 },
+    /// The kernel's code in the compartment called [`crate::door::Doorway::ring`]: the host is to wake
+    /// what has this number there, and to run the thread again, which goes on behind that.
+    Rings { number: u64 },
+    /// The kernel's code in the compartment is done with a touch ([`Thread::hears_touches`]). The thread
+    /// is at its own code again, and what the kernel wants changed in the process's memory for that
+    /// is to be there before it is run.
+    Touched,
+    /// The same at the end of a call that changed the process's memory: the thread is at its own code,
+    /// and the changes that the kernel queued are to hold before it is run.
+    Changed,
     /// The compartment cannot run any further, for a reason the host's hypervisor gives as its
     /// own code: the processor's state is not one it can run, or the code did something a
     /// compartment has no answer to.
@@ -78,6 +113,21 @@ pub enum Exit {
 /// One guest process's isolation compartment.
 pub struct Compartment {
     host: HostCompartment,
+    // The memory of the guest's kernel, in a compartment that has a place for it.
+    kernel: Option<KernelMemory>,
+}
+
+/// What a thread was at that the host ended ([`Compartment::left_by`]).
+// There is one for a thread that ended, for as long as it is written down.
+#[allow(clippy::large_enum_variant)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LeftBy {
+    /// It ran no code of the compartment's as it ended, and nobody knows what of this process it had.
+    Elsewhere,
+    /// It stood on the way into the kernel's code or out of it, with nothing of that begun or left.
+    OnTheWay,
+    /// It ran code, in the kernel's or in its own: [`Thread::left_words`] of it.
+    Code([u64; LEFT_WORDS]),
 }
 
 impl Compartment {
@@ -92,17 +142,38 @@ impl Compartment {
     /// A host process holds one compartment at a time: each guest process is a host process
     /// of its own, and the hypervisor gives a process one partition.
     pub fn new(trap: SyscallTrap) -> Result<Self, Error> {
-        Self::around(HostCompartment::new(trap, Ways::new(host::Vm::end()?))?)
+        let ways = Ways::new(host::Vm::end()?);
+        Self::around(HostCompartment::new(trap, ways)?, None)
     }
 
     /// As [`Compartment::new`], with the hypervisor's partition made only when a thread first
     /// needs it ([`Compartment::awake`]). Making one takes the host milliseconds, which another
     /// thread can spend while this one does what needs no partition.
     pub fn resting(trap: SyscallTrap) -> Result<Self, Error> {
-        Self::around(HostCompartment::resting(trap, Ways::new(host::Vm::end()?)))
+        let ways = Ways::new(host::Vm::end()?);
+        Self::around(HostCompartment::resting(trap, ways), None)
     }
 
-    fn around(host: HostCompartment) -> Result<Self, Error> {
+    /// A compartment that rests ([`Compartment::resting`]), with a place in it for the memory of the
+    /// guest's kernel and the page tables that lead there. None of that memory is attached yet, and the
+    /// process's code never reaches any of it. `None` where the processor has too few addresses for both:
+    /// the kernel's code then runs in the kernel's process alone.
+    pub fn resting_with(kernel: Kernel) -> Result<Option<Self>, Error> {
+        let Some(inside) = <Inside>::new(kernel, host::Vm::end()?) else {
+            return Ok(None);
+        };
+        let host = HostCompartment::resting(SyscallTrap::Target, Ways::new(inside.at()));
+        Self::around(host, Some(inside)).map(Some)
+    }
+
+    /// Where the memory of `kernel` begins in every compartment of this computer that has a place for
+    /// it ([`Compartment::resting_with`]).
+    pub fn place_for(kernel: Kernel) -> Option<u64> {
+        let end = host::Vm::end().ok()?;
+        <Inside>::new(kernel, end).map(|inside| inside.at())
+    }
+
+    fn around(host: HostCompartment, inside: Option<Inside>) -> Result<Self, Error> {
         // SAFETY: the fixed pages live as long as `tables`, which the drop order of the fields
         // releases after the compartment.
         unsafe {
@@ -112,7 +183,103 @@ impl Compartment {
             let at = aarch64::ENTRY_PAGE;
             host.attach(at, tables.fixed(at), aarch64::ENTRY_LEN as usize, false)?;
         }
-        Ok(Compartment { host })
+        if let Some(inside) = &inside {
+            let bytes = inside.tables();
+            let mut pages = Pages::new(bytes.len());
+            pages.bytes_mut()[..bytes.len()].copy_from_slice(&bytes);
+            // SAFETY: the compartment keeps the pages for longer than its host's part.
+            unsafe { host.attach(inside::TOP, pages.start, pages.len(), true)? };
+            let tables = &mut host.ways().tables;
+            let (at, code) = door::instructions();
+            let (vector_at, vector) = door::vector();
+            let entry = inside::aarch64::slots_entry(bytes.len()).to_le_bytes();
+            for (to, what) in [
+                (aarch64::ENTRY_PAGE + at as u64, code),
+                (
+                    aarch64::ENTRY_PAGE + vector_at as u64,
+                    &vector.to_le_bytes(),
+                ),
+                (aarch64::EL1_BLOCKS + 510 * 8, &entry),
+            ] {
+                // SAFETY: both are within the fixed pages, which no thread uses yet.
+                unsafe { tables.fixed(to).copy_from(what.as_ptr(), what.len()) };
+            }
+            // Kept with the fixed pages.
+            tables.show_in(pages, inside::aarch64::shown(bytes.len()));
+        }
+        Ok(Compartment {
+            host,
+            kernel: inside.map(KernelMemory::new),
+        })
+    }
+
+    /// Attaches `len` bytes at `memory` as the kernel's own from byte `from` of its memory on, in
+    /// whole pieces ([`inside::PIECE`]). They are the pages the kernel's process has, not a copy.
+    /// What holds code or read-only data is given for reading alone.
+    ///
+    /// # Safety
+    /// `memory` stays valid until it is detached ([`Compartment::detach_kernel`]) or the
+    /// compartment is dropped. Code in the compartment reads and writes it at any time meanwhile.
+    pub unsafe fn attach_kernel(
+        &self,
+        from: u64,
+        memory: *mut u8,
+        len: usize,
+    ) -> Result<(), Error> {
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
+        // SAFETY: the caller's contract is this method's own.
+        unsafe { kernel.attach(&self.host, from, memory, len) }
+    }
+
+    /// Attaches the piece from byte `from` of the kernel's memory, which this process has at `base`, and
+    /// with it the addresses of the others near it that are data too, where the host takes addresses that
+    /// have no memory yet. Of those the kernel's code reaches the ones that this process has memory at.
+    /// Whoever relies on it finds out on the computer it runs on whether a compartment follows what comes
+    /// and goes there.
+    ///
+    /// # Safety
+    /// The addresses of the kernel's memory from `base` on are reserved for it until the compartment is
+    /// dropped: also while nothing is there, they are nobody else's. Code in the compartment reads and
+    /// writes what is there at any time meanwhile.
+    #[cfg(windows)]
+    pub unsafe fn attach_kernel_around(&self, from: u64, base: *mut u8) -> Result<(), Error> {
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
+        // SAFETY: the caller's contract is this method's own.
+        unsafe { kernel.attach_around(&self.host, from, base) }
+    }
+
+    /// Takes away what one [`Compartment::attach_kernel`] attached from byte `from` on.
+    pub fn detach_kernel(&self, from: u64, len: usize) -> Result<(), Error> {
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
+        kernel.detach(&self.host, from, len)
+    }
+
+    /// Whether the compartment has a place for the kernel's memory
+    /// ([`Compartment::resting_with`]).
+    pub fn has_place_for_kernel(&self) -> bool {
+        self.kernel.is_some()
+    }
+
+    /// Whether the piece of the kernel's memory from byte `from` on is attached.
+    pub fn has_kernel(&self, from: u64) -> bool {
+        (self.kernel.as_ref()).is_some_and(|kernel| kernel.has(from))
+    }
+
+    /// What the kernel's memory costs this compartment now. `None` without a kernel inside.
+    pub fn kernel_cost(&self) -> Option<Cost> {
+        self.kernel.as_ref().map(|kernel| kernel.cost(&self.host))
+    }
+
+    /// What the thread in `place` was at, once its host thread was ended by somebody. Its registers stay
+    /// in the compartment when that is gone.
+    pub fn left_by(&self, place: usize) -> Result<LeftBy, Error> {
+        let registers = (self.host).left_running(place, &visits::left_registers())?;
+        Ok(match registers {
+            None => LeftBy::Elsewhere,
+            Some(registers) => {
+                visits::words_of_gone(&registers).map_or(LeftBy::OnTheWay, LeftBy::Code)
+            }
+        })
     }
 
     /// Attaches `len` bytes of host memory at `guest`, for the code to use as `access` says.
@@ -146,8 +313,11 @@ impl Compartment {
     }
 
     /// Lets go of host memory that nothing is attached from any more. It need not stay valid
-    /// after this.
+    /// after this. The kernel's code in the compartment has it no more either.
     pub fn release(&self, memory: Memory) -> Result<(), Error> {
+        if let Some(kernel) = &self.kernel {
+            kernel.let_go_of(&self.host, memory)?;
+        }
         self.host.release(memory)
     }
 
@@ -237,6 +407,7 @@ impl Compartment {
     pub fn seat(&self) -> Result<Seat<'_>, Error> {
         Ok(Seat {
             host: self.host.thread()?,
+            compartment: self,
         })
     }
 }
@@ -244,6 +415,7 @@ impl Compartment {
 /// A thread's place in its compartment, before the thread is put on a processor.
 pub struct Seat<'a> {
     host: HostThread<'a>,
+    compartment: &'a Compartment,
 }
 
 impl<'a> Seat<'a> {
@@ -255,8 +427,19 @@ impl<'a> Seat<'a> {
     /// The thread of this place, as [`Compartment::thread`] makes it. This puts it on a
     /// processor, which makes the compartment's partition if it rests.
     pub fn thread(self, entry: u64, stack: u64) -> Result<Thread<'a>, Error> {
+        let Seat { host, compartment } = self;
+        let place = host.place();
+        let visits = match &compartment.kernel {
+            Some(kernel) => Some(Visits::new(
+                kernel.slot(&compartment.host, place)?,
+                door::slot_address(place),
+            )),
+            None => None,
+        };
         let mut thread = Thread {
-            host: self.host,
+            host,
+            compartment,
+            visits,
             stop_owed: false,
         };
         thread.begin(entry, stack)?;
@@ -279,6 +462,24 @@ pub struct Thread<'a> {
     // left the compartment for it. The exception was told first, and the stop is told when
     // the thread is run next.
     stop_owed: bool,
+    compartment: &'a Compartment,
+    // Its slot, where the compartment has a place for the kernel: the vector for its exceptions uses it
+    // whether its calls go to the kernel's code or not.
+    visits: Option<Visits>,
+}
+
+impl Processor for HostThread<'_> {
+    fn run(&mut self) -> Result<Left, Error> {
+        HostThread::run(self)
+    }
+
+    fn get(&self, registers: &[Reg]) -> Result<Vec<u64>, Error> {
+        HostThread::get(self, registers)
+    }
+
+    fn set(&mut self, registers: &[(Reg, u64)]) -> Result<(), Error> {
+        HostThread::set(self, registers)
+    }
 }
 
 impl Thread<'_> {
@@ -316,7 +517,11 @@ impl Thread<'_> {
             (Reg::SctlrEl1, aarch64::SCTLR),
             // No breakpoint and no step: whatever the processor held is another thread's.
             (Reg::MdscrEl1, 0),
+            // That one may have ended in the kernel's code.
+            (Reg::Ttbr0, aarch64::TOP_TABLE),
+            (Reg::Ttbr1, aarch64::EL1_TOP_TABLE),
         ]);
+        start.extend(self.visits.iter().flat_map(Visits::own));
         start.extend(self.debug_registers()?.into_iter().map(|reg| (reg, 0)));
         if self.authenticates()? {
             start.extend(aarch64::KEYS.iter().map(|&reg| (reg, 0)));
@@ -326,12 +531,75 @@ impl Thread<'_> {
         self.host.set_area(&zero.records())
     }
 
-    /// As [`Thread::begin`], for a thread that is another process's next: nothing that only the kernel
-    /// sees is left either.
+    /// As [`Thread::begin`], for a thread that is another process's next: its calls leave the
+    /// compartment again too ([`Thread::open`]), and nothing that only the kernel sees is left either.
     pub fn begin_anew(&mut self, entry: u64, stack: u64) -> Result<(), Error> {
+        if let Some(visits) = &self.visits {
+            visits.close();
+        }
         self.begin(entry, stack)?;
         self.set(&[(Reg::EsrEl1, 0), (Reg::FarEl1, 0)])
     }
+
+    /// From here on a call of the thread's code enters the kernel's own code in the compartment, as
+    /// `door` says, and does not leave the compartment. The thread is in its own code. Everything `door`
+    /// names is in the kernel's memory.
+    ///
+    /// Panics when the kernel has no place in the compartment, or when the stack is not aligned as
+    /// the processor needs.
+    pub fn open(&mut self, door: Door) -> Result<(), Error> {
+        let kernel = self.compartment.kernel.as_ref();
+        let (Some(kernel), Some(visits)) = (kernel, &self.visits) else {
+            panic!("no kernel is inside");
+        };
+        let upper = inside::aarch64::window_top(kernel.inside.tables().len());
+        visits.open(door, inside::TOP, inside::TOP + upper as u64);
+        self.set(&visits.own())
+    }
+
+    /// Whether the kernel's code in the compartment hears of the thread's writes to pages that are not
+    /// there, from its next run on. The thread does not leave for such a touch then: its run ends with
+    /// [`Exit::Touched`] once that code is done with it. Without it, and for every other touch, the run
+    /// ends with [`Exit::Memory`], as it always does for a thread whose calls do not go there.
+    pub fn hears_touches(&mut self, hears: bool) {
+        if let Some(visits) = self.visits.filter(Visits::enters) {
+            visits.hears_touches(hears);
+        }
+    }
+
+    /// The thread left its own code for [`Exit::Stopped`], as an interrupt waits for the kernel's
+    /// processor that runs it, and goes on in the kernel's code in the compartment, which takes the
+    /// interrupt there. Its next run is that code's, and then its own code's. False, with nothing
+    /// changed, for a thread whose calls do not go there.
+    pub fn takes_interrupts(&mut self) -> Result<bool, Error> {
+        let Some(visits) = self.visits.filter(Visits::enters) else {
+            return Ok(false);
+        };
+        visits.takes_interrupts(&mut self.host)?;
+        Ok(true)
+    }
+
+    /// Where the kernel's work goes on for whoever has its memory, after the thread left it in the
+    /// middle ([`Exit::KernelMemory`], [`Exit::KernelStopped`], [`Exit::KernelFault`]): its registers in
+    /// the order that [`crate::door::Doorway::out`] writes them, with what the processor said of a fault,
+    /// and the thread pointer of the thread's own code. `None` when the thread stands on the way in or out,
+    /// which only it can go.
+    pub fn left_words(
+        &self,
+        address: u64,
+        syndrome: u64,
+    ) -> Result<Option<[u64; LEFT_WORDS]>, Error> {
+        let registers = self.get(&visits::left_registers())?;
+        let words = visits::words_of(&registers, address, syndrome);
+        if let (Some(visits), Some(_)) = (&self.visits, &words) {
+            visits.left();
+        }
+        Ok(words)
+    }
+
+    /// The kernel's code left the compartment to read a counter that the processor says nothing of. Here it
+    /// always says it: a thread's counter is the host's own.
+    pub fn misses_clock(&self) {}
 
     /// Runs the thread until it leaves the compartment, and says why it left.
     ///
@@ -346,7 +614,18 @@ impl Thread<'_> {
             self.stop_owed = false;
             return Ok(Exit::Stopped);
         }
-        let left = self.host.run()?;
+        let left = match self.visits {
+            None => self.host.run()?,
+            Some(visits) => {
+                let kernel = self.compartment.kernel.as_ref();
+                let kernels = |at| kernel.and_then(|kernel| kernel.piece_at(at));
+                match visits.run(&mut self.host, &mut self.stop_owed, kernels)? {
+                    Came::To(exit) => return Ok(exit),
+                    Came::Raised { syndrome, address } => return Ok(exception(syndrome, address)),
+                    Came::Other(left) => left,
+                }
+            }
+        };
         self.told(left)
     }
 
@@ -404,6 +683,10 @@ impl Thread<'_> {
                 })
             }
             Left::Stopped { .. } => Ok(Exit::Stopped),
+            // Nobody is told of these without a kernel inside, and with one they came to more before.
+            Left::Called { number } => Ok(Exit::Broken {
+                reason: i32::from(number),
+            }),
             Left::Broken { reason } => Ok(Exit::Broken { reason }),
         }
     }
@@ -575,14 +858,14 @@ impl Thread<'_> {
         let values = self.get(&registers)?;
         let mut frame = [0; aarch64::FRAME.len()];
         frame.copy_from_slice(&values[..aarch64::FRAME.len()]);
-        if is_vector(frame[aarch64::FRAME_PC]) {
-            // The thread stands in a vector at EL1: its code goes on where the exception left it.
-            let [elr, spsr] = values[aarch64::FRAME.len()..] else {
-                unreachable!("two registers")
-            };
-            frame[aarch64::FRAME_PC] = elr;
-            frame[aarch64::FRAME_PSTATE] = spsr;
-        }
+        let [elr, spsr] = values[aarch64::FRAME.len()..] else {
+            unreachable!("two registers")
+        };
+        // It may stand at an `eret` at EL1: its code goes on where the exception left it.
+        let (at, state) = (frame[aarch64::FRAME_PC], frame[aarch64::FRAME_PSTATE]);
+        let (at, state) = visits::goes_on(at, state, elr, spsr);
+        frame[aarch64::FRAME_PC] = at;
+        frame[aarch64::FRAME_PSTATE] = state;
         Ok(frame)
     }
 
@@ -605,6 +888,8 @@ impl Thread<'_> {
         if (mdscr & aarch64::MDSCR_STEP != 0) != (state & aarch64::PSTATE_SS != 0) {
             registers.push((Reg::MdscrEl1, mdscr ^ aarch64::MDSCR_STEP));
         }
+        // It may stand in the kernel's code, on its stack and with its page tables.
+        registers.extend(self.visits.iter().flat_map(Visits::own));
         self.set(&registers)
     }
 }

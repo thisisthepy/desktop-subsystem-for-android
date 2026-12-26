@@ -81,6 +81,10 @@ typedef struct {
 	unsigned long host_at;
 	/* The pages of its own it had when it ended (mm/small.c), 0 until then. */
 	unsigned long had;
+#ifdef CONFIG_HOSTED_ARM64
+	/* The last flush of the kernel's mappings that its compartment knows of (mm/shown.c). */
+	long forgot;
+#endif
 	/* Where [vdso] is (vdso/vma.c). */
 	unsigned long vdso;
 	/* What the host was last told the process is (mm/state.c), HOSTED_STATE_FRONT at first. */

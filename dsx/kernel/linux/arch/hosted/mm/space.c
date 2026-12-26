@@ -121,6 +121,10 @@ int init_new_context(struct task_struct *task, struct mm_struct *mm)
 	mm->context.passes = NULL;
 	mm->context.host_at = 0;
 	mm->context.vdso = 0;
+#ifdef CONFIG_HOSTED_ARM64
+	/* The host's process may have been another program's. */
+	mm->context.forgot = -1;
+#endif
 	mm->context.state = HOSTED_STATE_FRONT;
 	mm->context.own = HOSTED_STATE_FRONT;
 	atomic_set(&mm->context.callers, 0);

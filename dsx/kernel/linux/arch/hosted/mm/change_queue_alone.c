@@ -60,7 +60,7 @@ bool alone_lock(unsigned int *word)
 	return hosted_lock_seen(word);
 }
 
-#ifdef __x86_64__
+#ifndef __wasm__
 bool hosted_page_goes(unsigned long at, unsigned long space, unsigned long guest)
 {
 	return hosted_owner_goes(at, space, guest);

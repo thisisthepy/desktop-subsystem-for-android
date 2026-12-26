@@ -329,8 +329,13 @@ pub enum Reply {
 
 /// The registers of the kernel's code that left a compartment in the middle of its work: the general
 /// ones, the instruction pointer, the flags, the address of the last page fault, an exception's error
-/// code, and the bases of FS and GS that the thread's own code has.
-pub const LEFT_WORDS: usize = 22;
+/// code, and the bases of FS and GS that the thread's own code has. On ARM64 the syndrome of an exception
+/// comes before its address, and the last is the thread pointer of the thread's own code.
+pub const LEFT_WORDS: usize = if cfg!(target_arch = "aarch64") {
+    37
+} else {
+    22
+};
 
 impl Reply {
     /// Which reply it is, without what it carries: for telling what a thread was asked.

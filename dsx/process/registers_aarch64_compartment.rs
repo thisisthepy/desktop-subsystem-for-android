@@ -83,6 +83,21 @@ pub(crate) fn wanted_whole(request: &Request) -> bool {
 #[cfg(windows)]
 pub(crate) fn look_at_clock(_thread: &Thread, _request: &Request) {}
 
+/// What the processor said of a fault of the kernel's code: the address, and the syndrome.
+#[cfg(windows)]
+pub(crate) fn kernel_fault(exit: &Exit) -> (u64, u64) {
+    match exit {
+        &Exit::KernelFault { address, syndrome } => (address, syndrome),
+        _ => (0, 0),
+    }
+}
+
+/// The instruction the thread stands at.
+#[cfg(windows)]
+pub(crate) fn stands_at(thread: &Thread) -> Result<u64, dsx_syscall::Error> {
+    Ok(thread.get(&[aarch64::Reg::Pc])?[0])
+}
+
 /// What the thread tells the kernel for why it left its compartment. An error when the
 /// hypervisor cannot run the thread any more.
 pub(crate) fn request(thread: &Thread, exit: Exit) -> Result<Request, Box<dyn std::error::Error>> {
@@ -106,6 +121,16 @@ pub(crate) fn request(thread: &Thread, exit: Exit) -> Result<Request, Box<dyn st
         },
         Exit::Fault { syndrome, address } => Request::Exception { syndrome, address },
         Exit::Stopped => Request::Stopped,
+        // A thread that has no way into the kernel's code does not leave for these.
+        Exit::Outside
+        | Exit::KernelMemory { .. }
+        | Exit::KernelStopped
+        | Exit::KernelFault { .. }
+        | Exit::Rings { .. }
+        | Exit::Touched
+        | Exit::Changed => {
+            return Err(format!("the thread was in the kernel's code: {exit:?}").into())
+        }
         Exit::Broken { reason } => {
             return Err(format!("the hypervisor cannot run the thread (reason {reason})").into())
         }

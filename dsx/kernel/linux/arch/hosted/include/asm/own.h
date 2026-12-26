@@ -56,9 +56,9 @@ void hosted_owners_give_back(struct scatterlist *list, unsigned int count);
 /* How many parts of the entries of who has a page the host holds memory for. */
 unsigned long hosted_owners_there(void);
 
-#ifdef CONFIG_HOSTED_X86_64
+#ifdef CONFIG_HOSTED_DOOR
 /*
- * For the kernel's code in a compartment (mm/queue_x86_64.c), of a page that its program has in its
+ * For the kernel's code in a compartment (mm/queue.c), of a page that its program has in its
  * tables: whether nobody wrote to the page yet and the kernel's memory holds nothing there, and that it
  * is the process's of the host's space `space` from here on, at `guest` (hosted_owner_goes()).
  */

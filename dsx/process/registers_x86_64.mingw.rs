@@ -71,6 +71,19 @@ pub(crate) fn look_at_clock(thread: &Thread, request: &Request) {
     }
 }
 
+/// What the processor said of a fault of the kernel's code: the address, and the error code.
+pub(crate) fn kernel_fault(exit: &Exit) -> (u64, u64) {
+    match exit {
+        &Exit::KernelFault { address, code, .. } => (address, code.into()),
+        _ => (0, 0),
+    }
+}
+
+/// The instruction the thread stands at.
+pub(crate) fn stands_at(thread: &Thread) -> Result<u64, dsx_syscall::Error> {
+    Ok(thread.get(&[x86_64::Reg::Rip])?[0])
+}
+
 /// What the thread tells the kernel for why it left its compartment. An error when the
 /// hypervisor cannot run the thread any more.
 pub(crate) fn request(thread: &Thread, exit: Exit) -> Result<Request, Box<dyn std::error::Error>> {

@@ -4,7 +4,7 @@
 
 /*
  * The queue of what a program's process is to change in its memory (mm->context.queue), as the kernel's
- * code writes it in the program's compartment (mm/queue_x86_64.c). What it is and how it is written is in
+ * code writes it in the program's compartment (mm/queue.c). What it is and how it is written is in
  * asm/change_queue.h.
  */
 
@@ -14,7 +14,7 @@
 
 struct mm_struct;
 
-#if defined(CONFIG_HOSTED_X86_64) && defined(CONFIG_HOSTED_LOCK_WAIT)
+#if defined(CONFIG_HOSTED_DOOR) && defined(CONFIG_HOSTED_LOCK_WAIT)
 /*
  * In the compartment of `mm`: has its process get the first of the `pages` new pages from `at` of the
  * kernel's memory at `guest`, and returns how many. The host is to be told of the others. None anywhere

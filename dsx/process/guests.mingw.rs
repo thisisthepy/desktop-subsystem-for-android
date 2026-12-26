@@ -38,7 +38,6 @@ impl ThisHost {
     fn place(&self) -> [u64; KERNEL] {
         // Its code stays in the kernel's process on a computer where a compartment does not follow what
         // comes and goes in its process.
-        #[cfg(target_arch = "x86_64")]
         if self.kernel.get().is_some() && !crate::follows::compartments_follow() {
             return [0; KERNEL];
         }
@@ -103,16 +102,15 @@ impl Host for ThisHost {
         Ok(guest.counted(&self.ends))
     }
 
-    /// The way into the kernel is written for x86-64 alone.
+    /// ARM64 has the way into the kernel too, and is added here once it is on there
+    /// (`HOSTED_INSIDE` in the kernel's Kconfig).
     const RUNS_KERNEL: bool = cfg!(target_arch = "x86_64");
 
     fn kernel_inside(&self, place: &KernelPlace) -> bool {
         let (code, constants) = (&place.code, &place.constants);
         let ends = [code.start, code.end, constants.start, constants.end];
         let [a, b, c, d] = ends;
-        let inside =
-            Self::RUNS_KERNEL && (self.kernel.set([place.base, place.len, a, b, c, d])).is_ok();
-        #[cfg(target_arch = "x86_64")]
+        let inside = (self.kernel.set([place.base, place.len, a, b, c, d])).is_ok();
         if inside {
             // The first process waits for the answer. Without this thread it would ask by itself.
             let _ = std::thread::Builder::new()
@@ -126,7 +124,6 @@ impl Host for ThisHost {
         self.kernel.get().is_some() && self.rings.set(rings.to_vec()).is_ok()
     }
 
-    #[cfg(target_arch = "x86_64")]
     fn kernel_maps(&self, maps: &KernelMaps) -> Option<u64> {
         let &[base, len, a, b, c, d] = self.kernel.get()?;
         let at = dsx_syscall::Compartment::place_for(dsx_syscall::inside::Kernel {

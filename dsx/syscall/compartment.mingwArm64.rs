@@ -21,6 +21,7 @@ mod whp;
 
 use crate::aarch64::{self, Arm64, Left, Reg};
 use crate::compartment::Compartment;
+use crate::door::{self, Doorway};
 use crate::packed::{bytes_of, bytes_of_mut, Packed};
 use crate::partition::{self, Error, Ran};
 use crate::steps::Steps;
@@ -178,6 +179,11 @@ impl Shape {
             WHvArm64RegisterTpidrroEl0,
             WHvArm64RegisterSctlrEl1,
             WHvArm64RegisterMdscrEl1,
+            // It may stand in the kernel's code.
+            WHvArm64RegisterSpEl1,
+            WHvArm64RegisterTpidrEl1,
+            WHvArm64RegisterTtbr0El1,
+            WHvArm64RegisterTtbr1El1,
         ]);
         let [isar1, isar2] = [identity[6], identity[7]];
         if aarch64::authenticates(isar1, isar2) {
@@ -319,6 +325,10 @@ fn place(register: Reg) -> Place {
         Fpsr => WHvArm64RegisterFpsr,
         TpidrEl0 => WHvArm64RegisterTpidrEl0,
         TpidrroEl0 => WHvArm64RegisterTpidrroEl0,
+        SpEl1 => WHvArm64RegisterSpEl1,
+        TpidrEl1 => WHvArm64RegisterTpidrEl1,
+        Ttbr0 => WHvArm64RegisterTtbr0El1,
+        Ttbr1 => WHvArm64RegisterTtbr1El1,
         ElrEl1 => WHvArm64RegisterElrEl1,
         SpsrEl1 => WHvArm64RegisterSpsrEl1,
         EsrEl1 => WHvArm64RegisterEsrEl1,
@@ -620,9 +630,9 @@ impl Vm {
                 WHvRunVpExitReasonHypercall => {
                     let hypercall = context.detail.hypercall;
                     // The processor goes on behind the `hvc`, at the vector's `eret`.
-                    if aarch64::is_hvc(hypercall.header.pc) {
-                        let next = hypercall.header.pc + 4;
-                        self.set_words(index, &[(WHvArm64RegisterPc, next)])?;
+                    let at = hypercall.header.pc;
+                    if aarch64::is_hvc(at) || Doorway::get().is_hvc(at) {
+                        self.set_words(index, &[(WHvArm64RegisterPc, at + 4)])?;
                     }
                     Run::Hvc(hypercall.immediate)
                 }
@@ -792,6 +802,7 @@ unsafe impl partition::Hypervisor for Vm {
                     address: address.0[0],
                 })
             }
+            Run::Hvc(number) if door::is_call(number) => Ran::Left(Left::Called { number }),
             Run::Hvc(imm) => Ran::Left(Left::Broken {
                 reason: i32::from(imm),
             }),
@@ -801,7 +812,11 @@ unsafe impl partition::Hypervisor for Vm {
                 syndrome,
             } => Ran::Memory {
                 at: ipa,
-                unless: Left::Memory { address, syndrome },
+                unless: Left::Memory {
+                    at: ipa,
+                    address,
+                    syndrome,
+                },
             },
             Run::Broken(reason) => Ran::Left(Left::Broken { reason }),
         })

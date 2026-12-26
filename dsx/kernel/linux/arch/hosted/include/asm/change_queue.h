@@ -15,7 +15,7 @@
  *
  *   HOSTED_LOCK_CODE     the two functions of the lock that wait and wake, where a kernel has them once.
  *                        Its value is what the kernel puts before such a function.
- *   HOSTED_QUEUE_CODE    putting a change into the queue, on x86-64
+ *   HOSTED_QUEUE_CODE    putting a change into the queue, on x86-64 and ARM64
  *   HOSTED_OWNERS_CODE   the entries of who has a page
  *
  * and for them, in the kernel's own words:
@@ -376,14 +376,8 @@ void HOSTED_LOCK_CODE hosted_spin_unlock_slow(unsigned int *word, unsigned int h
 
 #endif /* HOSTED_LOCK_CODE */
 
-#if defined(HOSTED_QUEUE_CODE) && defined(__x86_64__) && !defined(_ASM_HOSTED_QUEUE_CODE)
+#if defined(HOSTED_QUEUE_CODE) && !defined(__wasm__) && !defined(_ASM_HOSTED_QUEUE_CODE)
 #define _ASM_HOSTED_QUEUE_CODE
-
-/*
- * x86-64 keeps a load in order with later ones, and a store in order with earlier loads and stores, so
- * the compiler alone is told to.
- */
-#define hosted_queue_barrier()	__asm__ volatile("" : : : "memory")
 
 /* In its lock: whether the queue takes one more change than the `written` that were queued so far. */
 HOSTED_STATIC bool hosted_queue_has_room(const struct hosted_queue *queue, unsigned long written)
@@ -392,8 +386,7 @@ HOSTED_STATIC bool hosted_queue_has_room(const struct hosted_queue *queue, unsig
 
 	if (!HOSTED_LOAD(queue->open))
 		return 0;
-	applied = HOSTED_LOAD(queue->applied);
-	hosted_queue_barrier();
+	applied = __atomic_load_n(&queue->applied, __ATOMIC_ACQUIRE);
 	return written - applied < HOSTED_LOAD(queue->capacity);
 }
 
@@ -409,8 +402,7 @@ HOSTED_STATIC void hosted_queue_put(struct hosted_queue *queue, unsigned long wr
 	HOSTED_STORE(change->at, at);
 	HOSTED_STORE(change->flags, flags);
 	/* Whoever sees the count finds the change. */
-	hosted_queue_barrier();
-	HOSTED_STORE(queue->written, written + 1);
+	__atomic_store_n(&queue->written, written + 1, __ATOMIC_RELEASE);
 }
 
 /*
@@ -538,7 +530,7 @@ HOSTED_STATIC bool hosted_part_ready(unsigned long at)
 	return !ready || (HOSTED_LOAD(ready[part / 64]) >> part % 64 & 1);
 }
 
-#ifdef __x86_64__
+#ifndef __wasm__
 /*
  * Whether the page whose entry is `owner`, with `said` in its second word, is new: nobody wrote to it
  * yet, and the kernel's memory holds nothing there.
@@ -573,10 +565,29 @@ HOSTED_INLINE bool hosted_owner_goes(unsigned long at, unsigned long space, unsi
 	says = guest | (said & ((1UL << PAGE_SHIFT) - 1));
 	had_space = HOSTED_PAGE_NEW;
 	had_guest = said;
+#ifdef __x86_64__
 	__asm__ volatile("lock cmpxchg16b %0 # kept: twice"
 			 : "+m" (*owner), "+a" (had_space), "+d" (had_guest)
 			 : "b" (space), "c" (says)
 			 : "cc", "memory");
+#else
+	{
+		unsigned long new_page = had_space;
+		unsigned int again;
+
+		/* What was read is one entry only if the store that follows is done. Otherwise it is not new. */
+		__asm__ volatile("1:	ldaxp	%0, %1, %3\n"
+				 "	cmp	%0, %4\n"
+				 "	ccmp	%1, %5, #0, eq\n"
+				 "	b.ne	2f\n"
+				 "	stlxp	%w2, %6, %7, %3\n"
+				 "	cbnz	%w2, 1b\n"
+				 "2:	dmb	ish"
+				 : "=&r" (had_space), "=&r" (had_guest), "=&r" (again), "+Q" (*owner)
+				 : "r" (new_page), "r" (said), "r" (space), "r" (says)
+				 : "cc", "memory");
+	}
+#endif
 	/* Done twice, the second finds what the first wrote. */
 	return (had_space == HOSTED_PAGE_NEW && had_guest == said) ||
 	       (had_space == space && had_guest == says);

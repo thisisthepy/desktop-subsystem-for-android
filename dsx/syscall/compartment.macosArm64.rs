@@ -11,6 +11,7 @@
 //! translation (where nothing is attached yet), and what it takes itself.
 
 use crate::aarch64::{self, Arm64, Left, Reg};
+use crate::door;
 use crate::packed::{bytes_of, bytes_of_mut, Packed};
 use crate::partition::{self, Error, Ran};
 use crate::SyscallTrap;
@@ -58,6 +59,8 @@ const APIAKEYLO_EL1: u16 = 0xC108;
 const SPSR_EL1: u16 = 0xC200;
 const ELR_EL1: u16 = 0xC201;
 const SP_EL0: u16 = 0xC208;
+const SP_EL1: u16 = 0xE208;
+const TPIDR_EL1: u16 = 0xC684;
 const ESR_EL1: u16 = 0xC290;
 const FAR_EL1: u16 = 0xC300;
 const MAIR_EL1: u16 = 0xC510;
@@ -221,6 +224,11 @@ impl Shape {
             TPIDRRO_EL0,
             SCTLR_EL1,
             MDSCR_EL1,
+            // It may stand in the kernel's code.
+            SP_EL1,
+            TPIDR_EL1,
+            TTBR0_EL1,
+            TTBR1_EL1,
         ];
         // The keys are there when the framework lets the code authenticate pointers.
         if probe.sys(APIAKEYLO_EL1).is_ok() {
@@ -379,6 +387,10 @@ fn place(register: Reg) -> Place {
         Sp => Place::System(SP_EL0),
         TpidrEl0 => Place::System(TPIDR_EL0),
         TpidrroEl0 => Place::System(TPIDRRO_EL0),
+        SpEl1 => Place::System(SP_EL1),
+        TpidrEl1 => Place::System(TPIDR_EL1),
+        Ttbr0 => Place::System(TTBR0_EL1),
+        Ttbr1 => Place::System(TTBR1_EL1),
         ElrEl1 => Place::System(ELR_EL1),
         SpsrEl1 => Place::System(SPSR_EL1),
         EsrEl1 => Place::System(ESR_EL1),
@@ -792,6 +804,7 @@ unsafe impl partition::Hypervisor for Vm {
                 syndrome: self.get_system(index, ESR_EL1)?,
                 address: self.get_system(index, FAR_EL1)?,
             }),
+            Run::Hvc(number) if door::is_call(number) => Ran::Left(Left::Called { number }),
             Run::Hvc(imm) => Ran::Left(Left::Broken {
                 reason: i32::from(imm),
             }),
@@ -801,7 +814,11 @@ unsafe impl partition::Hypervisor for Vm {
                 syndrome,
             } => Ran::Memory {
                 at: ipa,
-                unless: Left::Memory { address, syndrome },
+                unless: Left::Memory {
+                    at: ipa,
+                    address,
+                    syndrome,
+                },
             },
             Run::Trapped(syndrome) => Ran::Left(Left::Trapped { syndrome }),
             Run::Broken(reason) => Ran::Left(Left::Broken { reason }),

@@ -167,7 +167,7 @@ void hosted_guest_syscall(struct pt_regs *regs)
 	hosted_syscall_enter(regs);
 	/*
 	 * A call that is made in the compartment came with every general register, and those that need more
-	 * than these left it before this (begins_outside() in door_x86_64.c).
+	 * than these left it before this (begins_outside() in door.c).
 	 */
 	if (traced || step ||
 	    (!hosted_is_inside() && hosted_syscall_needs_registers(syscall_get_nr(current, regs))))

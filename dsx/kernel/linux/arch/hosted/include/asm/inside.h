@@ -6,7 +6,7 @@
 #include <linux/types.h>
 
 /*
- * The kernel's code may run in the compartment of the program it works for, in ring 0, on the same
+ * The kernel's code may run in the compartment of the program it works for, in ring 0 or at EL1, on the same
  * stack as on the host's thread. The page tables it has there lead to the kernel's memory at the
  * addresses it has in the kernel's process. The program uses such addresses too, so its memory is not
  * at its own addresses then: address `u` of the program is at `hosted_inside_window + u`, by the
@@ -19,25 +19,33 @@ extern unsigned long hosted_inside_window;
 extern bool hosted_inside_smap;
 
 /* The addresses of a program that the window does not show: the way into the kernel is in their place. */
+#ifdef CONFIG_HOSTED_ARM64
+#define HOSTED_INSIDE_GAP	0xffff80000000UL
+#define HOSTED_INSIDE_GAP_END	0x1000000000000UL
+#else
 #define HOSTED_INSIDE_GAP	0x7f8000000000UL
 #define HOSTED_INSIDE_GAP_END	0x7f8080000000UL
+#endif
+
+/* On ARM64: whether the current task's thread is there (kernel/door_arm64.c). */
+bool hosted_door_inside(void);
 
 /*
  * Whether this code runs in the compartment of the current task's program, whose memory the window
  * shows. It may go on in the kernel's process at any touch of memory after this said so, and does not
  * come back before the call is over.
- *
- * On ARM64 the kernel does not run there yet.
  */
 static inline bool hosted_is_inside(void)
 {
-#ifdef CONFIG_HOSTED_X86_64
+#if defined(CONFIG_HOSTED_X86_64)
 	unsigned int ring;
 
 	if (likely(!hosted_inside_window))
 		return false;
 	asm volatile("movl %%cs, %0" : "=r" (ring));
 	return !(ring & 3);
+#elif defined(CONFIG_HOSTED_DOOR)
+	return unlikely(hosted_inside_window) && hosted_door_inside();
 #else
 	return false;
 #endif

@@ -56,8 +56,9 @@ pub mod compartment;
 #[path = "compartment.linuxX64.rs"]
 pub mod compartment;
 pub mod counter;
-#[cfg(all(windows, target_arch = "x86_64"))]
-#[path = "door_x86_64.rs"]
+// The instructions of the ARM64 way are built and tested on every ARM64 host.
+#[cfg(any(all(windows, target_arch = "x86_64"), target_arch = "aarch64"))]
+#[cfg_attr(target_arch = "aarch64", allow(dead_code))]
 pub mod door;
 pub mod extended;
 #[cfg(any(
@@ -65,6 +66,11 @@ pub mod extended;
     all(target_os = "macos", target_arch = "aarch64")
 ))]
 mod folded;
+#[cfg(any(
+    all(windows, any(target_arch = "x86_64", target_arch = "aarch64")),
+    all(target_os = "macos", target_arch = "aarch64")
+))]
+mod kernel_memory;
 // The kernel's code runs in a compartment of an x86-64 processor's so far. What it finds there is built
 // for both kinds of processor, and tested, everywhere.
 #[cfg_attr(not(all(windows, target_arch = "x86_64")), allow(dead_code))]

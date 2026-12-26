@@ -13,7 +13,8 @@
 use crate::channel::LEFT_WORDS;
 use crate::door::{self, Door, Doorway, Slot};
 use crate::extended::{self, Layout};
-use crate::inside::{self, Cost, Inside, Kernel, PIECE};
+use crate::inside::{self, Cost, Inside, Kernel};
+use crate::kernel_memory::{KernelMemory, NO_PLACE};
 pub use crate::pages::Pages;
 #[cfg(feature = "counts")]
 pub use crate::partition::Settling;
@@ -21,9 +22,7 @@ pub use crate::partition::{Error, Takes};
 use crate::partition::{Hypervisor, Ways};
 use crate::x86_64::{self, Left, Reg, Value, X64};
 pub use dsx_memory::{Access, Memory};
-use std::collections::{btree_map::Entry, BTreeMap};
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, MutexGuard, OnceLock};
+use std::sync::{MutexGuard, OnceLock};
 
 #[cfg(windows)]
 #[path = "compartment.mingw.rs"]
@@ -46,13 +45,13 @@ fn left_registers() -> Vec<Reg> {
 }
 
 /// What [`Thread::left_words`] says of a thread with these registers.
-fn words_of(registers: &[u64], address: u64, code: u32) -> Option<[u64; LEFT_WORDS]> {
+fn words_of(registers: &[u64], address: u64, code: u64) -> Option<[u64; LEFT_WORDS]> {
     if registers[x86_64::FRAME_RIP] >= x86_64::RING0_BASE {
         return None;
     }
     let mut words = [0; LEFT_WORDS];
     words[..LEFT_OWN].copy_from_slice(&registers[..LEFT_OWN]);
-    (words[LEFT_OWN], words[LEFT_OWN + 1]) = (address, code.into());
+    (words[LEFT_OWN], words[LEFT_OWN + 1]) = (address, code);
     // The bases that the thread's own code has, while it is in the kernel's.
     words[LEFT_OWN + 2..].copy_from_slice(&registers[LEFT_OWN..]);
     Some(words)
@@ -172,33 +171,9 @@ pub struct Compartment {
     // A thread's extended state with nothing in it, as the hypervisor lays it out: the same for
     // every thread. Its header has the parts the hypervisor keeps.
     blank: OnceLock<Vec<u8>>,
-    // Where the guest's kernel is, in a compartment that has a place for it.
-    inside: Option<Inside>,
-    // The slots of its threads, a page for as many as one holds, made when the first of them
-    // needs it.
-    slots: Mutex<BTreeMap<usize, Pages>>,
-    // What of the kernel's memory is attached, by where each part begins in it.
-    pieces: Mutex<BTreeMap<u64, Attached>>,
-    // The host refused addresses that have no memory yet: each piece is attached by itself.
-    piecewise: AtomicBool,
+    // The memory of the guest's kernel, in a compartment that has a place for it.
+    kernel: Option<KernelMemory>,
 }
-
-/// A part of the kernel's memory that is attached.
-#[derive(Clone, Copy)]
-struct Attached {
-    /// Where this process has it, and how long it is.
-    at: u64,
-    len: u64,
-    /// Whether it is addresses that pieces come to and go from
-    /// ([`Compartment::attach_kernel_around`]).
-    addresses: bool,
-}
-
-/// What attaching the kernel's memory fails with when the compartment has no place for it.
-const NO_PLACE: Error = Error {
-    call: "attaching the kernel's memory where it has no place",
-    code: 0,
-};
 
 impl Compartment {
     /// Whether this computer can make compartments at all: its hypervisor is on and gives
@@ -285,10 +260,7 @@ impl Compartment {
             trap,
             layout: Layout::of_this_processor(),
             blank: OnceLock::new(),
-            inside,
-            slots: Mutex::default(),
-            pieces: Mutex::default(),
-            piecewise: AtomicBool::new(false),
+            kernel: inside.map(KernelMemory::new),
         })
     }
 
@@ -305,19 +277,9 @@ impl Compartment {
         memory: *mut u8,
         len: usize,
     ) -> Result<(), Error> {
-        let inside = self.inside.as_ref().ok_or(NO_PLACE)?;
-        let at = inside.place(from, len as u64).ok_or(NO_PLACE)?;
-        let write = !inside.is_constant(from, len as u64);
-        let mut pieces = self.pieces();
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
         // SAFETY: the caller's contract is this method's own.
-        unsafe { self.host.attach(at, memory, len, write)? };
-        let attached = Attached {
-            at: memory as u64,
-            len: len as u64,
-            addresses: false,
-        };
-        pieces.insert(from, attached);
-        Ok(())
+        unsafe { kernel.attach(&self.host, from, memory, len) }
     }
 
     /// Attaches the piece from byte `from` of the kernel's memory, which this process has at `base`, and
@@ -334,107 +296,36 @@ impl Compartment {
     /// dropped: also while nothing is there, they are nobody else's. Code in the compartment reads and
     /// writes what is there at any time meanwhile.
     pub unsafe fn attach_kernel_around(&self, from: u64, base: *mut u8) -> Result<(), Error> {
-        let inside = self.inside.as_ref().ok_or(NO_PLACE)?;
-        let all = inside.around(from).ok_or(NO_PLACE)?;
-        let len = all.end - all.start;
-        let alone = len == inside::PIECE || self.piecewise.load(Ordering::Relaxed);
-        if !alone {
-            let at = inside.place(all.start, len).ok_or(NO_PLACE)?;
-            let memory = base.wrapping_add(all.start as usize);
-            let mut pieces = self.pieces();
-            // SAFETY: the caller's contract is this method's own.
-            if unsafe { self.host.attach_addresses(at, memory, len as usize) }.is_ok() {
-                let attached = Attached {
-                    at: memory as u64,
-                    len,
-                    addresses: true,
-                };
-                pieces.insert(all.start, attached);
-                return Ok(());
-            }
-            self.piecewise.store(true, Ordering::Relaxed);
-        }
-        // SAFETY: as above.
-        unsafe {
-            self.attach_kernel(
-                from,
-                base.wrapping_add(from as usize),
-                inside::PIECE as usize,
-            )
-        }
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
+        // SAFETY: the caller's contract is this method's own.
+        unsafe { kernel.attach_around(&self.host, from, base) }
     }
 
     /// Whether the compartment has a place for the kernel's memory
     /// ([`Compartment::resting_with`]).
     pub fn has_place_for_kernel(&self) -> bool {
-        self.inside.is_some()
+        self.kernel.is_some()
     }
 
     /// Whether the piece of the kernel's memory from byte `from` on is attached, or its addresses are.
     pub fn has_kernel(&self, from: u64) -> bool {
-        (self.pieces().range(..=from).next_back())
-            .is_some_and(|(start, attached)| from - start < attached.len)
-    }
-
-    fn pieces(&self) -> MutexGuard<'_, BTreeMap<u64, Attached>> {
-        self.pieces.lock().unwrap_or_else(|held| held.into_inner())
+        (self.kernel.as_ref()).is_some_and(|kernel| kernel.has(from))
     }
 
     /// Takes away what one [`Compartment::attach_kernel`] attached from byte `from` on.
     pub fn detach_kernel(&self, from: u64, len: usize) -> Result<(), Error> {
-        let inside = self.inside.as_ref().ok_or(NO_PLACE)?;
-        let at = inside.place(from, len as u64).ok_or(NO_PLACE)?;
-        let mut pieces = self.pieces();
-        self.host.detach(at, len as u64)?;
-        pieces.remove(&from);
-        Ok(())
-    }
-
-    /// Takes away every piece of the kernel's that is in `memory`, which is to go. Addresses that were
-    /// attached with others stay, and the kernel's code has the piece until its memory goes from them.
-    fn let_go_of_kernel(&self, memory: Memory) -> Result<(), Error> {
-        let (first, end) = (memory.base as u64, memory.base as u64 + memory.len);
-        let gone: Vec<(u64, u64)> = (self.pieces().iter())
-            .filter(|(_, it)| match it.addresses {
-                true => first <= it.at && it.at + it.len <= end,
-                false => it.at < end && first < it.at + it.len,
-            })
-            .map(|(&from, it)| (from, it.len))
-            .collect();
-        for (from, len) in gone {
-            self.detach_kernel(from, len as usize)?;
-        }
-        Ok(())
+        let kernel = self.kernel.as_ref().ok_or(NO_PLACE)?;
+        kernel.detach(&self.host, from, len)
     }
 
     /// What the kernel's memory costs this compartment now. `None` without a kernel inside.
     pub fn kernel_cost(&self) -> Option<Cost> {
-        let inside = self.inside.as_ref()?;
-        Some(inside.cost(self.host.attached_from(inside.at()).into_iter()))
+        self.kernel.as_ref().map(|kernel| kernel.cost(&self.host))
     }
 
     /// Whether the kernel's memory has its place at `at` of the compartment.
     fn is_kernels(&self, at: u64) -> bool {
-        (self.inside.as_ref()).is_some_and(|inside| inside.has(at))
-    }
-
-    /// The slot of the thread in `place`.
-    fn slot(&self, place: usize) -> Result<*mut Slot, Error> {
-        let mut slots = self.slots.lock().unwrap_or_else(|held| held.into_inner());
-        let page = place / door::SLOTS_IN_PAGE;
-        let pages = match slots.entry(page) {
-            Entry::Occupied(there) => there.into_mut(),
-            Entry::Vacant(room) => {
-                let pages = Pages::new(x86_64::PAGE as usize);
-                let at = door::SLOTS + page as u64 * x86_64::PAGE;
-                // SAFETY: the compartment keeps the page for longer than its host's part.
-                unsafe { self.host.attach(at, pages.start, pages.len(), true)? };
-                room.insert(pages)
-            }
-        };
-        let slot = pages.start.cast::<Slot>();
-        // SAFETY: the page holds that many slots.
-        Ok(unsafe { slot.add(place % door::SLOTS_IN_PAGE) })
+        (self.kernel.as_ref()).is_some_and(|kernel| kernel.inside.has(at))
     }
 
     /// Attaches `len` bytes of host memory at `guest`, for the code to use as `access` says.
@@ -497,7 +388,9 @@ impl Compartment {
     /// after this. The kernel's code in the compartment has it no more either, unless it came by
     /// [`Compartment::attach_kernel_around`]: this is the one place where a piece goes that both may have.
     pub fn release(&self, memory: Memory) -> Result<(), Error> {
-        self.let_go_of_kernel(memory)?;
+        if let Some(kernel) = &self.kernel {
+            kernel.let_go_of(&self.host, memory)?;
+        }
         self.host.release(memory)
     }
 
@@ -613,8 +506,8 @@ impl Compartment {
         let (_, held) = extended::header(blank).expect("an area has its header");
         // Where the kernel has a place each thread needs one: the processor writes there what a page
         // fault broke off, whether the thread's calls go to the kernel's code or not.
-        let slot = match self.inside {
-            Some(_) => Some(self.slot(host.place())?),
+        let slot = match &self.kernel {
+            Some(kernel) => Some(kernel.slot(&self.host, host.place())?),
             None => None,
         };
         let mut thread = Thread {
@@ -845,7 +738,7 @@ impl Thread<'_> {
     /// Panics when the kernel has no place in the compartment, or when the stack is not aligned as
     /// its functions need.
     pub fn open(&mut self, door: Door) -> Result<(), Error> {
-        assert!(self.compartment.inside.is_some(), "a kernel is inside");
+        assert!(self.compartment.kernel.is_some(), "a kernel is inside");
         assert_eq!(door.stack % 16, 8, "the kernel's functions need it");
         let slot = self.slot.expect("a thread has a slot there");
         let filled = Slot {
@@ -925,7 +818,7 @@ impl Thread<'_> {
     /// middle ([`Exit::KernelMemory`], [`Exit::KernelStopped`], [`Exit::KernelFault`]): its
     /// registers, the `address` and the error `code` of a fault, and the bases of FS and GS of the
     /// thread's own code. `None` when the thread stands on the way in or out, which only it can go.
-    pub fn left_words(&self, address: u64, code: u32) -> Result<Option<[u64; LEFT_WORDS]>, Error> {
+    pub fn left_words(&self, address: u64, code: u64) -> Result<Option<[u64; LEFT_WORDS]>, Error> {
         // One call of the hypervisor's for them all: every call that leaves in the middle comes here.
         let Some(words) = words_of(&self.get(&left_registers())?, address, code) else {
             return Ok(None);
@@ -1054,14 +947,10 @@ impl Thread<'_> {
                     })
                 }
                 Left::Memory { at, .. } if self.compartment.is_kernels(at) => {
-                    let inside = self
-                        .compartment
-                        .inside
-                        .as_ref()
-                        .expect("it is the kernel's");
-                    let from = inside.byte_at(at);
+                    let kernel = self.compartment.kernel.as_ref();
+                    let from = kernel.and_then(|kernel| kernel.piece_at(at));
                     return Ok(Exit::KernelMemory {
-                        from: from - from % PIECE,
+                        from: from.expect("it is the kernel's"),
                     });
                 }
                 left => return self.told(left),

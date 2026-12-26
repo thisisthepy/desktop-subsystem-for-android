@@ -12,10 +12,17 @@
  * What is not in them, for whatever reason, is no error: the code leaves its compartment at the touch
  * and goes on in the kernel's process, where it is mapped.
  *
- * A processor may remember what it looked up, but only until its thread is back in the program: the way
- * in and the way out both change to other tables, and no entry outlives that. So a mapping is forgotten
- * everywhere once each processor that ran a program's thread has taken an interrupt, since the kernel
- * takes one of a processor only after that processor's thread left the kernel's code in its compartment.
+ * A processor may remember what it looked up. On x86-64 it does so only until its thread is back in the
+ * program: the way in and the way out both change to other tables, and no entry outlives that. So a
+ * mapping is forgotten everywhere once each processor that ran a program's thread has taken an interrupt,
+ * since the kernel takes one of a processor only after that processor's thread left the kernel's code in
+ * its compartment.
+ *
+ * On ARM64 the kernel's tables have a number of their own, and what was looked up in them outlives the way
+ * out. Only code in a compartment can have the processors forget what belongs to that compartment. So each
+ * flush has a number, and a thread that enters the kernel's code when there was one since its compartment
+ * last forgot does that first (hosted_shown_visit()). One that entered before is out once its processor
+ * took the interrupt.
  */
 
 #include <linux/atomic.h>
@@ -28,11 +35,24 @@
 #include <linux/slab.h>
 #include <linux/smp.h>
 
+#include <asm/direct.h>
 #include <asm/door.h>
 #include <asm/host.h>
 #include <asm/shown.h>
 
 /* An entry, as the processor reads it. */
+#ifdef CONFIG_HOSTED_ARM64
+/* A page of the kernel's space alone, of ordinary memory, that EL0 never uses. */
+#define SHOWN_PRESENT	((3UL << 0) | (3UL << 8) | (1UL << 10) | (1UL << 11) | (1UL << 54))
+#define SHOWN_READ_ONLY	(1UL << 7)
+#define SHOWN_WRITE	0UL
+#define SHOWN_ACCESSED	0UL
+#define SHOWN_DIRTY	0UL
+#define SHOWN_NO_EXEC	(1UL << 53)
+#define SHOWN_TABLE	(3UL << 0)
+#define SHOWN_PLACE	0x0000fffffffff000UL
+#else
+#define SHOWN_READ_ONLY	0UL
 #define SHOWN_PRESENT	(1UL << 0)
 #define SHOWN_WRITE	(1UL << 1)
 /* The processor would set these two itself, and so never writes here. */
@@ -41,6 +61,7 @@
 #define SHOWN_NO_EXEC	(1UL << 63)
 #define SHOWN_TABLE	(SHOWN_PRESENT | SHOWN_WRITE | SHOWN_ACCESSED)
 #define SHOWN_PLACE	0x000ffffffffff000UL
+#endif
 
 /* An entry for each 2 MiB from VMALLOC_START on, or NULL on a host without compartments. */
 static unsigned long *shown __ro_after_init;
@@ -50,6 +71,10 @@ static unsigned long begins __ro_after_init;
 /* How many mappings were cleared, and how many of them no processor remembers. */
 static atomic_long_t cleared = ATOMIC_LONG_INIT(0);
 static atomic_long_t forgotten = ATOMIC_LONG_INIT(0);
+#ifdef CONFIG_HOSTED_ARM64
+/* How many flushes began. */
+static atomic_long_t flushes = ATOMIC_LONG_INIT(0);
+#endif
 
 int __init hosted_shown_start(void)
 {
@@ -107,8 +132,7 @@ void hosted_shown_set(unsigned long address, pte_t pte)
 	if (!entry)
 		return;
 	is = (begins + at) | SHOWN_PRESENT | SHOWN_ACCESSED | SHOWN_DIRTY;
-	if (pte_write(pte))
-		is |= SHOWN_WRITE;
+	is |= pte_write(pte) ? SHOWN_WRITE : SHOWN_READ_ONLY;
 	if (!pte_exec(pte))
 		is |= SHOWN_NO_EXEC;
 	was = xchg(entry, is);
@@ -137,6 +161,24 @@ static void nothing(void *unused)
 {
 }
 
+#ifdef CONFIG_HOSTED_ARM64
+void hosted_shown_visit(void)
+{
+	mm_context_t *context = &current->mm->context;
+	long flush;
+
+	if (!shown)
+		return;
+	/* With what was cleared before that flush began. */
+	flush = atomic_long_read_acquire(&flushes);
+	if (READ_ONCE(context->forgot) == flush)
+		return;
+	/* Another thread that sees the number skips this, so it is written once it is so. */
+	if (hosted_direct_forget(&current->thread.door.state))
+		smp_store_release(&context->forgot, flush);
+}
+#endif
+
 void hosted_shown_flush(void)
 {
 	long upto, was;
@@ -148,6 +190,10 @@ void hosted_shown_flush(void)
 	was = atomic_long_read_acquire(&forgotten);
 	if (was - upto >= 0)
 		return;
+#ifdef CONFIG_HOSTED_ARM64
+	/* After the entries were cleared, and before it is seen who runs. */
+	atomic_long_inc_return(&flushes);
+#endif
 	/* The caller's own processor forgets by this. */
 	hosted_go_outside();
 	on_each_cpu_cond(may_remember, nothing, NULL, true);
