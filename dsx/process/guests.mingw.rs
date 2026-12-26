@@ -34,16 +34,15 @@ pub struct ThisHost {
 }
 
 impl ThisHost {
-    /// What a process is told as it starts of where the kernel's memory is.
-    fn place(&self) -> [u64; KERNEL] {
-        // Its code stays in the kernel's process on a computer where a compartment does not follow what
-        // comes and goes in its process.
-        if self.kernel.get().is_some() && !crate::follows::compartments_follow() {
-            return [0; KERNEL];
+    /// What a process is told as it starts of where the kernel's memory is. An error where the kernel's
+    /// code is to run in it and cannot: a compartment has to follow what comes and goes in its process.
+    fn place(&self) -> std::io::Result<[u64; KERNEL]> {
+        if self.kernel.get().is_some() {
+            crate::follows::compartments_follow().map_err(std::io::Error::other)?;
         }
         let [base, len, a, b, c, d] = self.kernel.get().copied().unwrap_or_default();
         let maps = self.maps.get().copied().unwrap_or_default();
-        [base, len, a, b, c, d, maps.start, maps.count, maps.tables]
+        Ok([base, len, a, b, c, d, maps.start, maps.count, maps.tables])
     }
 
     fn rings(&self) -> &[usize] {
@@ -70,7 +69,7 @@ impl Host for ThisHost {
                 file,
                 pool,
                 &self.asked,
-                self.place(),
+                self.place()?,
                 self.rings(),
                 false,
             )?
@@ -163,7 +162,7 @@ impl Host for ThisHost {
             file,
             pool,
             &self.asked,
-            self.place(),
+            self.place()?,
             self.rings(),
             true,
         )?
