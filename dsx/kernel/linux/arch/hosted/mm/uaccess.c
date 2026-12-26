@@ -579,6 +579,36 @@ static int fault_run(unsigned long address, unsigned long count)
 }
 
 /*
+ * In the program's compartment: does the bytes from `address` on, and says how many. What is left is done as
+ * from outside.
+ *
+ * A touch of a page that is not there would have the thread leave with the whole call. New pages of the
+ * program's own are brought here before that, as many as the bytes are for and no more. They are in the queue
+ * of what its process is to change, which it does as the first of them is touched, and the thread goes on in
+ * the middle of its copy.
+ */
+static unsigned long inside_bytes(unsigned long address, void *kernel, unsigned long count, int what)
+{
+	bool brings = what != FROM_USER && !faulthandler_disabled();
+	unsigned long done = 0;
+
+	while (done < count && hosted_is_inside()) {
+		unsigned long from = address + done;
+		unsigned long now = min(count - done, RUN - from % RUN), did, new;
+
+		new = brings ? hosted_user_new_page(from, now) : 0;
+		/* One that cannot be had is asked for again, and the way outside says what became of it. */
+		if (new)
+			fault_run(new, from + now - new);
+		did = hosted_direct_bytes(from, kernel + done, now, what);
+		done += did;
+		if (did < now)
+			break;
+	}
+	return done;
+}
+
+/*
  * Does the bytes from `address` on, `count` at most, where the process has a device's memory
  * (kernel/device.c), which is no page of the kernel's. How many are done, 0 where it has none.
  */
@@ -639,7 +669,7 @@ static unsigned long user_bytes(unsigned long address, void *kernel, unsigned lo
 	 */
 	direct = what == FROM_USER && hosted_page_fills(kernel, count) ?
 			 0 :
-			 hosted_direct_bytes(address, kernel, count, what);
+			 inside_bytes(address, kernel, count, what);
 	way.direct = direct;
 	address += direct;
 	kernel += direct;

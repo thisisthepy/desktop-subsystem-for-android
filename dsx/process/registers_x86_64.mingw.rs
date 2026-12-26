@@ -79,6 +79,11 @@ pub(crate) fn kernel_fault(exit: &Exit) -> (u64, u64) {
     }
 }
 
+/// Whether the kernel's code touched memory that it could not: it does that again when it goes on.
+pub(crate) fn is_touch(exit: &Exit) -> bool {
+    matches!(exit, Exit::KernelFault { vector: 14, .. })
+}
+
 /// The instruction the thread stands at.
 pub(crate) fn stands_at(thread: &Thread) -> Result<u64, dsx_syscall::Error> {
     Ok(thread.get(&[x86_64::Reg::Rip])?[0])
