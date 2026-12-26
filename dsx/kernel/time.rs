@@ -620,7 +620,7 @@ mod tests {
     #[test]
     fn x_nfr2_a_time_asked_for_by_a_word_goes_off_and_the_last_ask_counts() {
         let counter = crate::asks::tests::counter();
-        let asks = Asks::new(words(16), counter);
+        let asks = Asks::new(words(16), Some(counter));
         let time = Time::new(words(2), Some(asks)).unwrap();
         let shared = time.shared();
         // SAFETY: the words live as long as `time`: how far the thread sleeps, and the second
@@ -810,7 +810,11 @@ mod tests {
         };
         let tick = TICK.as_nanos() as u64;
         let mut it = Moved {
-            shared: Shared::new(words(3), Some(Asks::new(words(Asks::count(3)), counter))).unwrap(),
+            shared: Shared::new(
+                words(3),
+                Some(Asks::new(words(Asks::count(3)), Some(counter))),
+            )
+            .unwrap(),
             // Behind every reading of the host's clock that this test makes.
             now: Instant::now() + Duration::from_secs(3600),
             ..Moved::new()
@@ -940,7 +944,7 @@ mod tests {
     #[test]
     fn x_fr33_a_processor_that_sleeps_is_rung_without_the_kernels_process() {
         use windows_sys::Win32::System::Threading::SetEvent;
-        let asks = Asks::new(words(Asks::count(2)), crate::asks::tests::counter());
+        let asks = Asks::new(words(Asks::count(2)), Some(crate::asks::tests::counter()));
         let time = Time::new(words(2), Some(asks)).unwrap();
         let shared = time.shared();
         let rings = shared.rings().unwrap();
@@ -985,7 +989,7 @@ mod tests {
 
     #[test]
     fn x_fr33_a_processor_says_that_it_sleeps_only_where_somebody_rings_it() {
-        let asks = Asks::new(words(Asks::count(1)), crate::asks::tests::counter());
+        let asks = Asks::new(words(Asks::count(1)), Some(crate::asks::tests::counter()));
         let time = Time::new(words(1), Some(asks)).unwrap();
         let shared = time.shared();
         // SAFETY: the words live as long as `time`.
