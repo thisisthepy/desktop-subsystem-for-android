@@ -492,7 +492,7 @@ static void run_end(struct run *run)
 			hosted_host->space_map(run->space, run->guest + (queued << PAGE_SHIFT),
 					       run->pages - queued,
 					       run->at + (queued << PAGE_SHIFT), run->access);
-	} else {
+	} else if (!hosted_queue_unmap(run->mm, run->guest, run->pages)) {
 		hosted_host->space_unmap(run->space, run->guest, run->pages);
 	}
 	if (run->access)
@@ -1446,6 +1446,14 @@ bool hosted_entry_changed(pte_t was, pte_t is)
 		return true;
 	had = had_most(was);
 	has = access_of(is);
+	/*
+	 * One that counts as not used before and after: the host may have it from before that, and may go on
+	 * with it to read it, and to run it where that is still right, as the page is the same. No use of
+	 * it is missed that was not before.
+	 */
+	if (pte_pfn(was) == pte_pfn(is) && !pte_young(was) && !pte_young(is) &&
+	    (pte_val(is) & _PAGE_PRESENT))
+		has |= had & (HOSTED_ACCESS_READ | (pte_exec(is) ? HOSTED_ACCESS_EXECUTE : 0));
 	door->lost |= had & ~has;
 	door->gained |= has & ~had;
 	if (pte_pfn(was) == pte_pfn(is))

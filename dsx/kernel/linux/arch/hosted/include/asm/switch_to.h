@@ -2,6 +2,8 @@
 #ifndef _ASM_HOSTED_SWITCH_TO_H
 #define _ASM_HOSTED_SWITCH_TO_H
 
+#include <linux/percpu-defs.h>
+
 #include <asm-generic/switch_to.h>
 
 /*
@@ -10,6 +12,14 @@
  */
 struct task_struct *hosted_switch_stack(unsigned long *keep, unsigned long take,
 					struct task_struct *left);
+
+/*
+ * The task that each processor switched to last, or NULL before its first switch. Unlike with
+ * cpu_curr_snapshot() nobody waits for the lock of the processor's run queue, so it can be asked for while
+ * one is held, or by whoever reports on a processor that stands still. As with that one, the task is there
+ * until an RCU reader, or whoever has interrupts off, is done with it.
+ */
+DECLARE_PER_CPU(struct task_struct *, hosted_runs);
 
 /* Where a new kernel thread begins: its function and the argument are in its frame. */
 void hosted_thread_start(void);

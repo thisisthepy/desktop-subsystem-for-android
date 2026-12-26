@@ -128,6 +128,8 @@ struct data_inode {
 	unsigned long cuts;
 	/* Files open with it. */
 	atomic_t opens;
+	/* Work items that cut its host file, which is not closed meanwhile (data_trim()). */
+	atomic_t trims;
 	/* Its pages that wait for the rest of what is written there. */
 	atomic_t parts;
 	/*

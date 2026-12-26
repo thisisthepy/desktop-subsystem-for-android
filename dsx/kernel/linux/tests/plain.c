@@ -54,7 +54,7 @@ typedef unsigned int half;
 #if defined(__x86_64__)
 
 enum { WRITE = 1, CLOSE = 3, FSTAT = 5, LSEEK = 8, MMAP = 9, MUNMAP = 11, IOCTL = 16, PREAD = 17, PWRITE = 18,
-       FSYNC = 74, FTRUNCATE = 77, STATFS = 137, GETDENTS = 217, MOUNT = 165, UMOUNT = 166, REBOOT = 169,
+       NANOSLEEP = 35, FSYNC = 74, FTRUNCATE = 77, STATFS = 137, GETDENTS = 217, MOUNT = 165, UMOUNT = 166, REBOOT = 169,
        SETXATTR = 188, GETXATTR = 191, EXIT_ALL = 231, OPENAT = 257, MKDIRAT = 258, MKNODAT = 259,
        UNLINKAT = 263, SPLICE = 275, TEE = 276, PIPE2 = 293, UTIMENSAT = 280, FALLOCATE = 285, NAME_TO_HANDLE = 303, OPEN_BY_HANDLE = 304, RENAMEAT = 316, SYNCFS = 306 };
 
@@ -90,7 +90,7 @@ __asm__(
 #elif defined(__aarch64__)
 
 enum { IOCTL = 29, SETXATTR = 5, GETXATTR = 8, MKNODAT = 33, MKDIRAT = 34, UNLINKAT = 35, UMOUNT = 39, MOUNT = 40, STATFS = 43,
-       FTRUNCATE = 46, FALLOCATE = 47, OPENAT = 56, CLOSE = 57, PIPE2 = 59, SPLICE = 76, TEE = 77, GETDENTS = 61, LSEEK = 62, WRITE = 64, PREAD = 67,
+       NANOSLEEP = 101, FTRUNCATE = 46, FALLOCATE = 47, OPENAT = 56, CLOSE = 57, PIPE2 = 59, SPLICE = 76, TEE = 77, GETDENTS = 61, LSEEK = 62, WRITE = 64, PREAD = 67,
        PWRITE = 68, FSTAT = 80, FSYNC = 82, UTIMENSAT = 88, EXIT_ALL = 94, REBOOT = 142, MUNMAP = 215,
        MMAP = 222, NAME_TO_HANDLE = 264, OPEN_BY_HANDLE = 265, RENAMEAT = 276, SYNCFS = 267 };
 
@@ -756,6 +756,7 @@ static long left(void)
 static void check_limit(void)
 {
 	long first, second, sparse, before, at;
+	int i;
 
 	GIVES(space_of("/data").blocks, 8 * MIB / PAGE);
 	GIVES(left(), 6 * MIB / PAGE);
@@ -778,6 +779,25 @@ static void check_limit(void)
 	GIVES(left(), 3 * MIB / PAGE - 1);
 	close_file(first);
 	GIVES(left(), 4 * MIB / PAGE);
+	/*
+	 * A cut just before that has a work item hold what is left of the file, once the host's disk has the cut.
+	 * That is a while later, so the file goes after another time in each turn: with its name first, or with
+	 * whoever has it open.
+	 */
+	for (i = 0; i < 1000; i++) {
+		long time[2] = { 0, i * 10000L };
+
+		first = MUST(open_file("/data/first", READ_WRITE | MADE));
+		put(first, 0, 'r', 2 * PIECE);
+		MUST(call(FTRUNCATE, first, PAGE + 1, 0, 0, 0, 0));
+		MUST(call(NANOSLEEP, (long)time, 0, 0, 0, 0, 0));
+		if (i & 1)
+			close_file(first);
+		MUST(call(UNLINKAT, AT_CWD, (long)"/data/first", 0, 0, 0, 0));
+		if (!(i & 1))
+			close_file(first);
+		GIVES(left(), 4 * MIB / PAGE);
+	}
 	/* A hole does not count, and what is written into one does. */
 	sparse = MUST(open_file("/data/sparse", READ_WRITE | MADE));
 	MUST(call(FTRUNCATE, sparse, 1024 * MIB, 0, 0, 0, 0));

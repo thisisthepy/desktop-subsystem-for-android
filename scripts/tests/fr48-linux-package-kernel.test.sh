@@ -23,9 +23,11 @@ grep -Fq 'check-linux-package-kernel.sh --arch "$ARCH" "$OUT"/*.deb "$OUT"/*.rpm
 
 # fr15_every_program_of_the_linux_host_is_one_the_package_must_have
 # A new program is added to the list the package is held to.
+# dsa-notice is not one of them: Windows starts it before a process is ended, and Linux has nothing
+# that would.
 made="$(for manifest in host/platform/linux host/platform/linux/settings host/kernel host/cli; do
     sed -n '/^\[\[bin\]\]/,/^$/s/^name = "\(.*\)"\r\{0,1\}$/\1/p' "$root/subsystems/dsa/$manifest/Cargo.toml"
-done | sort)"
+done | grep -vx 'dsa-notice' | sort)"
 [[ "$made" == "$(tr -d '\r' < "$packaging/programs" | sort)" ]] \
     || fail "packaging/programs is not the list of the Linux host's programs: $made"
 

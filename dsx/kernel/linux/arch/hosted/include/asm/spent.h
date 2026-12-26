@@ -32,6 +32,15 @@ enum hosted_spent_what {
 	HOSTED_SPENT_WHATS,
 };
 
+#ifdef CONFIG_HOSTED_TEST_SPENT
+/* The code of a call, HOSTED_SPENT_MEMORY or another request left its compartment at `at` in the middle. */
+void hosted_spent_left(long number, unsigned long at);
+#else
+static inline void hosted_spent_left(long number, unsigned long at)
+{
+}
+#endif
+
 /* Why the host was told of a part of an address space (mm/space.c). */
 enum hosted_spent_why {
 	/* The page a process touched, and those around it. */

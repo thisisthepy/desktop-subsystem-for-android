@@ -2409,7 +2409,7 @@ impl<H: Host> Guests<H> {
         }
         {
             let mut space = locked(&space);
-            space.wants(from);
+            space.wants(from, true);
             space.wants_beside(from);
         }
         if !follow(&space, false, |_| true, |_| apply()) {
@@ -2856,7 +2856,7 @@ impl<H: Host> Guests<H> {
             let mut its = locked(&its);
             // The process is given a piece as a page of it is mapped there; the pages are not
             // mapped, so a change that maps none brings each piece.
-            pieces().for_each(|piece| its.wants(piece));
+            pieces().for_each(|piece| its.wants(piece, false));
         }
         let asked = (self.applied_by(thread, space)).then(ask).flatten();
         let mut its = locked(&its);
@@ -3654,7 +3654,10 @@ impl<H: Host> Space<H> {
 
     /// Has the process be given the piece at `piece` of the kernel's memory, behind every change
     /// before, and keep it until [`Space::done_with`].
-    fn wants(&mut self, piece: u64) {
+    ///
+    /// With `stays` it is for the kernel's code in the process, which the process is told
+    /// ([`Change::Give`]).
+    fn wants(&mut self, piece: u64, stays: bool) {
         let has = (self.guest.as_ref()).filter(|guest| guest.holds_piece(&self.memory, piece));
         if let Some(guest) = has {
             guest.piece_held(piece);
@@ -3662,6 +3665,7 @@ impl<H: Host> Space<H> {
             self.change(Change::Give {
                 at: piece,
                 handle: 0,
+                stays,
             });
         }
     }
@@ -3696,7 +3700,11 @@ impl<H: Host> Space<H> {
                 continue;
             }
             if let Some(theirs) = guest.give_beside(&self.memory, at) {
-                queue.push(Change::Give { at, handle: theirs });
+                queue.push(Change::Give {
+                    at,
+                    handle: theirs,
+                    stays: true,
+                });
                 guest.piece_named(at, queue.written());
                 guest.piece_kept(at);
             }
@@ -3738,6 +3746,7 @@ impl<H: Host> Space<H> {
             }
             piece += VIEW;
         }
+        let stays = matches!(change, Change::Give { stays: true, .. });
         // The change itself comes behind the pieces it needs. One that is a piece is there with it.
         let alone = matches!(change, Change::Give { .. });
         let name = |queue: &Changes| {
@@ -3767,6 +3776,7 @@ impl<H: Host> Space<H> {
                     queue.push(Change::Give {
                         at: piece,
                         handle: theirs,
+                        stays,
                     });
                 }
                 // The process takes what it was sent as it applies the changes in the queue, and
@@ -4875,7 +4885,7 @@ impl<H: Host> Spaces for Guests<H> {
             }
             // The process has the new queue's piece through the old queue, before it reads the
             // new one.
-            old.wants(changes_at - changes_at % VIEW);
+            old.wants(changes_at - changes_at % VIEW, false);
             // The old program's devices are not the new one's.
             for (at, until) in std::mem::take(&mut old.devices) {
                 old.unmap(at, (until - at) / PAGE);
@@ -6402,6 +6412,7 @@ mod tests {
         shuts: Mutex<Option<Box<dyn Fn() + Send>>>,
         asked: Mutex<u32>,
         /// Whether it is given pieces beside those that are asked for.
+        #[cfg(windows)]
         beside: Mutex<bool>,
         /// Whether it applied its changes when it was asked to.
         applies: Mutex<bool>,
@@ -6985,7 +6996,7 @@ mod tests {
     fn nfr1_a_piece_a_thread_reads_itself_stays_until_it_is_done() {
         let (mut space, guest) = space_with_pieces();
         let process = Changes::new(space.memory.clone(), 0, 1);
-        space.wants(VIEW);
+        space.wants(VIEW, false);
         assert!(matches!(
             process.take()[..],
             [Change::Give { at: VIEW, .. }]
@@ -7027,7 +7038,7 @@ mod tests {
     fn x_fr33_a_piece_behind_the_pool_is_given_as_one_of_the_pool_is() {
         let (mut space, guest) = space_with_pieces();
         for piece in [VIEW, 3 * VIEW, 9 * VIEW] {
-            space.wants(piece);
+            space.wants(piece, false);
             assert!(guest.has_any_piece(piece), "{piece:#x}");
         }
         assert_eq!(space.queue.as_ref().unwrap().written(), 3);
@@ -7094,7 +7105,11 @@ mod tests {
         assert_eq!(guest.given(), [0, VIEW, 3 * VIEW]);
         assert_eq!(pool.piece(2 * VIEW), None, "none was made");
         // The one that is waited for is first.
-        let gives = |at| Change::Give { at, handle: 1 };
+        let gives = |at| Change::Give {
+            at,
+            handle: 1,
+            stays: true,
+        };
         let queued = Changes::new(pool, 0, 1).take();
         assert_eq!(queued, [gives(VIEW), gives(0), gives(3 * VIEW)]);
         // They stay, also with another program.

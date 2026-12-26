@@ -113,6 +113,9 @@ pub struct AddressSpace {
     // reached or left since they were last looked at ([`AddressSpace::tell_idle`]).
     #[cfg(windows)]
     changed: BTreeSet<u64>,
+    // The pieces that the kernel's code uses here ([`Change::Give`]), which are not named.
+    #[cfg(windows)]
+    stay: BTreeSet<u64>,
 }
 
 /// The places for a process's own pages, made before its address space (macOS).
@@ -149,6 +152,8 @@ impl AddressSpace {
         Self {
             #[cfg(windows)]
             changed: pool.given().into_iter().collect(),
+            #[cfg(windows)]
+            stay: BTreeSet::new(),
             pool,
             own,
             runs: Runs::default(),
@@ -224,9 +229,9 @@ impl AddressSpace {
     #[cfg(windows)]
     pub fn tell_idle(&mut self, changes: &Changes) -> u64 {
         let mut named = 0;
-        let (pool, in_pieces) = (&self.pool, &self.in_pieces);
+        let (pool, in_pieces, stay) = (&self.pool, &self.in_pieces, &self.stay);
         self.changed.retain(|&piece| {
-            if in_pieces.contains_key(&piece) || !pool.has_given(piece) {
+            if in_pieces.contains_key(&piece) || stay.contains(&piece) || !pool.has_given(piece) {
                 // Looked at again when its last page goes, or when it is given again.
                 return false;
             }
@@ -544,14 +549,18 @@ impl AddressSpace {
                     own,
                 } => self.home(to, guest, pages, at, own)?,
                 Change::Drop { pages, own: at, .. } => gone.push((at, at + pages * PAGE)),
-                Change::Give { at, handle } => {
+                #[cfg_attr(not(windows), allow(unused_variables))]
+                Change::Give { at, handle, stays } => {
                     // SAFETY: the kernel's process made the handle for this process alone.
                     #[cfg(windows)]
                     to.host(Step::Give, || unsafe {
                         self.pool.give(at, handle as usize)
                     })?;
                     #[cfg(windows)]
-                    self.look_at(at, 1);
+                    match stays {
+                        true => _ = self.stay.insert(at),
+                        false => self.look_at(at, 1),
+                    }
                     // The number the piece came as.
                     #[cfg(target_os = "macos")]
                     self.pool.give(at, handle)?;
@@ -564,6 +573,8 @@ impl AddressSpace {
                     };
                     to.release(memory)?;
                     self.in_pieces.remove(&at);
+                    #[cfg(windows)]
+                    self.stay.remove(&at);
                     #[cfg(windows)]
                     to.host(Step::Take, || self.pool.take(at))?;
                     #[cfg(target_os = "macos")]
@@ -967,6 +978,7 @@ impl AddressSpace {
             to.host(Step::Take, || self.pool.take(piece))?;
         }
         self.changed.clear();
+        self.stay.clear();
         self.refused = false;
         self.settle(to)
     }

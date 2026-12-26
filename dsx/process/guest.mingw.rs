@@ -578,6 +578,12 @@ impl Process {
         (self.queue.read().unwrap_or_else(|held| held.into_inner())).hold()
     }
 
+    /// Whether something that the kernel queued is to be applied by this thread, or it can go on without.
+    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    fn is_behind(&self) -> bool {
+        (self.queue.read().unwrap_or_else(|held| held.into_inner())).behind()
+    }
+
     /// The calling thread stays for the next child's program ([`Process::empty`]).
     fn stays(&self) -> std::io::Result<()> {
         if self.empties {

@@ -152,11 +152,15 @@ fn x_fr33_a_queue_that_both_sides_write_is_one_queue() {
     for (field, what) in [guest, 2, 0, 1 << 16].into_iter().enumerate() {
         write(4 + 4 * ((number + 1) % read(3)) + field as u64, what);
     }
-    write(0, number + 2);
+    // One where nothing is any more.
+    for (field, what) in [guest, 1, 0, 0].into_iter().enumerate() {
+        write(4 + 4 * ((number + 2) % read(3)) + field as u64, what);
+    }
+    write(0, number + 3);
 
     assert_eq!(
         (kernel.written(), kernel.room()),
-        (3, kernel.capacity() - 3)
+        (4, kernel.capacity() - 4)
     );
     assert!(kernel.push(change(2)));
     let own = Change::MapOwn {
@@ -167,8 +171,12 @@ fn x_fr33_a_queue_that_both_sides_write_is_one_queue() {
         access: Access::READ_WRITE,
     };
     let read_only = Change::ReadOnly { guest, pages: 2 };
-    assert_eq!(process.take(), [change(1), own, read_only, change(2)]);
-    assert!(kernel.applied_since(4));
+    let nothing = Change::Unmap { guest, pages: 1 };
+    assert_eq!(
+        process.take(),
+        [change(1), own, read_only, nothing, change(2)]
+    );
+    assert!(kernel.applied_since(5));
 
     // The lock and what is beside it are the two halves of the third word.
     // SAFETY: the queue's page is there.
@@ -177,7 +185,7 @@ fn x_fr33_a_queue_that_both_sides_write_is_one_queue() {
         Changes::open(pool.address(0), true);
     }
     assert_eq!(read(2), 7 | 1 << 32);
-    assert_eq!(kernel.written(), 4);
+    assert_eq!(kernel.written(), 5);
 }
 
 /// The kernel's side reaches the memory a change gives back only once the process has applied
@@ -232,8 +240,12 @@ fn nfr1_changes_hold_for_who_begins_to_run_before_the_kernel_counts_them_as_appl
     // A piece there is no room to name is named by the next thread that comes by.
     while process.tell_idle(0) {}
     assert!(!process.hold());
+    // There is nothing to apply for it, so a thread that did would go on as it was.
+    assert!(!process.behind());
+    assert!(kernel.push(change(3)));
+    assert!(process.behind());
     while kernel.idle().is_some() {}
-    process.apply(|taken| assert_eq!(taken.count(), 0));
+    process.apply(|taken| assert_eq!(taken.count(), 1));
     assert!(process.tell_idle(0));
     assert!(process.hold());
 }

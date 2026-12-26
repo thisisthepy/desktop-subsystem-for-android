@@ -19,6 +19,7 @@
 #include <asm/door.h>
 #include <asm/host.h>
 #include <asm/lock_wait.h>
+#include <asm/switch_to.h>
 
 #define HOSTED_LOCK_CODE __lockfunc
 #include <asm/change_queue.h>
@@ -277,7 +278,10 @@ static void have_run(struct task_struct *task, unsigned int cpu)
 #endif
 }
 
-/* Called with interrupts off, which keeps every task there that has a lock now. */
+/*
+ * Called with interrupts off, which keeps every task there that has a lock now, and with the lock of this
+ * processor's run queue: two processors that each waited for the other's here would do so for ever.
+ */
 void hosted_sleeps_for(struct task_struct *task)
 {
 	unsigned long said = task->thread.sleeps_for, owner = 0;
@@ -303,9 +307,12 @@ void hosted_sleeps_for(struct task_struct *task)
 	}
 	if (kind == SLEEPS_FOR_MUTEX)
 		return;
-	for_each_online_cpu(cpu)
-		if (cpu != smp_processor_id())
-			have_run(cpu_curr_snapshot(cpu), cpu);
+	/* A holder that is in its compartment was switched to before it took the lock. */
+	for_each_online_cpu(cpu) {
+		holder = READ_ONCE(per_cpu(hosted_runs, cpu));
+		if (holder && cpu != smp_processor_id())
+			have_run(holder, cpu);
+	}
 }
 
 static int __init look_at_sleepers(void)

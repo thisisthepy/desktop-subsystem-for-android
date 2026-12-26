@@ -60,6 +60,11 @@ int limit_pieces(struct inode *inode);
 void limit_whole(struct inode *inode);
 /* The host's file was `length` bytes longer than the file as it was first opened, and is not any more. */
 void limit_drops(struct inode *inode, loff_t length, loff_t end);
+/*
+ * The file has no name any more, and nobody has it open: it counts for nothing, although its inode may last. No
+ * lock is held but the inode's, if that is.
+ */
+void limit_gone(struct inode *inode);
 /* The file is gone, or only its inode. The host's file may be opened still. */
 void limit_file_end(struct inode *inode, bool gone);
 void limit_statfs(struct limit *limit, struct kstatfs *buf);

@@ -439,6 +439,52 @@ static void check_changes(void)
 	say("places: memory that changes keeps what it holds, or holds zeros\n");
 }
 
+/*
+ * What a program has of a file goes as it lets go of it, and the next thing at the same place is what it
+ * reads there: another file, the same one once more, and one that changed meanwhile. Then the same with a
+ * page of its own among those of the file.
+ */
+static void check_files(void)
+{
+	long files[2], written[2], at = 0;
+	word round, which, number;
+
+	for (which = 0; which < 2; which++) {
+		files[which] = must(call(MEMFD_CREATE, (long)"places", 0, 0, 0, 0, 0), "a memfd to let go of");
+		must(call(FTRUNCATE, files[which], 8 * PAGE, 0, 0, 0, 0), "its length");
+		written[which] = map(0, 8 * PAGE, PROT_READ | PROT_WRITE, MAP_SHARED, files[which],
+				     "a memfd that is written");
+	}
+	for (round = 1; round <= 32; round++) {
+		int own = round % 4 == 0;
+
+		which = round % 2;
+		for (number = 0; number < 8; number++)
+			*(volatile word *)(written[which] + number * PAGE) = round << 8 | number;
+		at = map(at, 8 * PAGE, PROT_READ | PROT_WRITE, MAP_PRIVATE | (at ? MAP_FIXED : 0),
+			 files[which], "a file at the place of the last one");
+		if (own)
+			*(volatile word *)(at + 3 * PAGE) = ANSWER;
+		for (number = 0; number < 8; number++) {
+			word is = *(volatile word *)(at + number * PAGE);
+
+			if (is != (own && number == 3 ? ANSWER : round << 8 | number))
+				wrong("what a file's page holds where another was", (long)is);
+		}
+		/* The program's own page goes, and the file's is there again. */
+		must(call(MADVISE, at, 8 * PAGE, MADV_DONTNEED, 0, 0, 0), "madvise of a file");
+		*(volatile word *)written[which] = round << 8 | 9;
+		for (number = 0; number < 8; number++) {
+			word is = *(volatile word *)(at + number * PAGE);
+
+			if (is != (round << 8 | (number ? number : 9)))
+				wrong("what a file's page holds that was let go of", (long)is);
+		}
+		must(call(MUNMAP, at, 8 * PAGE, 0, 0, 0, 0), "munmap of a file");
+	}
+	say("places: what a program lets go of a file is gone\n");
+}
+
 /* What sigaltstack() takes and gives. */
 struct signal_stack {
 	word at;
@@ -489,6 +535,7 @@ static void check_signal_stack(void)
 static void check_flags(void)
 {
 	check_changes();
+	check_files();
 	check_signal_stack();
 	check_code();
 	check_named();

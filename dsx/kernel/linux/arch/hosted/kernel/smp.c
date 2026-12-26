@@ -31,6 +31,7 @@
 #include <asm/processor.h>
 #include <asm/sections.h>
 #include <asm/stack.h>
+#include <asm/switch_to.h>
 #include <asm/vmalloc.h>
 
 /*
@@ -136,6 +137,7 @@ void arch_trigger_cpumask_backtrace(const struct cpumask *mask, int exclude_cpu)
 	unsigned int cpu;
 
 	for_each_cpu(cpu, mask) {
+		struct task_struct *task;
 		char text[384];
 		unsigned long length;
 
@@ -143,7 +145,12 @@ void arch_trigger_cpumask_backtrace(const struct cpumask *mask, int exclude_cpu)
 			continue;
 		length = hosted_host->processor_doing(cpu, text, sizeof(text));
 		pr_info("CPU%u on the host: %.*s\n", cpu, (int)length, text);
-		sched_show_task(cpu_curr_snapshot(cpu));
+		/* Not the run queue's word, whose lock a processor that stands still may have. */
+		rcu_read_lock();
+		task = READ_ONCE(per_cpu(hosted_runs, cpu));
+		if (task)
+			sched_show_task(task);
+		rcu_read_unlock();
 	}
 }
 

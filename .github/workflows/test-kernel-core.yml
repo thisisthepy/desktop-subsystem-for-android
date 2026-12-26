@@ -1196,7 +1196,7 @@ jobs:
   # The order of memory that a lock gives is the processor's, so both processors run them.
   windows-locks:
     name: Test the locks whose waiters sleep (windows, ${{ matrix.name }})
-    needs: build-locks
+    needs: [build, build-locks]
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 60
     strategy:
@@ -1233,6 +1233,27 @@ jobs:
         run: |
           cargo build -q -p dsx-process
           bash ../.github/scripts/kernel/locks.sh ../.github/scripts/kernel/timed.sh target/debug/dsx-process-kernel.exe ../.scratch/kernel-core/out-locks/vmlinux "$RUNNER_TEMP"
+
+      # Only a kernel whose locks sleep runs its code in its programs' compartments, which so far are
+      # those of x86-64. The first programs are the ones of the other kernel.
+      - name: Download the first programs
+        if: ${{ !cancelled() && matrix.name == 'x64' }}
+        uses: actions/download-artifact@v4
+        with:
+          name: core-kernel-image
+          path: .scratch/kernel-core/out
+
+      # No lock is tortured beside them.
+      - name: Run programs with the kernel's code in their compartments
+        if: ${{ !cancelled() && matrix.name == 'x64' }}
+        working-directory: dsx
+        env:
+          KERNEL_OPTIONS: locktorture.nwriters_stress=0
+        run: |
+          cp ../.scratch/kernel-core/out/first.cpio ../.scratch/kernel-core/out-locks/
+          cargo build -q -p dsx-process --bins --features settle-dump
+          bash ../.github/scripts/kernel/children.sh ../.scratch/kernel-core/out-locks "$RUNNER_TEMP/children-inside.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe --kernel-inside
+          bash ../.github/scripts/kernel/apart.sh ../.scratch/kernel-core/out-locks "$RUNNER_TEMP/apart-inside.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe --kernel-inside
 
   build-android:
     name: Build the kernel with Android's options (x86_64)
@@ -1820,20 +1841,18 @@ jobs:
           bash ../.github/scripts/kernel/first-program.sh inside "$RUNNER_TEMP/inside.txt"
 
       # Last, as these are other builds of the kernel's program and its guest processes' than the ones
-      # above. With the kernel in a process of its own, and with its code in the programs' compartments.
+      # above. The kernel whose code runs in the programs' compartments is the one of windows-locks.
       - name: Run many children of one program after another
         working-directory: dsx
         run: |
           cargo build -q -p dsx-process --bins --features settle-dump
           bash ../.github/scripts/kernel/children.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/children.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
-          bash ../.github/scripts/kernel/children.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/children-inside.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe --kernel-inside
 
       # A program's code gets to none of the kernel's memory, wherever the kernel's code runs.
       - name: Have programs try to reach the kernel's memory
         working-directory: dsx
         run: |
           bash ../.github/scripts/kernel/apart.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/apart.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe
-          bash ../.github/scripts/kernel/apart.sh ../.scratch/kernel-core/out "$RUNNER_TEMP/apart-inside.txt" ../.github/scripts/kernel/timed.sh 120 target/debug/dsx-process-kernel.exe --kernel-inside
 
       # The programs and test executables that the build linked are made again by the next run
       # in seconds and are the large part of the folder; the compiled dependencies stay.

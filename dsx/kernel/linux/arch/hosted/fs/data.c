@@ -618,16 +618,21 @@ static bool data_cut_end(struct inode *inode, unsigned long host)
 	return !data_end_host(di, host, end);
 }
 
+static bool data_in_use(struct data_inode *di)
+{
+	return atomic_read(&di->opens) || atomic_read(&di->trims);
+}
+
 /* Closes the host's file when nothing uses it and nothing waits to be done with it. */
 void data_host_idle(struct inode *inode)
 {
 	struct data_inode *di = DI(inode);
 
-	if (!atomic_read(&di->opens))
+	if (!data_in_use(di))
 		given_closed(&FS(inode->i_sb)->given, inode->i_ino);
 	mutex_lock(&di->host_lock);
 	if (di->host && !di->unsynced && di->durable >= i_size_read(inode) &&
-	    !atomic_read(&di->opens) && !inode->i_mapping->nrpages && xa_empty(&di->shown.pieces))
+	    !data_in_use(di) && !inode->i_mapping->nrpages && xa_empty(&di->shown.pieces))
 		data_close_host(di);
 	mutex_unlock(&di->host_lock);
 }
@@ -3813,7 +3818,8 @@ void data_queue(struct data_fs *fs, struct inode *gone, struct inode *inode, boo
 /*
  * When `inode` has no name any more and nobody has it open, the cut of its host's file that waits for ext4's
  * disk is over: the file is emptied with its removal. The cut would hold the inode until then, and all that is
- * left of the file with it. The caller has it itself.
+ * left of the file with it. The caller has it itself. A work item that began with the cut holds it a while
+ * longer, and what the file counts for is given back without waiting for that.
  */
 static void data_cut_over(struct inode *inode)
 {
@@ -3825,6 +3831,7 @@ static void data_cut_over(struct inode *inode)
 
 	if (!S_ISREG(inode->i_mode) || inode->i_nlink || atomic_read(&di->opens))
 		return;
+	limit_gone(inode);
 	mutex_lock(&di->host_lock);
 	waits = data_cut_waits(di);
 	mutex_unlock(&di->host_lock);
@@ -4594,6 +4601,7 @@ static struct inode *data_alloc_inode(struct super_block *sb)
 	di->cuts = 0;
 	di->tree = false;
 	atomic_set(&di->opens, 0);
+	atomic_set(&di->trims, 0);
 	atomic_set(&di->parts, 0);
 	di->writer = NULL;
 	di->appends = false;
@@ -4761,8 +4769,11 @@ static void data_trim(struct inode *inode, loff_t cut)
 	if (one < 0)
 		one = SZ_64K;
 	cut = round_up(cut, PAGE_SIZE);
-	/* The host's file is not closed between its cut and the look at its last piece. */
-	atomic_inc(&di->opens);
+	/*
+	 * The host's file is not closed between its cut and the look at its last piece. This is no program that
+	 * has it open: who removes the file, or closes it last, finds that nobody does (data_cut_over()).
+	 */
+	atomic_inc(&di->trims);
 	do {
 		filemap_invalidate_lock(inode->i_mapping);
 		mutex_lock(&di->host_lock);
@@ -4783,7 +4794,7 @@ static void data_trim(struct inode *inode, loff_t cut)
 	} while (again);
 	if (named)
 		given_put(given, inode->i_ino);
-	atomic_dec(&di->opens);
+	atomic_dec(&di->trims);
 	data_host_idle(inode);
 }
 

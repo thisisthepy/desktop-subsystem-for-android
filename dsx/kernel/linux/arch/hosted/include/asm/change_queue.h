@@ -132,6 +132,8 @@ struct hosted_queue {
 #define HOSTED_CHANGE_SLOT	32
 /* What is there is not written any more. */
 #define HOSTED_CHANGE_READ_ONLY	(1UL << 16)
+/* Nothing is there any more. */
+#define HOSTED_CHANGE_NOTHING	0UL
 
 /*
  * Where the bytes of one page of the kernel's memory are. `space` is 0 when they are there, or
@@ -444,11 +446,11 @@ HOSTED_INLINE unsigned long hosted_queue_new(struct hosted_queue *queue, unsigne
 }
 
 /*
- * Has the process write nothing in the `pages` pages from `guest` any more. False when there is no
- * room for that.
+ * Has the process do what `flags` says to the `pages` pages from `guest`. False when there is no room for
+ * that.
  */
-HOSTED_INLINE bool hosted_queue_no_writes(struct hosted_queue *queue, unsigned long guest,
-					  unsigned long pages)
+HOSTED_INLINE bool hosted_queue_range(struct hosted_queue *queue, unsigned long guest,
+				      unsigned long pages, unsigned long flags)
 {
 	unsigned long written;
 	bool done;
@@ -457,9 +459,23 @@ HOSTED_INLINE bool hosted_queue_no_writes(struct hosted_queue *queue, unsigned l
 	written = HOSTED_LOAD(queue->written);
 	done = hosted_queue_has_room(queue, written);
 	if (done)
-		hosted_queue_put(queue, written, guest, pages, 0, HOSTED_CHANGE_READ_ONLY);
+		hosted_queue_put(queue, written, guest, pages, 0, flags);
 	hosted_lock_let_go(&queue->turn, hosted_lock_me);
 	return done;
+}
+
+/* Has the process write nothing in the `pages` pages from `guest` any more, as hosted_queue_range(). */
+HOSTED_INLINE bool hosted_queue_no_writes(struct hosted_queue *queue, unsigned long guest,
+					  unsigned long pages)
+{
+	return hosted_queue_range(queue, guest, pages, HOSTED_CHANGE_READ_ONLY);
+}
+
+/* Has the process have nothing in the `pages` pages from `guest` any more, as hosted_queue_range(). */
+HOSTED_INLINE bool hosted_queue_nothing(struct hosted_queue *queue, unsigned long guest,
+					unsigned long pages)
+{
+	return hosted_queue_range(queue, guest, pages, HOSTED_CHANGE_NOTHING);
 }
 
 /* Whether the process has changes to apply that were queued so far. */

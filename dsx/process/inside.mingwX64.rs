@@ -230,8 +230,9 @@ impl Inside {
     ) -> Result<Next, Failure> {
         match exit {
             // The kernel's code queues what a call or a touch of any thread changed, and goes on without
-            // waiting until the process has it.
-            Exit::Memory { .. } if self.door.is_some() && !process.caught_up() => {
+            // waiting until the process has it. With nothing left to apply it is the kernel that has to
+            // hear of the touch: to run on would make it again and again.
+            Exit::Memory { .. } if self.door.is_some() && process.is_behind() => {
                 spent::touched(channel, Touch::Given);
                 applies(process, channel)?;
                 Ok(Next::RunsOn)
@@ -266,7 +267,7 @@ impl Inside {
             // it on this thread, and the kernel's process goes on with what that cannot do there:
             // another task, a signal.
             Exit::Stopped if self.door.is_some() => {
-                if !process.caught_up() {
+                if process.is_behind() {
                     applies(process, channel)?;
                 }
                 if !thread.takes_interrupts()? {
@@ -317,7 +318,7 @@ impl Inside {
         }
         // A piece that the kernel freed goes out of the process after the change that says so was queued,
         // and before the memory is anything else. So this one is the kernel's as it is now.
-        if !process.caught_up() {
+        if process.is_behind() {
             applies(process, channel)?;
         }
         // No change takes the piece away meanwhile.

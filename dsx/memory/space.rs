@@ -109,7 +109,10 @@ pub enum Change {
     /// `handle` is its own handle of it, which it is to close, or on macOS the number it was sent
     /// as ([`crate::Peer::send_piece`]). It comes before any change that has the process reach a
     /// page of that piece.
-    Give { at: u64, handle: u64 },
+    ///
+    /// With `stays` the kernel's code uses it in the process's compartment, whatever the program has of it:
+    /// the process does not say that it has no page there.
+    Give { at: u64, handle: u64, stays: bool },
     /// The process lets go of the piece of the pool that holds `at`. Nothing of it is attached
     /// any more.
     Take { at: u64 },

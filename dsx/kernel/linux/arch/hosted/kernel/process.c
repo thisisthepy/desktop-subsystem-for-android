@@ -124,6 +124,8 @@ int copy_thread(struct task_struct *task, const struct kernel_clone_args *args)
 	return args->fn ? 0 : copy_extended(thread);
 }
 
+DEFINE_PER_CPU(struct task_struct *, hosted_runs);
+
 /*
  * Called with interrupts off. The task that goes on is the current one once the processor is
  * on its stack. It counts as the scheduler's, so that a sleeping task is shown to wait where
@@ -137,6 +139,8 @@ __sched struct task_struct *__switch_to(struct task_struct *from, struct task_st
 		hosted_space_waits(from);
 	/* A program's compartment runs its own thread alone. */
 	hosted_go_outside();
+	/* The scheduler lets go of the task that is left only after this. */
+	this_cpu_write(hosted_runs, to);
 #ifdef CONFIG_HOSTED_LOCK_WAIT
 	if (unlikely(from->thread.sleeps_for) && READ_ONCE(from->__state))
 		hosted_sleeps_for(from);

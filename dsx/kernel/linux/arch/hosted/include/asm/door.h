@@ -63,6 +63,11 @@ struct hosted_door {
 	 * host knows, and in `lost` a bit for what is more than that (mm/space.c).
 	 */
 	unsigned int lost, gained;
+	/*
+	 * From where to where the call takes away what the program has of files alone, both 0 for a call that
+	 * does anything else (kernel/door_x86_64.c).
+	 */
+	unsigned long files_from, files_to;
 };
 
 /*

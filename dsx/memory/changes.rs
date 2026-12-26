@@ -59,6 +59,8 @@ const HOME: u64 = 1 << 15;
 const READ_ONLY: u64 = 1 << 16;
 /// A page is a copy of the one in the first field ([`Change::Copy`]).
 const COPY: u64 = 1 << 17;
+/// With [`GIVE`]: the kernel's code in the process uses the piece ([`Change::Give`]).
+const STAYS: u64 = 1 << 18;
 
 /// Where in the process's own memory pages are, in the upper half of the flags, in pages.
 fn slot(own: u64) -> u64 {
@@ -348,7 +350,9 @@ impl Changes {
                 own,
             } => (guest, pages, at, BRING | slot(own)),
             Change::Drop { pages, at, own } => (0, pages, at, DROP | slot(own)),
-            Change::Give { at, handle } => (handle, 0, at, GIVE),
+            Change::Give { at, handle, stays } => {
+                (handle, 0, at, GIVE | if stays { STAYS } else { 0 })
+            }
             Change::Take { at } => (0, 0, at, TAKE),
             Change::Home {
                 guest,
@@ -519,6 +523,14 @@ impl Changes {
         self.hold.load(Ordering::Acquire) == written
     }
 
+    /// Whether a change that was queued so far is still to be applied, by whoever asks. It is not only
+    /// that a piece could not be named ([`Changes::tell_idle`]): the kernel alone can change that, and has
+    /// to hear from a thread first.
+    pub fn behind(&self) -> bool {
+        // Not [`Changes::written`], which the side that applies does not count.
+        !self.hold() && self.applied() != self.word(0).load(Ordering::Acquire)
+    }
+
     /// Takes every queued change, oldest first.
     ///
     /// The values come from memory another process writes. A record that is no change the
@@ -592,7 +604,11 @@ impl Changes {
         } else if flags & DROP != 0 {
             Change::Drop { pages, at, own }
         } else if flags & GIVE != 0 {
-            Change::Give { at, handle: guest }
+            Change::Give {
+                at,
+                handle: guest,
+                stays: flags & STAYS != 0,
+            }
         } else if flags & TAKE != 0 {
             Change::Take { at }
         } else if flags & COPY != 0 {

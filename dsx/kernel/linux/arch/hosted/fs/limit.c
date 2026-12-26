@@ -357,6 +357,23 @@ void limit_drops(struct inode *inode, loff_t length, loff_t end)
 		atomic64_sub(limit_pages(length) - limit_pages(end), &limit->used);
 }
 
+void limit_gone(struct inode *inode)
+{
+	struct data_inode *di = DI(inode);
+	struct limit *limit = &FS(inode->i_sb)->limit;
+
+	if (!limit->most)
+		return;
+	filemap_invalidate_lock(inode->i_mapping);
+	/* It is known to have no room from here on, so that limit_file_end() takes off nothing more. */
+	if (!limit_know(inode)) {
+		atomic64_sub(di->limit.room, &limit->used);
+		di->limit.room = 0;
+		ida_destroy(&di->limit.pieces);
+	}
+	filemap_invalidate_unlock(inode->i_mapping);
+}
+
 void limit_file_end(struct inode *inode, bool gone)
 {
 	struct data_inode *di = DI(inode);

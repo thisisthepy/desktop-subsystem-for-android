@@ -40,6 +40,7 @@
 #include <asm/irqflags.h>
 #include <asm/processor.h>
 #include <asm/queue.h>
+#include <asm/spent.h>
 #include <asm/sections.h>
 #include <asm/stack.h>
 #include <asm/syscall.h>
@@ -181,6 +182,8 @@ static bool changes_outside(const struct pt_regs *regs)
 	case __NR_mremap:
 		return (regs->r10 & MREMAP_FIXED) || !nothing_in(start, length);
 	case __NR_madvise:
+		if (current->thread.door.files_to)
+			return false;
 		switch ((int)regs->dx) {
 		case MADV_NORMAL:
 		case MADV_RANDOM:
@@ -201,7 +204,42 @@ static bool changes_outside(const struct pt_regs *regs)
 		return true;
 	}
 	/* munmap */
-	return !nothing_in(start, length);
+	return !current->thread.door.files_to && !nothing_in(start, length);
+}
+
+/*
+ * A call that takes away what a program has of files alone, no page of which is its own, frees nothing that
+ * the host has to take back. So all that is left for the host's process of the program is to have those
+ * pages no more, which the thread does itself at the call's end. What a call takes otherwise goes on in the
+ * kernel's process, as does this one where a page of the program's comes to it meanwhile.
+ */
+static void takes_files(const struct pt_regs *regs)
+{
+	unsigned long start = regs->di, end, length = regs->si;
+	struct hosted_door *door = &current->thread.door;
+	struct mm_struct *mm = current->mm;
+	struct vm_area_struct *vma;
+	bool files = false;
+
+	if (regs->orig_ax != __NR_munmap &&
+	    (regs->orig_ax != __NR_madvise || (int)regs->dx != MADV_DONTNEED))
+		return;
+	if (!PAGE_ALIGNED(start) || check_add_overflow(start, PAGE_ALIGN(length), &end) ||
+	    nothing_in(start, length) || !mmap_read_trylock(mm))
+		return;
+	VMA_ITERATOR(vmi, mm, start);
+	for_each_vma_range(vmi, vma, end) {
+		files = vma->vm_file && !vma->anon_vma &&
+			!(vma->vm_flags & (VM_PFNMAP | VM_MIXEDMAP | VM_IO | VM_HUGETLB));
+		if (!files)
+			break;
+	}
+	mmap_read_unlock(mm);
+	if (!files)
+		return;
+	door->files_from = start;
+	door->files_to = end;
+	door->changes_only = true;
 }
 
 /*
@@ -312,6 +350,8 @@ static void begins(bool changes_only)
 	door->changes_only = changes_only;
 	door->lost = 0;
 	door->gained = 0;
+	door->files_from = 0;
+	door->files_to = 0;
 }
 
 /* One call. */
@@ -323,6 +363,7 @@ asmlinkage __visible struct hosted_door *hosted_inside_work(struct pt_regs *at)
 	*regs = *at;
 	begins(number == __NR_mprotect || number == __NR_pkey_mprotect);
 	local_irq_enable();
+	takes_files(regs);
 	if (begins_outside(regs) || (read_thread_flags() & WATCHED))
 		hosted_go_outside();
 	hosted_guest_syscall(regs);
@@ -372,6 +413,12 @@ asmlinkage __visible struct hosted_door *hosted_inside_touch(struct pt_regs *at,
 					   code & FAULT_FETCH ? HOSTED_ACCESS_EXECUTE :
 								HOSTED_ACCESS_READ);
 	return ends(at);
+}
+
+/* Whether the thread came for a touch or an interrupt, and for no call. */
+static bool at_touch(const struct thread_struct *thread)
+{
+	return (long)thread->regs.orig_ax == -1;
 }
 
 /* Whether `ip` is one of the host's calls: a call into the host is left at its first instruction. */
@@ -426,6 +473,10 @@ bool hosted_went_outside(unsigned long irqs_on)
 		       current->comm, task_pid_nr(current), ip, sp);
 		return false;
 	}
+	/* Of a call of the host's and of hosted_go_outside(), whoever called that. */
+	hosted_spent_left(at_touch(thread) ? HOSTED_SPENT_MEMORY : thread->regs.orig_ax,
+			  host_call(ip) || ip - (unsigned long)hosted_go_outside < 64 ?
+				  READ_ONCE(*(unsigned long *)sp) : ip);
 	/* The rest of the program's registers were in thread->regs as the call began. */
 	thread->fsbase = words[HOSTED_DOOR_FSBASE];
 	thread->gsbase = words[HOSTED_DOOR_GSBASE];

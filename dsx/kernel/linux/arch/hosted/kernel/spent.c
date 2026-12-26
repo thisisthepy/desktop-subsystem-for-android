@@ -15,6 +15,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/hash.h>
 #include <linux/init.h>
 #include <linux/irqflags.h>
 #include <linux/kernel.h>
@@ -149,6 +150,23 @@ static void say_touched(char *line)
 	pr_info("hosted_spent: touched: %s\n", line);
 }
 
+/*
+ * Where the code of each call left its compartment: how often for each place and call that it was seen
+ * for. A place is found by where its row begins, and what finds no room is counted together.
+ */
+#define LEFTS	2048
+
+struct left_at {
+	/* The place, with the row of the call in its lowest bits; 0 for none yet. */
+	unsigned long key;
+	atomic_long_t times;
+};
+
+#define LEFT_ROW	10
+
+static struct left_at lefts[LEFTS];
+static atomic_long_t left_beside = ATOMIC_LONG_INIT(0);
+
 static unsigned int row_of(long number)
 {
 	if (number == HOSTED_SPENT_MEMORY)
@@ -156,6 +174,60 @@ static unsigned int row_of(long number)
 	if (number < 0 || number >= hosted_syscall_count)
 		return hosted_syscall_count + ROW_REST;
 	return number;
+}
+
+void hosted_spent_left(long number, unsigned long at)
+{
+	unsigned long key = at << LEFT_ROW | row_of(number);
+	unsigned int from = hash_64(key, ilog2(LEFTS)), tried;
+
+	WARN_ON_ONCE(hosted_syscall_count + ROWS > 1 << LEFT_ROW);
+	for (tried = 0; tried < 16; tried++) {
+		struct left_at *left = &lefts[(from + tried) % LEFTS];
+		unsigned long is = READ_ONCE(left->key);
+
+		if (!is)
+			is = cmpxchg(&left->key, 0, key) ?: key;
+		if (is == key) {
+			atomic_long_inc(&left->times);
+			return;
+		}
+	}
+	atomic_long_inc(&left_beside);
+}
+
+/* The places that were left most, the first ones first. */
+static void say_left(void)
+{
+	unsigned long most = ULONG_MAX, said = 0;
+	unsigned int at, lines = 0;
+
+	while (lines < 60) {
+		unsigned long next = 0;
+
+		for (at = 0; at < LEFTS; at++) {
+			unsigned long times = atomic_long_read(&lefts[at].times);
+
+			if (times < most && times > next)
+				next = times;
+		}
+		if (!next)
+			break;
+		most = next;
+		for (at = 0; at < LEFTS && lines < 60; at++) {
+			unsigned long key = READ_ONCE(lefts[at].key);
+
+			if (atomic_long_read(&lefts[at].times) != next)
+				continue;
+			/* The place without the bits that the row took from it: it is one of the kernel's. */
+			pr_info("hosted_left: row %lu: %lu times at %pS\n", key & ((1UL << LEFT_ROW) - 1),
+				next, (void *)(key >> LEFT_ROW));
+			said += next;
+			lines++;
+		}
+	}
+	pr_info("hosted_left: %lu times in all of these, and %ld at places without room; row %lu is for touches\n",
+		said, atomic_long_read(&left_beside), hosted_syscall_count + ROW_MEMORY);
 }
 
 /* The running processor's sums of what the current task does. NULL before there are any. */
@@ -412,6 +484,7 @@ void hosted_spent_say(void)
 		say_row(number, line);
 	say_touched(line);
 	kfree(line);
+	say_left();
 	for (why = 0; why < HOSTED_SPENT_WHYS; why++) {
 		struct told all = told_of(why);
 

@@ -305,7 +305,14 @@ fn x_fr33_the_queue_gives_and_takes_the_windows_pieces_too() {
     let at = BEHIND + 3 * VIEW;
     let handle = duplicate(pool.piece(at).unwrap().0) as u64;
     space
-        .apply(&Nothing, [Change::Give { at, handle }])
+        .apply(
+            &Nothing,
+            [Change::Give {
+                at,
+                handle,
+                stays: false,
+            }],
+        )
         .unwrap();
     // SAFETY: the piece was just given, and is committed.
     assert_eq!(unsafe { there.address(at).read_volatile() }, 0);

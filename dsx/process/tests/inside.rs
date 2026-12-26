@@ -38,7 +38,11 @@ static OUTSIDE_ONLY: u64 = 7;
 fn give(guest: &Guest, pool: &Pool, at: u64) {
     let (handle, made) = pool.piece(at).expect("the piece is there");
     let handle = guest.give_piece(at, handle, made).unwrap();
-    assert!(guest.changes.push(Change::Give { at, handle }));
+    assert!(guest.changes.push(Change::Give {
+        at,
+        handle,
+        stays: true
+    }));
 }
 
 #[test]
@@ -865,6 +869,79 @@ fn x_fr33_a_page_that_was_queued_for_a_touch_comes_without_the_kernels_process()
     // The call behind the touch is the next that the kernel's process hears of.
     assert_eq!(channel.next(), Some(Request::Outside));
     assert_eq!(word(page), 7);
+    channel.reply(Reply::Exit(3));
+    assert_eq!(guest.wait().unwrap().code(), Some(3));
+}
+
+/// The process has more pieces to name than there is room for, and only the kernel's process can make
+/// some. The program reads a page that is not there: the kernel's process hears of it at once. The thread
+/// applied nothing over and over instead, and read again.
+#[test]
+fn x_fr33_a_read_of_a_page_that_is_not_there_is_heard_with_no_room_for_a_name() {
+    if !Compartment::available() {
+        eprintln!("skipped: this computer's hypervisor is off");
+        return;
+    }
+    const READ_AT: u64 = 0x70_0000;
+    const MORE: u64 = 40;
+    let (data, more) = (3 * VIEW, 4 * VIEW);
+    let pool = Arc::new(Pool::create(more + MORE * VIEW).unwrap());
+    pool.commit(0, pool.len()).unwrap();
+    let base = pool.address(0) as u64;
+    // mov eax, [READ_AT]; syscall
+    let mut program = vec![0x8B, 0x04, 0x25];
+    program.extend((READ_AT as u32).to_le_bytes());
+    program.extend([0x0F, 0x05]);
+    pool.write(2 * PAGE, &program).unwrap();
+    // ud2
+    pool.write(VIEW, &[0x0F, 0x0B]).unwrap();
+    let kernel = [base, pool.len(), VIEW, VIEW + PAGE, 0, 0, 0, 0, 0];
+    let guest = Guest::start(Path::new(HOST), &pool, 0, 2, kernel, &Asked::default()).unwrap();
+    let channel = guest.channel.clone();
+    assert!(matches!(channel.next(), Some(Request::Start { .. })));
+    assert!(guest.changes.push(Change::Map {
+        guest: CODE_AT,
+        pages: 1,
+        at: 2 * PAGE,
+        access: Access::READ_EXECUTE,
+    }));
+    for at in (0..MORE).map(|piece| more + piece * VIEW) {
+        let (handle, made) = pool.piece(at).unwrap();
+        let handle = guest.give_piece(at, handle, made).unwrap();
+        assert!(guest.changes.push(Change::Give {
+            at,
+            handle,
+            stays: false
+        }));
+    }
+    channel.reply(Reply::Enter {
+        stack: base + data + 0x2008,
+        door: base + data + 0x3000,
+        enter: base + VIEW,
+    });
+    if !matches!(channel.next(), Some(Request::Done(1..))) {
+        eprintln!("skipped: this processor has too few addresses");
+        channel.reply(Reply::Exit(0));
+        return;
+    }
+    let mut frame: Frame = [0; dsx_syscall::channel::FRAME];
+    (frame[FRAME_RIP], frame[FRAME_RFLAGS]) = (CODE_AT, 2);
+    channel.reply(Reply::SetFrame(frame));
+    let (heard, hears) = mpsc::channel();
+    let asks = channel.clone();
+    std::thread::spawn(move || {
+        // Nobody is there to hear once the test is over.
+        let _ = heard.send(asks.next());
+    });
+    let asked = hears.recv_timeout(Duration::from_secs(10));
+    assert_eq!(
+        asked,
+        Ok(Some(Request::Memory {
+            address: READ_AT,
+            write: false,
+            execute: false,
+        }))
+    );
     channel.reply(Reply::Exit(3));
     assert_eq!(guest.wait().unwrap().code(), Some(3));
 }

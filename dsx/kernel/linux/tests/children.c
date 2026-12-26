@@ -8,6 +8,9 @@
  * .github/scripts/kernel/children.sh runs with the host told to give the process of a child that ended to
  * the next one. Some children are ended by a signal and some become another user: theirs go to nobody.
  *
+ * Before the children it runs itself again EXECS times. Each run is a new address space in the same process
+ * of the host's, which has all that the last one was given, and reads its first page from a file.
+ *
  * It uses no library (cost.c says how it is built). It powers off when all is as it should be, and ends
  * with status 1 otherwise, at which the kernel panics.
  */
@@ -15,11 +18,15 @@
 typedef unsigned long word;
 
 #define CHILDREN 40
+#define EXECS 30
+/* How long all of those may take. One takes a few milliseconds. */
+#define EXECS_TAKE (20 * 1000 * MILLISECOND)
 #define PAGES 16
 #define PAGE 4096UL
 #define PATTERN 0x5ec4e7da7a5ec4e7UL
 #define READ_WRITE 3
 #define MAP_OWN 0x22		/* MAP_PRIVATE | MAP_ANONYMOUS */
+#define REAL_TIME 1		/* CLOCK_MONOTONIC */
 #define PROCESS_TIME 2		/* CLOCK_PROCESS_CPUTIME_ID */
 #define MILLISECOND 1000000L
 /* How long each child runs, and before when it has to begin by its own clock. */
@@ -31,7 +38,7 @@ typedef unsigned long word;
 
 #if defined(__x86_64__)
 
-enum { WRITE = 1, MMAP = 9, GETPID = 39, CLONE = 56, WAIT = 61, KILL = 62, SETRESUID = 117, REBOOT = 169,
+enum { WRITE = 1, MMAP = 9, GETPID = 39, CLONE = 56, EXECVE = 59, WAIT = 61, KILL = 62, SETRESUID = 117, REBOOT = 169,
        CLOCK_GETTIME = 228, EXIT_ALL = 231 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
@@ -51,6 +58,7 @@ __asm__(
 "	.text\n"
 "	.globl _start\n"
 "_start:	xorl %ebp, %ebp\n"
+"	movq %rsp, %rdi\n"
 "	andq $-16, %rsp\n"
 "	call begin\n"
 "	ud2\n");
@@ -58,7 +66,7 @@ __asm__(
 #elif defined(__aarch64__)
 
 enum { WRITE = 64, EXIT_ALL = 94, CLOCK_GETTIME = 113, KILL = 129, REBOOT = 142, SETRESUID = 147,
-       GETPID = 172, CLONE = 220, MMAP = 222, WAIT = 260 };
+       GETPID = 172, CLONE = 220, EXECVE = 221, MMAP = 222, WAIT = 260 };
 
 static long call(long number, long a, long b, long c, long d, long e, long f)
 {
@@ -79,6 +87,7 @@ __asm__(
 "	.text\n"
 "	.globl _start\n"
 "_start:	mov x29, #0\n"
+"	mov x0, sp\n"
 "	bl begin\n"
 "	brk #1\n");
 
@@ -109,14 +118,53 @@ static void fail(const char *what)
 	end(1);
 }
 
-/* How long this process ran, in nanoseconds. */
-static long ran(void)
+/* What `clock` says, in nanoseconds. */
+static long reads(long clock)
 {
 	long now[2] = { 0, 0 };
 
-	if (call(CLOCK_GETTIME, PROCESS_TIME, (long)now, 0, 0, 0, 0))
-		fail("the time a process ran");
+	if (call(CLOCK_GETTIME, clock, (long)now, 0, 0, 0, 0))
+		fail("a clock");
 	return now[0] * 1000 * MILLISECOND + now[1];
+}
+
+/* How long this process ran, in nanoseconds. */
+static long ran(void)
+{
+	return reads(PROCESS_TIME);
+}
+
+/*
+ * The first argument of a run by this program is '+', which run it is, and when the first one began, in
+ * digits that are letters from 'a' on, of four bits each, the lowest first.
+ */
+static void runs_again(const char *said)
+{
+	char text[2 + 2 * sizeof(long)], *arguments[2] = { text, 0 }, *none = 0;
+	long run = 0, began = 0;
+	word at;
+
+	if (said && said[0] == '+') {
+		run = said[1] - 'a';
+		for (at = 0; said[2 + at]; at++)
+			began |= (long)(said[2 + at] - 'a') << 4 * at;
+	} else {
+		began = reads(REAL_TIME);
+	}
+	if (run == EXECS) {
+		if (reads(REAL_TIME) - began > EXECS_TAKE)
+			fail("the runs one after another took too long");
+		say("children: a program ran itself again and again\n");
+		return;
+	}
+	text[0] = '+';
+	text[1] = (char)('a' + run + 1);
+	/* The last digit of a time is 0 for 36 years. */
+	for (at = 0; at < sizeof(text) - 3; at++)
+		text[2 + at] = (char)('a' + (began >> 4 * at & 15));
+	text[sizeof(text) - 1] = 0;
+	call(EXECVE, (long)"/children", (long)arguments, (long)&none, 0, 0, 0);
+	fail("no run of itself");
 }
 
 /* What one child does. Its maker expects `number` as its status, or its end by a signal. */
@@ -146,11 +194,13 @@ static void child(long number)
 	end(number);
 }
 
-void begin(void);
-void begin(void)
+void begin(const word *stack);
+void begin(const word *stack)
 {
 	long number;
 
+	/* How many arguments there are, and then where each is. */
+	runs_again(stack[0] ? (const char *)stack[1] : 0);
 	for (number = 2; number < 2 + CHILDREN; number++) {
 		int status = -1;
 		long made = call(CLONE, SIGCHLD, 0, 0, 0, 0, 0);

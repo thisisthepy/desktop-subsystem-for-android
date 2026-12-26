@@ -23,7 +23,7 @@ use crate::SyscallTrap;
 use dsx_memory::{Access, Memory};
 use std::collections::BTreeMap;
 use std::marker::PhantomData;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, RwLock, RwLockReadGuard};
 use std::time::Duration;
 
@@ -186,9 +186,10 @@ pub(crate) unsafe trait Hypervisor: Sized + Send + Sync {
 
     /// Has the counter that the code on processor `index` reads be the host's, as near as
     /// [`crate::counter`] says, and has it say that it is the one of `clock`; or has it say
-    /// that it is not.
-    fn set_clock(&self, _index: u32, _clock: u32) -> Result<(), Error> {
-        Ok(())
+    /// that it is not. `false` where that could not be told now, as where the host was busy: it may be
+    /// another time.
+    fn set_clock(&self, _index: u32, _clock: u32) -> Result<bool, Error> {
+        Ok(true)
     }
 
     /// The values of `registers` on processor `index`, in their order.
@@ -325,8 +326,14 @@ pub(crate) struct Partition<H> {
     clock_made: u64,
     /// The one when the code last asked for the time ([`Thread::wants_clock`]), or [`UNSET`].
     clock_wanted: AtomicU64,
-    /// How often the kernel's code left the compartment for the time ([`Thread::misses_clock`]).
+    /// How often the code left the compartment for the time ([`Thread::misses_clock`]).
     clock_missed: AtomicU64,
+    /// How often that is to have been before it is found out how the counter goes with the host's.
+    clock_after: AtomicU64,
+    /// Whether that was tried, and could not be told.
+    clock_failed: AtomicBool,
+    /// How often it was tried anew. Each processor does what it does for the first of them for each.
+    clock_tries: AtomicU64,
 }
 
 /// Host memory that is attached to a compartment.
@@ -378,7 +385,37 @@ impl<H: Hypervisor> Partition<H> {
             clock_made: H::clock().into(),
             clock_wanted: AtomicU64::new(UNSET),
             clock_missed: AtomicU64::new(0),
+            clock_after: AtomicU64::new(CLOCKS_MISSED),
+            clock_failed: AtomicBool::new(false),
+            clock_tries: AtomicU64::new(0),
         })
+    }
+
+    /// The code left for the time. Each processor says from its next run on how its counter goes with
+    /// the host's, `at_once` or once that came often. Where it could not be told it is tried again, when
+    /// the code left as often once more as until then: so the tries never cost much more than what they
+    /// would save, and a host that was busy once does not have the code leave for good.
+    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    fn misses_clock(&self, at_once: bool) {
+        let missed = self.clock_missed.fetch_add(1, Ordering::Relaxed) + 1;
+        let failed = self.clock_failed.load(Ordering::Relaxed);
+        if missed < self.clock_after.load(Ordering::Relaxed) && (failed || !at_once) {
+            return;
+        }
+        if self.clock_failed.swap(false, Ordering::Relaxed) {
+            self.clock_tries.fetch_add(1, Ordering::Relaxed);
+        }
+        (self.clock_wanted).store(H::clock().into(), Ordering::Relaxed);
+    }
+
+    /// It could not be told now how a processor's counter goes with the host's.
+    fn clock_fails(&self) {
+        let missed = self.clock_missed.load(Ordering::Relaxed);
+        let after = 2 * missed.max(CLOCKS_MISSED);
+        self.clock_after.store(after, Ordering::Relaxed);
+        // No other processor tries it before.
+        self.clock_wanted.store(UNSET, Ordering::Relaxed);
+        self.clock_failed.store(true, Ordering::Relaxed);
     }
 
     /// Attaches a region at `at`.
@@ -1011,14 +1048,17 @@ impl<H: Hypervisor> Thread<'_, H> {
         }
         let clock = H::clock();
         let now = u64::from(clock);
-        if processor.clock.load(Ordering::Relaxed) != now {
-            let partition = held.partition();
+        let partition = held.partition();
+        let done = now | partition.clock_tries.load(Ordering::Relaxed) << u32::BITS;
+        if processor.clock.load(Ordering::Relaxed) != done {
             // Finding out by how much the counter is behind the host's takes two of the host's
             // processors for 0.3 to 4 ms, and most programs that begin and end never look.
             let wanted = partition.clock_wanted.load(Ordering::Relaxed) == now;
             if wanted || partition.clock_made != now {
-                partition.hypervisor.set_clock(held.index, clock)?;
-                processor.clock.store(now, Ordering::Relaxed);
+                if !partition.hypervisor.set_clock(held.index, clock)? {
+                    partition.clock_fails();
+                }
+                processor.clock.store(done, Ordering::Relaxed);
             }
         }
         Ok(())
@@ -1030,7 +1070,7 @@ impl<H: Hypervisor> Thread<'_, H> {
     #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub fn wants_clock(&self) {
         if let Some(partition) = &*self.compartment.partition() {
-            (partition.clock_wanted).store(H::clock().into(), Ordering::Relaxed);
+            partition.misses_clock(true);
         }
     }
 
@@ -1040,10 +1080,8 @@ impl<H: Hypervisor> Thread<'_, H> {
     /// first has cost about as much as the second does.
     #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub fn misses_clock(&self) {
-        let missed = (self.compartment.partition().as_ref())
-            .map_or(0, |it| it.clock_missed.fetch_add(1, Ordering::Relaxed) + 1);
-        if missed >= CLOCKS_MISSED {
-            self.wants_clock();
+        if let Some(partition) = &*self.compartment.partition() {
+            partition.misses_clock(false);
         }
     }
 
@@ -1147,6 +1185,8 @@ mod tests {
         /// How often the computer slept, and how often a processor's counter was looked at.
         static SLEPT: Cell<u32> = const { Cell::new(0) };
         static CLOCKS: Cell<u32> = const { Cell::new(0) };
+        /// Whether the host is too busy to tell how that goes with its own.
+        static UNSURE: Cell<bool> = const { Cell::new(false) };
         /// The calls that had pages taken up.
         static TAKEN_UP: RefCell<Vec<TakenUp>> = const { RefCell::new(Vec::new()) };
     }
@@ -1224,9 +1264,9 @@ mod tests {
         fn clock() -> u32 {
             SLEPT.get()
         }
-        fn set_clock(&self, _: u32, _: u32) -> Result<(), Error> {
+        fn set_clock(&self, _: u32, _: u32) -> Result<bool, Error> {
             CLOCKS.set(CLOCKS.get() + 1);
-            Ok(())
+            Ok(!UNSURE.get())
         }
         fn get(&self, _: u32, _: &[()]) -> Result<Vec<u64>, Error> {
             Ok(Vec::new())
@@ -1456,6 +1496,41 @@ mod tests {
             // The next partition's counter is another one.
             assert!(compartment.rest(Duration::ZERO).unwrap());
         }
+    }
+
+    /// The host is busy as it is looked at, and nothing can be told. The code goes on leaving for the time,
+    /// so it is looked at again, each time after twice as often.
+    #[test]
+    fn x_nfr2_a_counter_that_could_not_be_told_is_looked_at_again() {
+        let (compartment, _page) = with_a_page::<false>();
+        let mut thread = compartment.thread().unwrap();
+        let looked = |thread: &mut Thread<'_, Fake<false>>| {
+            thread.run().unwrap();
+            thread.run().unwrap();
+            CLOCKS.replace(0)
+        };
+        UNSURE.set(true);
+        for _ in 1..CLOCKS_MISSED {
+            thread.misses_clock();
+        }
+        assert_eq!(looked(&mut thread), 0);
+        thread.misses_clock();
+        assert_eq!(looked(&mut thread), 1);
+        for more in [CLOCKS_MISSED, 2 * CLOCKS_MISSED] {
+            UNSURE.set(more == CLOCKS_MISSED);
+            // The program's own code asks for it as well.
+            for ask in 1..more {
+                match ask % 2 {
+                    0 => thread.wants_clock(),
+                    _ => thread.misses_clock(),
+                }
+                assert_eq!(looked(&mut thread), 0, "{ask} of {more}");
+            }
+            thread.misses_clock();
+            assert_eq!(looked(&mut thread), 1);
+        }
+        thread.misses_clock();
+        assert_eq!(looked(&mut thread), 0, "it is known");
     }
 
     #[test]

@@ -42,8 +42,8 @@ const WHV_E_INSUFFICIENT_BUFFER: i32 = 0x8037_0301u32 as i32;
 /// A partition of the Windows Hypervisor Platform.
 pub struct Partition {
     handle: WHV_PARTITION_HANDLE,
-    /// What the first processor whose counter was looked at says of it, 0 when it could not be
-    /// told, and the [`counter::epoch`] of then. The others say the same until the computer
+    /// What the first processor whose counter could be told says of it, and the [`counter::epoch`] of
+    /// then. The others say the same until the computer
     /// sleeps, since the processors of a partition have one offset. No word: that one's counter
     /// was written since, and each is looked at by itself.
     first: Mutex<Option<(u32, Option<u32>)>>,
@@ -683,27 +683,31 @@ unsafe impl partition::Hypervisor for Partition {
     /// be told, it says 0, as a processor does that was just made, or what it said before the
     /// computer slept. No page of the time says either, so the code then asks its kernel for the
     /// time.
-    fn set_clock(&self, index: u32, clock: u32) -> Result<(), Error> {
+    fn set_clock(&self, index: u32, clock: u32) -> Result<bool, Error> {
         let Some(host) = counter::counter() else {
-            return Ok(());
+            return Ok(true);
         };
         let mut first = self.first.lock().unwrap_or_else(|held| held.into_inner());
         let said = match *first {
-            Some((then, Some(said))) if then == clock => said,
+            Some((then, Some(said))) if then == clock => Some(said),
             Some(_) => {
                 drop(first);
-                self.tells(index, clock, &host)?.map_or(0, |(said, _)| said)
+                let told = self.tells(index, clock, &host)?;
+                told.ok().map(|(said, _)| said)
             }
             None => {
-                let told = self.tells(index, clock, &host)?;
-                let (said, written) = told.unwrap_or((0, false));
-                *first = Some((clock, (!written).then_some(said)));
-                said
+                let told = self.tells(index, clock, &host)?.ok();
+                // What could not be told is not kept: it says something of the host now, and nothing of
+                // the counter.
+                if let Some((said, written)) = told {
+                    *first = Some((clock, (!written).then_some(said)));
+                }
+                told.map(|(said, _)| said)
             }
         };
         // A platform that has no such register leaves it as it is.
-        let _ = self.set_word(index, WHvX64RegisterTscAux, said.into());
-        Ok(())
+        let _ = self.set_word(index, WHvX64RegisterTscAux, said.unwrap_or(0).into());
+        Ok(said.is_some())
     }
 
     fn get(&self, index: u32, registers: &[Reg]) -> Result<Vec<u64>, Error> {

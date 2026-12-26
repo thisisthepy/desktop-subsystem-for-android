@@ -116,6 +116,7 @@ fn fr48_a_process_attaches_only_the_pieces_of_the_pool_it_was_given() {
     let give = |at: u64| Change::Give {
         at,
         handle: duplicate(pool.piece(at).unwrap().0) as u64,
+        stays: false,
     };
     let last = 2 * VIEW / PAGE - 1;
     space
@@ -180,6 +181,7 @@ fn nfr1_a_process_names_the_pieces_it_has_no_page_of() {
     let give = |at: u64| Change::Give {
         at,
         handle: duplicate(pool.piece(at).unwrap().0) as u64,
+        stays: false,
     };
     let compartment = Recorder::of(&there);
     // SAFETY: the handle is made for this view alone.
@@ -229,6 +231,54 @@ fn nfr1_a_process_names_the_pieces_it_has_no_page_of() {
         at: (PIECES - 2) * VIEW,
     }]);
     assert_eq!(pieces(&there), [0]);
+}
+
+/// A piece that the kernel's code uses in the process is not named, whatever program the process has: they
+/// would take the room of those that the kernel is to hear of.
+#[test]
+fn x_fr33_a_process_does_not_name_the_pieces_of_the_kernels_code() {
+    const PIECES: u64 = 80;
+    let pool = Arc::new(Pool::create(PIECES * VIEW).unwrap());
+    pool.commit(0, PIECES * VIEW).unwrap();
+    let there = Arc::new(Pool::open(pool.len()).unwrap());
+    let compartment = Recorder::of(&there);
+    // SAFETY: the handle is made for this view alone.
+    unsafe { there.give(0, duplicate(pool.piece(0).unwrap().0)) }.unwrap();
+    let (kernel, queue) = (
+        Changes::new(pool.clone(), 0, 2),
+        Changes::new(there.clone(), 0, 2),
+    );
+    let mut space = AddressSpace::new(there.clone());
+    let last = (PIECES - 1) * VIEW;
+    for at in (1..PIECES).map(|piece| piece * VIEW) {
+        assert!(kernel.push(Change::Give {
+            at,
+            handle: duplicate(pool.piece(at).unwrap().0) as u64,
+            stays: at != last,
+        }));
+    }
+    let apply = |space: &mut AddressSpace| {
+        queue
+            .apply(|taken| space.apply(&compartment, taken))
+            .unwrap();
+        space.tell_idle(&queue);
+        assert!(queue.hold(), "there was no room for a name");
+        std::iter::from_fn(|| kernel.idle())
+            .map(|(at, _)| at)
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(apply(&mut space), [last]);
+    // The next program's.
+    space.clear(&compartment).unwrap();
+    assert_eq!(apply(&mut space), [last]);
+    // One that went and came for the program is as any other.
+    assert!(kernel.push(Change::Take { at: VIEW }));
+    assert!(kernel.push(Change::Give {
+        at: VIEW,
+        handle: duplicate(pool.piece(VIEW).unwrap().0) as u64,
+        stays: false,
+    }));
+    assert_eq!(apply(&mut space), [VIEW]);
 }
 
 /// A second handle of this process to what `handle` names.
@@ -516,6 +566,7 @@ fn fr48_a_word_of_the_process_is_reached_where_the_process_has_it() {
     let given = Change::Give {
         at: VIEW,
         handle: duplicate(pool.piece(VIEW).unwrap().0) as u64,
+        stays: false,
     };
     space
         .apply(

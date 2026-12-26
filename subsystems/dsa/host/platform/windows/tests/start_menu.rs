@@ -216,7 +216,7 @@ fn fr7_each_installed_app_gets_a_shortcut_that_opens_it_under_its_own_app_id() {
         .0
         .programs_dir
         .join("com.example.clock")
-        .join("Clock.exe");
+        .join("Clock (DSA).exe");
     assert!(program.is_file(), "the app's window program is made");
     assert_eq!(clock.target, program);
     assert_eq!(
@@ -262,7 +262,7 @@ fn fr7_a_renamed_app_has_its_shortcut_renamed() {
     let problems = sync(&setup, &[app("com.example.clock", "Clock")]);
     assert!(problems.is_empty(), "{problems:?}");
     let folder = setup.0.programs_dir.join("com.example.clock");
-    let clock = folder.join("Clock.exe");
+    let clock = folder.join("Clock (DSA).exe");
     // The user pinned the app to the taskbar (Windows copies the Start menu shortcut) and put
     // it on the desktop.
     let pinned = shortcut(&setup, "Clock.lnk");
@@ -285,7 +285,7 @@ fn fr7_a_renamed_app_has_its_shortcut_renamed() {
     assert!(problems.is_empty(), "{problems:?}");
     assert_eq!(files(&setup.0.menu.dir), vec!["Alarm.lnk".to_string()]);
     // The program's file follows the app's name, and the one of the old name is gone.
-    let program = folder.join("Alarm.exe");
+    let program = folder.join("Alarm (DSA).exe");
     assert!(program.is_file());
     assert!(!clock.exists());
     assert_eq!(shortcut(&setup, "Alarm.lnk").target, program);
@@ -385,7 +385,7 @@ fn fr7_a_shortcut_whose_program_is_gone_is_pointed_at_the_apps_program_again() {
     let problems = sync(&setup, &apps);
     assert!(problems.is_empty(), "{problems:?}");
     let folder = setup.0.programs_dir.join(package);
-    let program = folder.join("Play Store.exe");
+    let program = folder.join("Play Store (DSA).exe");
     assert!(program.is_file(), "the program is named after the app");
     assert!(!other.exists());
     assert!(window.is_file(), "what is no program stays");
