@@ -6,7 +6,7 @@
 //! a thread out of its compartment, and one on the process's control channel, to start the
 //! threads the kernel asks for, and those that answer names.
 
-#[path = "inside.mingw.rs"]
+#[path = "inside.rs"]
 mod inside;
 #[path = "spent.mingw.rs"]
 mod spent;
@@ -633,6 +633,25 @@ impl Process {
         *(self.queue.write()).unwrap_or_else(|held| held.into_inner()) = changes.clone();
     }
 
+    /// Nothing that the kernel queued is applied while this is held.
+    fn still(&self) -> impl Sized + '_ {
+        self.memory.first()
+    }
+
+    /// As [`Process::apply`], for the thread of `channel` between two runs of its code.
+    fn applies(&self, channel: &Channel) -> Result<(), Failure> {
+        spent::cycled(channel, spent::On::Running);
+        self.apply()?.tell(channel);
+        spent::cycled(channel, spent::On::Applying);
+        Ok(())
+    }
+
+    /// Whether the kernel's code in the compartment is to hear of a thread's touches: not while one is to
+    /// tell the kernel that the host refused memory.
+    fn hears_touches(&self) -> bool {
+        !self.refused.load(Ordering::Acquire)
+    }
+
     /// Applies the changes the kernel queued, for code that runs or is about to.
     fn apply(&self) -> Result<Passed, Failure> {
         let began = clock();
@@ -764,7 +783,7 @@ fn run(
     // SAFETY: the kernel's process made these handles for this process alone, and nothing
     // else here uses them.
     let pool = unsafe {
-        let mut pool = inside::pool(start.pool_at, start.pool_len, &start.kernel)?;
+        let mut pool = inside::host::pool(start.pool_at, start.pool_len, &start.kernel)?;
         if !start.block.is_empty() {
             pool = pool.with_block(start.block.clone())?;
         }

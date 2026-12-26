@@ -75,7 +75,7 @@ pub fn hear_of_ends(
     _by: Option<&str>,
     _guests: &'static crate::guests::Guests,
 ) -> Result<(), String> {
-    Err("none of the kernel's code runs in a guest process on this host".into())
+    Err("this host tells nobody before a program ends another".into())
 }
 
 /// Nothing says of them, and nothing has to be found out.

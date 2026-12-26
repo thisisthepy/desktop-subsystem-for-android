@@ -84,7 +84,6 @@ pub(crate) fn wanted_whole(request: &Request) -> bool {
 pub(crate) fn look_at_clock(_thread: &Thread, _request: &Request) {}
 
 /// What the processor said of a fault of the kernel's code: the address, and the syndrome.
-#[cfg(windows)]
 pub(crate) fn kernel_fault(exit: &Exit) -> (u64, u64) {
     match exit {
         &Exit::KernelFault { address, syndrome } => (address, syndrome),
@@ -93,7 +92,6 @@ pub(crate) fn kernel_fault(exit: &Exit) -> (u64, u64) {
 }
 
 /// The instruction the thread stands at.
-#[cfg(windows)]
 pub(crate) fn stands_at(thread: &Thread) -> Result<u64, dsx_syscall::Error> {
     Ok(thread.get(&[aarch64::Reg::Pc])?[0])
 }
