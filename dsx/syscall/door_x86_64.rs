@@ -108,7 +108,6 @@ pub(crate) use crate::inside::SLOTS;
 pub(crate) const SLOTS_BASE: u64 = RING0_BASE + (1 << 30);
 /// How many slots there is room for before the kernel's page tables.
 pub(crate) const SLOT_COUNT: usize = ((crate::inside::TOP - SLOTS) / SLOT) as usize;
-pub(crate) const SLOTS_IN_PAGE: usize = (PAGE / SLOT) as usize;
 
 const _: () = assert!(crate::stop::PLACES <= SLOT_COUNT);
 // The kernel's code writes it there.

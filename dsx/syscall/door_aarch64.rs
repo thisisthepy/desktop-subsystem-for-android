@@ -88,7 +88,15 @@ pub(crate) fn slot_address(place: usize) -> u64 {
 /// and the one of [`Doorway::out`]. The vectors' are below them, and [`aarch64::FORGOTTEN`].
 pub(crate) const PARTING: u16 = 0x11;
 pub(crate) const GONE: u16 = 0x12;
-const _: () = assert!(PARTING > aarch64::FORGOTTEN && GONE > PARTING);
+/// The one of [`Doorway::ring`].
+pub(crate) const RING: u16 = 0x13;
+const _: () = assert!(PARTING > aarch64::FORGOTTEN);
+
+/// Whether an `hvc` that says `number` is one of the way's own.
+#[cfg_attr(not(any(windows, target_os = "macos")), allow(dead_code))]
+pub(crate) fn is_call(number: u16) -> bool {
+    (PARTING..=RING).contains(&number)
+}
 
 /// Where the instructions are in the page of the vectors, behind those that have the processor forget.
 const AT: u64 = 0x900;
@@ -156,6 +164,7 @@ macro_rules! way {
             ".4byte Ldsx_door_left - Ldsx_door_begin",
             ".4byte Ldsx_door_out - Ldsx_door_begin",
             ".4byte Ldsx_door_gone - Ldsx_door_begin",
+            ".4byte Ldsx_door_ring - Ldsx_door_begin",
             ".4byte Ldsx_door_end - Ldsx_door_begin",
             "Ldsx_door_begin:",
             "stp x0, x1, [sp]",
@@ -191,6 +200,9 @@ macro_rules! way {
             "movz x0, 0x8000, lsl 48",
             "b 2f",
             "1:",
+            // It is for the kernel's process as long as the thread has no way in.
+            "ldr x1, [sp, {enter}]",
+            "cbz x1, 9b",
             "movz x0, 0",
             // x0 is what the kernel's function is told of why.
             "2:",
@@ -322,6 +334,9 @@ macro_rules! way {
             "hvc {gone}",
             "Ldsx_door_gone:",
             "udf 0",
+            "Ldsx_door_ring:",
+            "hvc {ring}",
+            "ret",
             "Ldsx_door_end:",
             ".text",
             call = const EC_SVC,
@@ -347,6 +362,7 @@ macro_rules! way {
             outside = const OUTSIDE,
             parting = const PARTING,
             gone = const GONE,
+            ring = const RING,
         );
     };
 }
@@ -359,7 +375,7 @@ way!(".section __TEXT,__const", "_dsx_door_way");
 #[cfg(not(any(windows, target_vendor = "apple")))]
 way!(".section .rodata,\"a\"", "dsx_door_way");
 
-const PARTS: usize = 10;
+const PARTS: usize = 11;
 
 extern "C" {
     /// Where the parts begin, and then the instructions.
@@ -389,6 +405,9 @@ pub struct Doorway {
     pub out: u64,
     /// Behind its `hvc`.
     pub(crate) gone: u64,
+    /// A function of the kernel's code in a compartment: the host is to wake what has the number that is
+    /// its argument, and it returns.
+    pub ring: u64,
     pub(crate) end: u64,
 }
 
@@ -397,7 +416,7 @@ impl Doorway {
         static FOUND: OnceLock<Doorway> = OnceLock::new();
         FOUND.get_or_init(|| {
             // SAFETY: the words are this program's, and never written.
-            let [tell, told, interrupt, leave, last, parting, left, out, gone, end] =
+            let [tell, told, interrupt, leave, last, parting, left, out, gone, ring, end] =
                 unsafe { dsx_door_way }.map(|from| BASE + u64::from(from));
             Doorway {
                 begin: BASE,
@@ -410,9 +429,21 @@ impl Doorway {
                 left,
                 out,
                 gone,
+                ring,
                 end,
             }
         })
+    }
+
+    /// Whether `at` is an `hvc` of the way. As with [`aarch64::is_hvc`] the processor goes on behind it.
+    pub(crate) fn is_hvc(&self, at: u64) -> bool {
+        [self.tell, self.parting, self.gone - 4, self.ring].contains(&at)
+    }
+
+    /// Whether `at` is an `eret` where everything is as the thread has it but for where it goes on, which
+    /// ELR_EL1 and SPSR_EL1 say.
+    pub(crate) fn is_return(&self, at: u64) -> bool {
+        [self.told, self.last, self.left].contains(&at)
     }
 
     /// Whether `at` is on the way back, where it can begin again.
@@ -442,43 +473,43 @@ pub(crate) fn vector() -> (usize, u32) {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use std::collections::HashMap;
 
-    const KERNEL: [u64; 2] = [0x1_0000_0010_0000, 0x10_4000];
-    const PROGRAM: [u64; 2] = [aarch64::TOP_TABLE, aarch64::EL1_TOP_TABLE];
-    const STACK: u64 = 0x1_2345_3800;
-    const STATE: u64 = 0x1_2345_6000;
-    const ENTER: u64 = 0x1_2340_0000;
-    const REGISTERS: u64 = STACK - REGISTERS_LEN;
+    pub(crate) const KERNEL: [u64; 2] = [0x1_0000_0010_0000, 0x10_4000];
+    pub(crate) const PROGRAM: [u64; 2] = [aarch64::TOP_TABLE, aarch64::EL1_TOP_TABLE];
+    pub(crate) const STACK: u64 = 0x1_2345_3800;
+    pub(crate) const STATE: u64 = 0x1_2345_6000;
+    pub(crate) const ENTER: u64 = 0x1_2340_0000;
+    pub(crate) const REGISTERS: u64 = STACK - REGISTERS_LEN;
 
     /// The system registers by the bits that name them in an instruction (op0 to op2).
-    const TTBR0: u32 = 0xC100;
-    const TTBR1: u32 = 0xC101;
-    const SPSR: u32 = 0xC200;
-    const ELR: u32 = 0xC201;
-    const SP_EL0: u32 = 0xC208;
-    const ESR: u32 = 0xC290;
-    const FAR: u32 = 0xC300;
-    const TPIDR: u32 = 0xC684;
+    pub(crate) const TTBR0: u32 = 0xC100;
+    pub(crate) const TTBR1: u32 = 0xC101;
+    pub(crate) const SPSR: u32 = 0xC200;
+    pub(crate) const ELR: u32 = 0xC201;
+    pub(crate) const SP_EL0: u32 = 0xC208;
+    pub(crate) const ESR: u32 = 0xC290;
+    pub(crate) const FAR: u32 = 0xC300;
+    pub(crate) const TPIDR: u32 = 0xC684;
     const NZCV: u32 = 0xDA10;
     const DAIF: u32 = 0xDA11;
 
     /// A processor at EL1 that knows the instructions of the way, and of the memory only which tables lead
     /// to it.
     #[derive(Clone)]
-    struct Cpu {
-        x: [u64; 31],
-        sp: u64,
-        pc: u64,
-        system: HashMap<u32, u64>,
-        memory: HashMap<u64, u64>,
+    pub(crate) struct Cpu {
+        pub(crate) x: [u64; 31],
+        pub(crate) sp: u64,
+        pub(crate) pc: u64,
+        pub(crate) system: HashMap<u32, u64>,
+        pub(crate) memory: HashMap<u64, u64>,
     }
 
     /// How the instructions are left.
     #[derive(Debug, PartialEq, Eq)]
-    enum Left {
+    pub(crate) enum Left {
         /// To the kernel's function.
         Enters,
         /// By `eret`, or by the `hvc` with this number.
@@ -488,7 +519,7 @@ mod tests {
 
     impl Cpu {
         /// A thread's code, whose registers all have something else, just raised an exception.
-        fn raised(syndrome: u64) -> Self {
+        pub(crate) fn raised(syndrome: u64) -> Self {
             let slot = slot_address(3);
             let mut cpu = Cpu {
                 x: std::array::from_fn(|n| 0x1111_0000 + n as u64),
@@ -573,7 +604,7 @@ mod tests {
         }
 
         /// Runs one instruction. What it left by, if it did.
-        fn step(&mut self) -> Option<Left> {
+        pub(crate) fn step(&mut self) -> Option<Left> {
             let (_, bytes) = instructions();
             let at = (self.pc - BASE) as usize;
             let code = u32::from_le_bytes(bytes[at..at + 4].try_into().unwrap());
@@ -594,7 +625,8 @@ mod tests {
                 _ if code & 0xFFE0_001F == 0xD400_0002 => {
                     return Some(Left::Tells((code >> 5) as u16));
                 }
-                _ if code & 0xFFFF_FC1F == 0xD61F_0000 => {
+                // br to the kernel's function, and ret to its code
+                _ if code & 0xFF9F_FC1F == 0xD61F_0000 => {
                     self.pc = self.get(n);
                     return Some(Left::Enters);
                 }
@@ -738,9 +770,9 @@ mod tests {
         }
     }
 
-    const CALL: u64 = EC_SVC << 26 | 1 << 25;
+    pub(crate) const CALL: u64 = EC_SVC << 26 | 1 << 25;
     /// A write to a page that nothing leads to.
-    const WRITE: u64 = EC_DATA_ABORT << 26 | 1 << 25 | 1 << 6 | 0b00_0111;
+    pub(crate) const WRITE: u64 = EC_DATA_ABORT << 26 | 1 << 25 | 1 << 6 | 0b00_0111;
 
     /// The thread's code as it raised a call, and the processor as the kernel's function begins.
     fn called() -> (Cpu, Cpu) {
@@ -770,6 +802,7 @@ mod tests {
             way.left,
             way.out,
             way.gone,
+            way.ring,
             way.end,
         ];
         assert!(order.is_sorted(), "{order:x?}");
@@ -781,6 +814,7 @@ mod tests {
         assert_eq!(code(way.tell), hvc(FROM_EL0.into()));
         assert_eq!(code(way.parting), hvc(PARTING));
         assert_eq!(code(way.gone - 4), hvc(GONE));
+        assert_eq!([0, 4].map(|n| code(way.ring + n)), [hvc(RING), 0xD65F_03C0]);
         for eret in [way.told, way.last, way.left] {
             assert_eq!(code(eret), 0xD69F_03E0);
         }
@@ -886,11 +920,15 @@ mod tests {
             WRITE | 1 << 7,
             0,
         ];
-        let all = (hearing.into_iter().map(|one| (one, 1))).chain([(WRITE, 0)]);
+        // The last is the call of a thread that has no way in.
+        let all = (hearing.into_iter().map(|one| (one, 1))).chain([(WRITE, 0), (CALL, 0)]);
         for (syndrome, hears) in all {
             let before = Cpu::raised(syndrome);
             let mut cpu = before.clone();
             cpu.set(offset_of!(Slot, hears), hears);
+            if syndrome == CALL {
+                cpu.set(offset_of!(Slot, enter), 0);
+            }
             assert_eq!(cpu.run(), Left::Tells(FROM_EL0.into()), "{syndrome:#x}");
             assert_eq!(cpu.pc, Doorway::get().tell);
             assert_eq!((cpu.x, cpu.sp), (before.x, before.sp));

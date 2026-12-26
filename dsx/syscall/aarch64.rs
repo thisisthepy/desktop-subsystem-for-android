@@ -64,6 +64,12 @@ pub enum Reg {
     TpidrEl0,
     /// The thread's pointer that only its kernel writes.
     TpidrroEl0,
+    /// The stack pointer of EL1, and EL1's own thread pointer.
+    SpEl1,
+    TpidrEl1,
+    /// Where the page tables are, of the lower half of the addresses and of the upper one.
+    Ttbr0,
+    Ttbr1,
     /// Where the thread goes back to from its exception, and its state there.
     ElrEl1,
     SpsrEl1,
@@ -253,6 +259,8 @@ pub const ENTRIES: u64 = 16;
 /// The entry of the vectors an exception of the code at EL0 comes to: a synchronous one, an
 /// interrupt, a fast interrupt and a system error.
 pub const FROM_EL0: u8 = 8;
+/// The one a synchronous exception of EL1's own code comes to.
+pub const FROM_EL1: u8 = 4;
 pub const FROM_EL0_IRQ: u8 = 9;
 pub const FROM_EL0_FIQ: u8 = 10;
 pub const FROM_EL0_SERROR: u8 = 11;
@@ -786,9 +794,15 @@ pub(crate) enum Left {
     Trapped {
         syndrome: u64,
     },
-    /// The code reached `address`, whose way leads to an address of the compartment where the
+    /// The way into the kernel's code or back left the compartment, or that code did by a function of
+    /// that way ([`crate::door::Doorway`]). `number` is what its `hvc` says.
+    Called {
+        number: u16,
+    },
+    /// The code reached `address`, whose way leads to the address `at` of the compartment, where the
     /// host has no memory. `syndrome` is the hypervisor's abort.
     Memory {
+        at: u64,
         address: u64,
         syndrome: u64,
     },

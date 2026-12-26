@@ -17,6 +17,7 @@ pub const WHvArm64RegisterX0: Name = 0x0002_0000;
 pub const WHvArm64RegisterFp: Name = 0x0002_001D;
 pub const WHvArm64RegisterLr: Name = 0x0002_001E;
 pub const WHvArm64RegisterSpEl0: Name = 0x0002_0020;
+pub const WHvArm64RegisterSpEl1: Name = 0x0002_0021;
 pub const WHvArm64RegisterPc: Name = 0x0002_0022;
 pub const WHvArm64RegisterPstate: Name = 0x0002_0023;
 /// Q0 to Q31 follow Q0.
@@ -31,6 +32,7 @@ pub const WHvArm64RegisterEsrEl1: Name = 0x0004_0008;
 pub const WHvArm64RegisterFarEl1: Name = 0x0004_0009;
 pub const WHvArm64RegisterMairEl1: Name = 0x0004_000B;
 pub const WHvArm64RegisterVbarEl1: Name = 0x0004_000C;
+pub const WHvArm64RegisterTpidrEl1: Name = 0x0004_000E;
 pub const WHvArm64RegisterTpidrroEl0: Name = 0x0004_0010;
 pub const WHvArm64RegisterTpidrEl0: Name = 0x0004_0011;
 pub const WHvArm64RegisterFpcr: Name = 0x0004_0012;
