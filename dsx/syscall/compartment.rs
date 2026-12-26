@@ -45,13 +45,13 @@ fn left_registers() -> Vec<Reg> {
 }
 
 /// What [`Thread::left_words`] says of a thread with these registers.
-fn words_of(registers: &[u64], address: u64, code: u32) -> Option<[u64; LEFT_WORDS]> {
+fn words_of(registers: &[u64], address: u64, code: u64) -> Option<[u64; LEFT_WORDS]> {
     if registers[x86_64::FRAME_RIP] >= x86_64::RING0_BASE {
         return None;
     }
     let mut words = [0; LEFT_WORDS];
     words[..LEFT_OWN].copy_from_slice(&registers[..LEFT_OWN]);
-    (words[LEFT_OWN], words[LEFT_OWN + 1]) = (address, code.into());
+    (words[LEFT_OWN], words[LEFT_OWN + 1]) = (address, code);
     // The bases that the thread's own code has, while it is in the kernel's.
     words[LEFT_OWN + 2..].copy_from_slice(&registers[LEFT_OWN..]);
     Some(words)
@@ -818,7 +818,7 @@ impl Thread<'_> {
     /// middle ([`Exit::KernelMemory`], [`Exit::KernelStopped`], [`Exit::KernelFault`]): its
     /// registers, the `address` and the error `code` of a fault, and the bases of FS and GS of the
     /// thread's own code. `None` when the thread stands on the way in or out, which only it can go.
-    pub fn left_words(&self, address: u64, code: u32) -> Result<Option<[u64; LEFT_WORDS]>, Error> {
+    pub fn left_words(&self, address: u64, code: u64) -> Result<Option<[u64; LEFT_WORDS]>, Error> {
         // One call of the hypervisor's for them all: every call that leaves in the middle comes here.
         let Some(words) = words_of(&self.get(&left_registers())?, address, code) else {
             return Ok(None);

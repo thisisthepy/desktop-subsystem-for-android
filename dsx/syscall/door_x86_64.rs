@@ -45,6 +45,11 @@ pub const OUTSIDE_WORDS: usize = 20;
 
 /// The length of the kernel's `struct pt_regs`.
 pub const REGISTERS_LEN: u64 = 21 * 8;
+/// Where the call's number is in it.
+pub const NUMBER_AT: u64 = 15 * 8;
+/// The kernel has what the host writes of a thread, from [`Door::state`] on, in as many bytes at a multiple
+/// of that, so that it is in one piece of its memory.
+pub const TOGETHER: u64 = 256;
 
 /// Where the kernel's code notes how far it is with its work, from [`Door::stack`].
 pub(crate) const NOTE: u64 = note(said(KERNELS_DOOR, "HOSTED_DOOR_STACK"));

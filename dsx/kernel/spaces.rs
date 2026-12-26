@@ -78,7 +78,11 @@ pub struct Entrance {
 impl Entrance {
     /// Where the 32-bit word of `struct hosted_door` is that is not 0 while the thread waits for the
     /// lock of its queue of changes, or has it (`HOSTED_DOOR_TURN`).
-    pub const TURN: u64 = 200;
+    pub const TURN: u64 = if cfg!(target_arch = "aarch64") {
+        320
+    } else {
+        200
+    };
 
     /// Where the one is that says whether the thread is in its program's code or in the kernel's.
     pub const STATE: u64 = 0;

@@ -617,7 +617,7 @@ impl<H: Hypervisor> Compartment<H> {
     /// As [`Compartment::attach`], where memory comes to some of the `len` bytes at `memory` and goes
     /// again while they are attached. The code finds what is there when it touches it, and leaves for
     /// what is not.
-    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub unsafe fn attach_addresses(
         &self,
         at: u64,
@@ -912,7 +912,6 @@ impl<H: Hypervisor> Compartment<H> {
 
     /// Registers of the thread at `place`, which the host ended while its code ran. `None` for one that
     /// ended anywhere else: they may be on their way from one place to another.
-    #[cfg_attr(target_arch = "aarch64", allow(dead_code))]
     pub fn left_running(
         &self,
         place: usize,

@@ -44,6 +44,11 @@ pub const REGISTERS_LEN: u64 = 36 * 8;
 const SP: u64 = 31 * 8;
 const PC: u64 = 32 * 8;
 const FIRST: u64 = 34 * 8;
+/// Where the call's number is in it, which is -1 for what is no call.
+pub const NUMBER_AT: u64 = 35 * 8;
+/// The kernel has what the host writes of a thread, from [`Door::state`] on, in as many bytes at a multiple
+/// of that, so that it is in one piece of its memory.
+pub const TOGETHER: u64 = 512;
 const _: () = assert!(REGISTERS_LEN % 16 == 0);
 
 /// Where the kernel's code notes how far it is with its work, from [`Door::stack`].

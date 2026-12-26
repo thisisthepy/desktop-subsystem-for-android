@@ -778,6 +778,7 @@ impl Vectors {
 
 /// Why a thread's code left its compartment, as a hypervisor of ARM64 processors says it.
 #[cfg(all(target_arch = "aarch64", any(windows, target_os = "macos")))]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum Left {
     /// The code raised an exception that the processor took to EL1, and the vectors' entry
     /// `entry` left the compartment: `syndrome` and `address` are ESR_EL1 and FAR_EL1, and the

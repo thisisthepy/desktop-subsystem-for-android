@@ -1,8 +1,8 @@
 //! The memory of the guest's kernel in one compartment: which of its pieces are attached, and the slots
 //! of the threads whose calls go to its code there. The same on every processor.
 
-use crate::door::{Slot, SLOTS};
-use crate::inside::{Cost, Inside, PIECE};
+use crate::door::Slot;
+use crate::inside::{Cost, Inside, PIECE, SLOTS};
 use crate::pages::Pages;
 use crate::partition::{Compartment, Error, Hypervisor};
 use dsx_memory::Memory;
@@ -85,7 +85,7 @@ impl KernelMemory {
     /// # Safety
     /// The addresses of the kernel's memory from `base` on are reserved for it until the compartment is
     /// dropped: also while nothing is there, they are nobody else's.
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
     pub(crate) unsafe fn attach_around<H: Hypervisor>(
         &self,
         host: &Compartment<H>,
