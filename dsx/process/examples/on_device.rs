@@ -37,6 +37,10 @@ mod run {
     /// How long a step may take. Each takes seconds.
     const MOST: Duration = Duration::from_secs(300);
 
+    /// What a step runs, and whether what it said is what it is to say.
+    type Runs = fn(&Path) -> Command;
+    type Passed = fn(&str) -> bool;
+
     pub fn all() -> i32 {
         if !dsx_syscall::Compartment::available() {
             println!(
@@ -51,7 +55,7 @@ mod run {
             eprintln!("this program does not know where it is");
             return 1;
         };
-        let steps: [(&str, fn(&Path) -> Command, fn(&str) -> bool); 3] = [
+        let steps: [(&str, Runs, Passed); 3] = [
             ("door", door, |_| true),
             (
                 "apart",
@@ -140,33 +144,47 @@ mod run {
             && said.contains("children: each child had only what was its own")
     }
 
-    /// Runs `command` to its end, or for [`MOST`]: whether it ended by itself and well, and all it said.
-    fn step(here: &Path, name: &str, mut command: Command) -> Result<(bool, String)> {
-        let (mut says, theirs) = std::io::pipe()?;
-        let mut child = command
-            .stdin(Stdio::null())
-            .stdout(theirs.try_clone()?)
-            .stderr(theirs)
-            .spawn()?;
-        // Its own ends of the pipe are the command's, and the end of what is said comes with the last of
-        // those that have one.
-        drop(command);
-        let (over, ended) = mpsc::channel();
+    fn no_output() -> std::io::Error {
+        std::io::Error::other("the program's output is not there")
+    }
+
+    /// Has `over` told all that `says` said, once that is over.
+    fn hear(mut says: impl Read + Send + 'static, over: mpsc::Sender<Vec<u8>>) {
         std::thread::spawn(move || {
             let mut said = Vec::new();
-            let read = says.read_to_end(&mut said);
-            let _ = over.send((read, said));
+            // What came before an error is said all the same.
+            let _ = says.read_to_end(&mut said);
+            let _ = over.send(said);
         });
+    }
+
+    /// Runs `command` to its end, or for [`MOST`]: whether it ended by itself and well, and all it said.
+    fn step(here: &Path, name: &str, mut command: Command) -> Result<(bool, String)> {
+        let mut child = command
+            .stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()?;
+        // The end of what is said comes with the last program that has an end of it.
+        let (over, ended) = mpsc::channel();
+        let out = child.stdout.take().ok_or_else(no_output)?;
+        let errors = child.stderr.take().ok_or_else(no_output)?;
+        hear(out, over.clone());
+        hear(errors, over);
+        let mut said = Vec::new();
         let mut in_time = true;
-        let (_, said) = match ended.recv_timeout(MOST) {
-            Ok(all) => all,
-            Err(_) => {
-                in_time = false;
-                // The guest's processes end with the kernel's.
-                child.kill()?;
-                ended.recv().map_err(std::io::Error::other)?
-            }
-        };
+        for _ in 0..2 {
+            let heard = match ended.recv_timeout(if in_time { MOST } else { Duration::MAX }) {
+                Ok(heard) => heard,
+                Err(_) => {
+                    in_time = false;
+                    // The guest's processes end with the kernel's.
+                    child.kill()?;
+                    ended.recv().map_err(std::io::Error::other)?
+                }
+            };
+            said.extend(heard);
+        }
         let status = child.wait()?;
         let folder = here.join("said");
         std::fs::create_dir_all(&folder)?;
