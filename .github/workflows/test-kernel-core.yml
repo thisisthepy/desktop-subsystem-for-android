@@ -295,7 +295,9 @@ jobs:
       - name: Have a program write much new memory in order
         working-directory: dsx
         run: |
-          cargo build -q -p dsx-process --bins
+          cargo build -q -p dsx-process --bin dsx-process-kernel
+          # A guest process's program has the C library in it: nothing of the host's is loaded beside it.
+          cargo rustc -q -p dsx-process --bin dsx-process-host -- -C target-feature=+crt-static
           bash ../.github/scripts/kernel/walks.sh "$DSX_KERNEL_OUT" "$RUNNER_TEMP/walks.txt" timeout 120 target/debug/dsx-process-kernel
 
       # The same kernel with nothing said starts its own /init. The example runs no guest
