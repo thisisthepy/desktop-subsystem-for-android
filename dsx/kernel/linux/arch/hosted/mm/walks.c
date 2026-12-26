@@ -107,6 +107,31 @@ static struct hosted_walk *walk_to(struct hosted_walks *walks, unsigned long add
 }
 
 /*
+ * A walk is what the program wrote and still has: one whose end went is none any more, and one that lost a
+ * part before that is as long as what is left behind it.
+ */
+void hosted_walks_gone(struct mm_struct *mm, unsigned long start, unsigned long end)
+{
+	struct hosted_walks *walks = READ_ONCE(mm->context.walks);
+	unsigned int at;
+
+	if (!walks)
+		return;
+	spin_lock(&walks->lock);
+	for (at = 0; at < ARRAY_SIZE(walks->walks); at++) {
+		struct hosted_walk *walk = &walks->walks[at];
+
+		if (start >= walk->next || end <= walk->next - walk->walked)
+			continue;
+		if (end >= walk->next)
+			*walk = (struct hosted_walk){};
+		else
+			walk->walked = walk->next - end;
+	}
+	spin_unlock(&walks->lock);
+}
+
+/*
  * The new pages from `address` to `end` are the program's as it wrote there, or was about to: the walk that
  * they go on with, or one that begins. `tail` is what is to go back of the one that made room. With the lock.
  */

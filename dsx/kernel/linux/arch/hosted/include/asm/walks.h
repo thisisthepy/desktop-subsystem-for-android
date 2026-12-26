@@ -72,6 +72,13 @@ unsigned long hosted_walk_reads(struct vm_area_struct *vma, unsigned long from, 
 /* They came, from `to` to `end`: the next touch behind them goes on with it. */
 void hosted_walk_read(struct mm_struct *mm, unsigned long to, unsigned long end);
 
+/*
+ * The process of `mm` has nothing of what was there from `start` to `end` any more, as after munmap() or
+ * MADV_DONTNEED. What comes at these addresses next is other memory, and goes on with nothing. Called before
+ * the addresses can be anything else, maybe with the lock of a table.
+ */
+void hosted_walks_gone(struct mm_struct *mm, unsigned long start, unsigned long end);
+
 /* The process is not in front any more: what it did not use of its walks goes, a moment later. */
 void hosted_walks_rest(struct mm_struct *mm);
 /* The same for every process, as the host's memory is short or nobody looks at the guest. */
@@ -96,6 +103,7 @@ static inline unsigned long hosted_walk_reads(struct vm_area_struct *vma, unsign
 	return 0;
 }
 static inline void hosted_walk_read(struct mm_struct *mm, unsigned long to, unsigned long end) { }
+static inline void hosted_walks_gone(struct mm_struct *mm, unsigned long start, unsigned long end) { }
 static inline void hosted_walks_rest(struct mm_struct *mm) { }
 static inline void hosted_walks_let_go(void) { }
 static inline void hosted_walks_say(void) { }

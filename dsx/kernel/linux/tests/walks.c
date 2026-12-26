@@ -250,6 +250,41 @@ static void here_and_there(void)
 	}
 }
 
+/*
+ * Memory that is given back takes its walk with it. What is at the same addresses next is touched for the first
+ * time, and one touch of it brings one page, also where the walk before would have gone on.
+ */
+static void starts_anew(void)
+{
+	word all = 32 * MIB / PAGE, used = all / 2, at, way;
+
+	for (way = 0; way < 3; way++) {
+		char *pages = map(all);
+		word next;
+
+		writes(pages, 0, used);
+		/* The first page that is not there is where it goes on. */
+		next = there(pages, all);
+		if (way == 0) {
+			unmap(pages, all);
+			if (call(MMAP, (long)pages, (long)(all * PAGE), READ_WRITE, MAP_THERE, -1, 0) != (long)pages)
+				fail("mmap where something was");
+		} else if (way == 1) {
+			must(call(MADVISE, (long)pages, (long)(all * PAGE), NOT_NEEDED, 0, 0, 0), "madvise");
+		} else {
+			/* Only its end: what is left of it does not reach there. */
+			must(call(MADVISE, (long)(pages + (next - 100) * PAGE), 100 * PAGE, NOT_NEEDED, 0, 0, 0),
+			     "madvise");
+		}
+		at = there(pages, all);
+		writes(pages, next, next + 1);
+		if (there(pages, all) != at + 1)
+			fail("memory that went had more come in its place");
+		has(pages, next + 1, all, 0, "memory in place of what went is not zeros");
+		unmap(pages, all);
+	}
+}
+
 /* A child and its maker each write to pages that a walk brought, also to some that nobody used. */
 static void forks(void)
 {
@@ -384,6 +419,7 @@ void begin(void)
 
 	in_order();
 	here_and_there();
+	starts_anew();
 	forks();
 	parts();
 	reads_a_file();
