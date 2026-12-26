@@ -566,7 +566,12 @@ fn announce_listening(name: &str) -> Option<OwnedHandle> {
         let name = listening_event_name(scope, name);
         // SAFETY: valid attributes and a NUL-terminated name; manual reset, so it stays set
         // for every client until one clears it before its own try.
-        let event = unsafe { CreateEventW(&attributes, 1, 0, name.as_ptr()) };
+        let mut event = unsafe { CreateEventW(&attributes, 1, 0, name.as_ptr()) };
+        if event.is_null() {
+            // A client holds the one of a listener before, which its rights let a user set but not make again.
+            // SAFETY: a NUL-terminated name; the access that it takes to set the event.
+            event = unsafe { OpenEventW(LISTENING_EVENT_ACCESS, 0, name.as_ptr()) };
+        }
         (!event.is_null()).then_some(OwnedHandle(event))
     });
     if made != 0 {
