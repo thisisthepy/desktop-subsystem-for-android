@@ -14,22 +14,22 @@ use dsx_syscall::inside::Kernel;
 use dsx_syscall::{Compartment, Exit, Pages, Thread};
 use std::sync::OnceLock;
 
-/// Whether they do. The first caller finds it out, which takes a partition, and all others wait for it.
-/// It says so when they do not.
+/// Whether they do, or why the kernel's code cannot run in a compartment here. The first caller finds it
+/// out, which takes a partition, and all others wait for it.
 ///
 /// The calling process has no compartment of its own.
-pub fn compartments_follow() -> bool {
-    static FOLLOW: OnceLock<bool> = OnceLock::new();
-    *FOLLOW.get_or_init(|| match tries() {
-        Ok(()) => true,
-        Err(why) => {
-            eprintln!(
-                "the kernel's code runs in the kernel's process alone, because this computer's \
-                 compartments do not follow their process's memory: {why}"
-            );
-            false
-        }
-    })
+pub fn compartments_follow() -> Result<(), &'static str> {
+    static FOLLOW: OnceLock<Result<(), String>> = OnceLock::new();
+    let found = FOLLOW.get_or_init(|| {
+        // It takes a partition to know the counter as well, and the host has memory for one in a process
+        // at a time: the second one fails. Who asks for the counter meanwhile waits for this answer, and
+        // whoever comes later has it, so no other partition is made while the one below is there.
+        let _ = dsx_syscall::counter::of_this_host();
+        tries().map_err(|why| {
+            format!("this computer's compartments do not follow their process's memory: {why}")
+        })
+    });
+    found.as_ref().copied().map_err(String::as_str)
 }
 
 /// The pieces of the kernel's memory in the try: its code, its data, and one that comes and goes.

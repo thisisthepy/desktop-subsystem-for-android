@@ -315,7 +315,7 @@ pub enum Reply {
     /// [`Reply::Resume`].
     Release(u64),
     /// From here on the thread's system calls enter the kernel's own code in the compartment. Say
-    /// [`Request::Done`], with the host's number of the thread, or 0 when they go on leaving it.
+    /// [`Request::Done`], with the host's number of the thread, or why there is no way in ([`no_way`]).
     /// The addresses are of the kernel's memory.
     ///
     /// `enter` is the function they enter, with the thread's registers on the stack that ends at
@@ -325,6 +325,25 @@ pub enum Reply {
     Enter { stack: u64, door: u64, enter: u64 },
     /// The kernel's code does not go on in the compartment: say [`Request::Outside`].
     GoOutside,
+}
+
+/// What [`Reply::Enter`] is answered with when the thread has no way into the kernel's code. A thread's number
+/// has 32 bits, and these are above them.
+pub mod no_way {
+    /// The process was not told where the kernel's memory is as it started.
+    pub const NOT_TOLD: u64 = 1 << 32;
+    /// A compartment of this computer has too few addresses for the kernel's memory.
+    pub const NO_ROOM: u64 = 2 << 32;
+
+    /// `answer` in words, or `None` when it is a thread's number.
+    pub fn says(answer: u64) -> Option<&'static str> {
+        match answer {
+            1..NOT_TOLD => None,
+            NOT_TOLD => Some("the process was not told where the kernel's memory is as it started"),
+            NO_ROOM => Some("a compartment has too few addresses for the kernel's memory"),
+            _ => Some("the process says no reason"),
+        }
+    }
 }
 
 /// The registers of the kernel's code that left a compartment in the middle of its work: the general

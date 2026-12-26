@@ -16,7 +16,7 @@ use dsx_memory::{Access, Change, Changes, Pool, PAGE, VIEW};
 use dsx_process::ahead::Mode;
 use dsx_process::guests::Guests;
 use dsx_process::kernel::{Asked, Guest, Waiting};
-use dsx_syscall::channel::LEFT_WORDS;
+use dsx_syscall::channel::{no_way, LEFT_WORDS};
 use dsx_syscall::door::{OUTSIDE, REGISTERS_LEN};
 use dsx_syscall::x86_64::{ENTRY_PAGE, FRAME_RFLAGS, FRAME_RIP, RING0_BASE, TOP_TABLE};
 use dsx_syscall::{Compartment, Frame, Reply, Request};
@@ -132,8 +132,8 @@ fn x_fr1_a_call_is_answered_in_the_compartment_and_one_that_needs_the_host_is_ha
     });
     match channel.next() {
         // The host's number of the thread.
-        Some(Request::Done(1..)) => {}
-        Some(Request::Done(0)) => {
+        Some(Request::Done(1..no_way::NOT_TOLD)) => {}
+        Some(Request::Done(no_way::NO_ROOM)) => {
             eprintln!("skipped: this processor has too few addresses");
             channel.reply(Reply::Exit(0));
             return;

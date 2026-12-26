@@ -17,7 +17,7 @@
 
 use super::spent::{self, Leaves, On, Touch};
 use super::{registers, Failure, Process};
-use dsx_syscall::channel::LEFT_WORDS;
+use dsx_syscall::channel::{no_way, LEFT_WORDS};
 #[cfg(windows)]
 use dsx_syscall::compartment::LeftBy;
 use dsx_syscall::door::{self, Door, OUTSIDE};
@@ -167,7 +167,7 @@ fn of_files(process: &Process, from: u64) -> bool {
 
 impl Inside {
     /// [`dsx_syscall::Reply::Enter`]: what the kernel hears of it, which is the host's number of
-    /// this thread, and 0 when its calls go on leaving the compartment.
+    /// this thread, or why there is no way in ([`no_way`]).
     pub(super) fn enter(
         &mut self,
         thread: &mut Thread,
@@ -176,7 +176,10 @@ impl Inside {
         compartment: &Compartment,
     ) -> Result<u64, Failure> {
         if !compartment.has_place_for_kernel() {
-            return Ok(0);
+            return Ok(match kernel[1] {
+                0 => no_way::NOT_TOLD,
+                _ => no_way::NO_ROOM,
+            });
         }
         thread.open(door)?;
         *self = Self {
