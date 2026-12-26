@@ -30,6 +30,7 @@
 #include <asm/spent.h>
 #include <asm/syscall.h>
 #include <asm/tlbflush.h>
+#include <asm/walks.h>
 #include <asm/unistd.h>
 
 #include <uapi/linux/android/binder.h>
@@ -569,6 +570,9 @@ static int fault_run(unsigned long address, unsigned long count)
 	}
 	current->thread.run = outer;
 	hosted_run_end(mm, &run);
+	/* All of them new: a program that has much read into its memory walks through it. */
+	if (!error && run.came == (end - first) >> PAGE_SHIFT)
+		hosted_walk_wrote(mm, first, end);
 	return error;
 }
 

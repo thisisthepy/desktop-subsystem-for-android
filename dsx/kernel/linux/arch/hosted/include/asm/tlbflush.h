@@ -50,7 +50,12 @@ void hosted_space_alone(struct vm_area_struct *vma, unsigned long address);
  * of the address space.
  */
 void hosted_space_mapped(struct mm_struct *mm, const struct hosted_mapped *mapped);
-/* The last page of a run is there: the host is told of them all. */
+/*
+ * The host is told of the pages of a run that came so far, by a caller that holds the lock of the address
+ * space.
+ */
+void hosted_run_tell(struct mm_struct *mm, struct hosted_run *run);
+/* The last page of a run is there: the host is told of them all, and what is left of its pages is free. */
 void hosted_run_end(struct mm_struct *mm, struct hosted_run *run);
 
 /*

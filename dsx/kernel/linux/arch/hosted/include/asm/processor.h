@@ -73,6 +73,8 @@ struct hosted_gather {
 
 /* As many bytes as new pages of a run lie side by side, and one call of the host's copies. */
 #define HOSTED_RUN_BYTES	(64UL << 10)
+/* As many as lie side by side where the program is about to use, or asked for, more than that. */
+#define HOSTED_RUN_MOST		(2UL << 20)
 
 /*
  * Pages in a row that the kernel brings to a process in one go, as it is about to write all of them
@@ -89,6 +91,8 @@ struct hosted_run {
 	/* New pages that lie side by side, for the next ones of the run, and how many are left of them. */
 	struct page *pages;
 	unsigned long left;
+	/* How many new pages came. */
+	unsigned long came;
 };
 
 #ifdef CONFIG_HOSTED_TEST_SPENT
