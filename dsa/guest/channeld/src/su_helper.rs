@@ -80,6 +80,46 @@ fn init_fd(name: &str) -> io::Result<i32> {
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidData, "invalid init socket"))
 }
 
+fn is_transient_accept_error(error: &io::Error) -> bool {
+    matches!(
+        error.kind(),
+        io::ErrorKind::Interrupted
+            | io::ErrorKind::ConnectionAborted
+            | io::ErrorKind::ConnectionReset
+    )
+}
+
+fn is_expected_peer(peer: io::Result<u32>, expected_uid: u32) -> bool {
+    matches!(peer, Ok(uid) if uid == expected_uid)
+}
+
+fn accept_relay(relay_fd: i32, expected_uid: u32) -> io::Result<Arc<Packet>> {
+    loop {
+        // SAFETY: relay_fd is an init-owned listening seqpacket socket.
+        let fd = unsafe {
+            libc::accept4(
+                relay_fd,
+                std::ptr::null_mut(),
+                std::ptr::null_mut(),
+                libc::SOCK_CLOEXEC,
+            )
+        };
+        if fd < 0 {
+            let error = io::Error::last_os_error();
+            if is_transient_accept_error(&error) {
+                continue;
+            }
+            return Err(error);
+        }
+        // SAFETY: accept4 returned a new owned descriptor.
+        let daemon = Arc::new(unsafe { Packet::from_raw_fd(fd) });
+        if !is_expected_peer(daemon.peer_uid(), expected_uid) {
+            continue;
+        }
+        return Ok(daemon);
+    }
+}
+
 /// Serve the sockets init passes to the helper. No host connection is held here.
 pub fn run() -> io::Result<()> {
     let app_fd = init_fd("dsa_su")?;
@@ -140,27 +180,7 @@ pub fn run() -> io::Result<()> {
         });
     }
     loop {
-        // SAFETY: relay_fd is an init-owned listening seqpacket socket.
-        let fd = unsafe {
-            libc::accept4(
-                relay_fd,
-                std::ptr::null_mut(),
-                std::ptr::null_mut(),
-                libc::SOCK_CLOEXEC,
-            )
-        };
-        if fd < 0 {
-            let error = io::Error::last_os_error();
-            if error.kind() == io::ErrorKind::Interrupted {
-                continue;
-            }
-            return Err(error);
-        }
-        // SAFETY: accept4 returned a new owned descriptor.
-        let daemon = Arc::new(unsafe { Packet::from_raw_fd(fd) });
-        if daemon.peer_uid()? != SYSTEM_UID {
-            continue;
-        }
+        let daemon = accept_relay(relay_fd, SYSTEM_UID)?;
         {
             let mut state = state.lock().unwrap_or_else(|e| e.into_inner());
             state.daemon = Some(Arc::clone(&daemon));
@@ -657,5 +677,27 @@ echo done
             0i32.to_be_bytes()
         );
         worker.join().unwrap();
+    }
+
+    #[test]
+    fn fr35_relay_peer_check_rejects_errors_and_wrong_uids_without_exiting() {
+        assert!(is_expected_peer(Ok(SYSTEM_UID), SYSTEM_UID));
+        assert!(!is_expected_peer(Ok(0), SYSTEM_UID));
+        assert!(!is_expected_peer(
+            Err(io::Error::new(io::ErrorKind::ConnectionReset, "peer gone")),
+            SYSTEM_UID
+        ));
+        assert!(is_transient_accept_error(&io::Error::from(
+            io::ErrorKind::Interrupted
+        )));
+        assert!(is_transient_accept_error(&io::Error::from(
+            io::ErrorKind::ConnectionAborted
+        )));
+        assert!(is_transient_accept_error(&io::Error::from(
+            io::ErrorKind::ConnectionReset
+        )));
+        assert!(!is_transient_accept_error(&io::Error::from(
+            io::ErrorKind::InvalidInput
+        )));
     }
 }
