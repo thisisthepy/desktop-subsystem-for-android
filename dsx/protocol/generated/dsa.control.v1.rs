@@ -3414,6 +3414,95 @@ pub struct BluetoothLinkParameters {
     #[prost(uint32, tag = "4")]
     pub timeout: u32,
 }
+/// Guest to host, from the radio HAL: whether it is there. The host answers with a HostCellular,
+/// and then hands over the messages that wait. It is sent each time the HAL starts and each time
+/// the host connects. dsa-channeld sends a false one when the HAL's process is gone.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularListening {
+    #[prost(bool, tag = "1")]
+    pub listening: bool,
+}
+/// Host to guest: what the host's modem is like. Sent when the radio HAL listens and at each
+/// change. It is the first the HAL hears after it said that it listens: a CellularReceived or a
+/// CellularSent that comes earlier was for the HAL before it, and is passed over.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct HostCellular {
+    #[prost(enumeration = "CellularSim", tag = "1")]
+    pub sim: i32,
+    #[prost(enumeration = "CellularRegistration", tag = "2")]
+    pub registration: i32,
+    #[prost(enumeration = "CellularTechnology", tag = "3")]
+    pub technology: i32,
+    /// The network's country and network codes (MCC and MNC), as digits.
+    #[prost(string, tag = "4")]
+    pub network: ::prost::alloc::string::String,
+    #[prost(string, tag = "5")]
+    pub network_name: ::prost::alloc::string::String,
+    /// Whether the host knows the signal.
+    #[prost(bool, tag = "6")]
+    pub has_signal: bool,
+    /// From 0 to 31, as TS 27.007 counts it.
+    #[prost(uint32, tag = "7")]
+    pub signal: u32,
+    /// What names the SIM (ICCID), and its user to the network (IMSI).
+    #[prost(string, tag = "8")]
+    pub sim_id: ::prost::alloc::string::String,
+    #[prost(string, tag = "9")]
+    pub subscriber: ::prost::alloc::string::String,
+    /// The SIM's own number; empty when the host does not know it.
+    #[prost(string, tag = "10")]
+    pub number: ::prost::alloc::string::String,
+    /// What names the modem (IMEI).
+    #[prost(string, tag = "11")]
+    pub device_id: ::prost::alloc::string::String,
+}
+/// Host to guest: a message that arrived. The next one comes only after a CellularAcknowledge for
+/// this one, and this one comes again, under another number, when the HAL goes away before.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularReceived {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub pdu: ::prost::alloc::vec::Vec<u8>,
+}
+/// Guest to host, from the radio HAL: the guest has the message, or has no room for it. With no
+/// room, none is handed over before a CellularRoom.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularAcknowledge {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(bool, tag = "2")]
+    pub has_it: bool,
+}
+/// Guest to host, from the radio HAL: there is room for messages again.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularRoom {}
+/// Guest to host, from the radio HAL: an app sends a message. The guest has decided by its own
+/// rules that the app may. The host gives it to the modem once and never sends it again by itself.
+#[derive(Clone, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularSend {
+    /// The HAL's number for it, which the CellularSent repeats.
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(bytes = "vec", tag = "2")]
+    pub pdu: ::prost::alloc::vec::Vec<u8>,
+}
+/// Host to guest: what came of a CellularSend.
+#[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
+pub struct CellularSent {
+    #[prost(uint32, tag = "1")]
+    pub id: u32,
+    #[prost(enumeration = "CellularOutcome", tag = "2")]
+    pub outcome: i32,
+    /// The network's reference for a message that was sent (TP-MR).
+    #[prost(uint32, tag = "3")]
+    pub reference: u32,
+    /// Whether the network said why it did not take the message, and its cause (TP-FCS).
+    #[prost(bool, tag = "4")]
+    pub has_cause: bool,
+    #[prost(uint32, tag = "5")]
+    pub cause: u32,
+}
 /// Guest to host, from the control daemon: the answer to a ClockProbe, sent as soon as the
 /// probe is read.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, ::prost::Message)]
@@ -5149,7 +5238,7 @@ pub struct SpellingResult {
 pub struct Envelope {
     #[prost(
         oneof = "envelope::Body",
-        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 930, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 48, 407, 416, 419, 110, 140, 142, 143, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 717, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 900, 901, 902, 903, 904, 905, 906, 920, 921, 922, 923, 924, 925, 926"
+        tags = "1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 377, 19, 408, 409, 410, 417, 418, 20, 21, 22, 23, 930, 24, 25, 26, 27, 31, 28, 29, 40, 46, 41, 48, 407, 416, 419, 110, 140, 142, 143, 152, 153, 154, 402, 403, 404, 405, 406, 411, 412, 413, 450, 451, 452, 414, 415, 42, 47, 43, 44, 45, 60, 61, 62, 63, 64, 65, 66, 67, 68, 69, 30, 50, 51, 52, 53, 54, 70, 71, 72, 73, 730, 731, 74, 75, 76, 77, 78, 79, 90, 91, 92, 93, 94, 95, 96, 97, 98, 99, 80, 81, 82, 83, 84, 85, 100, 101, 102, 103, 104, 105, 106, 107, 108, 109, 120, 121, 122, 123, 124, 125, 126, 127, 128, 129, 130, 131, 132, 133, 134, 135, 136, 220, 221, 222, 223, 224, 225, 226, 141, 200, 201, 202, 240, 241, 242, 260, 261, 262, 263, 264, 265, 266, 267, 155, 156, 834, 835, 340, 383, 341, 342, 343, 344, 290, 350, 351, 352, 353, 354, 380, 381, 382, 620, 621, 622, 623, 624, 625, 626, 627, 628, 629, 630, 631, 470, 471, 472, 473, 640, 641, 642, 643, 644, 645, 646, 647, 648, 649, 650, 651, 652, 653, 654, 655, 656, 657, 658, 680, 681, 682, 683, 684, 690, 691, 710, 715, 716, 717, 740, 741, 800, 801, 802, 803, 804, 805, 806, 807, 808, 809, 810, 811, 812, 813, 814, 815, 816, 817, 818, 819, 820, 821, 822, 823, 824, 825, 826, 827, 828, 829, 830, 831, 832, 833, 836, 840, 841, 842, 843, 844, 845, 846, 900, 901, 902, 903, 904, 905, 906, 920, 921, 922, 923, 924, 925, 926"
     )]
     pub body: ::core::option::Option<envelope::Body>,
 }
@@ -5685,6 +5774,20 @@ pub mod envelope {
         DevicePortListening(super::DevicePortListening),
         #[prost(message, tag = "836")]
         PowerOff(super::PowerOff),
+        #[prost(message, tag = "840")]
+        CellularListening(super::CellularListening),
+        #[prost(message, tag = "841")]
+        HostCellular(super::HostCellular),
+        #[prost(message, tag = "842")]
+        CellularReceived(super::CellularReceived),
+        #[prost(message, tag = "843")]
+        CellularAcknowledge(super::CellularAcknowledge),
+        #[prost(message, tag = "844")]
+        CellularRoom(super::CellularRoom),
+        #[prost(message, tag = "845")]
+        CellularSend(super::CellularSend),
+        #[prost(message, tag = "846")]
+        CellularSent(super::CellularSent),
         #[prost(message, tag = "900")]
         HostLockRequest(super::HostLockRequest),
         #[prost(message, tag = "901")]
@@ -7106,6 +7209,163 @@ impl BluetoothLinkSecurity {
             "BLUETOOTH_LINK_SECURITY_NONE" => Some(Self::None),
             "BLUETOOTH_LINK_SECURITY_ENCRYPTED" => Some(Self::Encrypted),
             "BLUETOOTH_LINK_SECURITY_AUTHENTICATED" => Some(Self::Authenticated),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CellularSim {
+    Unspecified = 0,
+    /// The modem has not said yet.
+    Unknown = 1,
+    Absent = 2,
+    /// It waits for its PIN, which the host's own settings ask the user for.
+    Locked = 3,
+    Ready = 4,
+}
+impl CellularSim {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CELLULAR_SIM_UNSPECIFIED",
+            Self::Unknown => "CELLULAR_SIM_UNKNOWN",
+            Self::Absent => "CELLULAR_SIM_ABSENT",
+            Self::Locked => "CELLULAR_SIM_LOCKED",
+            Self::Ready => "CELLULAR_SIM_READY",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CELLULAR_SIM_UNSPECIFIED" => Some(Self::Unspecified),
+            "CELLULAR_SIM_UNKNOWN" => Some(Self::Unknown),
+            "CELLULAR_SIM_ABSENT" => Some(Self::Absent),
+            "CELLULAR_SIM_LOCKED" => Some(Self::Locked),
+            "CELLULAR_SIM_READY" => Some(Self::Ready),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CellularRegistration {
+    Unspecified = 0,
+    /// On no network, and looking for none.
+    None = 1,
+    Searching = 2,
+    Denied = 3,
+    Home = 4,
+    Roaming = 5,
+}
+impl CellularRegistration {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CELLULAR_REGISTRATION_UNSPECIFIED",
+            Self::None => "CELLULAR_REGISTRATION_NONE",
+            Self::Searching => "CELLULAR_REGISTRATION_SEARCHING",
+            Self::Denied => "CELLULAR_REGISTRATION_DENIED",
+            Self::Home => "CELLULAR_REGISTRATION_HOME",
+            Self::Roaming => "CELLULAR_REGISTRATION_ROAMING",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CELLULAR_REGISTRATION_UNSPECIFIED" => Some(Self::Unspecified),
+            "CELLULAR_REGISTRATION_NONE" => Some(Self::None),
+            "CELLULAR_REGISTRATION_SEARCHING" => Some(Self::Searching),
+            "CELLULAR_REGISTRATION_DENIED" => Some(Self::Denied),
+            "CELLULAR_REGISTRATION_HOME" => Some(Self::Home),
+            "CELLULAR_REGISTRATION_ROAMING" => Some(Self::Roaming),
+            _ => None,
+        }
+    }
+}
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CellularTechnology {
+    Unspecified = 0,
+    Unknown = 1,
+    Gsm = 2,
+    Umts = 3,
+    Lte = 4,
+    Nr = 5,
+}
+impl CellularTechnology {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CELLULAR_TECHNOLOGY_UNSPECIFIED",
+            Self::Unknown => "CELLULAR_TECHNOLOGY_UNKNOWN",
+            Self::Gsm => "CELLULAR_TECHNOLOGY_GSM",
+            Self::Umts => "CELLULAR_TECHNOLOGY_UMTS",
+            Self::Lte => "CELLULAR_TECHNOLOGY_LTE",
+            Self::Nr => "CELLULAR_TECHNOLOGY_NR",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CELLULAR_TECHNOLOGY_UNSPECIFIED" => Some(Self::Unspecified),
+            "CELLULAR_TECHNOLOGY_UNKNOWN" => Some(Self::Unknown),
+            "CELLULAR_TECHNOLOGY_GSM" => Some(Self::Gsm),
+            "CELLULAR_TECHNOLOGY_UMTS" => Some(Self::Umts),
+            "CELLULAR_TECHNOLOGY_LTE" => Some(Self::Lte),
+            "CELLULAR_TECHNOLOGY_NR" => Some(Self::Nr),
+            _ => None,
+        }
+    }
+}
+/// What came of a message of the guest's.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, ::prost::Enumeration)]
+#[repr(i32)]
+pub enum CellularOutcome {
+    Unspecified = 0,
+    Sent = 1,
+    /// The host's user keeps programs from the messages, or turned the feature off.
+    Refused = 2,
+    /// There is no modem, no SIM that may be used, or no network.
+    NoService = 3,
+    /// It is not a message that can be sent.
+    Malformed = 4,
+    /// The modem or the network did not take it.
+    Failed = 5,
+}
+impl CellularOutcome {
+    /// String value of the enum field names used in the ProtoBuf definition.
+    ///
+    /// The values are not transformed in any way and thus are considered stable
+    /// (if the ProtoBuf definition does not change) and safe for programmatic use.
+    pub fn as_str_name(&self) -> &'static str {
+        match self {
+            Self::Unspecified => "CELLULAR_OUTCOME_UNSPECIFIED",
+            Self::Sent => "CELLULAR_OUTCOME_SENT",
+            Self::Refused => "CELLULAR_OUTCOME_REFUSED",
+            Self::NoService => "CELLULAR_OUTCOME_NO_SERVICE",
+            Self::Malformed => "CELLULAR_OUTCOME_MALFORMED",
+            Self::Failed => "CELLULAR_OUTCOME_FAILED",
+        }
+    }
+    /// Creates an enum from field names used in the ProtoBuf definition.
+    pub fn from_str_name(value: &str) -> ::core::option::Option<Self> {
+        match value {
+            "CELLULAR_OUTCOME_UNSPECIFIED" => Some(Self::Unspecified),
+            "CELLULAR_OUTCOME_SENT" => Some(Self::Sent),
+            "CELLULAR_OUTCOME_REFUSED" => Some(Self::Refused),
+            "CELLULAR_OUTCOME_NO_SERVICE" => Some(Self::NoService),
+            "CELLULAR_OUTCOME_MALFORMED" => Some(Self::Malformed),
+            "CELLULAR_OUTCOME_FAILED" => Some(Self::Failed),
             _ => None,
         }
     }

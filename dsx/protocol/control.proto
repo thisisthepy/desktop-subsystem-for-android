@@ -3183,6 +3183,129 @@ message BluetoothLinkParameters {
   uint32 timeout = 4;
 }
 
+// Cellular: the host computer's modem, lent to the guest for text messages. The guest's radio HAL
+// shows the guest's telephony the host's SIM and network, takes the messages that arrive and
+// gives the host those the guest's apps send. The modem is never handed over, so the host's own
+// connection and its other programs keep it. There are no calls, and the guest's data goes the
+// way of the host's connection, not through here.
+//
+// Nothing of this crosses to a guest that was started without telephony: one whose host had no
+// SIM, or whose user has the feature off.
+//
+// A PDU is the service centre's address as TS 27.005 has it (its length in octets, then as many
+// octets) and the message of TS 23.040 after it, 176 octets at most. Numbers, texts and what names
+// a SIM, its user or the modem are never written into a log by any peer.
+
+enum CellularSim {
+  CELLULAR_SIM_UNSPECIFIED = 0;
+  // The modem has not said yet.
+  CELLULAR_SIM_UNKNOWN = 1;
+  CELLULAR_SIM_ABSENT = 2;
+  // It waits for its PIN, which the host's own settings ask the user for.
+  CELLULAR_SIM_LOCKED = 3;
+  CELLULAR_SIM_READY = 4;
+}
+
+enum CellularRegistration {
+  CELLULAR_REGISTRATION_UNSPECIFIED = 0;
+  // On no network, and looking for none.
+  CELLULAR_REGISTRATION_NONE = 1;
+  CELLULAR_REGISTRATION_SEARCHING = 2;
+  CELLULAR_REGISTRATION_DENIED = 3;
+  CELLULAR_REGISTRATION_HOME = 4;
+  CELLULAR_REGISTRATION_ROAMING = 5;
+}
+
+enum CellularTechnology {
+  CELLULAR_TECHNOLOGY_UNSPECIFIED = 0;
+  CELLULAR_TECHNOLOGY_UNKNOWN = 1;
+  CELLULAR_TECHNOLOGY_GSM = 2;
+  CELLULAR_TECHNOLOGY_UMTS = 3;
+  CELLULAR_TECHNOLOGY_LTE = 4;
+  CELLULAR_TECHNOLOGY_NR = 5;
+}
+
+// What came of a message of the guest's.
+enum CellularOutcome {
+  CELLULAR_OUTCOME_UNSPECIFIED = 0;
+  CELLULAR_OUTCOME_SENT = 1;
+  // The host's user keeps programs from the messages, or turned the feature off.
+  CELLULAR_OUTCOME_REFUSED = 2;
+  // There is no modem, no SIM that may be used, or no network.
+  CELLULAR_OUTCOME_NO_SERVICE = 3;
+  // It is not a message that can be sent.
+  CELLULAR_OUTCOME_MALFORMED = 4;
+  // The modem or the network did not take it.
+  CELLULAR_OUTCOME_FAILED = 5;
+}
+
+// Guest to host, from the radio HAL: whether it is there. The host answers with a HostCellular,
+// and then hands over the messages that wait. It is sent each time the HAL starts and each time
+// the host connects. dsa-channeld sends a false one when the HAL's process is gone.
+message CellularListening {
+  bool listening = 1;
+}
+
+// Host to guest: what the host's modem is like. Sent when the radio HAL listens and at each
+// change. It is the first the HAL hears after it said that it listens: a CellularReceived or a
+// CellularSent that comes earlier was for the HAL before it, and is passed over.
+message HostCellular {
+  CellularSim sim = 1;
+  CellularRegistration registration = 2;
+  CellularTechnology technology = 3;
+  // The network's country and network codes (MCC and MNC), as digits.
+  string network = 4;
+  string network_name = 5;
+  // Whether the host knows the signal.
+  bool has_signal = 6;
+  // From 0 to 31, as TS 27.007 counts it.
+  uint32 signal = 7;
+  // What names the SIM (ICCID), and its user to the network (IMSI).
+  string sim_id = 8;
+  string subscriber = 9;
+  // The SIM's own number; empty when the host does not know it.
+  string number = 10;
+  // What names the modem (IMEI).
+  string device_id = 11;
+}
+
+// Host to guest: a message that arrived. The next one comes only after a CellularAcknowledge for
+// this one, and this one comes again, under another number, when the HAL goes away before.
+message CellularReceived {
+  uint32 id = 1;
+  bytes pdu = 2;
+}
+
+// Guest to host, from the radio HAL: the guest has the message, or has no room for it. With no
+// room, none is handed over before a CellularRoom.
+message CellularAcknowledge {
+  uint32 id = 1;
+  bool has_it = 2;
+}
+
+// Guest to host, from the radio HAL: there is room for messages again.
+message CellularRoom {
+}
+
+// Guest to host, from the radio HAL: an app sends a message. The guest has decided by its own
+// rules that the app may. The host gives it to the modem once and never sends it again by itself.
+message CellularSend {
+  // The HAL's number for it, which the CellularSent repeats.
+  uint32 id = 1;
+  bytes pdu = 2;
+}
+
+// Host to guest: what came of a CellularSend.
+message CellularSent {
+  uint32 id = 1;
+  CellularOutcome outcome = 2;
+  // The network's reference for a message that was sent (TP-MR).
+  uint32 reference = 3;
+  // Whether the network said why it did not take the message, and its cause (TP-FCS).
+  bool has_cause = 4;
+  uint32 cause = 5;
+}
+
 // Guest to host, from the control daemon: the answer to a ClockProbe, sent as soon as the
 // probe is read.
 message ClockAnswer {
@@ -5028,6 +5151,13 @@ message Envelope {
     GuestDiskRoom guest_disk_room = 832;
     DevicePortListening device_port_listening = 833;
     PowerOff power_off = 836;
+    CellularListening cellular_listening = 840;
+    HostCellular host_cellular = 841;
+    CellularReceived cellular_received = 842;
+    CellularAcknowledge cellular_acknowledge = 843;
+    CellularRoom cellular_room = 844;
+    CellularSend cellular_send = 845;
+    CellularSent cellular_sent = 846;
     HostLockRequest host_lock_request = 900;
     HostLock host_lock = 901;
     UserAuthRequest user_auth_request = 902;

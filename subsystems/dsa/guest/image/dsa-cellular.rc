@@ -1,0 +1,18 @@
+# Telephony, in a boot the host gives the computer's SIM. The host adds androidboot.dsa.cellular=on to
+# the boot's bootconfig only when the computer has a SIM and the user has not turned the feature off.
+# Nothing here happens in any other boot, and what is laid over the system here is then nowhere
+# the package manager or SystemConfig looks, so such an Android has no phone process, no
+# messaging app and no telephony feature.
+#
+# The apps lie in the image at /system/etc/dsa/cellular, and are laid over /system/app and
+# /system/priv-app before the zygote starts. Their privileged permission lists are where the build
+# has them. The features file takes the place of the one that withdraws telephony, since
+# SystemConfig withdraws a feature after it has read everything that declares it.
+# /system/etc/dsa/cellular-on-gapps-*.prop, which the product build.prop imports on the same
+# condition, makes the first such boot an upgrade, and so does the first one without.
+#
+# Only init may lay anything over a partition, so this is a system script.
+on post-fs-data && property:ro.boot.dsa.cellular=on
+    mount overlay overlay /system/app ro nodev lowerdir=/system/etc/dsa/cellular/app:/system/app
+    mount overlay overlay /system/priv-app ro nodev lowerdir=/system/etc/dsa/cellular/priv-app:/system/priv-app
+    mount none /vendor/etc/dsa/cellular-features.xml /vendor/etc/permissions/dsa-unavailable-features.xml bind

@@ -1259,6 +1259,9 @@ pub fn in_user_language(
         let (title, text) = alert.text(lang);
         notification.title = title;
         notification.text = text;
+    } else if let Some((title, text)) = crate::cellular::in_language(&notification.key, lang) {
+        notification.title = title.into();
+        notification.text = text.into();
     }
     notification
 }

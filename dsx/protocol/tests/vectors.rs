@@ -43,6 +43,11 @@ use dsx_protocol::control::{
 };
 use dsx_protocol::control::{CapturedPointer, PointerCapture};
 use dsx_protocol::control::{
+    CellularAcknowledge, CellularListening, CellularOutcome, CellularReceived,
+    CellularRegistration, CellularRoom, CellularSend, CellularSent, CellularSim,
+    CellularTechnology, HostCellular,
+};
+use dsx_protocol::control::{
     CollectDiagnostics, DiagnosticsDone, DiagnosticsFile, LocationAccess, LocationFix,
     LocationRequest, LocationStatus, LogBuffer, LogDump, LogRecord, LogRecords, LogStream,
     VideoCapabilities, VideoCodec, VideoCodecSupport, VideoDecoderOpen, VideoFlush, VideoFrame,
@@ -918,6 +923,85 @@ fn cases() -> BTreeMap<&'static str, Envelope> {
             wrap(Body::BluetoothRfcommData(BluetoothRfcommData {
                 stream: 2,
                 data: b"AT".to_vec(),
+            })),
+        ),
+        (
+            "cellular_listening",
+            wrap(Body::CellularListening(CellularListening {
+                listening: true,
+            })),
+        ),
+        (
+            "host_cellular_home",
+            wrap(Body::HostCellular(HostCellular {
+                sim: CellularSim::Ready as i32,
+                registration: CellularRegistration::Home as i32,
+                technology: CellularTechnology::Lte as i32,
+                network: "00101".into(),
+                network_name: "Test network".into(),
+                has_signal: true,
+                signal: 20,
+                sim_id: "8900100000000000013".into(),
+                subscriber: "001010000000001".into(),
+                number: "+15550100".into(),
+                device_id: "004400000000001".into(),
+            })),
+        ),
+        (
+            "host_cellular_absent",
+            wrap(Body::HostCellular(HostCellular {
+                sim: CellularSim::Absent as i32,
+                registration: CellularRegistration::None as i32,
+                technology: CellularTechnology::Unknown as i32,
+                ..Default::default()
+            })),
+        ),
+        (
+            "cellular_received",
+            wrap(Body::CellularReceived(CellularReceived {
+                id: 7,
+                pdu: from_hex("05915155109904089151551032000462216221000000024f4b"),
+            })),
+        ),
+        (
+            "cellular_acknowledge",
+            wrap(Body::CellularAcknowledge(CellularAcknowledge {
+                id: 7,
+                has_it: true,
+            })),
+        ),
+        (
+            "cellular_acknowledge_no_room",
+            wrap(Body::CellularAcknowledge(CellularAcknowledge {
+                id: 300,
+                ..Default::default()
+            })),
+        ),
+        ("cellular_room", wrap(Body::CellularRoom(CellularRoom {}))),
+        (
+            "cellular_send",
+            wrap(Body::CellularSend(CellularSend {
+                id: 8,
+                pdu: from_hex("0001000891515510320004024f4b"),
+            })),
+        ),
+        (
+            "cellular_sent",
+            wrap(Body::CellularSent(CellularSent {
+                id: 8,
+                outcome: CellularOutcome::Sent as i32,
+                reference: 42,
+                ..Default::default()
+            })),
+        ),
+        (
+            "cellular_sent_failed",
+            wrap(Body::CellularSent(CellularSent {
+                id: 9,
+                outcome: CellularOutcome::Failed as i32,
+                has_cause: true,
+                cause: 38,
+                ..Default::default()
             })),
         ),
         (

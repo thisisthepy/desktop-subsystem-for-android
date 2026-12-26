@@ -3186,6 +3186,113 @@ struct BluetoothLinkParametersDefaultTypeInternal {
   };
 };
 PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 BluetoothLinkParametersDefaultTypeInternal _BluetoothLinkParameters_default_instance_;
+PROTOBUF_CONSTEXPR CellularListening::CellularListening(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.listening_)*/false
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularListeningDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularListeningDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularListeningDefaultTypeInternal() {}
+  union {
+    CellularListening _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularListeningDefaultTypeInternal _CellularListening_default_instance_;
+PROTOBUF_CONSTEXPR HostCellular::HostCellular(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.network_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.network_name_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.sim_id_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.subscriber_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.number_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.device_id_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.sim_)*/0
+  , /*decltype(_impl_.registration_)*/0
+  , /*decltype(_impl_.technology_)*/0
+  , /*decltype(_impl_.has_signal_)*/false
+  , /*decltype(_impl_.signal_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct HostCellularDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR HostCellularDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~HostCellularDefaultTypeInternal() {}
+  union {
+    HostCellular _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 HostCellularDefaultTypeInternal _HostCellular_default_instance_;
+PROTOBUF_CONSTEXPR CellularReceived::CellularReceived(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.pdu_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.id_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularReceivedDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularReceivedDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularReceivedDefaultTypeInternal() {}
+  union {
+    CellularReceived _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularReceivedDefaultTypeInternal _CellularReceived_default_instance_;
+PROTOBUF_CONSTEXPR CellularAcknowledge::CellularAcknowledge(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.id_)*/0u
+  , /*decltype(_impl_.has_it_)*/false
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularAcknowledgeDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularAcknowledgeDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularAcknowledgeDefaultTypeInternal() {}
+  union {
+    CellularAcknowledge _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularAcknowledgeDefaultTypeInternal _CellularAcknowledge_default_instance_;
+PROTOBUF_CONSTEXPR CellularRoom::CellularRoom(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularRoomDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularRoomDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularRoomDefaultTypeInternal() {}
+  union {
+    CellularRoom _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularRoomDefaultTypeInternal _CellularRoom_default_instance_;
+PROTOBUF_CONSTEXPR CellularSend::CellularSend(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.pdu_)*/{&::_pbi::fixed_address_empty_string, ::_pbi::ConstantInitialized{}}
+  , /*decltype(_impl_.id_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularSendDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularSendDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularSendDefaultTypeInternal() {}
+  union {
+    CellularSend _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularSendDefaultTypeInternal _CellularSend_default_instance_;
+PROTOBUF_CONSTEXPR CellularSent::CellularSent(
+    ::_pbi::ConstantInitialized): _impl_{
+    /*decltype(_impl_.id_)*/0u
+  , /*decltype(_impl_.outcome_)*/0
+  , /*decltype(_impl_.reference_)*/0u
+  , /*decltype(_impl_.has_cause_)*/false
+  , /*decltype(_impl_.cause_)*/0u
+  , /*decltype(_impl_._cached_size_)*/{}} {}
+struct CellularSentDefaultTypeInternal {
+  PROTOBUF_CONSTEXPR CellularSentDefaultTypeInternal()
+      : _instance(::_pbi::ConstantInitialized{}) {}
+  ~CellularSentDefaultTypeInternal() {}
+  union {
+    CellularSent _instance;
+  };
+};
+PROTOBUF_ATTRIBUTE_NO_DESTROY PROTOBUF_CONSTINIT PROTOBUF_ATTRIBUTE_INIT_PRIORITY1 CellularSentDefaultTypeInternal _CellularSent_default_instance_;
 PROTOBUF_CONSTEXPR ClockAnswer::ClockAnswer(
     ::_pbi::ConstantInitialized): _impl_{
     /*decltype(_impl_.host_sent_ns_)*/uint64_t{0u}
@@ -7185,6 +7292,270 @@ bool BluetoothLinkSecurity_Parse(
       BluetoothLinkSecurity_entries, 3, name, &int_value);
   if (success) {
     *value = static_cast<BluetoothLinkSecurity>(int_value);
+  }
+  return success;
+}
+bool CellularSim_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> CellularSim_strings[5] = {};
+
+static const char CellularSim_names[] =
+  "CELLULAR_SIM_ABSENT"
+  "CELLULAR_SIM_LOCKED"
+  "CELLULAR_SIM_READY"
+  "CELLULAR_SIM_UNKNOWN"
+  "CELLULAR_SIM_UNSPECIFIED";
+
+static const ::PROTOBUF_NAMESPACE_ID::internal::EnumEntry CellularSim_entries[] = {
+  { {CellularSim_names + 0, 19}, 2 },
+  { {CellularSim_names + 19, 19}, 3 },
+  { {CellularSim_names + 38, 18}, 4 },
+  { {CellularSim_names + 56, 20}, 1 },
+  { {CellularSim_names + 76, 24}, 0 },
+};
+
+static const int CellularSim_entries_by_number[] = {
+  4, // 0 -> CELLULAR_SIM_UNSPECIFIED
+  3, // 1 -> CELLULAR_SIM_UNKNOWN
+  0, // 2 -> CELLULAR_SIM_ABSENT
+  1, // 3 -> CELLULAR_SIM_LOCKED
+  2, // 4 -> CELLULAR_SIM_READY
+};
+
+const std::string& CellularSim_Name(
+    CellularSim value) {
+  static const bool dummy =
+      ::PROTOBUF_NAMESPACE_ID::internal::InitializeEnumStrings(
+          CellularSim_entries,
+          CellularSim_entries_by_number,
+          5, CellularSim_strings);
+  (void) dummy;
+  int idx = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumName(
+      CellularSim_entries,
+      CellularSim_entries_by_number,
+      5, value);
+  return idx == -1 ? ::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString() :
+                     CellularSim_strings[idx].get();
+}
+bool CellularSim_Parse(
+    ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, CellularSim* value) {
+  int int_value;
+  bool success = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumValue(
+      CellularSim_entries, 5, name, &int_value);
+  if (success) {
+    *value = static_cast<CellularSim>(int_value);
+  }
+  return success;
+}
+bool CellularRegistration_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> CellularRegistration_strings[6] = {};
+
+static const char CellularRegistration_names[] =
+  "CELLULAR_REGISTRATION_DENIED"
+  "CELLULAR_REGISTRATION_HOME"
+  "CELLULAR_REGISTRATION_NONE"
+  "CELLULAR_REGISTRATION_ROAMING"
+  "CELLULAR_REGISTRATION_SEARCHING"
+  "CELLULAR_REGISTRATION_UNSPECIFIED";
+
+static const ::PROTOBUF_NAMESPACE_ID::internal::EnumEntry CellularRegistration_entries[] = {
+  { {CellularRegistration_names + 0, 28}, 3 },
+  { {CellularRegistration_names + 28, 26}, 4 },
+  { {CellularRegistration_names + 54, 26}, 1 },
+  { {CellularRegistration_names + 80, 29}, 5 },
+  { {CellularRegistration_names + 109, 31}, 2 },
+  { {CellularRegistration_names + 140, 33}, 0 },
+};
+
+static const int CellularRegistration_entries_by_number[] = {
+  5, // 0 -> CELLULAR_REGISTRATION_UNSPECIFIED
+  2, // 1 -> CELLULAR_REGISTRATION_NONE
+  4, // 2 -> CELLULAR_REGISTRATION_SEARCHING
+  0, // 3 -> CELLULAR_REGISTRATION_DENIED
+  1, // 4 -> CELLULAR_REGISTRATION_HOME
+  3, // 5 -> CELLULAR_REGISTRATION_ROAMING
+};
+
+const std::string& CellularRegistration_Name(
+    CellularRegistration value) {
+  static const bool dummy =
+      ::PROTOBUF_NAMESPACE_ID::internal::InitializeEnumStrings(
+          CellularRegistration_entries,
+          CellularRegistration_entries_by_number,
+          6, CellularRegistration_strings);
+  (void) dummy;
+  int idx = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumName(
+      CellularRegistration_entries,
+      CellularRegistration_entries_by_number,
+      6, value);
+  return idx == -1 ? ::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString() :
+                     CellularRegistration_strings[idx].get();
+}
+bool CellularRegistration_Parse(
+    ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, CellularRegistration* value) {
+  int int_value;
+  bool success = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumValue(
+      CellularRegistration_entries, 6, name, &int_value);
+  if (success) {
+    *value = static_cast<CellularRegistration>(int_value);
+  }
+  return success;
+}
+bool CellularTechnology_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> CellularTechnology_strings[6] = {};
+
+static const char CellularTechnology_names[] =
+  "CELLULAR_TECHNOLOGY_GSM"
+  "CELLULAR_TECHNOLOGY_LTE"
+  "CELLULAR_TECHNOLOGY_NR"
+  "CELLULAR_TECHNOLOGY_UMTS"
+  "CELLULAR_TECHNOLOGY_UNKNOWN"
+  "CELLULAR_TECHNOLOGY_UNSPECIFIED";
+
+static const ::PROTOBUF_NAMESPACE_ID::internal::EnumEntry CellularTechnology_entries[] = {
+  { {CellularTechnology_names + 0, 23}, 2 },
+  { {CellularTechnology_names + 23, 23}, 4 },
+  { {CellularTechnology_names + 46, 22}, 5 },
+  { {CellularTechnology_names + 68, 24}, 3 },
+  { {CellularTechnology_names + 92, 27}, 1 },
+  { {CellularTechnology_names + 119, 31}, 0 },
+};
+
+static const int CellularTechnology_entries_by_number[] = {
+  5, // 0 -> CELLULAR_TECHNOLOGY_UNSPECIFIED
+  4, // 1 -> CELLULAR_TECHNOLOGY_UNKNOWN
+  0, // 2 -> CELLULAR_TECHNOLOGY_GSM
+  3, // 3 -> CELLULAR_TECHNOLOGY_UMTS
+  1, // 4 -> CELLULAR_TECHNOLOGY_LTE
+  2, // 5 -> CELLULAR_TECHNOLOGY_NR
+};
+
+const std::string& CellularTechnology_Name(
+    CellularTechnology value) {
+  static const bool dummy =
+      ::PROTOBUF_NAMESPACE_ID::internal::InitializeEnumStrings(
+          CellularTechnology_entries,
+          CellularTechnology_entries_by_number,
+          6, CellularTechnology_strings);
+  (void) dummy;
+  int idx = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumName(
+      CellularTechnology_entries,
+      CellularTechnology_entries_by_number,
+      6, value);
+  return idx == -1 ? ::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString() :
+                     CellularTechnology_strings[idx].get();
+}
+bool CellularTechnology_Parse(
+    ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, CellularTechnology* value) {
+  int int_value;
+  bool success = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumValue(
+      CellularTechnology_entries, 6, name, &int_value);
+  if (success) {
+    *value = static_cast<CellularTechnology>(int_value);
+  }
+  return success;
+}
+bool CellularOutcome_IsValid(int value) {
+  switch (value) {
+    case 0:
+    case 1:
+    case 2:
+    case 3:
+    case 4:
+    case 5:
+      return true;
+    default:
+      return false;
+  }
+}
+
+static ::PROTOBUF_NAMESPACE_ID::internal::ExplicitlyConstructed<std::string> CellularOutcome_strings[6] = {};
+
+static const char CellularOutcome_names[] =
+  "CELLULAR_OUTCOME_FAILED"
+  "CELLULAR_OUTCOME_MALFORMED"
+  "CELLULAR_OUTCOME_NO_SERVICE"
+  "CELLULAR_OUTCOME_REFUSED"
+  "CELLULAR_OUTCOME_SENT"
+  "CELLULAR_OUTCOME_UNSPECIFIED";
+
+static const ::PROTOBUF_NAMESPACE_ID::internal::EnumEntry CellularOutcome_entries[] = {
+  { {CellularOutcome_names + 0, 23}, 5 },
+  { {CellularOutcome_names + 23, 26}, 4 },
+  { {CellularOutcome_names + 49, 27}, 3 },
+  { {CellularOutcome_names + 76, 24}, 2 },
+  { {CellularOutcome_names + 100, 21}, 1 },
+  { {CellularOutcome_names + 121, 28}, 0 },
+};
+
+static const int CellularOutcome_entries_by_number[] = {
+  5, // 0 -> CELLULAR_OUTCOME_UNSPECIFIED
+  4, // 1 -> CELLULAR_OUTCOME_SENT
+  3, // 2 -> CELLULAR_OUTCOME_REFUSED
+  2, // 3 -> CELLULAR_OUTCOME_NO_SERVICE
+  1, // 4 -> CELLULAR_OUTCOME_MALFORMED
+  0, // 5 -> CELLULAR_OUTCOME_FAILED
+};
+
+const std::string& CellularOutcome_Name(
+    CellularOutcome value) {
+  static const bool dummy =
+      ::PROTOBUF_NAMESPACE_ID::internal::InitializeEnumStrings(
+          CellularOutcome_entries,
+          CellularOutcome_entries_by_number,
+          6, CellularOutcome_strings);
+  (void) dummy;
+  int idx = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumName(
+      CellularOutcome_entries,
+      CellularOutcome_entries_by_number,
+      6, value);
+  return idx == -1 ? ::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString() :
+                     CellularOutcome_strings[idx].get();
+}
+bool CellularOutcome_Parse(
+    ::PROTOBUF_NAMESPACE_ID::ConstStringParam name, CellularOutcome* value) {
+  int int_value;
+  bool success = ::PROTOBUF_NAMESPACE_ID::internal::LookUpEnumValue(
+      CellularOutcome_entries, 6, name, &int_value);
+  if (success) {
+    *value = static_cast<CellularOutcome>(int_value);
   }
   return success;
 }
@@ -64336,6 +64707,1885 @@ std::string BluetoothLinkParameters::GetTypeName() const {
 
 // ===================================================================
 
+class CellularListening::_Internal {
+ public:
+};
+
+CellularListening::CellularListening(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularListening)
+}
+CellularListening::CellularListening(const CellularListening& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularListening* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.listening_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _this->_impl_.listening_ = from._impl_.listening_;
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularListening)
+}
+
+inline void CellularListening::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.listening_){false}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+CellularListening::~CellularListening() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularListening)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularListening::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void CellularListening::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularListening::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularListening)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.listening_ = false;
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularListening::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // bool listening = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.listening_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularListening::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularListening)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // bool listening = 1;
+  if (this->_internal_listening() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(1, this->_internal_listening(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularListening)
+  return target;
+}
+
+size_t CellularListening::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularListening)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // bool listening = 1;
+  if (this->_internal_listening() != 0) {
+    total_size += 1 + 1;
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularListening::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularListening*>(
+      &from));
+}
+
+void CellularListening::MergeFrom(const CellularListening& from) {
+  CellularListening* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularListening)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (from._internal_listening() != 0) {
+    _this->_internal_set_listening(from._internal_listening());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularListening::CopyFrom(const CellularListening& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularListening)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularListening::IsInitialized() const {
+  return true;
+}
+
+void CellularListening::InternalSwap(CellularListening* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  swap(_impl_.listening_, other->_impl_.listening_);
+}
+
+std::string CellularListening::GetTypeName() const {
+  return "dsa.control.v1.CellularListening";
+}
+
+
+// ===================================================================
+
+class HostCellular::_Internal {
+ public:
+};
+
+HostCellular::HostCellular(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.HostCellular)
+}
+HostCellular::HostCellular(const HostCellular& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  HostCellular* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.network_){}
+    , decltype(_impl_.network_name_){}
+    , decltype(_impl_.sim_id_){}
+    , decltype(_impl_.subscriber_){}
+    , decltype(_impl_.number_){}
+    , decltype(_impl_.device_id_){}
+    , decltype(_impl_.sim_){}
+    , decltype(_impl_.registration_){}
+    , decltype(_impl_.technology_){}
+    , decltype(_impl_.has_signal_){}
+    , decltype(_impl_.signal_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _impl_.network_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.network_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_network().empty()) {
+    _this->_impl_.network_.Set(from._internal_network(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.network_name_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.network_name_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_network_name().empty()) {
+    _this->_impl_.network_name_.Set(from._internal_network_name(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.sim_id_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.sim_id_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_sim_id().empty()) {
+    _this->_impl_.sim_id_.Set(from._internal_sim_id(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.subscriber_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.subscriber_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_subscriber().empty()) {
+    _this->_impl_.subscriber_.Set(from._internal_subscriber(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.number_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.number_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_number().empty()) {
+    _this->_impl_.number_.Set(from._internal_number(), 
+      _this->GetArenaForAllocation());
+  }
+  _impl_.device_id_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.device_id_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_device_id().empty()) {
+    _this->_impl_.device_id_.Set(from._internal_device_id(), 
+      _this->GetArenaForAllocation());
+  }
+  ::memcpy(&_impl_.sim_, &from._impl_.sim_,
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.signal_) -
+    reinterpret_cast<char*>(&_impl_.sim_)) + sizeof(_impl_.signal_));
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.HostCellular)
+}
+
+inline void HostCellular::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.network_){}
+    , decltype(_impl_.network_name_){}
+    , decltype(_impl_.sim_id_){}
+    , decltype(_impl_.subscriber_){}
+    , decltype(_impl_.number_){}
+    , decltype(_impl_.device_id_){}
+    , decltype(_impl_.sim_){0}
+    , decltype(_impl_.registration_){0}
+    , decltype(_impl_.technology_){0}
+    , decltype(_impl_.has_signal_){false}
+    , decltype(_impl_.signal_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+  _impl_.network_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.network_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.network_name_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.network_name_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.sim_id_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.sim_id_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.subscriber_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.subscriber_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.number_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.number_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  _impl_.device_id_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.device_id_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+}
+
+HostCellular::~HostCellular() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.HostCellular)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void HostCellular::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+  _impl_.network_.Destroy();
+  _impl_.network_name_.Destroy();
+  _impl_.sim_id_.Destroy();
+  _impl_.subscriber_.Destroy();
+  _impl_.number_.Destroy();
+  _impl_.device_id_.Destroy();
+}
+
+void HostCellular::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void HostCellular::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.HostCellular)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.network_.ClearToEmpty();
+  _impl_.network_name_.ClearToEmpty();
+  _impl_.sim_id_.ClearToEmpty();
+  _impl_.subscriber_.ClearToEmpty();
+  _impl_.number_.ClearToEmpty();
+  _impl_.device_id_.ClearToEmpty();
+  ::memset(&_impl_.sim_, 0, static_cast<size_t>(
+      reinterpret_cast<char*>(&_impl_.signal_) -
+      reinterpret_cast<char*>(&_impl_.sim_)) + sizeof(_impl_.signal_));
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* HostCellular::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // .dsa.control.v1.CellularSim sim = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          uint64_t val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+          _internal_set_sim(static_cast<::dsa::control::v1::CellularSim>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularRegistration registration = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 16)) {
+          uint64_t val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+          _internal_set_registration(static_cast<::dsa::control::v1::CellularRegistration>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularTechnology technology = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 24)) {
+          uint64_t val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+          _internal_set_technology(static_cast<::dsa::control::v1::CellularTechnology>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // string network = 4;
+      case 4:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 34)) {
+          auto str = _internal_mutable_network();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // string network_name = 5;
+      case 5:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 42)) {
+          auto str = _internal_mutable_network_name();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // bool has_signal = 6;
+      case 6:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 48)) {
+          _impl_.has_signal_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // uint32 signal = 7;
+      case 7:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 56)) {
+          _impl_.signal_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // string sim_id = 8;
+      case 8:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 66)) {
+          auto str = _internal_mutable_sim_id();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // string subscriber = 9;
+      case 9:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 74)) {
+          auto str = _internal_mutable_subscriber();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // string number = 10;
+      case 10:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 82)) {
+          auto str = _internal_mutable_number();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      // string device_id = 11;
+      case 11:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 90)) {
+          auto str = _internal_mutable_device_id();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+          CHK_(::_pbi::VerifyUTF8(str, nullptr));
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* HostCellular::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.HostCellular)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // .dsa.control.v1.CellularSim sim = 1;
+  if (this->_internal_sim() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteEnumToArray(
+      1, this->_internal_sim(), target);
+  }
+
+  // .dsa.control.v1.CellularRegistration registration = 2;
+  if (this->_internal_registration() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteEnumToArray(
+      2, this->_internal_registration(), target);
+  }
+
+  // .dsa.control.v1.CellularTechnology technology = 3;
+  if (this->_internal_technology() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteEnumToArray(
+      3, this->_internal_technology(), target);
+  }
+
+  // string network = 4;
+  if (!this->_internal_network().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_network().data(), static_cast<int>(this->_internal_network().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.network");
+    target = stream->WriteStringMaybeAliased(
+        4, this->_internal_network(), target);
+  }
+
+  // string network_name = 5;
+  if (!this->_internal_network_name().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_network_name().data(), static_cast<int>(this->_internal_network_name().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.network_name");
+    target = stream->WriteStringMaybeAliased(
+        5, this->_internal_network_name(), target);
+  }
+
+  // bool has_signal = 6;
+  if (this->_internal_has_signal() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(6, this->_internal_has_signal(), target);
+  }
+
+  // uint32 signal = 7;
+  if (this->_internal_signal() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(7, this->_internal_signal(), target);
+  }
+
+  // string sim_id = 8;
+  if (!this->_internal_sim_id().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_sim_id().data(), static_cast<int>(this->_internal_sim_id().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.sim_id");
+    target = stream->WriteStringMaybeAliased(
+        8, this->_internal_sim_id(), target);
+  }
+
+  // string subscriber = 9;
+  if (!this->_internal_subscriber().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_subscriber().data(), static_cast<int>(this->_internal_subscriber().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.subscriber");
+    target = stream->WriteStringMaybeAliased(
+        9, this->_internal_subscriber(), target);
+  }
+
+  // string number = 10;
+  if (!this->_internal_number().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_number().data(), static_cast<int>(this->_internal_number().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.number");
+    target = stream->WriteStringMaybeAliased(
+        10, this->_internal_number(), target);
+  }
+
+  // string device_id = 11;
+  if (!this->_internal_device_id().empty()) {
+    ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::VerifyUtf8String(
+      this->_internal_device_id().data(), static_cast<int>(this->_internal_device_id().length()),
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::SERIALIZE,
+      "dsa.control.v1.HostCellular.device_id");
+    target = stream->WriteStringMaybeAliased(
+        11, this->_internal_device_id(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.HostCellular)
+  return target;
+}
+
+size_t HostCellular::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.HostCellular)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // string network = 4;
+  if (!this->_internal_network().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_network());
+  }
+
+  // string network_name = 5;
+  if (!this->_internal_network_name().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_network_name());
+  }
+
+  // string sim_id = 8;
+  if (!this->_internal_sim_id().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_sim_id());
+  }
+
+  // string subscriber = 9;
+  if (!this->_internal_subscriber().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_subscriber());
+  }
+
+  // string number = 10;
+  if (!this->_internal_number().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_number());
+  }
+
+  // string device_id = 11;
+  if (!this->_internal_device_id().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::StringSize(
+        this->_internal_device_id());
+  }
+
+  // .dsa.control.v1.CellularSim sim = 1;
+  if (this->_internal_sim() != 0) {
+    total_size += 1 +
+      ::_pbi::WireFormatLite::EnumSize(this->_internal_sim());
+  }
+
+  // .dsa.control.v1.CellularRegistration registration = 2;
+  if (this->_internal_registration() != 0) {
+    total_size += 1 +
+      ::_pbi::WireFormatLite::EnumSize(this->_internal_registration());
+  }
+
+  // .dsa.control.v1.CellularTechnology technology = 3;
+  if (this->_internal_technology() != 0) {
+    total_size += 1 +
+      ::_pbi::WireFormatLite::EnumSize(this->_internal_technology());
+  }
+
+  // bool has_signal = 6;
+  if (this->_internal_has_signal() != 0) {
+    total_size += 1 + 1;
+  }
+
+  // uint32 signal = 7;
+  if (this->_internal_signal() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_signal());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void HostCellular::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const HostCellular*>(
+      &from));
+}
+
+void HostCellular::MergeFrom(const HostCellular& from) {
+  HostCellular* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.HostCellular)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_network().empty()) {
+    _this->_internal_set_network(from._internal_network());
+  }
+  if (!from._internal_network_name().empty()) {
+    _this->_internal_set_network_name(from._internal_network_name());
+  }
+  if (!from._internal_sim_id().empty()) {
+    _this->_internal_set_sim_id(from._internal_sim_id());
+  }
+  if (!from._internal_subscriber().empty()) {
+    _this->_internal_set_subscriber(from._internal_subscriber());
+  }
+  if (!from._internal_number().empty()) {
+    _this->_internal_set_number(from._internal_number());
+  }
+  if (!from._internal_device_id().empty()) {
+    _this->_internal_set_device_id(from._internal_device_id());
+  }
+  if (from._internal_sim() != 0) {
+    _this->_internal_set_sim(from._internal_sim());
+  }
+  if (from._internal_registration() != 0) {
+    _this->_internal_set_registration(from._internal_registration());
+  }
+  if (from._internal_technology() != 0) {
+    _this->_internal_set_technology(from._internal_technology());
+  }
+  if (from._internal_has_signal() != 0) {
+    _this->_internal_set_has_signal(from._internal_has_signal());
+  }
+  if (from._internal_signal() != 0) {
+    _this->_internal_set_signal(from._internal_signal());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void HostCellular::CopyFrom(const HostCellular& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.HostCellular)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool HostCellular::IsInitialized() const {
+  return true;
+}
+
+void HostCellular::InternalSwap(HostCellular* other) {
+  using std::swap;
+  auto* lhs_arena = GetArenaForAllocation();
+  auto* rhs_arena = other->GetArenaForAllocation();
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.network_, lhs_arena,
+      &other->_impl_.network_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.network_name_, lhs_arena,
+      &other->_impl_.network_name_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.sim_id_, lhs_arena,
+      &other->_impl_.sim_id_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.subscriber_, lhs_arena,
+      &other->_impl_.subscriber_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.number_, lhs_arena,
+      &other->_impl_.number_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.device_id_, lhs_arena,
+      &other->_impl_.device_id_, rhs_arena
+  );
+  ::PROTOBUF_NAMESPACE_ID::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(HostCellular, _impl_.signal_)
+      + sizeof(HostCellular::_impl_.signal_)
+      - PROTOBUF_FIELD_OFFSET(HostCellular, _impl_.sim_)>(
+          reinterpret_cast<char*>(&_impl_.sim_),
+          reinterpret_cast<char*>(&other->_impl_.sim_));
+}
+
+std::string HostCellular::GetTypeName() const {
+  return "dsa.control.v1.HostCellular";
+}
+
+
+// ===================================================================
+
+class CellularReceived::_Internal {
+ public:
+};
+
+CellularReceived::CellularReceived(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularReceived)
+}
+CellularReceived::CellularReceived(const CellularReceived& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularReceived* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.pdu_){}
+    , decltype(_impl_.id_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _impl_.pdu_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.pdu_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_pdu().empty()) {
+    _this->_impl_.pdu_.Set(from._internal_pdu(), 
+      _this->GetArenaForAllocation());
+  }
+  _this->_impl_.id_ = from._impl_.id_;
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularReceived)
+}
+
+inline void CellularReceived::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.pdu_){}
+    , decltype(_impl_.id_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+  _impl_.pdu_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.pdu_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+}
+
+CellularReceived::~CellularReceived() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularReceived)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularReceived::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+  _impl_.pdu_.Destroy();
+}
+
+void CellularReceived::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularReceived::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularReceived)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.pdu_.ClearToEmpty();
+  _impl_.id_ = 0u;
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularReceived::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // uint32 id = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.id_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bytes pdu = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 18)) {
+          auto str = _internal_mutable_pdu();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularReceived::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularReceived)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(1, this->_internal_id(), target);
+  }
+
+  // bytes pdu = 2;
+  if (!this->_internal_pdu().empty()) {
+    target = stream->WriteBytesMaybeAliased(
+        2, this->_internal_pdu(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularReceived)
+  return target;
+}
+
+size_t CellularReceived::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularReceived)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // bytes pdu = 2;
+  if (!this->_internal_pdu().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+        this->_internal_pdu());
+  }
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_id());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularReceived::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularReceived*>(
+      &from));
+}
+
+void CellularReceived::MergeFrom(const CellularReceived& from) {
+  CellularReceived* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularReceived)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_pdu().empty()) {
+    _this->_internal_set_pdu(from._internal_pdu());
+  }
+  if (from._internal_id() != 0) {
+    _this->_internal_set_id(from._internal_id());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularReceived::CopyFrom(const CellularReceived& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularReceived)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularReceived::IsInitialized() const {
+  return true;
+}
+
+void CellularReceived::InternalSwap(CellularReceived* other) {
+  using std::swap;
+  auto* lhs_arena = GetArenaForAllocation();
+  auto* rhs_arena = other->GetArenaForAllocation();
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.pdu_, lhs_arena,
+      &other->_impl_.pdu_, rhs_arena
+  );
+  swap(_impl_.id_, other->_impl_.id_);
+}
+
+std::string CellularReceived::GetTypeName() const {
+  return "dsa.control.v1.CellularReceived";
+}
+
+
+// ===================================================================
+
+class CellularAcknowledge::_Internal {
+ public:
+};
+
+CellularAcknowledge::CellularAcknowledge(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularAcknowledge)
+}
+CellularAcknowledge::CellularAcknowledge(const CellularAcknowledge& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularAcknowledge* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.id_){}
+    , decltype(_impl_.has_it_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  ::memcpy(&_impl_.id_, &from._impl_.id_,
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.has_it_) -
+    reinterpret_cast<char*>(&_impl_.id_)) + sizeof(_impl_.has_it_));
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularAcknowledge)
+}
+
+inline void CellularAcknowledge::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.id_){0u}
+    , decltype(_impl_.has_it_){false}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+CellularAcknowledge::~CellularAcknowledge() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularAcknowledge)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularAcknowledge::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void CellularAcknowledge::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularAcknowledge::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularAcknowledge)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  ::memset(&_impl_.id_, 0, static_cast<size_t>(
+      reinterpret_cast<char*>(&_impl_.has_it_) -
+      reinterpret_cast<char*>(&_impl_.id_)) + sizeof(_impl_.has_it_));
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularAcknowledge::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // uint32 id = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.id_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool has_it = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 16)) {
+          _impl_.has_it_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularAcknowledge::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularAcknowledge)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(1, this->_internal_id(), target);
+  }
+
+  // bool has_it = 2;
+  if (this->_internal_has_it() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(2, this->_internal_has_it(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularAcknowledge)
+  return target;
+}
+
+size_t CellularAcknowledge::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularAcknowledge)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_id());
+  }
+
+  // bool has_it = 2;
+  if (this->_internal_has_it() != 0) {
+    total_size += 1 + 1;
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularAcknowledge::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularAcknowledge*>(
+      &from));
+}
+
+void CellularAcknowledge::MergeFrom(const CellularAcknowledge& from) {
+  CellularAcknowledge* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularAcknowledge)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (from._internal_id() != 0) {
+    _this->_internal_set_id(from._internal_id());
+  }
+  if (from._internal_has_it() != 0) {
+    _this->_internal_set_has_it(from._internal_has_it());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularAcknowledge::CopyFrom(const CellularAcknowledge& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularAcknowledge)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularAcknowledge::IsInitialized() const {
+  return true;
+}
+
+void CellularAcknowledge::InternalSwap(CellularAcknowledge* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(CellularAcknowledge, _impl_.has_it_)
+      + sizeof(CellularAcknowledge::_impl_.has_it_)
+      - PROTOBUF_FIELD_OFFSET(CellularAcknowledge, _impl_.id_)>(
+          reinterpret_cast<char*>(&_impl_.id_),
+          reinterpret_cast<char*>(&other->_impl_.id_));
+}
+
+std::string CellularAcknowledge::GetTypeName() const {
+  return "dsa.control.v1.CellularAcknowledge";
+}
+
+
+// ===================================================================
+
+class CellularRoom::_Internal {
+ public:
+};
+
+CellularRoom::CellularRoom(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularRoom)
+}
+CellularRoom::CellularRoom(const CellularRoom& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularRoom* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularRoom)
+}
+
+inline void CellularRoom::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+CellularRoom::~CellularRoom() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularRoom)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularRoom::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void CellularRoom::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularRoom::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularRoom)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularRoom::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularRoom::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularRoom)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularRoom)
+  return target;
+}
+
+size_t CellularRoom::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularRoom)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularRoom::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularRoom*>(
+      &from));
+}
+
+void CellularRoom::MergeFrom(const CellularRoom& from) {
+  CellularRoom* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularRoom)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularRoom::CopyFrom(const CellularRoom& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularRoom)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularRoom::IsInitialized() const {
+  return true;
+}
+
+void CellularRoom::InternalSwap(CellularRoom* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+}
+
+std::string CellularRoom::GetTypeName() const {
+  return "dsa.control.v1.CellularRoom";
+}
+
+
+// ===================================================================
+
+class CellularSend::_Internal {
+ public:
+};
+
+CellularSend::CellularSend(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularSend)
+}
+CellularSend::CellularSend(const CellularSend& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularSend* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.pdu_){}
+    , decltype(_impl_.id_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  _impl_.pdu_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.pdu_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+  if (!from._internal_pdu().empty()) {
+    _this->_impl_.pdu_.Set(from._internal_pdu(), 
+      _this->GetArenaForAllocation());
+  }
+  _this->_impl_.id_ = from._impl_.id_;
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularSend)
+}
+
+inline void CellularSend::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.pdu_){}
+    , decltype(_impl_.id_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+  _impl_.pdu_.InitDefault();
+  #ifdef PROTOBUF_FORCE_COPY_DEFAULT_STRING
+    _impl_.pdu_.Set("", GetArenaForAllocation());
+  #endif // PROTOBUF_FORCE_COPY_DEFAULT_STRING
+}
+
+CellularSend::~CellularSend() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularSend)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularSend::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+  _impl_.pdu_.Destroy();
+}
+
+void CellularSend::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularSend::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularSend)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  _impl_.pdu_.ClearToEmpty();
+  _impl_.id_ = 0u;
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularSend::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // uint32 id = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.id_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bytes pdu = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 18)) {
+          auto str = _internal_mutable_pdu();
+          ptr = ::_pbi::InlineGreedyStringParser(str, ptr, ctx);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularSend::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularSend)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(1, this->_internal_id(), target);
+  }
+
+  // bytes pdu = 2;
+  if (!this->_internal_pdu().empty()) {
+    target = stream->WriteBytesMaybeAliased(
+        2, this->_internal_pdu(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularSend)
+  return target;
+}
+
+size_t CellularSend::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularSend)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // bytes pdu = 2;
+  if (!this->_internal_pdu().empty()) {
+    total_size += 1 +
+      ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::BytesSize(
+        this->_internal_pdu());
+  }
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_id());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularSend::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularSend*>(
+      &from));
+}
+
+void CellularSend::MergeFrom(const CellularSend& from) {
+  CellularSend* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularSend)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (!from._internal_pdu().empty()) {
+    _this->_internal_set_pdu(from._internal_pdu());
+  }
+  if (from._internal_id() != 0) {
+    _this->_internal_set_id(from._internal_id());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularSend::CopyFrom(const CellularSend& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularSend)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularSend::IsInitialized() const {
+  return true;
+}
+
+void CellularSend::InternalSwap(CellularSend* other) {
+  using std::swap;
+  auto* lhs_arena = GetArenaForAllocation();
+  auto* rhs_arena = other->GetArenaForAllocation();
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::ArenaStringPtr::InternalSwap(
+      &_impl_.pdu_, lhs_arena,
+      &other->_impl_.pdu_, rhs_arena
+  );
+  swap(_impl_.id_, other->_impl_.id_);
+}
+
+std::string CellularSend::GetTypeName() const {
+  return "dsa.control.v1.CellularSend";
+}
+
+
+// ===================================================================
+
+class CellularSent::_Internal {
+ public:
+};
+
+CellularSent::CellularSent(::PROTOBUF_NAMESPACE_ID::Arena* arena,
+                         bool is_message_owned)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite(arena, is_message_owned) {
+  SharedCtor(arena, is_message_owned);
+  // @@protoc_insertion_point(arena_constructor:dsa.control.v1.CellularSent)
+}
+CellularSent::CellularSent(const CellularSent& from)
+  : ::PROTOBUF_NAMESPACE_ID::MessageLite() {
+  CellularSent* const _this = this; (void)_this;
+  new (&_impl_) Impl_{
+      decltype(_impl_.id_){}
+    , decltype(_impl_.outcome_){}
+    , decltype(_impl_.reference_){}
+    , decltype(_impl_.has_cause_){}
+    , decltype(_impl_.cause_){}
+    , /*decltype(_impl_._cached_size_)*/{}};
+
+  _internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+  ::memcpy(&_impl_.id_, &from._impl_.id_,
+    static_cast<size_t>(reinterpret_cast<char*>(&_impl_.cause_) -
+    reinterpret_cast<char*>(&_impl_.id_)) + sizeof(_impl_.cause_));
+  // @@protoc_insertion_point(copy_constructor:dsa.control.v1.CellularSent)
+}
+
+inline void CellularSent::SharedCtor(
+    ::_pb::Arena* arena, bool is_message_owned) {
+  (void)arena;
+  (void)is_message_owned;
+  new (&_impl_) Impl_{
+      decltype(_impl_.id_){0u}
+    , decltype(_impl_.outcome_){0}
+    , decltype(_impl_.reference_){0u}
+    , decltype(_impl_.has_cause_){false}
+    , decltype(_impl_.cause_){0u}
+    , /*decltype(_impl_._cached_size_)*/{}
+  };
+}
+
+CellularSent::~CellularSent() {
+  // @@protoc_insertion_point(destructor:dsa.control.v1.CellularSent)
+  if (auto *arena = _internal_metadata_.DeleteReturnArena<std::string>()) {
+  (void)arena;
+    return;
+  }
+  SharedDtor();
+}
+
+inline void CellularSent::SharedDtor() {
+  GOOGLE_DCHECK(GetArenaForAllocation() == nullptr);
+}
+
+void CellularSent::SetCachedSize(int size) const {
+  _impl_._cached_size_.Set(size);
+}
+
+void CellularSent::Clear() {
+// @@protoc_insertion_point(message_clear_start:dsa.control.v1.CellularSent)
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  ::memset(&_impl_.id_, 0, static_cast<size_t>(
+      reinterpret_cast<char*>(&_impl_.cause_) -
+      reinterpret_cast<char*>(&_impl_.id_)) + sizeof(_impl_.cause_));
+  _internal_metadata_.Clear<std::string>();
+}
+
+const char* CellularSent::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx) {
+#define CHK_(x) if (PROTOBUF_PREDICT_FALSE(!(x))) goto failure
+  while (!ctx->Done(&ptr)) {
+    uint32_t tag;
+    ptr = ::_pbi::ReadTag(ptr, &tag);
+    switch (tag >> 3) {
+      // uint32 id = 1;
+      case 1:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 8)) {
+          _impl_.id_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularOutcome outcome = 2;
+      case 2:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 16)) {
+          uint64_t val = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+          _internal_set_outcome(static_cast<::dsa::control::v1::CellularOutcome>(val));
+        } else
+          goto handle_unusual;
+        continue;
+      // uint32 reference = 3;
+      case 3:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 24)) {
+          _impl_.reference_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // bool has_cause = 4;
+      case 4:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 32)) {
+          _impl_.has_cause_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint64(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // uint32 cause = 5;
+      case 5:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 40)) {
+          _impl_.cause_ = ::PROTOBUF_NAMESPACE_ID::internal::ReadVarint32(&ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      default:
+        goto handle_unusual;
+    }  // switch
+  handle_unusual:
+    if ((tag == 0) || ((tag & 7) == 4)) {
+      CHK_(ptr);
+      ctx->SetLastTag(tag);
+      goto message_done;
+    }
+    ptr = UnknownFieldParse(
+        tag,
+        _internal_metadata_.mutable_unknown_fields<std::string>(),
+        ptr, ctx);
+    CHK_(ptr != nullptr);
+  }  // while
+message_done:
+  return ptr;
+failure:
+  ptr = nullptr;
+  goto message_done;
+#undef CHK_
+}
+
+uint8_t* CellularSent::_InternalSerialize(
+    uint8_t* target, ::PROTOBUF_NAMESPACE_ID::io::EpsCopyOutputStream* stream) const {
+  // @@protoc_insertion_point(serialize_to_array_start:dsa.control.v1.CellularSent)
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(1, this->_internal_id(), target);
+  }
+
+  // .dsa.control.v1.CellularOutcome outcome = 2;
+  if (this->_internal_outcome() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteEnumToArray(
+      2, this->_internal_outcome(), target);
+  }
+
+  // uint32 reference = 3;
+  if (this->_internal_reference() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(3, this->_internal_reference(), target);
+  }
+
+  // bool has_cause = 4;
+  if (this->_internal_has_cause() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteBoolToArray(4, this->_internal_has_cause(), target);
+  }
+
+  // uint32 cause = 5;
+  if (this->_internal_cause() != 0) {
+    target = stream->EnsureSpace(target);
+    target = ::_pbi::WireFormatLite::WriteUInt32ToArray(5, this->_internal_cause(), target);
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    target = stream->WriteRaw(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).data(),
+        static_cast<int>(_internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size()), target);
+  }
+  // @@protoc_insertion_point(serialize_to_array_end:dsa.control.v1.CellularSent)
+  return target;
+}
+
+size_t CellularSent::ByteSizeLong() const {
+// @@protoc_insertion_point(message_byte_size_start:dsa.control.v1.CellularSent)
+  size_t total_size = 0;
+
+  uint32_t cached_has_bits = 0;
+  // Prevent compiler warnings about cached_has_bits being unused
+  (void) cached_has_bits;
+
+  // uint32 id = 1;
+  if (this->_internal_id() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_id());
+  }
+
+  // .dsa.control.v1.CellularOutcome outcome = 2;
+  if (this->_internal_outcome() != 0) {
+    total_size += 1 +
+      ::_pbi::WireFormatLite::EnumSize(this->_internal_outcome());
+  }
+
+  // uint32 reference = 3;
+  if (this->_internal_reference() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_reference());
+  }
+
+  // bool has_cause = 4;
+  if (this->_internal_has_cause() != 0) {
+    total_size += 1 + 1;
+  }
+
+  // uint32 cause = 5;
+  if (this->_internal_cause() != 0) {
+    total_size += ::_pbi::WireFormatLite::UInt32SizePlusOne(this->_internal_cause());
+  }
+
+  if (PROTOBUF_PREDICT_FALSE(_internal_metadata_.have_unknown_fields())) {
+    total_size += _internal_metadata_.unknown_fields<std::string>(::PROTOBUF_NAMESPACE_ID::internal::GetEmptyString).size();
+  }
+  int cached_size = ::_pbi::ToCachedSize(total_size);
+  SetCachedSize(cached_size);
+  return total_size;
+}
+
+void CellularSent::CheckTypeAndMergeFrom(
+    const ::PROTOBUF_NAMESPACE_ID::MessageLite& from) {
+  MergeFrom(*::_pbi::DownCast<const CellularSent*>(
+      &from));
+}
+
+void CellularSent::MergeFrom(const CellularSent& from) {
+  CellularSent* const _this = this;
+  // @@protoc_insertion_point(class_specific_merge_from_start:dsa.control.v1.CellularSent)
+  GOOGLE_DCHECK_NE(&from, _this);
+  uint32_t cached_has_bits = 0;
+  (void) cached_has_bits;
+
+  if (from._internal_id() != 0) {
+    _this->_internal_set_id(from._internal_id());
+  }
+  if (from._internal_outcome() != 0) {
+    _this->_internal_set_outcome(from._internal_outcome());
+  }
+  if (from._internal_reference() != 0) {
+    _this->_internal_set_reference(from._internal_reference());
+  }
+  if (from._internal_has_cause() != 0) {
+    _this->_internal_set_has_cause(from._internal_has_cause());
+  }
+  if (from._internal_cause() != 0) {
+    _this->_internal_set_cause(from._internal_cause());
+  }
+  _this->_internal_metadata_.MergeFrom<std::string>(from._internal_metadata_);
+}
+
+void CellularSent::CopyFrom(const CellularSent& from) {
+// @@protoc_insertion_point(class_specific_copy_from_start:dsa.control.v1.CellularSent)
+  if (&from == this) return;
+  Clear();
+  MergeFrom(from);
+}
+
+bool CellularSent::IsInitialized() const {
+  return true;
+}
+
+void CellularSent::InternalSwap(CellularSent* other) {
+  using std::swap;
+  _internal_metadata_.InternalSwap(&other->_internal_metadata_);
+  ::PROTOBUF_NAMESPACE_ID::internal::memswap<
+      PROTOBUF_FIELD_OFFSET(CellularSent, _impl_.cause_)
+      + sizeof(CellularSent::_impl_.cause_)
+      - PROTOBUF_FIELD_OFFSET(CellularSent, _impl_.id_)>(
+          reinterpret_cast<char*>(&_impl_.id_),
+          reinterpret_cast<char*>(&other->_impl_.id_));
+}
+
+std::string CellularSent::GetTypeName() const {
+  return "dsa.control.v1.CellularSent";
+}
+
+
+// ===================================================================
+
 class ClockAnswer::_Internal {
  public:
 };
@@ -96461,6 +98711,13 @@ class Envelope::_Internal {
   static const ::dsa::control::v1::GuestDiskRoom& guest_disk_room(const Envelope* msg);
   static const ::dsa::control::v1::DevicePortListening& device_port_listening(const Envelope* msg);
   static const ::dsa::control::v1::PowerOff& power_off(const Envelope* msg);
+  static const ::dsa::control::v1::CellularListening& cellular_listening(const Envelope* msg);
+  static const ::dsa::control::v1::HostCellular& host_cellular(const Envelope* msg);
+  static const ::dsa::control::v1::CellularReceived& cellular_received(const Envelope* msg);
+  static const ::dsa::control::v1::CellularAcknowledge& cellular_acknowledge(const Envelope* msg);
+  static const ::dsa::control::v1::CellularRoom& cellular_room(const Envelope* msg);
+  static const ::dsa::control::v1::CellularSend& cellular_send(const Envelope* msg);
+  static const ::dsa::control::v1::CellularSent& cellular_sent(const Envelope* msg);
   static const ::dsa::control::v1::HostLockRequest& host_lock_request(const Envelope* msg);
   static const ::dsa::control::v1::HostLock& host_lock(const Envelope* msg);
   static const ::dsa::control::v1::UserAuthRequest& user_auth_request(const Envelope* msg);
@@ -97532,6 +99789,34 @@ Envelope::_Internal::device_port_listening(const Envelope* msg) {
 const ::dsa::control::v1::PowerOff&
 Envelope::_Internal::power_off(const Envelope* msg) {
   return *msg->_impl_.body_.power_off_;
+}
+const ::dsa::control::v1::CellularListening&
+Envelope::_Internal::cellular_listening(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_listening_;
+}
+const ::dsa::control::v1::HostCellular&
+Envelope::_Internal::host_cellular(const Envelope* msg) {
+  return *msg->_impl_.body_.host_cellular_;
+}
+const ::dsa::control::v1::CellularReceived&
+Envelope::_Internal::cellular_received(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_received_;
+}
+const ::dsa::control::v1::CellularAcknowledge&
+Envelope::_Internal::cellular_acknowledge(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_acknowledge_;
+}
+const ::dsa::control::v1::CellularRoom&
+Envelope::_Internal::cellular_room(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_room_;
+}
+const ::dsa::control::v1::CellularSend&
+Envelope::_Internal::cellular_send(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_send_;
+}
+const ::dsa::control::v1::CellularSent&
+Envelope::_Internal::cellular_sent(const Envelope* msg) {
+  return *msg->_impl_.body_.cellular_sent_;
 }
 const ::dsa::control::v1::HostLockRequest&
 Envelope::_Internal::host_lock_request(const Envelope* msg) {
@@ -101549,6 +103834,111 @@ void Envelope::set_allocated_power_off(::dsa::control::v1::PowerOff* power_off) 
   }
   // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.power_off)
 }
+void Envelope::set_allocated_cellular_listening(::dsa::control::v1::CellularListening* cellular_listening) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_listening) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_listening);
+    if (message_arena != submessage_arena) {
+      cellular_listening = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_listening, submessage_arena);
+    }
+    set_has_cellular_listening();
+    _impl_.body_.cellular_listening_ = cellular_listening;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_listening)
+}
+void Envelope::set_allocated_host_cellular(::dsa::control::v1::HostCellular* host_cellular) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (host_cellular) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(host_cellular);
+    if (message_arena != submessage_arena) {
+      host_cellular = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, host_cellular, submessage_arena);
+    }
+    set_has_host_cellular();
+    _impl_.body_.host_cellular_ = host_cellular;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.host_cellular)
+}
+void Envelope::set_allocated_cellular_received(::dsa::control::v1::CellularReceived* cellular_received) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_received) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_received);
+    if (message_arena != submessage_arena) {
+      cellular_received = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_received, submessage_arena);
+    }
+    set_has_cellular_received();
+    _impl_.body_.cellular_received_ = cellular_received;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_received)
+}
+void Envelope::set_allocated_cellular_acknowledge(::dsa::control::v1::CellularAcknowledge* cellular_acknowledge) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_acknowledge) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_acknowledge);
+    if (message_arena != submessage_arena) {
+      cellular_acknowledge = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_acknowledge, submessage_arena);
+    }
+    set_has_cellular_acknowledge();
+    _impl_.body_.cellular_acknowledge_ = cellular_acknowledge;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_acknowledge)
+}
+void Envelope::set_allocated_cellular_room(::dsa::control::v1::CellularRoom* cellular_room) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_room) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_room);
+    if (message_arena != submessage_arena) {
+      cellular_room = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_room, submessage_arena);
+    }
+    set_has_cellular_room();
+    _impl_.body_.cellular_room_ = cellular_room;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_room)
+}
+void Envelope::set_allocated_cellular_send(::dsa::control::v1::CellularSend* cellular_send) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_send) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_send);
+    if (message_arena != submessage_arena) {
+      cellular_send = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_send, submessage_arena);
+    }
+    set_has_cellular_send();
+    _impl_.body_.cellular_send_ = cellular_send;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_send)
+}
+void Envelope::set_allocated_cellular_sent(::dsa::control::v1::CellularSent* cellular_sent) {
+  ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
+  clear_body();
+  if (cellular_sent) {
+    ::PROTOBUF_NAMESPACE_ID::Arena* submessage_arena =
+      ::PROTOBUF_NAMESPACE_ID::Arena::InternalGetOwningArena(cellular_sent);
+    if (message_arena != submessage_arena) {
+      cellular_sent = ::PROTOBUF_NAMESPACE_ID::internal::GetOwnedMessage(
+          message_arena, cellular_sent, submessage_arena);
+    }
+    set_has_cellular_sent();
+    _impl_.body_.cellular_sent_ = cellular_sent;
+  }
+  // @@protoc_insertion_point(field_set_allocated:dsa.control.v1.Envelope.cellular_sent)
+}
 void Envelope::set_allocated_host_lock_request(::dsa::control::v1::HostLockRequest* host_lock_request) {
   ::PROTOBUF_NAMESPACE_ID::Arena* message_arena = GetArenaForAllocation();
   clear_body();
@@ -103094,6 +105484,41 @@ Envelope::Envelope(const Envelope& from)
     case kPowerOff: {
       _this->_internal_mutable_power_off()->::dsa::control::v1::PowerOff::MergeFrom(
           from._internal_power_off());
+      break;
+    }
+    case kCellularListening: {
+      _this->_internal_mutable_cellular_listening()->::dsa::control::v1::CellularListening::MergeFrom(
+          from._internal_cellular_listening());
+      break;
+    }
+    case kHostCellular: {
+      _this->_internal_mutable_host_cellular()->::dsa::control::v1::HostCellular::MergeFrom(
+          from._internal_host_cellular());
+      break;
+    }
+    case kCellularReceived: {
+      _this->_internal_mutable_cellular_received()->::dsa::control::v1::CellularReceived::MergeFrom(
+          from._internal_cellular_received());
+      break;
+    }
+    case kCellularAcknowledge: {
+      _this->_internal_mutable_cellular_acknowledge()->::dsa::control::v1::CellularAcknowledge::MergeFrom(
+          from._internal_cellular_acknowledge());
+      break;
+    }
+    case kCellularRoom: {
+      _this->_internal_mutable_cellular_room()->::dsa::control::v1::CellularRoom::MergeFrom(
+          from._internal_cellular_room());
+      break;
+    }
+    case kCellularSend: {
+      _this->_internal_mutable_cellular_send()->::dsa::control::v1::CellularSend::MergeFrom(
+          from._internal_cellular_send());
+      break;
+    }
+    case kCellularSent: {
+      _this->_internal_mutable_cellular_sent()->::dsa::control::v1::CellularSent::MergeFrom(
+          from._internal_cellular_sent());
       break;
     }
     case kHostLockRequest: {
@@ -104789,6 +107214,48 @@ void Envelope::clear_body() {
     case kPowerOff: {
       if (GetArenaForAllocation() == nullptr) {
         delete _impl_.body_.power_off_;
+      }
+      break;
+    }
+    case kCellularListening: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_listening_;
+      }
+      break;
+    }
+    case kHostCellular: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.host_cellular_;
+      }
+      break;
+    }
+    case kCellularReceived: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_received_;
+      }
+      break;
+    }
+    case kCellularAcknowledge: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_acknowledge_;
+      }
+      break;
+    }
+    case kCellularRoom: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_room_;
+      }
+      break;
+    }
+    case kCellularSend: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_send_;
+      }
+      break;
+    }
+    case kCellularSent: {
+      if (GetArenaForAllocation() == nullptr) {
+        delete _impl_.body_.cellular_sent_;
       }
       break;
     }
@@ -107004,6 +109471,62 @@ const char* Envelope::_InternalParse(const char* ptr, ::_pbi::ParseContext* ctx)
         } else
           goto handle_unusual;
         continue;
+      // .dsa.control.v1.CellularListening cellular_listening = 840;
+      case 840:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 66)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_listening(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.HostCellular host_cellular = 841;
+      case 841:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 74)) {
+          ptr = ctx->ParseMessage(_internal_mutable_host_cellular(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularReceived cellular_received = 842;
+      case 842:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 82)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_received(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;
+      case 843:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 90)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_acknowledge(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularRoom cellular_room = 844;
+      case 844:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 98)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_room(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularSend cellular_send = 845;
+      case 845:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 106)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_send(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
+      // .dsa.control.v1.CellularSent cellular_sent = 846;
+      case 846:
+        if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 114)) {
+          ptr = ctx->ParseMessage(_internal_mutable_cellular_sent(), ptr);
+          CHK_(ptr);
+        } else
+          goto handle_unusual;
+        continue;
       // .dsa.control.v1.HostLockRequest host_lock_request = 900;
       case 900:
         if (PROTOBUF_PREDICT_TRUE(static_cast<uint8_t>(tag) == 34)) {
@@ -108994,6 +111517,55 @@ uint8_t* Envelope::_InternalSerialize(
         _Internal::power_off(this).GetCachedSize(), target, stream);
   }
 
+  // .dsa.control.v1.CellularListening cellular_listening = 840;
+  if (_internal_has_cellular_listening()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(840, _Internal::cellular_listening(this),
+        _Internal::cellular_listening(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.HostCellular host_cellular = 841;
+  if (_internal_has_host_cellular()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(841, _Internal::host_cellular(this),
+        _Internal::host_cellular(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.CellularReceived cellular_received = 842;
+  if (_internal_has_cellular_received()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(842, _Internal::cellular_received(this),
+        _Internal::cellular_received(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;
+  if (_internal_has_cellular_acknowledge()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(843, _Internal::cellular_acknowledge(this),
+        _Internal::cellular_acknowledge(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.CellularRoom cellular_room = 844;
+  if (_internal_has_cellular_room()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(844, _Internal::cellular_room(this),
+        _Internal::cellular_room(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.CellularSend cellular_send = 845;
+  if (_internal_has_cellular_send()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(845, _Internal::cellular_send(this),
+        _Internal::cellular_send(this).GetCachedSize(), target, stream);
+  }
+
+  // .dsa.control.v1.CellularSent cellular_sent = 846;
+  if (_internal_has_cellular_sent()) {
+    target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
+      InternalWriteMessage(846, _Internal::cellular_sent(this),
+        _Internal::cellular_sent(this).GetCachedSize(), target, stream);
+  }
+
   // .dsa.control.v1.HostLockRequest host_lock_request = 900;
   if (_internal_has_host_lock_request()) {
     target = ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::
@@ -110964,6 +113536,55 @@ size_t Envelope::ByteSizeLong() const {
           *_impl_.body_.power_off_);
       break;
     }
+    // .dsa.control.v1.CellularListening cellular_listening = 840;
+    case kCellularListening: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_listening_);
+      break;
+    }
+    // .dsa.control.v1.HostCellular host_cellular = 841;
+    case kHostCellular: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.host_cellular_);
+      break;
+    }
+    // .dsa.control.v1.CellularReceived cellular_received = 842;
+    case kCellularReceived: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_received_);
+      break;
+    }
+    // .dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;
+    case kCellularAcknowledge: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_acknowledge_);
+      break;
+    }
+    // .dsa.control.v1.CellularRoom cellular_room = 844;
+    case kCellularRoom: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_room_);
+      break;
+    }
+    // .dsa.control.v1.CellularSend cellular_send = 845;
+    case kCellularSend: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_send_);
+      break;
+    }
+    // .dsa.control.v1.CellularSent cellular_sent = 846;
+    case kCellularSent: {
+      total_size += 2 +
+        ::PROTOBUF_NAMESPACE_ID::internal::WireFormatLite::MessageSize(
+          *_impl_.body_.cellular_sent_);
+      break;
+    }
     // .dsa.control.v1.HostLockRequest host_lock_request = 900;
     case kHostLockRequest: {
       total_size += 2 +
@@ -112408,6 +115029,41 @@ void Envelope::MergeFrom(const Envelope& from) {
           from._internal_power_off());
       break;
     }
+    case kCellularListening: {
+      _this->_internal_mutable_cellular_listening()->::dsa::control::v1::CellularListening::MergeFrom(
+          from._internal_cellular_listening());
+      break;
+    }
+    case kHostCellular: {
+      _this->_internal_mutable_host_cellular()->::dsa::control::v1::HostCellular::MergeFrom(
+          from._internal_host_cellular());
+      break;
+    }
+    case kCellularReceived: {
+      _this->_internal_mutable_cellular_received()->::dsa::control::v1::CellularReceived::MergeFrom(
+          from._internal_cellular_received());
+      break;
+    }
+    case kCellularAcknowledge: {
+      _this->_internal_mutable_cellular_acknowledge()->::dsa::control::v1::CellularAcknowledge::MergeFrom(
+          from._internal_cellular_acknowledge());
+      break;
+    }
+    case kCellularRoom: {
+      _this->_internal_mutable_cellular_room()->::dsa::control::v1::CellularRoom::MergeFrom(
+          from._internal_cellular_room());
+      break;
+    }
+    case kCellularSend: {
+      _this->_internal_mutable_cellular_send()->::dsa::control::v1::CellularSend::MergeFrom(
+          from._internal_cellular_send());
+      break;
+    }
+    case kCellularSent: {
+      _this->_internal_mutable_cellular_sent()->::dsa::control::v1::CellularSent::MergeFrom(
+          from._internal_cellular_sent());
+      break;
+    }
     case kHostLockRequest: {
       _this->_internal_mutable_host_lock_request()->::dsa::control::v1::HostLockRequest::MergeFrom(
           from._internal_host_lock_request());
@@ -113320,6 +115976,34 @@ Arena::CreateMaybeMessage< ::dsa::control::v1::BluetoothServerNotified >(Arena* 
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::BluetoothLinkParameters*
 Arena::CreateMaybeMessage< ::dsa::control::v1::BluetoothLinkParameters >(Arena* arena) {
   return Arena::CreateMessageInternal< ::dsa::control::v1::BluetoothLinkParameters >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularListening*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularListening >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularListening >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::HostCellular*
+Arena::CreateMaybeMessage< ::dsa::control::v1::HostCellular >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::HostCellular >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularReceived*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularReceived >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularReceived >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularAcknowledge*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularAcknowledge >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularAcknowledge >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularRoom*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularRoom >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularRoom >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularSend*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularSend >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularSend >(arena);
+}
+template<> PROTOBUF_NOINLINE ::dsa::control::v1::CellularSent*
+Arena::CreateMaybeMessage< ::dsa::control::v1::CellularSent >(Arena* arena) {
+  return Arena::CreateMessageInternal< ::dsa::control::v1::CellularSent >(arena);
 }
 template<> PROTOBUF_NOINLINE ::dsa::control::v1::ClockAnswer*
 Arena::CreateMaybeMessage< ::dsa::control::v1::ClockAnswer >(Arena* arena) {

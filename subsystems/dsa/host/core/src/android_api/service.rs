@@ -571,6 +571,7 @@ impl GuestApi<dyn UserAndroid> for AndroidApi {
         let options = settings.android();
         part.links_in_android(options.links_in_android);
         part.adb_auto_connect(options.adb_auto_connect);
+        part.cellular(options.cellular);
         crate::root_elevation::apply(part, store, user);
         if let Err(why) = part.developer_mode(options.developer_mode, options.adb_port) {
             // Kept as chosen, so it applies when the port is free again (the next start of the

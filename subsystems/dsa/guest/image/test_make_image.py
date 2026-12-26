@@ -4438,10 +4438,8 @@ class GuestMemoryTests(unittest.TestCase):
             self.assertIn("(allow dsa_channeld dsa_boot_prop (file (read open getattr map)))", policy)
 
     def test_nfr1_apps_a_desktop_has_no_use_for_are_removed_and_the_ones_apps_need_are_kept(self):
-        removed = ["Dialer", "messaging", "Stk", "BasicDreams", "LiveWallpapersPicker", "QuickSearchBox",
+        removed = ["Dialer", "Stk", "BasicDreams", "LiveWallpapersPicker", "QuickSearchBox",
                    "Calendar", "Gallery2", "Music"]
-        # The phone process (TeleService) is a privileged system app.
-        removed_paths = {"TeleService": "SYSTEM/priv-app/TeleService/TeleService.apk"}
         kept = [
             "SYSTEM/app/webview/webview.apk",
             "SYSTEM/priv-app/ContactsProvider/ContactsProvider.apk",
@@ -4458,7 +4456,6 @@ class GuestMemoryTests(unittest.TestCase):
         for app in removed:
             self.assertIn(app, make_image.REMOVED_APPS)
         extra = {f"PRODUCT/app/{app}/{app}.apk": b"apk" for app in removed}
-        extra.update({name: b"apk" for name in removed_paths.values()})
         extra.update({name: b"apk" for name in kept})
         # Settings.apk is opened to edit its sound screen, and DocumentsUI.apk to edit its
         # list's room, so each has to be an APK.
@@ -4474,9 +4471,6 @@ class GuestMemoryTests(unittest.TestCase):
             for app in removed:
                 self.assertNotIn(f"PRODUCT/app/{app}/{app}.apk", names)
                 self.assertNotIn(f'name="{app}.apk"', certs)
-            for app, name in removed_paths.items():
-                self.assertNotIn(name, names)
-                self.assertNotIn(f'name="{app}.apk"', certs)
             for name in kept:
                 self.assertIn(name, names)
                 self.assertIn(f'name="{Path(name).name}"', certs)
@@ -4486,13 +4480,16 @@ class GuestMemoryTests(unittest.TestCase):
                        "DownloadProvider", "MusicFX"]:
             self.assertNotIn(needed, make_image.REMOVED_APPS)
 
-    def test_nfr1_the_phone_process_is_not_in_the_image(self):
-        # com.android.phone is persistent and does nothing without the telephony feature; the
-        # image withdraws that feature and leaves TeleService out. Telecom and the telephony
-        # provider stay.
-        self.assertIn("TeleService", make_image.REMOVED_APPS)
-        self.assertTrue(make_image.removed("SYSTEM/priv-app/TeleService/TeleService.apk"))
-        self.assertTrue(make_image.removed("SYSTEM/priv-app/TeleService/oat/x86_64/TeleService.odex"))
+    def test_nfr1_the_phone_process_is_not_where_android_looks_for_apps(self):
+        # com.android.phone is persistent, so it runs wherever its package exists, with the
+        # telephony feature or without. The image has the package only where a boot with the
+        # computer's SIM lays it over the system. Telecom and the telephony provider stay.
+        for name in ["SYSTEM/priv-app/TeleService/TeleService.apk",
+                     "SYSTEM/priv-app/TeleService/oat/x86_64/TeleService.odex"]:
+            self.assertIsNotNone(make_image.cellular_app_member(name))
+            self.assertFalse(make_image.PARTITION_APK.fullmatch(make_image.cellular_app_member(name)))
+        self.assertIsNone(make_image.cellular_app_member("SYSTEM/priv-app/Telecom/Telecom.apk"))
+        self.assertIsNone(make_image.cellular_app_member("SYSTEM/priv-app/TelephonyProvider/TelephonyProvider.apk"))
         self.assertFalse(make_image.removed("SYSTEM/priv-app/Telecom/Telecom.apk"))
         self.assertFalse(make_image.removed("SYSTEM/priv-app/TelephonyProvider/TelephonyProvider.apk"))
         features = (Path(__file__).parent / "unavailable-features.xml").read_text()
@@ -4502,7 +4499,7 @@ class GuestMemoryTests(unittest.TestCase):
         # The opportunistic network service shares the phone's user ID and process and is
         # persistent, but the network permissions it uses come from TeleService's manifest.
         # Without TeleService it crash-looped at boot until the rescue party rebooted Android,
-        # so it leaves the image with TeleService.
+        # and with the one SIM of a computer it has nothing to choose.
         self.assertIn("ONS", make_image.REMOVED_APPS)
         self.assertTrue(make_image.removed("SYSTEM/priv-app/ONS/ONS.apk"))
         self.assertTrue(make_image.removed("SYSTEM/priv-app/ONS/oat/x86_64/ONS.odex"))
@@ -8755,6 +8752,139 @@ class Arm64GuestTests(unittest.TestCase):
         self.assertTrue(any('"image_arch":"arm64"' in line for line in jobs["channel"]), "no Linux package for arm64")
 
 
+class CellularImageTests(unittest.TestCase):
+    """Telephony is there in a boot the host gives the computer's SIM, and nothing of it in another."""
+
+    # Where the published Android 16 and 17 builds have the apps: both release branches' Android.bp
+    # make TeleService and MmsService privileged apps of the system partition, and the messaging app
+    # and its libraries the product partition's.
+    @staticmethod
+    def build(isa):
+        return {
+            "SYSTEM/etc/selinux/plat_sepolicy.cil": b"(type init)\n",
+            "META/vendor_filesystem_config.txt": b"vendor/bin/sh 0 2000 755 capabilities=0x0\n",
+            "META/filesystem_config.txt": b"system/bin/sh 0 2000 755 capabilities=0x0\n",
+            "META/apkcerts.txt": "".join(
+                f'name="{app}.apk" certificate="c.x509.pem" private_key="c.pk8"\n'
+                for app in ["TeleService", "MmsService", "messaging", "Telecom", "ONS"]).encode(),
+            "PRODUCT/etc/build.prop": b"ro.product.product.name=dsa\n",
+            "SYSTEM/priv-app/TeleService/TeleService.apk": b"phone",
+            f"SYSTEM/priv-app/TeleService/oat/{isa}/TeleService.odex": fake_odex(**{"compiler-filter": "speed-profile"}),
+            f"SYSTEM/priv-app/TeleService/oat/{isa}/TeleService.vdex": fake_vdex([1]),
+            "SYSTEM/priv-app/MmsService/MmsService.apk": b"mms",
+            "SYSTEM/priv-app/ONS/ONS.apk": b"ons",
+            "SYSTEM/priv-app/Telecom/Telecom.apk": b"telecom",
+            "PRODUCT/app/messaging/messaging.apk": b"messages",
+            "PRODUCT/lib64/libframesequence.so": b"frames",
+            "PRODUCT/lib64/libgiftranscode.so": b"gif",
+        }
+
+    def make(self, root, arch=None, isa="x86_64", without=()):
+        source = root / "target-files.zip"
+        with zipfile.ZipFile(source, "w") as archive:
+            for name, data in self.build(isa).items():
+                if name not in without:
+                    archive.writestr(name, data)
+        modified = root / "modified.zip"
+        with patch.object(make_image, "COMPILED_ISA", isa):
+            make_image.modify(source, modified, arch=arch)
+        with zipfile.ZipFile(modified) as archive:
+            return {name: archive.read(name) for name in archive.namelist()}
+
+    def problems(self, files, isa="x86_64"):
+        with patch.object(make_image, "COMPILED_ISA", isa):
+            return make_image.cellular_problems(set(files), files.__getitem__)
+
+    def test_fr62_without_a_sim_nothing_of_telephony_is_there(self):
+        for arch, isa in [("x86_64", "x86_64"), ("arm64", "arm64")]:
+            with self.subTest(arch=arch), tempfile.TemporaryDirectory() as tmp:
+                files = self.make(Path(tmp), arch, isa)
+                self.assertEqual(self.problems(files, isa), [])
+                # No place the package manager looks in has one of them.
+                for name in files:
+                    self.assertFalse(re.match(r"\w+/(?:priv-)?app/(TeleService|MmsService|messaging)/", name), name)
+                folder = "SYSTEM/etc/dsa/cellular"
+                self.assertEqual(files[f"{folder}/priv-app/TeleService/TeleService.apk"], b"phone")
+                self.assertEqual(files[f"{folder}/priv-app/MmsService/MmsService.apk"], b"mms")
+                self.assertEqual(files[f"{folder}/app/messaging/messaging.apk"], b"messages")
+                # Its libraries are where the package manager says a system app's are.
+                self.assertEqual(files[f"{folder}/app/messaging/lib/{isa}/libframesequence.so"], b"frames")
+                self.assertNotIn("PRODUCT/lib64/libframesequence.so", files)
+                # Code compiled for another place is left out.
+                self.assertFalse([name for name in files if name.startswith(folder) and "/oat/" in name])
+                # Each is signed like any other app, and has its file modes.
+                certs = files["META/apkcerts.txt"].decode()
+                modes = files["META/filesystem_config.txt"].decode()
+                for app in ["TeleService", "MmsService", "messaging"]:
+                    self.assertIn(f'name="{app}.apk"', certs)
+                    self.assertRegex(modes, rf"(?m)^system/etc/dsa/cellular/(priv-)?app/{app} 0 0 755 ")
+                    self.assertRegex(modes, rf"(?m)^system/etc/dsa/cellular/(priv-)?app/{app}/{app}\.apk 0 0 644 ")
+                self.assertNotIn('name="ONS.apk"', certs)
+                self.assertIn("SYSTEM/priv-app/Telecom/Telecom.apk", files)
+
+    def test_fr62_only_the_hosts_word_lays_telephony_over_the_system(self):
+        rc = (make_image.HERE / "dsa-cellular.rc").read_text()
+        self.assertEqual(make_image.rc_sections(rc), [(
+            "on post-fs-data && property:ro.boot.dsa.cellular=on", make_image.CELLULAR_MOUNTS)])
+        # Neither where the Google apps of a user are laid nor a partition's root.
+        for mount in make_image.CELLULAR_MOUNTS[:2]:
+            self.assertRegex(mount, r"^mount overlay overlay /system/(priv-)?app ")
+        policy = make_image.CELLULAR_POLICY.read_text()
+        self.assertIn("(allow init vendor_configs_file (file (mounton)))", policy)
+
+    def test_fr62_a_boot_with_a_sim_has_messages_and_neither_calls_nor_data(self):
+        for bluetooth in (False, True):
+            text = make_image.cellular_features(bluetooth).decode()
+            declared = {f.get("name") for f in ET.fromstring(text).iter("feature")}
+            withdrawn = {f.get("name") for f in ET.fromstring(text).iter("unavailable-feature")}
+            self.assertEqual(declared, {
+                "android.hardware.telephony", "android.hardware.telephony.radio.access",
+                "android.hardware.telephony.subscription", "android.hardware.telephony.gsm",
+                "android.hardware.telephony.messaging"})
+            self.assertLessEqual({f"android.hardware.telephony.{part}" for part in
+                                  ("calling", "data", "ims", "euicc", "cdma")}, withdrawn)
+            # Everything else is withdrawn as in any other boot.
+            usual = ET.fromstring(make_image.unavailable_features(bluetooth).decode())
+            self.assertEqual({f.get("name") for f in usual.iter("unavailable-feature")}, withdrawn | declared)
+        overlay = make_image.system_overlay(make_image.CELLULAR_FRAMEWORK_OVERLAY_APK)
+        self.assertEqual(overlay["required_property"], ("ro.boot.dsa.cellular", "on"))
+        with tempfile.TemporaryDirectory() as tmp:
+            make_image.design_overlay_sources(Path(tmp) / "src", make_image.CELLULAR_FRAMEWORK_OVERLAY_APK)
+            values = (Path(tmp) / "src/res/values/dsa.xml").read_text()
+        self.assertIn('<bool name="config_voice_capable">false</bool>', values)
+        self.assertIn('<bool name="config_mobile_data_capable">false</bool>', values)
+
+    def test_fr62_a_change_of_the_sim_or_of_the_google_apps_is_an_upgrade(self):
+        gapps = [line for line in (make_image.HERE / "gapps-on.prop").read_text().splitlines()
+                 if line.startswith("ro.oem.build.fingerprint=")]
+        said = {}
+        for name, text in make_image.cellular_prop_files().items():
+            said[name.rsplit("/", 1)[1]] = [line for line in text.decode().splitlines() if not line.startswith("#")]
+        self.assertEqual(said["cellular-off-gapps-off.prop"], [])
+        self.assertEqual(said["cellular-off-gapps-on.prop"], [])
+        prints = [(), tuple(gapps), tuple(said["cellular-on-gapps-off.prop"]), tuple(said["cellular-on-gapps-on.prop"])]
+        self.assertEqual(len(set(prints)), 4, prints)
+        with tempfile.TemporaryDirectory() as tmp:
+            lines = self.make(Path(tmp))["PRODUCT/etc/build.prop"].decode().splitlines()
+        # After the Google apps', whose fingerprint it replaces, and before ARM translation's.
+        self.assertEqual(lines[-3:], [make_image.GAPPS_IMPORT, make_image.CELLULAR_IMPORT,
+                                      make_image.ARM_TRANSLATION_IMPORT])
+
+    def test_fr62_an_image_that_shows_telephony_without_a_sim_is_refused(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            files = self.make(Path(tmp))
+        with_phone = {**files, "SYSTEM/priv-app/TeleService/TeleService.apk": b"phone"}
+        self.assertTrue(any("there without a SIM too" in p for p in self.problems(with_phone)))
+        always = {**files, make_image.CELLULAR_RC: files[make_image.CELLULAR_RC].replace(
+            b" && property:ro.boot.dsa.cellular=on", b"")}
+        self.assertTrue(any("in a boot without a SIM" in p for p in self.problems(always)))
+        declared = {**files, make_image.UNAVAILABLE_FEATURES: files[make_image.CELLULAR_FEATURES_FILE]}
+        self.assertTrue(any(make_image.UNAVAILABLE_FEATURES in p for p in self.problems(declared)))
+        with tempfile.TemporaryDirectory() as tmp:
+            lacking = self.make(Path(tmp), without=["SYSTEM/priv-app/MmsService/MmsService.apk"])
+        self.assertTrue(any("has no MmsService" in p for p in self.problems(lacking)))
+
+
 class ArmTranslationImageTests(unittest.TestCase):
     """The image's half of ARM app translation: nothing is on unless the host says a package is."""
 
@@ -9388,11 +9518,20 @@ class ArmTranslationImageTests(unittest.TestCase):
     def test_fr32_the_product_props_import_the_google_play_properties_before_the_arm_ones(self):
         with tempfile.TemporaryDirectory() as tmp, self._modify(Path(tmp)) as archive:
             product = archive.read("PRODUCT/etc/build.prop").decode().splitlines()
-            self.assertEqual(product[-2:], [
+            # The SIM's fingerprint replaces the Google apps' in a boot with both, so its import is
+            # read after theirs.
+            imports = [
                 "import /system/etc/dsa/gapps-${ro.boot.dsa.gapps:-off}.prop",
+                "import /system/etc/dsa/cellular-${ro.boot.dsa.cellular:-off}-gapps-${ro.boot.dsa.gapps:-off}.prop",
                 "import /system/etc/dsa/arm-translation-${ro.boot.dsa.arm_translation:-off}.prop",
-            ])
-            self.assertEqual(product.count(product[-2]), 1)
+            ]
+            self.assertEqual(product[-3:], imports)
+            for line in imports:
+                self.assertEqual(product.count(line), 1)
+            # An image made from one that has them keeps the order, and each once.
+            again = make_image.add_arm_translation_import(make_image.add_cellular_import(
+                make_image.add_gapps_import("\n".join(product) + "\n"))).splitlines()
+            self.assertEqual(again, product)
             on = archive.read("SYSTEM/etc/dsa/gapps-on.prop").decode().splitlines()
             props = [line for line in on if line and not line.startswith("#")]
             self.assertEqual([line.split("=", 1)[0] for line in props],

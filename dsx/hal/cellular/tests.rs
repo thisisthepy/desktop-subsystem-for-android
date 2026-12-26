@@ -230,6 +230,22 @@ fn fr62_a_received_sms_arrives_once() {
 }
 
 #[test]
+fn fr62_what_arrives_between_two_runs_of_the_guest_is_handed_to_the_next() {
+    let modem = FakeModem::with(at_home());
+    let subsystem = Subsystem::new(&modem);
+    subsystem.start();
+    modem.arrives(1, &message("before"));
+    assert_eq!(subsystem.takes_all().0, [message("before")]);
+    subsystem.cellular.guest_ended();
+    modem.arrives(2, &message("meanwhile"));
+    modem.passes(&message("in no store"));
+    subsystem.start();
+    let (mut taken, _) = subsystem.takes_all();
+    taken.sort_by_key(|it| it.bytes().len());
+    assert_eq!(taken, [message("meanwhile"), message("in no store")]);
+}
+
+#[test]
 fn fr62_two_equal_messages_are_two() {
     let modem = FakeModem::with(at_home());
     let subsystem = Subsystem::new(&modem);
@@ -511,4 +527,81 @@ fn fr62_only_what_is_as_long_as_a_message_is_one() {
     assert!(Pdu::new(vec![0; MAX_PDU + 1]).is_err());
     let pdu = Pdu::new(vec![1, 0x91, 0x01, 0x00]).unwrap();
     assert_eq!(pdu.message(), [0x01, 0x00]);
+}
+
+#[test]
+fn fr62_what_the_radio_hal_says_and_hears_crosses_as_messages() {
+    use dsx_protocol::control::{self, envelope::Body};
+    let modem = FakeModem::with(at_home());
+    let subsystem = Subsystem::new(&modem);
+    subsystem.cellular.guest_started(true);
+    let listening = |listening| Body::CellularListening(control::CellularListening { listening });
+    let told = || -> Vec<Body> {
+        let said = subsystem.said();
+        said.iter()
+            .filter_map(|it| match it {
+                Said::ToGuest(told) => Some(told.to_control()),
+                _ => None,
+            })
+            .collect()
+    };
+
+    assert!(subsystem.cellular.heard(&listening(true)));
+    let state = &told()[0];
+    assert!(is_host_message(state));
+    let Body::HostCellular(state) = state else {
+        panic!("{state:?}");
+    };
+    assert_eq!(state.sim(), control::CellularSim::Ready);
+    assert_eq!(state.registration(), control::CellularRegistration::Home);
+    assert_eq!(state.technology(), control::CellularTechnology::Lte);
+    assert_eq!((state.has_signal, state.signal), (true, 20));
+    assert_eq!(state.network, at_home().operator);
+    assert_eq!(state.number, at_home().number.reveal());
+
+    modem.arrives(1, &message("one"));
+    let [Body::CellularReceived(received)] = &told()[..] else {
+        panic!("not one message");
+    };
+    assert_eq!(received.pdu, message("one").bytes());
+    let answer = |has_it| {
+        Body::CellularAcknowledge(control::CellularAcknowledge {
+            id: received.id,
+            has_it,
+        })
+    };
+    assert!(subsystem.cellular.heard(&answer(false)));
+    modem.arrives(2, &message("two"));
+    assert_eq!(told(), []);
+    assert!(subsystem
+        .cellular
+        .heard(&Body::CellularRoom(control::CellularRoom {})));
+    assert_eq!(told().len(), 1);
+
+    let send = |id, pdu: &[u8]| {
+        Body::CellularSend(control::CellularSend {
+            id,
+            pdu: pdu.to_vec(),
+        })
+    };
+    let ends = || match &told()[..] {
+        [Body::CellularSent(sent)] => (sent.id, sent.outcome(), sent.reference, sent.has_cause),
+        other => panic!("{other:?}"),
+    };
+    modem.next_ends(Ok(42));
+    assert!(subsystem.cellular.heard(&send(3, submit("x").bytes())));
+    assert_eq!(ends(), (3, control::CellularOutcome::Sent, 42, false));
+    modem.next_ends(Err(SendFailure::Failed(Some(38))));
+    assert!(subsystem.cellular.heard(&send(4, submit("x").bytes())));
+    assert_eq!(ends(), (4, control::CellularOutcome::Failed, 0, true));
+    assert!(subsystem.cellular.heard(&send(5, &[])));
+    assert_eq!(ends(), (5, control::CellularOutcome::Malformed, 0, false));
+
+    assert!(subsystem.cellular.heard(&listening(false)));
+    modem.set_state(without_sim());
+    assert_eq!(told(), []);
+    // What is not the radio HAL's is left alone.
+    assert!(!subsystem
+        .cellular
+        .heard(&Body::ScreenState(control::ScreenState::default())));
 }

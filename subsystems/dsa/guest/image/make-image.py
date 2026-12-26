@@ -119,29 +119,20 @@ SHELL_APPS = ["Launcher3QuickStep", "SystemUI", "LatinIME"]
 # role then): an app may start it by name, the user can choose to keep links in Android, which
 # gives the role back to it, and a link that cannot reach the host opens in it.
 UNNEEDED_APPS = [
-    # Telephony without a modem (the radio HAL is removed): calls, SMS, the SIM toolkit, MMS,
-    # emergency information, IMS entitlement and the carrier's captive portal app.
+    # Calls, the SIM toolkit, emergency information, IMS entitlement and the carrier's captive
+    # portal app. The computer's modem carries messages alone, and what messages need is in the
+    # image for a boot with a SIM (CELLULAR_APPS).
     "Dialer",
-    "messaging",
     "Stk",
-    "MmsService",
     "EmergencyInfo",
     "ImsServiceEntitlement",
     "CarrierDefaultApp",
-    # TeleService, the com.android.phone process: persistent, so the activity manager starts it
-    # at boot and again whenever it ends, and it held about 8.5 MiB. Without the telephony
-    # feature (unavailable-features.xml) it sets nothing up (PhoneGlobals returns at once), so
-    # it publishes none of the phone, subscription or carrier config services and system_server
-    # already runs without them, as an Android TV build, which has no TeleService, does.
-    # Telecom stays for apps that place their own calls. The telephony provider, which runs
-    # under the same name, stays and starts only when an app asks it something.
-    "TeleService",
     # The opportunistic network service (com.android.ons) chooses between the SIMs of a
-    # modem, which this VM does not have. It goes with TeleService: it shares the phone's
-    # user ID and process, is persistent and starts at boot, and the network permissions it
-    # uses are declared only by TeleService. Left alone it crashes on its first network
-    # callback, the activity manager restarts it at once, and after a few crashes the rescue
-    # party reboots Android within a minute of every boot.
+    # modem, of which the guest is shown one at most. It shares the phone's user ID and process,
+    # is persistent and starts at boot, and the network permissions it uses are declared only by
+    # TeleService. Without that it crashes on its first network callback, the activity manager
+    # restarts it at once, and after a few crashes the rescue party reboots Android within a
+    # minute of every boot.
     "ONS",
     # Screen savers and wallpapers: the host draws the desktop, and the guest's display is
     # never seen, so there is no screen to save or wallpaper to show (SystemUI, which draws
@@ -172,6 +163,44 @@ UNNEEDED_APPS = [
 ]
 
 REMOVED_APPS = SHELL_APPS + UNNEEDED_APPS
+
+# What only a guest with the computer's SIM has. They are in the image, where the package manager
+# does not look (CELLULAR_FOLDER), and only a boot the host gives the SIM lays them over
+# /system (dsa-cellular.rc). In every other boot no such package exists, so nothing of them runs
+# or is preloaded.
+#
+# TeleService is the com.android.phone process: persistent, so the activity manager starts it at
+# boot and again whenever it ends, and it held about 8.5 MiB even while it set nothing up for want
+# of the telephony feature (PhoneGlobals returns at once). Without it system_server runs as in an
+# Android TV build, which has none. Telecom is not here: system_server binds it at boot, for apps
+# that place their own calls. Nor is the telephony provider, which holds the user's messages and
+# starts only when an app asks it something.
+CELLULAR_APPS = ["TeleService", "MmsService", "messaging"]
+CELLULAR_FOLDER = "SYSTEM/etc/dsa/cellular"
+CELLULAR_APP_FOLDERS = ["app", "priv-app"]
+CELLULAR_APP_MEMBER = re.compile(
+    rf"(?:SYSTEM|SYSTEM_EXT|PRODUCT)/((?:priv-)?app)/((?:{'|'.join(CELLULAR_APPS)})/.+)")
+# The messaging app's own libraries, for animated pictures. The build has them in the partition of
+# the app, where only that partition's apps find them, so they go into the app's folder.
+CELLULAR_APP_LIBRARY = re.compile(r"(?:SYSTEM|PRODUCT)/lib64/(libframesequence|libgiftranscode)\.so")
+
+
+def cellular_app_member(name):
+    """Where a target_files member of one of CELLULAR_APPS goes in the image: None for any other
+    member, and an empty name for what is left out, the code the build compiled for the app. That
+    is for the place the build has the app at, and the first boot with the SIM, which the
+    package manager takes for an upgrade, makes it anew. All go to /system, whichever partition the
+    build has them in: over /product lie the Google apps of a user who has them, and overlayfs is
+    not laid over an overlay of an image that is itself in a file."""
+    library = CELLULAR_APP_LIBRARY.fullmatch(name)
+    if library is not None:
+        return f"{CELLULAR_FOLDER}/app/messaging/lib/{COMPILED_ISA}/{library.group(1)}.so"
+    found = CELLULAR_APP_MEMBER.fullmatch(name)
+    if found is None:
+        return None
+    if "/oat/" in name:
+        return ""
+    return f"{CELLULAR_FOLDER}/{found.group(1)}/{found.group(2)}"
 
 # Vendor HALs whose devices the guest does not have: oemlock, UWB and Bluetooth talk to
 # the host over Cuttlefish's virtio consoles, and Thread needs a radio. They abort in a loop,
@@ -859,7 +888,8 @@ MEMORY_PROPS = {
 # classes many processes use (the UI toolkit, graphics, networking), which each would otherwise
 # load into memory of its own, and pure cost for the classes no process here ever uses. These
 # are the features a desktop guest has no device or app for: the modem's telephony (the radio
-# HAL and TeleService are removed), SIM and eSIM, SMS and MMS, IMS and carrier services, cars,
+# HAL is removed, and TeleService is there only with a SIM, for which it loads its own), SIM and
+# eSIM, SMS and MMS, IMS and carrier services, cars,
 # TV input, watches and wearables, NFC, the Bluetooth profiles (only the Bluetooth app and the
 # few apps that use Bluetooth load them, and the guest's audio stays with the host's), and the
 # lock screen's pattern and credential UI (there is no keyguard and no SystemUI). An
@@ -2039,6 +2069,11 @@ def design_overlay_resources(apk):
             extra = ' translatable="false"' if kind == "string" else ""
             lines.append(f'<{kind} name="{name}"{extra}>{text}</{kind}>')
         return {"res/values/dsa.xml": resources_xml(lines)}, {key: key for key in GAPPS_FRAMEWORK_OVERLAY}
+    if apk == CELLULAR_FRAMEWORK_OVERLAY_APK:
+        return ({"res/values/dsa.xml": resources_xml(
+            [f'<bool name="{key.split("/", 1)[1]}">{str(value).lower()}</bool>'
+             for key, value in CELLULAR_FRAMEWORK_OVERLAY.items()])},
+            {key: key for key in CELLULAR_FRAMEWORK_OVERLAY})
     if apk == SETTINGS_PROVIDER_OVERLAY_APK:
         return ({"res/values/dsa.xml": resources_xml(
             [f'<bool name="{key.split("/", 1)[1]}">{str(value).lower()}</bool>'
@@ -4259,6 +4294,138 @@ def unavailable_features(bluetooth=False, fingerprint=False):
                    if not any(f'<unavailable-feature name="{f}" />' in line for f in kept))
     return text.encode()
 
+
+# The features of a boot with the computer's SIM: a SIM on a GSM network, and its messages. Not
+# calls, which no host has a way to place through its modem, and not data, which goes the way of
+# the host's own connection. The features file of such a boot is laid over UNAVAILABLE_FEATURES, as
+# SystemConfig takes a withdrawn feature away wherever else it is declared.
+CELLULAR_FEATURES = [f"android.hardware.telephony{part}"
+                     for part in ("", ".radio.access", ".subscription", ".gsm", ".messaging")]
+CELLULAR_FEATURES_FILE = "VENDOR/etc/dsa/cellular-features.xml"
+
+
+def cellular_features(bluetooth=False, fingerprint=False):
+    """The features file of a boot with the computer's SIM: unavailable_features without
+    CELLULAR_FEATURES, which it declares."""
+    text = unavailable_features(bluetooth, fingerprint).decode()
+    for feature in CELLULAR_FEATURES:
+        line = f'<unavailable-feature name="{feature}" />'
+        if text.count(line) != 1:
+            raise ValueError(f"unavailable-features.xml does not withdraw {feature} once")
+        text = text.replace(line, f'<feature name="{feature}" />')
+    return text.encode()
+
+
+CELLULAR_RC = "SYSTEM/etc/init/dsa-cellular.rc"
+CELLULAR_TRIGGER = "on post-fs-data && property:ro.boot.dsa.cellular=on"
+CELLULAR_MOUNTS = [
+    f"mount overlay overlay /system/{folder} ro nodev "
+    f"lowerdir=/system/etc/dsa/cellular/{folder}:/system/{folder}" for folder in CELLULAR_APP_FOLDERS
+] + ["mount none /vendor/etc/dsa/cellular-features.xml "
+     "/vendor/etc/permissions/dsa-unavailable-features.xml bind"]
+# The properties of a boot, by whether it has the SIM and whether it has the Google apps: the
+# fingerprint that makes the boot after a change of either an upgrade. Both set the one partition's
+# the image does not have, so a boot with both needs a value of its own.
+CELLULAR_PROPS = {
+    ("off", "off"): None,
+    ("off", "on"): None,
+    ("on", "off"): "DSA/cellular/on:user/release-keys",
+    ("on", "on"): "DSA/cellular-gapps/on:user/release-keys",
+}
+CELLULAR_IMPORT = ("import /system/etc/dsa/cellular-${ro.boot.dsa.cellular:-off}"
+                   "-gapps-${ro.boot.dsa.gapps:-off}.prop")
+
+
+def cellular_prop_files():
+    """The files CELLULAR_IMPORT names, and what is in them."""
+    files = {}
+    for (cellular, gapps), fingerprint in CELLULAR_PROPS.items():
+        text = ("# Imported from the product build.prop, by whether the host gave this boot the computer's\n"
+                "# SIM and whether it has the Google apps (dsa-cellular.rc, dsa-gapps.rc).\n")
+        if fingerprint is None:
+            text += "# Nothing is laid over the system for a SIM, and nothing is set.\n"
+        else:
+            text += ("# The package manager takes a boot whose partitions' fingerprints differ from the last\n"
+                     "# boot's for an upgrade, and then finds the apps that appeared, and grants them the\n"
+                     "# permissions they come with. The image has no oem partition, so its fingerprint is\n"
+                     "# DSA's to set.\n"
+                     f"ro.oem.build.fingerprint={fingerprint}\n")
+        files[f"SYSTEM/etc/dsa/cellular-{cellular}-gapps-{gapps}.prop"] = text.encode()
+    return files
+
+
+CELLULAR_FS_CONFIG = (
+    ["system/etc/init/dsa-cellular.rc 0 0 644 capabilities=0x0"]
+    + [f"{name.replace('SYSTEM/', 'system/')} 0 0 644 capabilities=0x0" for name in cellular_prop_files()]
+    + [f"system/etc/dsa/cellular{folder} 0 0 755 capabilities=0x0"
+       for folder in [""] + [f"/{folder}" for folder in CELLULAR_APP_FOLDERS]])
+
+
+def cellular_apps_fs_config(members):
+    """The filesystem config lines of the CELLULAR_APPS' files (their places in the image)."""
+    paths = {name.replace("SYSTEM/", "system/", 1).rstrip("/"): 0o644 for name in members if not name.endswith("/")}
+    for name in list(paths) + [name.replace("SYSTEM/", "system/", 1).rstrip("/") for name in members if name.endswith("/")]:
+        folder = name if name not in paths else name.rsplit("/", 1)[0]
+        while folder.count("/") > "system/etc/dsa/cellular/app".count("/"):
+            paths[folder] = 0o755
+            folder = folder.rsplit("/", 1)[0]
+    return [f"{path} 0 0 {mode:o} capabilities=0x0" for path, mode in sorted(paths.items())]
+
+
+def add_cellular_import(text):
+    """Returns the product build.prop ending with the import for the computer's SIM, which goes
+    after the Google apps' (add_gapps_import) and before ARM translation's."""
+    lines = [line for line in text.splitlines() if line.strip() != CELLULAR_IMPORT]
+    return "\n".join(lines + [CELLULAR_IMPORT]) + "\n"
+
+
+def cellular_problems(names, read):
+    """The problems with how an image has telephony in a boot with the computer's SIM, and in no
+    other, given the names in its target files and a function that reads one."""
+    problems = []
+    for name in names:
+        if cellular_app_member(name) is not None:
+            problems.append(f"{name} is where the package manager finds it, so it is there without a SIM too")
+    if CELLULAR_RC not in names:
+        return problems + [f"{CELLULAR_RC} is missing, so a computer's SIM is never used"]
+    sections = rc_sections(read(CELLULAR_RC).decode(errors="replace"))
+    for trigger, commands in sections:
+        if commands and trigger != CELLULAR_TRIGGER:
+            problems.append(f"dsa-cellular.rc does something in a boot without a SIM: {trigger}")
+    laid = [command for trigger, commands in sections if trigger == CELLULAR_TRIGGER for command in commands]
+    for mount in CELLULAR_MOUNTS:
+        if mount not in laid:
+            problems.append(f"dsa-cellular.rc does not lay a boot's telephony over the system ({mount})")
+    for app in CELLULAR_APPS:
+        if not any(re.fullmatch(rf"{CELLULAR_FOLDER}/(?:priv-)?app/{app}/{app}\.apk", name) for name in names):
+            problems.append(f"{CELLULAR_FOLDER} has no {app}, so a computer's SIM carries no messages")
+    for name, text in cellular_prop_files().items():
+        if name not in names or read(name) != text:
+            problems.append(f"{name} is missing or is not what the image is made with")
+    product = "PRODUCT/etc/build.prop"
+    if product in names:
+        lines = [line.strip() for line in read(product).decode(errors="replace").splitlines()]
+        if CELLULAR_IMPORT not in lines or GAPPS_IMPORT not in lines[:lines.index(CELLULAR_IMPORT)]:
+            problems.append(f"{product} does not import the SIM's properties after the Google apps', so the apps "
+                            "that come with a SIM are never set up")
+    declared = {feature: f'<feature name="{feature}" />' for feature in CELLULAR_FEATURES}
+    withdrawn = {feature: f'<unavailable-feature name="{feature}" />' for feature in CELLULAR_FEATURES}
+    for name, wanted, unwanted in ((UNAVAILABLE_FEATURES, withdrawn, declared),
+                                   (CELLULAR_FEATURES_FILE, declared, withdrawn)):
+        text = read(name).decode(errors="replace") if name in names else ""
+        for feature in CELLULAR_FEATURES:
+            if wanted[feature] not in text or unwanted[feature] in text:
+                problems.append(f"{name} does not say {wanted[feature]}")
+        for feature in (".calling", ".data", ".ims", ".euicc", ".cdma"):
+            if f'<unavailable-feature name="android.hardware.telephony{feature}" />' not in text:
+                problems.append(f"{name} does not withdraw android.hardware.telephony{feature}, which no "
+                                "computer's modem gives")
+    policy = "SYSTEM/etc/selinux/plat_sepolicy.cil"
+    if policy in names and CELLULAR_POLICY.read_text() not in read(policy).decode(errors="replace"):
+        problems.append("the policy does not let init lay a boot's telephony over the system")
+    return problems
+
+
 # DSA's Codec 2.0 HAL (subsystems/dsa/guest/codec2), whose video decoders decode on the host's GPU. It
 # runs in the vendor codec domain (mediacodec); codec2.cil lets it reach the host's video port
 # and map the buffers it writes pictures into. Its decoders are listed in
@@ -5883,7 +6050,8 @@ GAPPS_PROPS = {
 GAPPS_IMPORT = "import /system/etc/dsa/gapps-${ro.boot.dsa.gapps:-off}.prop"
 # What the "on" file sets so that a privileged permission no list names is logged and granted
 # rather than stopping system_server at every boot. The product build.prop imports the file
-# last (before only the ARM translation import, which sets no such property), and the product
+# last (before only the import for the computer's SIM, which sets the fingerprint alone, and the
+# ARM translation import, which sets no such property), and the product
 # partition's properties are read after every other partition's, so this wins over an
 # "enforce" set anywhere else.
 GAPPS_PRIVAPP_LOG = "ro.control_privapp_permissions=log"
@@ -5961,8 +6129,9 @@ def gapps_folder_problems(names):
 
 
 def add_gapps_import(text):
-    """Returns the product build.prop ending with the Google Play import. The ARM translation
-    import goes after it (add_arm_translation_import), as the last line."""
+    """Returns the product build.prop ending with the Google Play import. The import for the
+    computer's SIM goes after it (add_cellular_import), and ARM translation's
+    (add_arm_translation_import) after that, as the last line."""
     lines = [line for line in text.splitlines() if line.strip() != GAPPS_IMPORT]
     return "\n".join(lines + [GAPPS_IMPORT]) + "\n"
 # The daemon's properties get the types its policy lets it set in vendor_property_contexts.
@@ -6660,6 +6829,13 @@ GAPPS_FRAMEWORK_OVERLAY = {
     "bool/config_enableGeocoderOverlay": False,
     "string/config_geocoderProviderPackageName": GAPPS_GEOCODER_PACKAGE,
 }
+# A boot with the computer's SIM: this static overlay says that the device places no calls and has
+# no mobile data of its own, which AOSP's values say it does. Settings and apps then offer neither.
+CELLULAR_FRAMEWORK_OVERLAY_APK = "DsaFrameworkCellularOverlay.apk"
+CELLULAR_FRAMEWORK_OVERLAY = {
+    "bool/config_voice_capable": False,
+    "bool/config_mobile_data_capable": False,
+}
 # The settings a fresh data partition starts with, which SettingsProvider takes from its own
 # resources the first time it runs. Bluetooth starts off: AOSP's default is on, and the
 # Bluetooth service turns on at every boot whose setting is on, which keeps the Bluetooth app
@@ -6905,6 +7081,11 @@ SYSTEM_OVERLAYS = [
      "priority": 101, "required_property": ("ro.boot.dsa.gapps", "on"),
      "without": "with Google Play installed, apps' address lookups still go to DSA's geocoder instead of "
                 "Google's"},
+    {"apk": CELLULAR_FRAMEWORK_OVERLAY_APK, "package": "io.github.thisisthepy.dsa.overlay.framework.cellular",
+     "target": "android", "target_apk": FRAMEWORK_RES,
+     "priority": 102, "required_property": ("ro.boot.dsa.cellular", "on"),
+     "without": "with the computer's SIM, Settings and apps offer calls and mobile data, which the computer's "
+                "modem does not give Android"},
     # SettingsProvider declares no overlayable sets. Cuttlefish's own overlay of it has priority 1
     # and leaves def_bluetooth_on as it is; this one is above it.
     {"apk": SETTINGS_PROVIDER_OVERLAY_APK, "package": "io.github.thisisthepy.dsa.overlay.settingsprovider",
@@ -7479,6 +7660,8 @@ def update_vendor_filesystem_config(fs_config_text, channeld=False, hwcomposer=F
          "vendor/etc/selinux/vendor_service_contexts 0 0 644 capabilities=0x0"),
         ("vendor/etc/permissions/dsa-unavailable-features.xml",
          "vendor/etc/permissions/dsa-unavailable-features.xml 0 0 644 capabilities=0x0"),
+        ("vendor/etc/dsa/cellular-features.xml",
+         "vendor/etc/dsa/cellular-features.xml 0 0 644 capabilities=0x0"),
         ("vendor/etc/permissions/sku_pc",
          "vendor/etc/permissions/sku_pc 0 2000 755 capabilities=0x0"),
         ("vendor/etc/permissions/sku_pc/dsa-pc-feature.xml",
@@ -7562,6 +7745,7 @@ HOSTED_DATA_POLICY = HERE / "sepolicy/hosted-data.cil"
 POWER_OFF_POLICY = HERE / "sepolicy/power-off.cil"
 ARM_TRANSLATION_POLICY = HERE / "sepolicy/arm-translation.cil"
 GAPPS_POLICY = HERE / "sepolicy/gapps.cil"
+CELLULAR_POLICY = HERE / "sepolicy/cellular.cil"
 APP_MEMORY_POLICY = HERE / APP_MEMORY_POLICY_FILE
 ADDONS_POLICY = HERE / "sepolicy/addons.cil"
 NETWORK_PROGRAMS_POLICY = HERE / "sepolicy/network-programs.cil"
@@ -8288,6 +8472,8 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
             plat_patched += "\n" + ARM_TRANSLATION_POLICY.read_text()
             # init laying a user's Google apps over /product and /system_ext.
             plat_patched += "\n" + GAPPS_POLICY.read_text()
+            # init laying telephony over the system in a boot with the computer's SIM.
+            plat_patched += "\n" + CELLULAR_POLICY.read_text()
             # The agent's compile requests for the apps the user uses.
             plat_patched += "\n" + APP_MEMORY_POLICY.read_text()
             # init mounting the user's add-on disk, which those images are on.
@@ -8412,9 +8598,20 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
         # ZipInfo and points it into the new archive, so a member read from zin after it is
         # copied would be looked for at the wrong place.
         prebuilt = {apk: entry for apk, entry in prebuilt_oat(names, zin.read).items()
-                    if not removed(apk, has_hwcomposer, has_power, has_gnss, has_sensors, has_camera, host_wifi)}
+                    if not removed(apk, has_hwcomposer, has_power, has_gnss, has_sensors, has_camera, host_wifi)
+                    and cellular_app_member(apk) is None}
+        # The apps of a boot with the computer's SIM, from where the build has them to where only
+        # such a boot finds them.
+        cellular_members = {name: target for name in sorted(names) if (target := cellular_app_member(name))}
         for info in zin.infolist():
             name = info.filename
+            if cellular_app_member(name) is not None:
+                if name in cellular_members:
+                    print(f"keeping {name} for a boot with a SIM", flush=True)
+                    moved = zipfile.ZipInfo(cellular_members[name], info.date_time)
+                    moved.external_attr = info.external_attr
+                    zout.writestr(moved, zin.read(name))
+                continue
             if name == SU_CLIENT_BINARY and su_payload is not None:
                 continue
             if name == AOSP_XBIN_SU_BINARY and channeld_payload is not None:
@@ -8481,7 +8678,8 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
                                       product=name == PRODUCT_PROP_FILE,
                                       network=name == NETWORK_PROPS_FILE).encode()
                     if name == ARM_TRANSLATION_PRODUCT_PROPS:
-                        data = add_arm_translation_import(add_gapps_import(data.decode())).encode()
+                        data = add_arm_translation_import(
+                            add_cellular_import(add_gapps_import(data.decode()))).encode()
                 elif name in IDENTITY_PROP_FILES:
                     data = edit_identity(data.decode(), build_tag=build_tag).encode()
                 elif name.rsplit("/", 1)[-1].startswith("fstab.") and kernel_disk_names(data.decode(errors="replace")):
@@ -8565,6 +8763,8 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
                                                     if default_translator is not None else [])
                                                  + GAPPS_FS_CONFIG + ADDONS_FS_CONFIG + WIDEVINE_FS_CONFIG
                                                  + APP_MEMORY_FS_CONFIG + DATA_FS_CONFIG
+                                                 + CELLULAR_FS_CONFIG
+                                                 + cellular_apps_fs_config(cellular_members.values())
                                                  + (["system/etc/init/dsa-su-guard.rc 0 0 644 capabilities=0x0",
                                                      "system/etc/init/dsa-keymint-key.rc 0 0 644 capabilities=0x0",
                                                      "system/etc/init/dsa-cacerts.rc 0 0 644 capabilities=0x0",
@@ -8688,6 +8888,13 @@ def modify(source, dest, graphics_library=None, vulkan_driver=None, otatools=Non
         if VENDOR_PROPERTY_CONTEXTS not in names:
             zout.writestr(VENDOR_PROPERTY_CONTEXTS, update_vendor_property_contexts(""))
         zout.writestr(UNAVAILABLE_FEATURES, unavailable_features(has_bluetooth, fingerprint=has_power))
+        zout.writestr(CELLULAR_FEATURES_FILE, cellular_features(has_bluetooth, fingerprint=has_power))
+        zout.writestr(CELLULAR_RC, (HERE / "dsa-cellular.rc").read_bytes())
+        for name, text in cellular_prop_files().items():
+            zout.writestr(name, text)
+        # Both, so that both overlays find a folder whatever the build has.
+        for folder in CELLULAR_APP_FOLDERS:
+            zout.writestr(directory_entry(f"{CELLULAR_FOLDER}/{folder}/"), b"")
         if PC_FEATURE_DIR + "/" not in names:
             zout.writestr(directory_entry(PC_FEATURE_DIR + "/"), b"")
         zout.writestr(PC_FEATURE, (HERE / "pc-feature.xml").read_bytes())

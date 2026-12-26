@@ -281,6 +281,17 @@ aapt2 from the Android SDK's build-tools for the system screen overlays.
 - With the record of the start on (`androidboot.hardware.dsa_boot_trace=1`), `dsa-trace.rc` runs
   `boot-record.sh` until the first app is on the screen; see
   [Where the time of a start goes](#where-the-time-of-a-start-goes).
+- Telephony is there only in a boot the host gives the computer's SIM. The image keeps
+  TeleService, MmsService and the messaging app at `/system/etc/dsa/cellular`, where the package
+  manager does not look, and `dsa-cellular.rc` lays them over `/system/app` and
+  `/system/priv-app` when the host puts `androidboot.dsa.cellular=on` in the bootconfig. The same
+  script lays `/vendor/etc/dsa/cellular-features.xml` over the file that withdraws the telephony
+  features: it declares a SIM and messages, and still withdraws calls, mobile data, IMS and eSIM.
+  The product `build.prop` imports
+  `/system/etc/dsa/cellular-${ro.boot.dsa.cellular:-off}-gapps-${ro.boot.dsa.gapps:-off}.prop`,
+  which makes the first boot with the SIM an upgrade, and so the first one without it. In any other
+  boot there is no phone process, no messaging app and no telephony feature. `check-image.py`
+  checks all of it.
 - ARM app translation stays off unless the host turns it on. The product `build.prop` ends
   with an import of
   `/system/etc/dsa/arm-translation-${ro.boot.dsa.arm_translation:-off}.prop`: the "off" file

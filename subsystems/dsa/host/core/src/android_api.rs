@@ -78,6 +78,10 @@ pub trait AndroidUser: Send + Sync {
             Ok(())
         }
     }
+    /// Whether this Android uses the SIM in the computer, as the user's setting says.
+    fn cellular(&self, on: bool) {
+        let _ = on;
+    }
     /// Turns the user's adb auto-connect setting on or off: whether, while developer mode is
     /// on, the port is attached to the user's adb server by itself.
     fn adb_auto_connect(&self, on: bool) {
@@ -424,6 +428,9 @@ impl AndroidUser for Session {
     }
     fn developer_mode(&self, on: bool, port: u16) -> Result<(), String> {
         Session::developer_mode(self, on, port)
+    }
+    fn cellular(&self, on: bool) {
+        Session::set_cellular(self, on)
     }
     fn adb_auto_connect(&self, on: bool) {
         Session::adb_auto_connect(self, on)

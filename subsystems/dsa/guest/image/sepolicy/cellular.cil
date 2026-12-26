@@ -1,0 +1,6 @@
+; Desktop Subsystem for Android (DSA)
+; Telephony in a boot with the computer's SIM (dsa-cellular.rc). init lays the image's own folders of
+; the apps over /system/app and /system/priv-app with overlayfs, both system files, and binds one
+; vendor configuration file onto another. Every file keeps the label it has in the image.
+(allow init system_file (dir (mounton)))
+(allow init vendor_configs_file (file (mounton)))
