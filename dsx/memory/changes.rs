@@ -40,6 +40,12 @@ const NOTE_WORDS: u64 = if NOTES == 0 {
     NOTE_HEADER + NOTES * NOTE
 };
 
+/// How many places the kernel's process offers the kernel's code in a process's compartment for new pages, on
+/// a host whose processes keep their own pages in slots ([`crate::slots`]): `HOSTED_OFFERS`. They follow the
+/// records as `struct hosted_offers`: how many were taken, and a word for each.
+pub const OFFERS: usize = if cfg!(target_os = "macos") { 64 } else { 0 };
+const OFFER_WORDS: u64 = if OFFERS == 0 { 0 } else { OFFERS as u64 + 1 };
+
 const READ: u64 = 1;
 const WRITE: u64 = 1 << 1;
 const EXECUTE: u64 = 1 << 2;
@@ -83,6 +89,16 @@ enum Keep {
     /// The queue's pages, mapped from the pool's file at their address in this process.
     #[cfg(target_os = "linux")]
     Mapped,
+}
+
+/// Whether the kernel's code in the process's compartment may queue changes ([`Changes::open`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Opens {
+    No = 0,
+    /// A new page has its place by its number.
+    ByPage = 1,
+    /// It takes one of the places that are offered: `HOSTED_QUEUE_OFFERS`.
+    Offered = 2,
 }
 
 /// One end of a process's queue of changes.
@@ -276,20 +292,35 @@ impl Changes {
         Self::halves(base)[0].cast()
     }
 
+    /// The words of the offers of a queue of `pages` pages that begins at `base`: how many were taken, and
+    /// then each. For who has [`Changes::turn`].
+    ///
+    /// # Safety
+    ///
+    /// The queue's pages are committed ones of the kernel's memory, and stay for as long as the words.
+    pub unsafe fn offers<'a>(base: *mut u8, pages: u64) -> &'a [AtomicU64] {
+        let at = HEADER + Self::capacity_of(pages) * RECORD;
+        // SAFETY: the words are in those pages, and both sides reach them as atomics alone.
+        unsafe {
+            let first = base.add((at * WORD) as usize).cast::<AtomicU64>();
+            std::slice::from_raw_parts(first, OFFER_WORDS as usize)
+        }
+    }
+
     /// Says whether the kernel's code may queue changes by itself in the queue that begins at `base`:
     /// none waits behind the queue, and the process reads it. For who has [`Changes::turn`].
     ///
     /// # Safety
     ///
     /// `base` is the beginning of a queue's pages, committed ones of the kernel's memory.
-    pub unsafe fn open(base: *mut u8, open: bool) {
+    pub unsafe fn open(base: *mut u8, open: Opens) {
         // SAFETY: the word is in those pages, and both sides reach it as an atomic alone.
         let word = unsafe { &*Self::halves(base)[1].cast::<AtomicU32>() };
-        word.store(u32::from(open), Ordering::Release);
+        word.store(open as u32, Ordering::Release);
     }
 
     fn capacity_of(pages: u64) -> u64 {
-        (pages * PAGE / WORD - HEADER - NOTE_WORDS) / RECORD
+        (pages * PAGE / WORD - HEADER - NOTE_WORDS - OFFER_WORDS) / RECORD
     }
 
     /// How many changes the queue holds when nothing is read.

@@ -13,6 +13,11 @@
 //! again only once the process has applied the change that let go of it: until then the process
 //! may still hold the old page there, and a new page written into the slot meanwhile would be
 //! lost when the process empties it.
+//!
+//! The kernel's code in the process's compartment gives the process new pages too, without the kernel's
+//! process. So that it knows where, it is offered the next slots by their numbers ([`Places::offer`]). It
+//! writes in the place of each what page went there, and this takes that over before anything else is asked
+//! of the slots ([`Places::taken`]). A slot that is offered holds nothing and takes no memory.
 
 use crate::PAGE;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -29,6 +34,8 @@ struct Slots {
     page: Vec<u64>,
     /// The slots that are free, lowest first.
     free: BTreeSet<u64>,
+    /// The slots that are offered, in order. They are neither free nor have a page.
+    offered: VecDeque<u64>,
     /// Slots let go of, each with how many changes the queue had once the one that let go of it
     /// was in: they are free once the process has applied that many.
     waiting: VecDeque<(u64, u64)>,
@@ -66,6 +73,16 @@ impl Slots {
     fn let_go(&mut self, slot: u64, after: u64) {
         self.page[slot as usize] = NONE;
         self.waiting.push_back((after, slot));
+    }
+
+    /// Has the next slot be one that is offered.
+    fn offer(&mut self) -> u64 {
+        let slot = self.free.pop_first().unwrap_or_else(|| {
+            self.page.push(NONE);
+            self.page.len() as u64 - 1
+        });
+        self.offered.push_back(slot);
+        slot
     }
 
     /// Whether `slot` holds the pool's page `at`.
@@ -183,6 +200,62 @@ impl Places {
             }
         }
         runs
+    }
+
+    /// The kernel's code took the first of the slots that are offered to the process whose queue is at
+    /// `queue`, for the pages of the pool at `pages`, in order. Returns how many of those were refused: what
+    /// is no page of the pool's, a page that has a slot of the process already, and any past the last slot
+    /// that was offered. The slot of one that is refused is free again once the process applied all that
+    /// was queued until now, as a change may have put something there.
+    pub fn taken(
+        &mut self,
+        queue: u64,
+        (written, applied): (u64, u64),
+        pages: impl Iterator<Item = u64>,
+    ) -> usize {
+        let (slots, table) = self.slots(queue, written, applied);
+        let mut refused = 0;
+        for at in pages {
+            let Some(slot) = slots.offered.pop_front() else {
+                refused += 1;
+                continue;
+            };
+            let whole = at % PAGE == 0 && ((at / PAGE) as usize) < table.len();
+            if whole && Self::slot_in(table, slots, at).is_none() {
+                slots.page[slot as usize] = at + PAGE;
+                table[(at / PAGE) as usize] = (u64::from(slots.number) << 32) | (slot + 1);
+            } else {
+                refused += 1;
+                slots.waiting.push_back((written, slot));
+            }
+        }
+        refused
+    }
+
+    /// The process whose queue is at `queue` is over, or goes on with another queue: all its slots go, with
+    /// those that are offered to it.
+    pub fn over(&mut self, queue: u64) {
+        if let Some(slots) = self.queues.remove(&queue) {
+            self.numbers.remove(&slots.number);
+        }
+    }
+
+    /// Has `most` slots be offered to the process whose queue is at `queue`: those that are already, and the
+    /// lowest free ones after them. Says each to `say`, in order.
+    pub fn offer(
+        &mut self,
+        queue: u64,
+        (written, applied): (u64, u64),
+        most: usize,
+        mut say: impl FnMut(usize, u64),
+    ) {
+        let (slots, _) = self.slots(queue, written, applied);
+        while slots.offered.len() < most {
+            slots.offer();
+        }
+        for (index, &slot) in slots.offered.iter().enumerate() {
+            say(index, slot);
+        }
     }
 
     /// The slots of the process whose queue is at `queue`, and the table of pages. A queue that
@@ -311,5 +384,79 @@ mod tests {
         assert_eq!(other[0].slot, 0);
         assert_eq!(places.slot(5 * PAGE), Some(0));
         assert_eq!(places.slot(6 * PAGE), Some(0));
+    }
+
+    #[test]
+    fn x_fr33_the_kernels_code_takes_slots_that_are_offered_to_it() {
+        let offered = |places: &mut Places, counts| {
+            let mut all = Vec::new();
+            places.offer(QUEUE, counts, 3, |index, slot| {
+                assert_eq!(index, all.len());
+                all.push(slot);
+            });
+            all
+        };
+        let mut places = Places::new(1 << 30);
+        places.place(QUEUE, (0, 0), (0, 2), 8);
+        assert_eq!(offered(&mut places, (1, 0)), [2, 3, 4]);
+        assert_eq!(offered(&mut places, (1, 0)), [2, 3, 4], "they stay");
+        // The kernel's process places one meanwhile, behind those.
+        assert_eq!(places.place(QUEUE, (1, 0), (50 * PAGE, 1), 8)[0].slot, 5);
+        assert_eq!(places.slot(70 * PAGE), None);
+        places.taken(QUEUE, (3, 0), [70 * PAGE, 60 * PAGE].into_iter());
+        assert_eq!(places.slot(70 * PAGE), Some(2));
+        assert_eq!(places.slot(60 * PAGE), Some(3));
+        assert_eq!(offered(&mut places, (3, 0)), [4, 6, 7]);
+        // One that is let go of is offered once the process applied that, and before any behind it.
+        assert_eq!(places.let_go(QUEUE, (3, 3), (70 * PAGE, 1), 8).len(), 1);
+        places.taken(QUEUE, (5, 3), [80 * PAGE].into_iter());
+        assert_eq!(offered(&mut places, (5, 3)), [6, 7, 8]);
+        places.taken(QUEUE, (6, 5), [81 * PAGE].into_iter());
+        assert_eq!(offered(&mut places, (6, 5)), [7, 8, 2]);
+        // What is no page of the pool's, or has a slot already, is refused, and its slot comes back once the
+        // process applied what was queued until then.
+        let wrong = [1 << 40, 82 * PAGE + 1, 80 * PAGE];
+        assert_eq!(places.taken(QUEUE, (7, 5), wrong.into_iter()), 3);
+        assert_eq!(places.slot(80 * PAGE), Some(4), "it stays where it is");
+        assert_eq!(offered(&mut places, (7, 5)), [9, 10, 11]);
+        // One page twice at once.
+        let twice = [90 * PAGE, 90 * PAGE];
+        assert_eq!(places.taken(QUEUE, (9, 7), twice.into_iter()), 1);
+        assert_eq!(places.slot(90 * PAGE), Some(9));
+        assert_eq!(offered(&mut places, (9, 7)), [11, 2, 7]);
+        // No more is taken than was offered.
+        let pages = (91..96).map(|page| page * PAGE);
+        assert_eq!(places.taken(QUEUE, (10, 7), pages), 2);
+        assert_eq!(places.slot(93 * PAGE), Some(7));
+        assert_eq!(places.slot(94 * PAGE), None);
+        assert_eq!(offered(&mut places, (10, 7)), [8, 12, 13]);
+        // A new queue there offers from the first.
+        assert_eq!(offered(&mut places, (0, 0)), [0, 1, 2]);
+    }
+
+    #[test]
+    fn x_fr33_the_slots_that_were_offered_go_with_the_process_or_its_program() {
+        let mut places = Places::new(1 << 30);
+        let offered = |places: &mut Places, queue| {
+            let mut all = Vec::new();
+            places.offer(queue, (1, 0), 4, |_, slot| all.push(slot));
+            all
+        };
+        let next = 2 * QUEUE;
+        assert_eq!(offered(&mut places, QUEUE), [0, 1, 2, 3]);
+        assert_eq!(places.taken(QUEUE, (2, 0), [7 * PAGE].into_iter()), 0);
+        // The program is another one, whose queue is elsewhere: its slots are all free, and what the old one
+        // had is nowhere.
+        places.over(QUEUE);
+        assert_eq!(places.slot(7 * PAGE), None);
+        assert!(places.queues.is_empty() && places.numbers.is_empty());
+        assert_eq!(offered(&mut places, next), [0, 1, 2, 3]);
+        // The page may be the new one's, and an end that is heard of twice takes nothing of its.
+        assert_eq!(places.taken(next, (2, 0), [7 * PAGE].into_iter()), 0);
+        places.over(QUEUE);
+        assert_eq!(places.slot(7 * PAGE), Some(0));
+        // A queue at the old place, which may have been written to before this hears of it.
+        assert_eq!(offered(&mut places, QUEUE), [0, 1, 2, 3]);
+        assert_eq!(places.slot(7 * PAGE), Some(0));
     }
 }

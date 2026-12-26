@@ -194,10 +194,10 @@ impl Process {
         self.held().1.behind()
     }
 
-    /// The kernel's code in the compartment hears of no touch of a thread's: which place a new page has in
-    /// the process's memory the kernel's process alone knows here, so it would leave for each.
+    /// The kernel's code in the compartment hears of each touch of a thread's: a new page goes where the
+    /// kernel's process offers a place for one.
     fn hears_touches(&self) -> bool {
-        false
+        true
     }
 
     /// Applies the changes the kernel queued, for code that runs or is about to.
