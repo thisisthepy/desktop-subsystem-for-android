@@ -49,6 +49,14 @@ pub(super) const TARGET_BYTES: u32 = TARGET_FRAMES * FRAME_BYTES as u32;
 pub(super) const PA_SAMPLE_S16LE: c_int = 3;
 /// `PA_STREAM_RECORD`.
 const PA_STREAM_RECORD: c_int = 2;
+/// `PA_USEC_INVALID`: `(pa_usec_t)-1`, returned by `pa_simple_get_latency` on error.
+const PA_USEC_INVALID: u64 = u64::MAX;
+
+/// Converts a PulseAudio latency in microseconds to frames at the guest's rate, saturating
+/// instead of overflowing on large values.
+pub(super) fn latency_frames_from_micros(micros: u64) -> u32 {
+    u32::try_from(u128::from(micros) * u128::from(RATE) / 1_000_000).unwrap_or(u32::MAX)
+}
 
 /// `pa_sample_spec`.
 #[repr(C)]
@@ -216,7 +224,10 @@ impl Stream {
         let mut error: c_int = 0;
         // SAFETY: an open stream.
         let micros = unsafe { (self.pulse.latency)(self.handle, &mut error) };
-        u32::try_from(micros * u64::from(RATE) / 1_000_000).unwrap_or(u32::MAX)
+        if micros == PA_USEC_INVALID {
+            return 0;
+        }
+        latency_frames_from_micros(micros)
     }
 }
 
@@ -387,5 +398,62 @@ mod tests {
     fn fr26_the_simple_api_structures_have_the_c_layout() {
         assert_eq!(std::mem::size_of::<SampleSpec>(), 12);
         assert_eq!(std::mem::size_of::<BufferAttr>(), 20);
+    }
+
+    unsafe extern "C" fn fake_new(
+        _: *const c_char,
+        _: *const c_char,
+        _: c_int,
+        _: *const c_char,
+        _: *const c_char,
+        _: *const SampleSpec,
+        _: *const c_void,
+        _: *const BufferAttr,
+        _: *mut c_int,
+    ) -> *mut c_void {
+        std::ptr::null_mut()
+    }
+
+    unsafe extern "C" fn fake_read(
+        _: *mut c_void,
+        _: *mut c_void,
+        _: usize,
+        _: *mut c_int,
+    ) -> c_int {
+        -1
+    }
+
+    unsafe extern "C" fn fake_latency_error(_: *mut c_void, error: *mut c_int) -> u64 {
+        unsafe { *error = 1 };
+        u64::MAX
+    }
+
+    unsafe extern "C" fn fake_free(_: *mut c_void) {}
+
+    #[test]
+    fn fr26_simple_latency_error_returns_zero_without_overflow() {
+        static FAKE_PULSE: Pulse = Pulse {
+            new: fake_new,
+            read: fake_read,
+            latency: fake_latency_error,
+            free: fake_free,
+            strerror: None,
+        };
+        let stream = Stream {
+            pulse: &FAKE_PULSE,
+            handle: std::ptr::null_mut(),
+        };
+        assert_eq!(stream.latency_frames(), 0);
+    }
+
+    #[test]
+    fn fr26_latency_conversion_handles_normal_and_large_microseconds() {
+        assert_eq!(latency_frames_from_micros(0), 0);
+        assert_eq!(latency_frames_from_micros(20_000), 960);
+        assert_eq!(
+            latency_frames_from_micros(u64::MAX / u64::from(RATE) + 1),
+            u32::MAX
+        );
+        assert_eq!(latency_frames_from_micros(u64::MAX), u32::MAX);
     }
 }
