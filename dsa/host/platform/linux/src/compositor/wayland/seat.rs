@@ -9,7 +9,7 @@ use dsa_host_core::compositor::window_mode::SwipeStep;
 use dsa_host_core::ime::ImeCursor;
 use dsa_host_core::input::{buttons, ContactPhase, PointerTool, WindowInput};
 use dsa_host_core::key_map::MapEnd;
-use dsa_host_core::keys::{keycode, KeyInput};
+use dsa_host_core::keys::{keycode, press_makes_character, KeyInput, KeyPress};
 use dsa_host_core::pointer_lock::RawMouse;
 use wayland_client::protocol::{
     wl_keyboard::{self, WlKeyboard},
@@ -681,25 +681,34 @@ impl State {
                 return;
             }
         }
+        let key_code = guest_key(code);
         if down {
-            let typed = self.xkb.as_mut().map(|xkb| xkb.press(code));
-            match typed {
-                Some(Typed::Text(text)) => {
-                    let events = match self.windows.get_mut(&task_id) {
-                        Some(window) => window.ime.typed(&text),
-                        None => return,
-                    };
-                    for event in events {
-                        self.input(event);
+            let editor_takes_text = self
+                .windows
+                .get(&task_id)
+                .and_then(|window| window.ime.editor())
+                .is_some_and(|editor| editor.kind.takes_text());
+            let composing_dead_key = self.xkb.as_ref().is_some_and(|xkb| xkb.is_composing());
+            if press_routes_to_text(code, editor_takes_text, composing_dead_key) {
+                let typed = self.xkb.as_mut().map(|xkb| xkb.press(code));
+                match typed {
+                    Some(Typed::Text(text)) => {
+                        let events = match self.windows.get_mut(&task_id) {
+                            Some(window) => window.ime.typed(&text),
+                            None => return,
+                        };
+                        for event in events {
+                            self.input(event);
+                        }
+                        self.start_repeat(code, Repeating::Text(text));
+                        return;
                     }
-                    self.start_repeat(code, Repeating::Text(text));
-                    return;
+                    Some(Typed::Composing) => return,
+                    Some(Typed::Nothing) | None => {}
                 }
-                Some(Typed::Composing) => return,
-                Some(Typed::Nothing) | None => {}
             }
         }
-        let Some(key_code) = guest_key(code) else {
+        let Some(key_code) = key_code else {
             return;
         };
         self.send_key(task_id, key_code, down, time);
@@ -1633,5 +1642,35 @@ impl Dispatch<ZwpTabletToolV2, ()> for State {
             zwp_tablet_tool_v2::Event::Frame { .. } => state.pen_frame(),
             _ => {}
         }
+    }
+}
+
+fn press_routes_to_text(code: u32, editor_takes_text: bool, composing_dead_key: bool) -> bool {
+    press_makes_character(KeyPress {
+        has_key_code: guest_key(code).is_some(),
+        editor_takes_text,
+        completes_dead_key: composing_dead_key,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fr44_held_letter_and_space_go_as_key_events_without_an_editor() {
+        // Without a focused text editor, Space and letter keys go as key events so games
+        // see held keys instead of one-shot committed text.
+        assert!(!press_routes_to_text(evdev_key::SPACE, false, false));
+        assert!(!press_routes_to_text(evdev_key::Q, false, false));
+        // Inside a text editor, they still route through XKB text typing.
+        assert!(press_routes_to_text(evdev_key::SPACE, true, false));
+        assert!(press_routes_to_text(evdev_key::Q, true, false));
+        // A key without a guest key code (e.g. evdev KEY_102ND = 86) still types as text.
+        const EVDEV_KEY_102ND: u32 = 86;
+        assert!(guest_key(EVDEV_KEY_102ND).is_none());
+        assert!(press_routes_to_text(EVDEV_KEY_102ND, false, false));
+        // Completing an in-progress dead-key composition still routes through XKB text.
+        assert!(press_routes_to_text(evdev_key::Q, false, true));
     }
 }
