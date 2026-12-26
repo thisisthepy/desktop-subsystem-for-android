@@ -704,14 +704,13 @@ jobs:
 
       - name: Put it together
         run: |
+          bundle=$PWD/.scratch/inside-on-device
           cd dsx
-          cargo test -q --no-run -p dsx-syscall --test inside_aarch64
-          cargo build -q -p dsx-process --bins --example on_device --features settle-dump
+          bash ../.github/scripts/kernel/built.sh "$bundle" inside_aarch64 -- test -q --no-run -p dsx-syscall --test inside_aarch64
+          bash ../.github/scripts/kernel/built.sh "$bundle" dsx-process-kernel dsx-process-host on_device -- \
+            build -q -p dsx-process --bins --example on_device --features settle-dump
           cd ..
-          bundle=.scratch/inside-on-device
-          mkdir -p "$bundle"
-          find dsx/target/debug/deps -name 'inside_aarch64-*' -type f -perm -u+x -exec cp {} "$bundle/door" \;
-          cp dsx/target/debug/dsx-process-kernel dsx/target/debug/dsx-process-host dsx/target/debug/examples/on_device "$bundle/"
+          mv "$bundle/inside_aarch64" "$bundle/door"
           for program in door dsx-process-kernel dsx-process-host on_device; do
             codesign --force --sign - --entitlements dsx/syscall/tools/hypervisor.entitlements "$bundle/$program"
           done
@@ -1077,14 +1076,14 @@ jobs:
         env:
           RUSTFLAGS: "-C target-feature=+crt-static"
         run: |
+          bundle=$PWD/.scratch/inside-on-device
           cd dsx
-          cargo test -q --no-run --target-dir target/device -p dsx-syscall --test inside_aarch64
-          cargo build -q --target-dir target/device -p dsx-process --bins --example on_device --features settle-dump
+          bash ../.github/scripts/kernel/built.sh "$bundle" inside_aarch64 -- \
+            test -q --no-run --target-dir target/device -p dsx-syscall --test inside_aarch64
+          bash ../.github/scripts/kernel/built.sh "$bundle" dsx-process-kernel dsx-process-host on_device -- \
+            build -q --target-dir target/device -p dsx-process --bins --example on_device --features settle-dump
           cd ..
-          bundle=.scratch/inside-on-device
-          mkdir -p "$bundle"
-          cp dsx/target/device/debug/deps/inside_aarch64-*.exe "$bundle/door.exe"
-          cp dsx/target/device/debug/dsx-process-kernel.exe dsx/target/device/debug/dsx-process-host.exe dsx/target/device/debug/examples/on_device.exe "$bundle/"
+          mv "$bundle/inside_aarch64.exe" "$bundle/door.exe"
           cp .scratch/kernel-core/out-arm64/vmlinux .scratch/kernel-core/out-arm64/first.cpio "$bundle/"
           rm -rf dsx/target/device
           status=0
