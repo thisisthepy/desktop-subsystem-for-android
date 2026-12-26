@@ -6,8 +6,8 @@
 
 use super::{Begins, Guests, Host};
 use crate::kernel::{Asked, Guest};
+use crate::kernel_place::Place;
 use crate::named::Program;
-use crate::start::KERNEL;
 use dsx_kernel::spaces::{KernelMaps, KernelPlace};
 use dsx_memory::Pool;
 use std::path::PathBuf;
@@ -17,22 +17,10 @@ use std::sync::{Arc, OnceLock};
 pub struct ThisHost {
     program: PathBuf,
     asked: Asked,
-    /// Where the kernel's memory is, once its code is to run in the compartments of the processes too: the
-    /// first six of [`crate::Start::kernel`].
-    kernel: OnceLock<[u64; 6]>,
-    /// The kernel's own mappings, which it says once it runs.
-    maps: OnceLock<KernelMaps>,
+    /// Where the kernel's memory is, once its code is to run in the compartments of the processes too.
+    kernel: Place,
     /// Where each processor's word of interrupts is, which it sleeps on.
     rings: OnceLock<Vec<usize>>,
-}
-
-impl ThisHost {
-    /// What a process is told as it starts of where the kernel's memory is.
-    fn place(&self) -> [u64; KERNEL] {
-        let [base, len, a, b, c, d] = self.kernel.get().copied().unwrap_or_default();
-        let maps = self.maps.get().copied().unwrap_or_default();
-        [base, len, a, b, c, d, maps.start, maps.count, maps.tables]
-    }
 }
 
 impl Host for ThisHost {
@@ -59,7 +47,14 @@ impl Host for ThisHost {
     ) -> std::io::Result<Guest> {
         let rings = self.rings.get().map_or(&[][..], Vec::as_slice);
         let queue = (queue_at, queue_pages);
-        Guest::start_with(&self.program, pool, queue, self.place(), rings, &self.asked)
+        Guest::start_with(
+            &self.program,
+            pool,
+            queue,
+            self.kernel.told()?,
+            rings,
+            &self.asked,
+        )
     }
 
     /// `HOSTED_INSIDE` in the kernel's Kconfig says the same of its kernel.
@@ -67,30 +62,15 @@ impl Host for ThisHost {
 
     /// A compartment is given each piece of the kernel's memory by itself, so nothing has to follow.
     fn kernel_inside(&self, place: &KernelPlace) -> bool {
-        let (code, constants) = (&place.code, &place.constants);
-        let ends = [code.start, code.end, constants.start, constants.end];
-        let [a, b, c, d] = ends;
-        (self.kernel.set([place.base, place.len, a, b, c, d])).is_ok()
+        self.kernel.memory(place)
     }
 
     fn kernel_rings(&self, rings: &[usize]) -> bool {
-        self.kernel.get().is_some() && self.rings.set(rings.to_vec()).is_ok()
+        self.kernel.is_inside() && self.rings.set(rings.to_vec()).is_ok()
     }
 
     fn kernel_maps(&self, maps: &KernelMaps) -> Option<u64> {
-        let &[base, len, a, b, c, d] = self.kernel.get()?;
-        let at = dsx_syscall::Compartment::place_for(dsx_syscall::inside::Kernel {
-            base,
-            len,
-            code: a..b,
-            constants: c..d,
-            maps: Some(dsx_syscall::inside::Maps {
-                start: maps.start,
-                count: maps.count,
-                tables: maps.tables,
-            }),
-        })?;
-        self.maps.set(*maps).is_ok().then_some(at)
+        self.kernel.maps(maps)
     }
 
     fn on_asked(&self, asked: Box<dyn Fn() + Send + Sync>) {
@@ -114,8 +94,7 @@ impl Guests<ThisHost> {
         Self::with_host(ThisHost {
             program,
             asked: Asked::default(),
-            kernel: OnceLock::new(),
-            maps: OnceLock::new(),
+            kernel: Place::default(),
             rings: OnceLock::new(),
         })
     }

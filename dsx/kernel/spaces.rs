@@ -120,7 +120,8 @@ pub trait Spaces: Sync {
     /// The kernel keeps the processor's tables for its own mappings at `maps`: the compartments made
     /// from here on have them too. Where the kernel's memory begins in each compartment, by which the
     /// tables name its pages. `None` where the compartments have too few addresses for it: the kernel
-    /// says so and ends.
+    /// says so and ends. A host that can make no compartment now is no reason to end: it gives a place
+    /// that no compartment will use, and says why when a program is to start.
     fn kernel_maps(&self, _maps: &KernelMaps) -> Option<u64> {
         None
     }

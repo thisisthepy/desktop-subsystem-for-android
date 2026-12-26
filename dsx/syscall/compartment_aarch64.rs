@@ -167,10 +167,11 @@ impl Compartment {
     }
 
     /// Where the memory of `kernel` begins in every compartment of this computer that has a place for
-    /// it ([`Compartment::resting_with`]).
-    pub fn place_for(kernel: Kernel) -> Option<u64> {
-        let end = host::Vm::end().ok()?;
-        <Inside>::new(kernel, end).map(|inside| inside.at())
+    /// it ([`Compartment::resting_with`]); `None` where they have too few addresses for it. An error where
+    /// the host makes no compartment to know it from.
+    pub fn place_for(kernel: Kernel) -> Result<Option<u64>, Error> {
+        let end = host::Vm::end()?;
+        Ok(<Inside>::new(kernel, end).map(|inside| inside.at()))
     }
 
     fn around(host: HostCompartment, inside: Option<Inside>) -> Result<Self, Error> {

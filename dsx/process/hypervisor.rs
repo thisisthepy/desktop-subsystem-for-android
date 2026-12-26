@@ -35,8 +35,44 @@ impl fmt::Display for Unusable {
     }
 }
 
+/// Why no guest's code can run here, for whoever looks at what a program that runs a kernel says: what is
+/// off on this computer and how to turn it on where that is why, and else `why`, which the host answered.
+pub fn explain(why: &impl fmt::Display) -> String {
+    explained(host::usable(), host::how, why)
+}
+
+fn explained(
+    usable: Result<(), Unusable>,
+    how: impl Fn(Unusable) -> Option<&'static str>,
+    why: &impl fmt::Display,
+) -> String {
+    match usable {
+        Ok(()) => why.to_string(),
+        Err(off) => match how(off) {
+            Some(how) => format!("{off} ({why}): {how}"),
+            None => format!("{off} ({why})"),
+        },
+    }
+}
+
 /// Whether a guest's code can run on this computer now. It starts nothing, and is cheap enough
 /// for each start.
 pub fn usable() -> Result<(), Unusable> {
     host::usable()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn fr1_a_hypervisor_that_is_off_is_named_with_how_to_turn_it_on() {
+        let how = |_| Some("turn it on");
+        let why = "WHvCreatePartition failed with 0xc0351000";
+        assert_eq!(explained(Ok(()), how, &why), why, "it is on");
+        let off = explained(Err(Unusable::NotRunning), how, &why);
+        assert_eq!(off, format!("{} ({why}): turn it on", Unusable::NotRunning));
+        let old = explained(Err(Unusable::HostTooOld), |_| None, &why);
+        assert_eq!(old, format!("{} ({why})", Unusable::HostTooOld));
+    }
 }
