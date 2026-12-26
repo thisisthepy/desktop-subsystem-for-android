@@ -99,7 +99,8 @@ share_tables(vm_offset_t at)
 	}
 	begins = host->inside_maps(host->vmalloc_start, count, at);
 	if (begins == 0) {
-		return false;
+		panic("the programs' processes have too few addresses for the kernel's memory of %#lx bytes, and its code runs in them",
+		    host->memory_size);
 	}
 	if ((begins ^ host->memory_base) & I386_LPGMASK) {
 		panic("the memory at %#lx begins at %#lx in a compartment, elsewhere in a large page",
@@ -585,9 +586,7 @@ hosted_report_inside(void)
 	vm_map_offset_t va = host->vmalloc_start;
 
 	if (shared_count == 0) {
-		printf("dsx: where a compartment finds the kernel's mappings was not checked: %s\n",
-		    host->inside ? "no compartment of this host has addresses enough for the kernel" :
-		    "the kernel is not to run in compartments here");
+		printf("dsx: where a compartment finds the kernel's mappings was not checked: this host has none\n");
 		return;
 	}
 	while (va < host->vmalloc_end) {

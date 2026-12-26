@@ -168,7 +168,7 @@ struct thread_struct {
 	bool touched_told;
 	/* What the task handles a fault in, its own process's or another's, NULL when it handles none. */
 	struct vm_area_struct *faulted;
-	/* The thread's way into the kernel's code in its compartment (kernel/door_x86_64.c). */
+	/* The thread's way into the kernel's code in its compartment (kernel/door.c). */
 	struct hosted_door door;
 	/*
 	 * The host has the thread run before others until it leaves its compartment, as somebody waits for a

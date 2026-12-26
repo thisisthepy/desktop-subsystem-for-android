@@ -129,7 +129,8 @@ DEFINE_PER_CPU(struct task_struct *, hosted_runs);
 /*
  * Called with interrupts off. The task that goes on is the current one once the processor is
  * on its stack. It counts as the scheduler's, so that a sleeping task is shown to wait where
- * it called the scheduler.
+ * it called the scheduler. It has the lock of the processor's run queue: see kernel/lock_wait.c for what a
+ * change here has to pass before it is merged.
  */
 __sched struct task_struct *__switch_to(struct task_struct *from, struct task_struct *to)
 {

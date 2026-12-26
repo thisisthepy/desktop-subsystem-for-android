@@ -64,7 +64,7 @@ use dsx_kernel::waits::{noted, Wait};
 use dsx_memory::file;
 use dsx_memory::slots::Places;
 use dsx_memory::{Access, Change, Changes, Pool, PAGE, VIEW};
-use dsx_syscall::channel::{Socket, Stayed, STATE};
+use dsx_syscall::channel::{no_way, Socket, Stayed, STATE};
 use dsx_syscall::{Channel, Frame, Reply, Request};
 use std::collections::btree_map::Entry;
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
@@ -109,6 +109,9 @@ pub trait Host: Send + Sync + 'static {
     fn breakpoints(&self) -> Option<(u8, u8)> {
         None
     }
+
+    /// As [`Spaces::runs_kernel`].
+    const RUNS_KERNEL: bool = false;
 
     /// As [`Spaces::kernel_inside`]. The processes started from here on are told where it is.
     fn kernel_inside(&self, _place: &spaces::KernelPlace) -> bool {
@@ -1749,6 +1752,9 @@ fn makes_ahead<H: Host>(
 }
 
 impl<H: Host> Guests<H> {
+    /// Whether the kernel's code runs in the guest's processes on this host ([`Spaces::runs_kernel`]).
+    pub const RUNS_KERNEL: bool = H::RUNS_KERNEL;
+
     /// Has the host process `process` finish the kernel's work in it and end, as somebody is about to end
     /// it. `false` when it is none of the guest's.
     pub fn leave_process(&self, process: u32) -> bool {
@@ -3951,6 +3957,10 @@ impl<H: Host> Spaces for Guests<H> {
         }
     }
 
+    fn runs_kernel(&self) -> bool {
+        H::RUNS_KERNEL
+    }
+
     fn kernel_inside(&self, place: &spaces::KernelPlace) -> bool {
         let inside = self.host.kernel_inside(place);
         self.inside.store(inside, Ordering::Relaxed);
@@ -3970,9 +3980,15 @@ impl<H: Host> Spaces for Guests<H> {
         self.thread(thread).is_some_and(|(_, known)| {
             let mut known = locked(&known);
             let said = known.ask(Reply::Enter { stack, door, enter }, done);
+            if let Some(why) = said.and_then(no_way::says) {
+                // Its calls would go on outside, slower by far, and nobody would hear of it.
+                (known.guest).end(&format!(
+                    "a thread has no way into the kernel, whose code runs in this process: {why}"
+                ));
+            }
             known.inside = said
-                .and_then(|it| u32::try_from(it).ok())
-                .filter(|&it| it != 0);
+                .filter(|&it| no_way::says(it).is_none())
+                .and_then(|it| u32::try_from(it).ok());
             known.door = door;
             known.end = (known.inside).and_then(|it| known.guest.on_thread_end(it));
             known.inside.is_some()

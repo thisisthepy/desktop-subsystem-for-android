@@ -28,7 +28,7 @@ SYM_CODE_START(hosted_interrupt_entry)
 	cld
 	movq	%rsp, %rdi
 	call	hosted_interrupt
-	/* It returns with interrupts off. A call that left a compartment goes on here too (door_x86_64.c). */
+	/* It returns with interrupts off. A call that left a compartment goes on here too (door.c). */
 SYM_INNER_LABEL(hosted_interrupt_resume, SYM_L_GLOBAL)
 	/* The end of this stack, as hosted_stack_end() finds it: */
 	movq	%rsp, %rax

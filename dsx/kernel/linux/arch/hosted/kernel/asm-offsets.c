@@ -38,11 +38,11 @@ int main(void)
 	OFFSET(HOSTED_PT_R13, pt_regs, r13);
 	OFFSET(HOSTED_PT_R14, pt_regs, r14);
 	OFFSET(HOSTED_PT_R15, pt_regs, r15);
+#endif
 	OFFSET(HOSTED_DOOR_TAKEN, hosted_door, taken);
 	OFFSET(HOSTED_DOOR_BACK, hosted_door, back);
 	OFFSET(HOSTED_DOOR_OWES, hosted_door, owes);
 	DEFINE(HOSTED_ASKS_AT, HOSTED_SLOT_ASKED);
 	DEFINE(HOSTED_ASKS_CHANGES, HOSTED_ASKED_CHANGES);
-#endif
 	return 0;
 }

@@ -280,7 +280,7 @@ impl Range {
             return Ok(Vec::new());
         }
         if let Some((start, pieces)) = self.pieces() {
-            let mut gone = pieces.discard_for_all(at - start, len)?;
+            let mut gone = pieces.empty_for_all(at - start, len)?;
             gone.iter_mut().for_each(|(place, _)| *place += start);
             return Ok(gone);
         }

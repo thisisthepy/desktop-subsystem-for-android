@@ -2,7 +2,7 @@
 /*
  * x_fr33_the_compartments_find_what_the_kernel_maps
  *
- * What mm/shown_x86_64.c keeps for the kernel's code in the compartments follows what the kernel maps:
+ * What mm/shown.c keeps for the kernel's code in the compartments follows what the kernel maps:
  * each page is found where it is, and none is once the kernel dropped the mapping. Where no code runs in
  * a compartment nothing is kept.
  */

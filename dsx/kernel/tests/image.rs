@@ -436,3 +436,14 @@ fn gfr1_an_image_says_where_its_stacks_are() {
         assert_eq!(stacks(&silent), Ok(Stacks::LINUX));
     }
 }
+
+#[test]
+fn x_nfr7_what_is_before_the_first_address_is_as_the_file_has_it() {
+    let sample = Sample::new();
+    let image = Image::parse(&sample.bytes).unwrap();
+    assert_eq!(image.first_moved(), Ok(WORD_AT as u64));
+    let mut memory = vec![0u8; image.span()];
+    image.place(&mut memory, 0x7000_0000).unwrap();
+    assert_eq!(memory[..WORD_AT], sample.bytes[..WORD_AT]);
+    assert_ne!(memory[WORD_AT..], sample.bytes[WORD_AT..]);
+}

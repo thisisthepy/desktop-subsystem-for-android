@@ -1,7 +1,7 @@
 /* SPDX-License-Identifier: GPL-2.0-only OR Apache-2.0 */
 /*
  * Where a program's system call, or its touch of memory it does not have, enters the kernel's code in its compartment, and where the kernel's
- * process goes on with one that left it (door_x86_64.c).
+ * process goes on with one that left it (door.c).
  */
 
 #include <linux/linkage.h>

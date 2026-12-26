@@ -55,8 +55,8 @@ on:
         type: boolean
         required: false
         default: false
-      kernel_inside:
-        description: "Image test: boot on Windows with the kernel's code in Android's processes too"
+      kernel_answers:
+        description: "Image test: boot on a kernel that says which calls fail that should not"
         type: boolean
         required: false
         default: false
@@ -149,7 +149,7 @@ jobs:
     with:
       android: ${{ inputs.android }}
       keep_disk: ${{ inputs.keep_disk }}
-      kernel_inside: ${{ inputs.kernel_inside }}
+      kernel_answers: ${{ inputs.kernel_answers }}
 
   core-kernel:
     name: Run the core kernel test

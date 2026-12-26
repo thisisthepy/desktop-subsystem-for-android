@@ -344,12 +344,19 @@ fn x_nfr5_what_is_given_back_is_let_go_of_by_every_process() {
     };
     assert_eq!((kept, back), (6, 0));
 
-    // A whole one goes, with what the host promised for it, and another comes in its place.
+    // A whole one is another to who had it as well. The kernel goes on reading there: the records of a
+    // free block of 32 MiB are several pieces, and it looks at them with nobody asked for them again.
+    // SAFETY: the piece is committed.
+    unsafe { window.address().add(VIEW as usize).write_volatile(7) };
     let gone = window.give_back(&pool, VIEW, VIEW).unwrap();
     assert_eq!(gone, [(BEHIND + VIEW, second)]);
-    assert!(pool.piece(BEHIND + VIEW).is_none());
-    window.commit(VIEW, VIEW).unwrap();
-    assert_ne!(pool.piece(BEHIND + VIEW).unwrap().1, second);
+    let (_, other) = pool.piece(BEHIND + VIEW).expect("it stays");
+    assert_ne!(other, second);
+    // SAFETY: it still is.
+    assert_eq!(
+        unsafe { window.address().add(VIEW as usize).read_volatile() },
+        0
+    );
     assert!(pool.piece(BEHIND + 2 * VIEW).is_some(), "it was not named");
 
     // Memory that is this process's alone is nobody's to let go of.

@@ -71,7 +71,7 @@ bool hosted_space_shown(struct vm_area_struct *vma, unsigned long address);
 bool hosted_space_empty(struct mm_struct *mm, unsigned long start, unsigned long end);
 
 /* The kernel's code may change a program's tables in the program's compartment (asm/tlb.h). */
-#if defined(CONFIG_HOSTED_X86_64) && defined(CONFIG_HOSTED_LOCK_WAIT)
+#if defined(CONFIG_HOSTED_DOOR) && defined(CONFIG_HOSTED_LOCK_WAIT)
 #define HOSTED_CHANGES_INSIDE
 #endif
 

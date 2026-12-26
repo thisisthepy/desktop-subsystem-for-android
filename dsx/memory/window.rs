@@ -229,8 +229,8 @@ impl Window {
 
     /// As [`Window::discard`], and says which pieces that other processes may have been given are to
     /// be let go of ([`Pool::take`]), by their places in the pool and with their numbers, as
-    /// [`Pool::give_back`] does. A block that is given back whole goes, with what the host promised
-    /// for it: nobody may look at it any more. One of which a part stays has another number after it.
+    /// [`Pool::give_back`] does. Each has another number after it, also one that is given back whole:
+    /// unlike a piece of the pool it stays, and this process goes on reading it.
     /// None in a window whose own memory is this process's alone.
     #[cfg(windows)]
     pub fn give_back(&self, pool: &Pool, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {

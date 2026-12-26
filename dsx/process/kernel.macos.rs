@@ -73,7 +73,7 @@ pub fn start_line(pool_len: u64, changes_at: u64, changes_pages: u64) -> Start {
         own_at: 0,
         barriers: 0,
         pool_at: 0,
-        block: 0..0,
+        block: Default::default(),
         files_end: 0,
         empties: false,
         kernel: [0; crate::start::KERNEL],

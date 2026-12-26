@@ -131,8 +131,8 @@ pub mod exit_code;
 #[path = "first_to_go.linux.rs"]
 pub mod first_to_go;
 pub mod follower;
-#[cfg(all(windows, target_arch = "x86_64"))]
-#[path = "follows.mingwX64.rs"]
+#[cfg(all(windows, any(target_arch = "x86_64", target_arch = "aarch64")))]
+#[path = "follows.mingw.rs"]
 pub mod follows;
 #[cfg(all(target_os = "linux", feature = "compartment-on-linux"))]
 #[path = "group.linux.rs"]

@@ -37,7 +37,7 @@ fn x_fr33_only_the_kernels_code_reaches_a_piece_and_only_while_its_process_has_i
         eprintln!("skipped: this computer's hypervisor is off");
         return;
     }
-    assert!(dsx_process::follows::compartments_follow());
+    assert_eq!(dsx_process::follows::compartments_follow(), Ok(()));
 
     // Two ranges of 2 MiB, with the code at the start of the first.
     let (code, data, near, far) = (0, VIEW, 7 * VIEW, 40 * VIEW);

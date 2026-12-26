@@ -12,7 +12,7 @@
  * translation cache.
  *
  * The kernel's code in the compartments of its programs finds the same by tables of its own
- * (shown_x86_64.c), which are written here as well.
+ * (shown.c), which are written here as well.
  *
  * On a host whose pages are larger than the kernel's (HOSTED_GRANULE_16K), every mapping here is
  * made of whole blocks of the host's page, so what is told to the host is too: the range told

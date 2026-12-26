@@ -314,7 +314,7 @@ asmlinkage __visible void __init hosted_begin(const struct hosted_host *host)
 						  1UL << SECTION_SIZE_BITS)) *
 				   sizeof(struct page), PMD_SIZE);
 	/*
-	 * The compartments share the tables of whole GiB (mm/shown_x86_64.c). What is before and behind
+	 * The compartments share the tables of whole GiB (mm/shown.c). What is before and behind
 	 * them there, the records and the host's tables, each has by its own.
 	 */
 	hosted_vmalloc_start = hosted_host->inside ? ALIGN(hosted_vmemmap_end, PUD_SIZE) :

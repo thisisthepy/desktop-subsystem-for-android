@@ -5,6 +5,9 @@
 # Each start runs the kernel's own tests of its locks' calls and the test of this architecture, and
 # then the kernel's torture of one kind of lock for 20 s, which ends the kernel and says how it went.
 # There is no first program: the kernel waits (rootdelay) until the torture is over.
+#
+# A branch that changes lock_wait.c or __switch_to() has this pass (`core_kernel` of "Checks") before it is
+# merged.
 set -eu
 timed=$1
 program=$2

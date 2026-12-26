@@ -25,6 +25,7 @@
 //! Only the maker's views allow code: a process that opens the pool maps its pieces for
 //! reading and writing alone, and so are those of a window's own memory.
 
+use super::Block;
 use crate::{PAGE, VIEW};
 use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
@@ -41,8 +42,8 @@ use windows_sys::Win32::System::Memory::{
     VirtualFree, VirtualProtect, VirtualQuery, VirtualUnlock, MEMORY_BASIC_INFORMATION,
     MEMORY_MAPPED_VIEW_ADDRESS, MEM_ADDRESS_REQUIREMENTS, MEM_COMMIT, MEM_EXTENDED_PARAMETER,
     MEM_PRESERVE_PLACEHOLDER, MEM_RELEASE, MEM_REPLACE_PLACEHOLDER, MEM_RESERVE,
-    MEM_RESERVE_PLACEHOLDER, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY, PAGE_NOACCESS,
-    PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
+    MEM_RESERVE_PLACEHOLDER, PAGE_EXECUTE_READ, PAGE_EXECUTE_READWRITE, PAGE_EXECUTE_WRITECOPY,
+    PAGE_NOACCESS, PAGE_READONLY, PAGE_READWRITE, SEC_RESERVE,
 };
 use windows_sys::Win32::System::ProcessStatus::{
     K32QueryWorkingSetEx, PSAPI_WORKING_SET_EX_INFORMATION,
@@ -66,8 +67,8 @@ struct Piece {
     // section, and nothing maps the piece a second time.
     section: HANDLE,
     made: u64,
-    // A view of the kernel's image file ([`Section::show_code`]) and no piece of the pool: its
-    // section is the file's, which the pool neither gives nor closes.
+    // A view of the kernel's image file. Alone ([`Section::show_code`]) it is no piece of the pool, and
+    // has no section. In a block ([`Section::commit_block`]) it has a handle of the file's, to be given.
     file: bool,
     // Its section's pages are only reserved, to be lent ([`Section::reserve`]).
     lent: bool,
@@ -76,7 +77,7 @@ struct Piece {
 impl Piece {
     /// Closes the piece's handle, if this process has one. A view of the piece keeps its memory.
     fn close(self) {
-        if !self.file && !self.section.is_null() {
+        if !self.section.is_null() {
             // SAFETY: the handle is the pool's own, which has taken the piece out of its list.
             unsafe { CloseHandle(self.section) };
         }
@@ -95,8 +96,8 @@ pub(crate) struct Section {
     pieces: Mutex<BTreeMap<u64, Piece>>,
     // How many times each part is held mapped whatever is attached from it ([`Section::pin`]).
     pinned: Mutex<BTreeMap<u64, u64>>,
-    // The parts that are one section ([`Section::commit_block`]).
-    block: OnceLock<Range<u64>>,
+    // The pieces that others are given at once ([`Section::commit_block`]).
+    block: OnceLock<Block>,
     room: Option<Room>,
 }
 
@@ -255,7 +256,7 @@ impl Tables {
     /// Gives the host back the memory of the `len` bytes from `at`, whole pages, which nobody
     /// touches. Names the pieces that other processes are to let go of, by their places in the table
     /// and with the numbers they had: they have others from now on, as
-    /// [`Section::discard_for_all`] says. Also a piece with no page left stays until
+    /// [`Section::empty_for_all`] says. Also a piece with no page left stays until
     /// [`Tables::release`]. If it went now and another came in its place, a process that has yet to
     /// let go of it would read there what the table said before.
     pub(crate) fn let_go(&self, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
@@ -545,43 +546,45 @@ impl Section {
         (self.len - part * PART).min(self.parts_from(part) * PART)
     }
 
-    /// The block, in a process that opened the pool. The maker has a view of each piece of it.
-    fn given_block(&self) -> Option<&Range<u64>> {
-        self.block.get().filter(|_| self.ready.is_none())
+    /// What this process has of the block with one view, where part `part` is in it, and whether that is
+    /// the image file's: by its parts, in a process that opened the pool. The maker has a view of each piece.
+    fn given_block(&self, part: u64) -> Option<(Range<u64>, bool)> {
+        let block = self.block.get().filter(|_| self.ready.is_none())?;
+        let (bytes, file) = block.part_at(part * PART)?;
+        Some((bytes.start / PART..bytes.end / PART, file))
     }
 
     /// How many parts the view that begins at `part` is of.
     fn parts_from(&self, part: u64) -> u64 {
-        (self.given_block())
-            .filter(|block| block.start == part)
-            .map_or(1, |block| block.end - block.start)
+        (self.given_block(part))
+            .filter(|(parts, _)| parts.start == part)
+            .map_or(1, |(parts, _)| parts.end - parts.start)
     }
 
     /// The part where the view that holds `at` begins.
     fn part_of(&self, at: u64) -> u64 {
         let part = at / PART;
-        (self.given_block())
-            .filter(|block| block.contains(&part))
-            .map_or(part, |block| block.start)
+        (self.given_block(part)).map_or(part, |(parts, _)| parts.start)
     }
 
-    /// The bytes of the block, if there is one.
-    pub(crate) fn block(&self) -> Option<Range<u64>> {
-        (self.block.get()).map(|block| block.start * PART..block.end * PART)
+    /// The block, if there is one.
+    pub(crate) fn block(&self) -> Option<&Block> {
+        self.block.get()
     }
 
-    /// How long the view that begins at `at` is, where that is a block that this process was given or
+    /// How long the view that begins at `at` is, where that is of a block that this process was given or
     /// can be.
     pub(crate) fn given_block_at(&self, at: u64) -> Option<u64> {
-        (self.given_block())
-            .filter(|block| block.start * PART == at)
-            .map(|block| (block.end - block.start) * PART)
+        (self.given_block(at / PART))
+            .filter(|(parts, _)| parts.start * PART == at)
+            .map(|(parts, _)| (parts.end - parts.start) * PART)
     }
 
     /// An error where the maker is to let go of any of the block, which other processes have as a whole:
     /// a piece made there again would not be the one they have.
     fn is_no_block(&self, at: u64, len: u64) -> Result<()> {
         let block = self.block().filter(|_| self.ready.is_some());
+        let block = block.map(|block| &block.all);
         match block.is_some_and(|block| at < block.end && block.start < at.saturating_add(len)) {
             true => Err(Error::new(
                 ErrorKind::PermissionDenied,
@@ -591,40 +594,73 @@ impl Section {
         }
     }
 
-    /// The maker has the `len` bytes from `at`, whole pieces, in one section
-    /// ([`Section::commit_block`]). Before any piece is given.
-    pub(crate) fn has_block(&self, at: u64, len: u64) -> Result<()> {
-        let parts = at / PART..at.saturating_add(len) / PART;
-        if at % PART != 0 || len % PART != 0 || len == 0 || parts.end * PART > self.len {
+    /// The maker has `block`, whole pieces, as one ([`Section::commit_block`]). Before any piece is given.
+    pub(crate) fn has_block(&self, block: Block) -> Result<()> {
+        let all = &block.all;
+        let ends = [all.start, block.file_end, all.end];
+        if ends.iter().any(|end| end % PART != 0)
+            || !ends.is_sorted()
+            || all.is_empty()
+            || all.end > self.len
+            || block.from % PART != 0
+        {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
                 "a block is whole pieces of the pool",
             ));
         }
-        (self.block.set(parts))
+        (self.block.set(block))
             .map_err(|_| Error::new(ErrorKind::AlreadyExists, "the pool has a block already"))
     }
 
-    /// Makes the pieces of the `len` bytes from `at`, of which there is none yet, in one section: other
-    /// processes are given all of them with one view, to read. They stay for as long as the pool, and
-    /// there is one such block. For the maker.
-    pub(crate) fn commit_block(&self, at: u64, len: u64) -> Result<()> {
+    /// Makes the pieces of `block`, of which there is none yet: other processes are given all of them with
+    /// one view, to read, and those that are of the image file `code` with one more. They stay for as long
+    /// as the pool, and there is one such block. For the maker, to which those of the file are no memory
+    /// that it committed.
+    pub(crate) fn commit_block(
+        &self,
+        block: &Block,
+        code: Option<&crate::code::host::Code>,
+    ) -> Result<()> {
         let Some(ready) = &self.ready else {
             return Err(Error::new(
                 ErrorKind::PermissionDenied,
                 "only the process that made the pool makes its pieces",
             ));
         };
-        let parts = at / PART..at.saturating_add(len) / PART;
+        let of = |bytes: Range<u64>| bytes.start / PART..bytes.end / PART;
+        let parts = of(block.all.clone());
         let mut pieces = self.pieces();
-        if parts.is_empty() || pieces.range(parts.clone()).next().is_some() {
+        if parts.is_empty() || pieces.range(parts).next().is_some() {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
                 "a block is made where the pool has no piece",
             ));
         }
-        self.has_block(at, len)?;
-        let whole = make(len)?;
+        self.has_block(block.clone())?;
+        if let Some(code) = code {
+            let made = MADE.fetch_add(1, Ordering::Relaxed) + 1;
+            for part in of(block.all.start..block.file_end) {
+                let piece = Piece {
+                    section: again(code.section())?,
+                    made,
+                    file: true,
+                    lent: false,
+                };
+                let from = block.from + (part * PART - block.all.start);
+                // Nobody may write there: others would not have what this process then has.
+                if let Err(error) = self.map(part, piece, from, PAGE_EXECUTE_READ) {
+                    piece.close();
+                    return Err(error);
+                }
+                pieces.insert(part, piece);
+            }
+        }
+        let parts = of(block.file_end..block.all.end);
+        if parts.is_empty() {
+            return Ok(());
+        }
+        let whole = make((parts.end - parts.start) * PART)?;
         let mut done = Ok(());
         for part in parts.clone() {
             // Each has a handle of its own, as any other piece.
@@ -716,7 +752,7 @@ impl Section {
     /// number. `None` when the part has none.
     pub(crate) fn piece(&self, at: u64) -> Option<(usize, u64)> {
         (self.pieces().get(&(at / PART)))
-            .filter(|piece| !piece.file && !piece.section.is_null())
+            .filter(|piece| !piece.section.is_null())
             .map(|piece| (piece.section as usize, piece.made))
     }
 
@@ -724,7 +760,7 @@ impl Section {
     pub(crate) fn with_piece<T>(&self, at: u64, act: impl FnOnce(usize, u64) -> T) -> Option<T> {
         let pieces = self.pieces();
         let piece = pieces.get(&(at / PART))?;
-        (!piece.file && !piece.section.is_null()).then(|| act(piece.section as usize, piece.made))
+        (!piece.section.is_null()).then(|| act(piece.section as usize, piece.made))
     }
 
     /// Maps the piece whose handle in this process is `handle` at the part that holds `at`, and
@@ -736,9 +772,10 @@ impl Section {
     /// which nothing else uses or closes.
     pub(crate) unsafe fn give(&self, at: u64, handle: usize) -> Result<()> {
         let part = self.part_of(at);
-        let access = match self.given_block() {
-            Some(block) if block.start == part => PAGE_READONLY,
-            _ => PAGE_READWRITE,
+        let (access, from) = match (self.given_block(part), self.block()) {
+            (Some((_, true)), Some(block)) => (PAGE_READONLY, block.from),
+            (Some(_), _) => (PAGE_READONLY, 0),
+            _ => (PAGE_READWRITE, 0),
         };
         let mut pieces = self.pieces();
         let given = Piece {
@@ -754,7 +791,7 @@ impl Section {
             }
             None => Ok(()),
         };
-        let mapped = old.and_then(|()| self.map(part, given, 0, access));
+        let mapped = old.and_then(|()| self.map(part, given, from, access));
         // The view keeps the section: a handle beside it is one more thing the host holds for
         // each piece of each process.
         given.close();
@@ -1212,14 +1249,17 @@ impl Section {
         Ok(gone)
     }
 
-    /// As [`Section::discard`], and names each piece that lost some of its pages and stays, too, by
-    /// the number it had: it has another from now on. Who has the piece under the old number lets go
-    /// of it as if it went, and with it of the pages that this process gave back, which the host
-    /// keeps for as long as anyone has them. Who needs the rest of it is given the piece again.
-    pub(crate) fn discard_for_all(&self, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
-        let mut gone = self.discard(at, len)?;
-        gone.extend((at / PART..(at + len).div_ceil(PART)).filter_map(|part| self.renumber(part)));
-        Ok(gone)
+    /// As [`Section::empty`], and names each piece that lost some of its pages, or all, by the number it
+    /// had: it has another from now on. Who has the piece under the old number lets go of it as if it
+    /// went, and with it of the pages that this process gave back, which the host keeps for as long as
+    /// anyone has them. Who needs the rest of it is given the piece again.
+    ///
+    /// The piece stays also when all of it is given back. This process still reads what was in it, as
+    /// zeros, and nothing says to have it be there first.
+    pub(crate) fn empty_for_all(&self, at: u64, len: u64) -> Result<Vec<(u64, u64)>> {
+        self.empty(at, len)?;
+        let parts = at / PART..(at + len).div_ceil(PART);
+        Ok(parts.filter_map(|part| self.renumber(part)).collect())
     }
 
     /// Gives the piece of part `part`, if it has one, another number, and names it by the one it had.

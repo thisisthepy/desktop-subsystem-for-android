@@ -6,8 +6,7 @@
 //! a thread out of its compartment, and one on the process's control channel, to start the
 //! threads the kernel asks for, and those that answer names.
 
-#[cfg_attr(target_arch = "x86_64", path = "inside.mingwX64.rs")]
-#[cfg_attr(not(target_arch = "x86_64"), path = "inside.mingw.rs")]
+#[path = "inside.mingw.rs"]
 mod inside;
 #[path = "spent.mingw.rs"]
 mod spent;
@@ -25,6 +24,7 @@ use dsx_base::{heap, wiped_heap};
 use dsx_kernel::spaces::WORD_LOAD;
 use dsx_memory::file::Held;
 use dsx_memory::{AddressSpace, Change, Changes, Pool, VIEW};
+use dsx_syscall::channel::no_way;
 use dsx_syscall::stop as stops;
 use dsx_syscall::{Channel, Compartment, Exit, Reply, Request, Stops, Thread};
 use inside::{Inside, Next};
@@ -292,15 +292,12 @@ struct Process {
     /// The kernel's memory, which holds the queue of a next program.
     pool: Arc<Pool>,
     /// Where it is in the kernel's process ([`Start::kernel`]).
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     kernel: [u64; crate::start::KERNEL],
     /// As [`crate::Start::files_end`].
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     files_end: u64,
     /// What each thread rings when it asks that the kernel's process let go.
     bell: usize,
     /// What the kernel's processors sleep on ([`Start::rings`]).
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     rings: Box<[usize]>,
     /// The host had no memory for a page of the process's own, and no thread told the kernel yet.
     refused: AtomicBool,
@@ -339,7 +336,6 @@ struct Seat<'a> {
     within: Arc<Within>,
     /// Where in the kernel's memory the word is that says where the thread is, or [`NO_DOOR`]: for whoever
     /// hands over what it was at once it is gone.
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     door: Arc<AtomicU64>,
 }
 
@@ -579,7 +575,6 @@ impl Process {
     }
 
     /// Whether something that the kernel queued is to be applied by this thread, or it can go on without.
-    #[cfg_attr(not(target_arch = "x86_64"), allow(dead_code))]
     fn is_behind(&self) -> bool {
         (self.queue.read().unwrap_or_else(|held| held.into_inner())).behind()
     }
@@ -771,7 +766,7 @@ fn run(
     // else here uses them.
     let pool = unsafe {
         let mut pool = inside::pool(start.pool_at, start.pool_len, &start.kernel)?;
-        if !start.block.is_empty() {
+        if !start.block.all.is_empty() {
             pool = pool.with_block(start.block.clone())?;
         }
         // The piece that holds the queue is the first one the process has; the queue gives it
@@ -1141,7 +1136,6 @@ fn program(life: &mut Life<'_>, mut request: Request) -> Result<Over, Failure> {
             Reply::Return(result) => registers::set_result(thread, result)?,
             Reply::Resume => next = inside.answered(process, channel, thread, true)?,
             Reply::GoOutside => next = inside.answered(process, channel, thread, false)?,
-            #[cfg(target_arch = "x86_64")]
             Reply::Enter { stack, door, enter } => {
                 let door = dsx_syscall::door::Door {
                     stack,
@@ -1149,16 +1143,11 @@ fn program(life: &mut Life<'_>, mut request: Request) -> Result<Over, Failure> {
                     enter,
                 };
                 let entered = inside.enter(thread, &process.kernel, door, compartment)?;
-                if entered != 0 {
+                if no_way::says(entered).is_none() {
                     let at = door.state - process.kernel[0];
                     place.door.store(at, Ordering::Release);
                 }
                 request = Request::Done(entered);
-                continue;
-            }
-            #[cfg(not(target_arch = "x86_64"))]
-            Reply::Enter { .. } => {
-                request = Request::Done(0);
                 continue;
             }
             Reply::Apply => {

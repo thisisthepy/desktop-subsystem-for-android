@@ -35,7 +35,6 @@ fn fr48_the_kernel_starts_the_guest_program_it_is_given() {
         elsewhere.to_str().unwrap(),
         "--power-button",
         "--orders",
-        "--kernel-inside",
         "vmlinux",
         "console=hvc0",
     ]))
@@ -45,7 +44,6 @@ fn fr48_the_kernel_starts_the_guest_program_it_is_given() {
     assert_eq!(command.memory, 96);
     assert!(command.power_button);
     assert!(command.orders);
-    assert!(command.kernel_inside);
     assert_eq!(command.image, "vmlinux");
     assert_eq!(command.rest, given(&["console=hvc0"]));
 }

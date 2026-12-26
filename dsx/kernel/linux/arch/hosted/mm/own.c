@@ -166,7 +166,7 @@ void hosted_own_test_new(void *page)
 }
 #endif
 
-#ifdef CONFIG_HOSTED_X86_64
+#ifdef CONFIG_HOSTED_DOOR
 /* The page is in a program's tables, so the entry is there for as long as those are held. */
 bool hosted_page_fresh(unsigned long at)
 {

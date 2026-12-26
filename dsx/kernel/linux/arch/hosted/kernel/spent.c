@@ -32,6 +32,7 @@
 #include <linux/string.h>
 #include <linux/thread_info.h>
 
+#include <asm/sections.h>
 #include <asm/spent.h>
 #include <asm/syscall.h>
 
@@ -154,15 +155,19 @@ static void say_touched(char *line)
  * Where the code of each call left its compartment: how often for each place and call that it was seen
  * for. A place is found by where its row begins, and what finds no room is counted together.
  */
-#define LEFTS	2048
+#define LEFTS	8192
 
 struct left_at {
-	/* The place, with the row of the call in its lowest bits; 0 for none yet. */
+	/*
+	 * How far into the kernel's image the place is, plus 1, or 0 for code that is not in it, with the
+	 * row of the call in the lowest bits and LEFT_USED. 0 for none yet.
+	 */
 	unsigned long key;
 	atomic_long_t times;
 };
 
 #define LEFT_ROW	10
+#define LEFT_USED	(1UL << 63)
 
 static struct left_at lefts[LEFTS];
 static atomic_long_t left_beside = ATOMIC_LONG_INIT(0);
@@ -178,7 +183,9 @@ static unsigned int row_of(long number)
 
 void hosted_spent_left(long number, unsigned long at)
 {
-	unsigned long key = at << LEFT_ROW | row_of(number);
+	bool ours = at >= (unsigned long)_text && at < (unsigned long)_end;
+	unsigned long place = ours ? at - (unsigned long)_text + 1 : 0;
+	unsigned long key = LEFT_USED | place << LEFT_ROW | row_of(number);
 	unsigned int from = hash_64(key, ilog2(LEFTS)), tried;
 
 	WARN_ON_ONCE(hosted_syscall_count + ROWS > 1 << LEFT_ROW);
@@ -216,12 +223,17 @@ static void say_left(void)
 		most = next;
 		for (at = 0; at < LEFTS && lines < 60; at++) {
 			unsigned long key = READ_ONCE(lefts[at].key);
+			unsigned long place = (key & ~LEFT_USED) >> LEFT_ROW;
+			unsigned long row = key & ((1UL << LEFT_ROW) - 1);
 
 			if (atomic_long_read(&lefts[at].times) != next)
 				continue;
-			/* The place without the bits that the row took from it: it is one of the kernel's. */
-			pr_info("hosted_left: row %lu: %lu times at %pS\n", key & ((1UL << LEFT_ROW) - 1),
-				next, (void *)(key >> LEFT_ROW));
+			if (place)
+				pr_info("hosted_left: row %lu: %lu times at %pS (vmlinux+0x%lx)\n", row,
+					next, _text + place - 1, place - 1);
+			else
+				pr_info("hosted_left: row %lu: %lu times in code that is not the image's\n",
+					row, next);
 			said += next;
 			lines++;
 		}

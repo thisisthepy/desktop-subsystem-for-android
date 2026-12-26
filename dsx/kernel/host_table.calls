@@ -957,8 +957,8 @@ value inside u64
 /// From here on the system calls of the guest thread `thread`, which waits for the calling task, enter
 /// the kernel's code at `enter` in the thread's compartment, with its registers (struct pt_regs) right
 /// below `stack`. `door` is its struct hosted_door. guest_run returns with HOSTED_LEFT_INSIDE when that
-/// code leaves the compartment before it is through. 1, or 0 when the thread's calls go on leaving the
-/// compartment.
+/// code leaves the compartment before it is through. 1, or 0 when the thread is gone: the host ends the
+/// process of one that has no way in, and says so.
 call guest_inside(thread: u64, stack: u64, door: u64, enter: u64) -> u64
 /// The kernel's processor that calls sleeps for as long as the word at `word` has `value`: a lock that
 /// the processor `holder`, plus 1, has, and 0 when it is not known which. It may return before, and does
@@ -975,7 +975,8 @@ call lock_spun()
 /// Kernel code in a compartment finds the kernel's own mappings by the tables that begin at byte `tables`
 /// of the kernel's memory: one page for each of the `count` GiB of addresses from `start` on, as the
 /// processor reads tables of that level. Called once, before the first guest process. Where the kernel's
-/// memory begins in every compartment, which the tables name it by, or 0 when no compartment has them.
+/// memory begins in every compartment, which the tables name it by, or 0 when a compartment has too few
+/// addresses for it, and the kernel cannot run here.
 call inside_maps(start: u64, count: u64, tables: u64) -> u64
 /// Where a processor asks for its timer's interrupt with a word, or NULL: processor n's is the eighth and
 /// n further. It writes when, by the processor's counter (counter_frequency), or 1 for no interrupt, and

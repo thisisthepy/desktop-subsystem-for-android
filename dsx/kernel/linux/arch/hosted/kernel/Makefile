@@ -69,7 +69,8 @@ obj-$(CONFIG_PROC_FS) += cpuinfo_$(cpu).o
 obj-$(CONFIG_PERF_EVENTS) += perf_regs_$(cpu).o
 obj-$(CONFIG_HAVE_HW_BREAKPOINT) += hw_breakpoint_$(cpu).o
 obj-$(CONFIG_UPROBES) += uprobes.o uprobes_$(cpu).o
-obj-$(CONFIG_HOSTED_X86_64) += syscall_x86_64.o door_x86_64.o inside_x86_64.o
+obj-$(CONFIG_HOSTED_X86_64) += syscall_x86_64.o
+obj-$(CONFIG_HOSTED_DOOR) += door.o door_$(cpu).o inside_$(cpu).o
 obj-$(CONFIG_HOSTED_ARM64) += cpu_arm64.o abi_arm64.o
 
 ifdef CONFIG_HOSTED_X86_64

@@ -7,7 +7,7 @@
 #                    -Image <image folder> -Work <empty folder> [-Package <app>]
 #                    -Addon <folder of an ARM translation package> -App <an app's APK>
 #                    -CrashProbe <folder of dsa-crash-probe and tombstone.sh>
-#                    [-StartTimeout <seconds>] [-KernelInside]
+#                    [-StartTimeout <seconds>]
 #
 # The service (dsa-hostd, registered as DsaHost and run as SYSTEM, as the installer registers it)
 # boots the image's system disk from its own uncompressed copy, which it makes in the machine's
@@ -47,10 +47,7 @@ param(
     [string]$Package = 'com.android.settings',
     [int]$StartTimeout = 1200,
     # How long the renderer may take to rest once no window is open.
-    [int]$RestTimeout = 600,
-    # The kernel's code runs in the compartments of Android's processes too, and a service of Android's
-    # that ends in the boot, or a call that fails for no reason, is an error.
-    [switch]$KernelInside
+    [int]$RestTimeout = 600
 )
 $ErrorActionPreference = 'Stop'
 
@@ -81,7 +78,7 @@ $configPath = Join-Path $Work 'dsa-hostd.json'
     pipe_sddl           = 'D:P(A;;GA;;;SY)(A;;GRGW;;;IU)(A;;GRGW;;;BA)'
     # The window manager is started below, in this session, with this job's environment.
     keep_window_manager = $false
-    kernel_process      = @{ program = $KernelProgram; inside = [bool]$KernelInside }
+    kernel_process      = @{ program = $KernelProgram }
 } | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath $configPath -Encoding utf8NoBOM
 Get-Content -LiteralPath $configPath
 
@@ -419,19 +416,19 @@ if (-not $console) {
     }
     Select-String -LiteralPath $console.FullName -SimpleMatch -Pattern 'avb', 'verity', 'cpuset', 'bow', '/data' |
         Select-Object -First 80 | ForEach-Object { Write-Host $_.Line }
-    if ($KernelInside) {
-        # Each on a line of its own, for whoever reads the run: init names what ended, and the kernel
-        # which copies failed and what the programs logged of it.
-        Select-String -LiteralPath $console.FullName -SimpleMatch -Pattern 'hosted_answers:' |
-            Select-Object -First 200 | ForEach-Object { Write-Host $_.Line }
-        $failed = @(Select-String -LiteralPath $console.FullName -Pattern 'hosted_answers: .* bytes were not (read|written) at ')
-        if ($failed.Count -gt 0) {
-            $problems.Add("$($failed.Count) copies of memory that a program has failed; the first: $($failed[0].Line)")
-        }
-        $again = @(Select-String -LiteralPath $console.FullName -Pattern "init: Service '(netd|zygote|surfaceflinger|servicemanager)' \(pid \d+\) exited with status [1-9]")
-        if ($again.Count -gt 0) {
-            $problems.Add("a service that Android's start needs ended in it: $($again[0].Line)")
-        }
+    # A service of Android's that ends in the boot is an error, and so is a call that fails for no reason,
+    # which only a kernel made to say so tells (CONFIG_HOSTED_TEST_ANSWERS). Each on a line of its own, for
+    # whoever reads the run: init names what ended, and the kernel which copies failed and what the programs
+    # logged of it.
+    Select-String -LiteralPath $console.FullName -SimpleMatch -Pattern 'hosted_answers:' |
+        Select-Object -First 200 | ForEach-Object { Write-Host $_.Line }
+    $failed = @(Select-String -LiteralPath $console.FullName -Pattern 'hosted_answers: .* bytes were not (read|written) at ')
+    if ($failed.Count -gt 0) {
+        $problems.Add("$($failed.Count) copies of memory that a program has failed; the first: $($failed[0].Line)")
+    }
+    $again = @(Select-String -LiteralPath $console.FullName -Pattern "init: Service '(netd|zygote|surfaceflinger|servicemanager)' \(pid \d+\) exited with status [1-9]")
+    if ($again.Count -gt 0) {
+        $problems.Add("a service that Android's start needs ended in it: $($again[0].Line)")
     }
     # The add-on disk's own partition and the one over the add-on's image are each a mount.
     $mounted = @(Select-String -Path (Join-Path $logs 'android-*.log*') -Pattern 'erofs:? \(device (addons\d+)\): mounted' |

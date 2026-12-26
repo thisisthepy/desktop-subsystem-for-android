@@ -747,7 +747,6 @@ fn fr15_an_upgrade_from_the_vm_runs_android_on_the_installed_kernel_process() {
     assert_eq!(
         config.kernel_process,
         Some(KernelProcess {
-            inside: false,
             program: PathBuf::from(r"C:\Program Files\DSA\dsa-kernel.exe"),
         })
     );
@@ -755,12 +754,6 @@ fn fr15_an_upgrade_from_the_vm_runs_android_on_the_installed_kernel_process() {
     // the Linux and macOS hosts that run these tests too.
     let kernel_process = config.kernel_process.as_ref().unwrap();
     let guest = kernel_process.guest_program();
-    // Only whoever writes it has the kernel's code run in the compartments, and it stays then.
-    let mut written = HostConfig::parse(UPDATING).unwrap();
-    written.kernel_process =
-        serde_json::from_str(r#"{"program": "k.exe", "inside": true}"#).unwrap();
-    written.apply_package(&InstalledPackage::parse(KERNEL_PACKAGE).unwrap());
-    assert!(written.kernel_process.is_some_and(|it| it.inside));
     assert_eq!(
         guest.file_name(),
         Some(std::ffi::OsStr::new("dsa-process.exe"))
@@ -795,6 +788,26 @@ fn fr15_an_upgrade_from_the_vm_runs_android_on_the_installed_kernel_process() {
 }
 
 #[test]
+fn x_fr33_a_configuration_that_chose_where_the_kernels_code_runs_is_still_read() {
+    use dsa_host_windows::host_config::KernelProcess;
+    for chose in ["true", "false"] {
+        let written = UPDATING.replace(
+            r#""kernel": "C:\\Program Files\\DSA\\vm\\bzImage","#,
+            &format!(
+                r#""kernel": "D:\\kernels\\vmlinux",
+  "kernel_process": {{"program": "k.exe", "inside": {chose}}},"#
+            ),
+        );
+        let config = HostConfig::parse(&written).unwrap();
+        let program = PathBuf::from("k.exe");
+        assert_eq!(config.kernel_process, Some(KernelProcess { program }));
+    }
+    // No other key is taken for one.
+    let other = r#"{"program": "k.exe", "outside": true}"#;
+    assert!(serde_json::from_str::<KernelProcess>(other).is_err());
+}
+
+#[test]
 fn fr15_a_kernel_process_the_configuration_names_is_kept() {
     use dsa_host_windows::host_config::{InstalledPackage, KernelProcess};
     let own = UPDATING.replace(
@@ -807,7 +820,6 @@ fn fr15_a_kernel_process_the_configuration_names_is_kept() {
     assert_eq!(
         config.kernel_process,
         Some(KernelProcess {
-            inside: false,
             program: PathBuf::from(r"D:\build\dsa-kernel.exe"),
         })
     );

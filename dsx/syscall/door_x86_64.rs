@@ -34,15 +34,9 @@
 //! - The way back can begin again from the kernel stack at any of its instructions, since it only
 //!   reads there. So a thread that is stopped on it needs nothing undone.
 
+use super::*;
 use crate::x86_64::{ENTRY_PAGE, PAGE, RING0_BASE};
 use std::sync::OnceLock;
-
-/// What the word in the kernel's memory says of where a thread is: in its own code, in the kernel's
-/// code in its compartment, or gone from there in the middle of the kernel's work, with its
-/// registers in the kernel's memory.
-pub const USER: u32 = 0;
-pub const INSIDE: u32 = 1;
-pub const OUTSIDE: u32 = 2;
 
 /// The words [`Doorway::out`] writes, in this order: the registers in the order of
 /// [`crate::x86_64::FRAME`] up to the flags, the address of the last page fault (CR2), and the
@@ -51,88 +45,14 @@ pub const OUTSIDE_WORDS: usize = 20;
 
 /// The length of the kernel's `struct pt_regs`.
 pub const REGISTERS_LEN: u64 = 21 * 8;
+/// Where the call's number is in it.
+pub const NUMBER_AT: u64 = 15 * 8;
+/// The kernel has what the host writes of a thread, from [`Door::state`] on, in as many bytes at a multiple
+/// of that, so that it is in one piece of its memory.
+pub const TOGETHER: u64 = 256;
 
-/// The kernel's own words of what the two have in common.
-const KERNELS_DOOR: &str = include_str!("../kernel/linux/arch/hosted/include/asm/door.h");
-
-/// Where the kernel's code notes how far it is with its work, from [`Door::stack`]: a word near the end
-/// of the kernel stack. The kernel says where both are.
-pub(crate) const NOTE: u64 = {
-    let door = KERNELS_DOOR;
-    let stack = include_str!("../kernel/linux/arch/hosted/include/asm/stack.h");
-    let from_end = said(stack, "HOSTED_STACK_NOTE");
-    assert!(
-        from_end <= said(stack, "HOSTED_STACK_WORDS"),
-        "the kernel's functions use the word for the note as stack"
-    );
-    let below_end = said(door, "HOSTED_DOOR_STACK");
-    assert!(
-        from_end * 8 <= below_end,
-        "the note lies where the thread's registers go"
-    );
-    below_end - from_end * 8
-};
-
-/// The number that `header` defines `name` as: one alone, or a sum of some.
-const fn said(header: &str, name: &str) -> u64 {
-    const DEFINES: &[u8] = b"#define ";
-    let (header, name) = (header.as_bytes(), name.as_bytes());
-    let mut line = 0;
-    while line + DEFINES.len() + name.len() < header.len() {
-        let mut same = 0;
-        while same < DEFINES.len() && header[line + same] == DEFINES[same] {
-            same += 1;
-        }
-        while same >= DEFINES.len()
-            && same < DEFINES.len() + name.len()
-            && header[line + same] == name[same - DEFINES.len()]
-        {
-            same += 1;
-        }
-        let mut at = line + same;
-        if same == DEFINES.len() + name.len() && matches!(header[at], b' ' | b'\t') {
-            let (mut sum, mut number, mut digits) = (0, 0, 0);
-            while at < header.len() && !matches!(header[at], b'\r' | b'\n') {
-                match header[at] {
-                    digit @ b'0'..=b'9' => {
-                        number = number * 10 + (digit - b'0') as u64;
-                        digits += 1;
-                    }
-                    b'+' => {
-                        sum += number;
-                        number = 0;
-                    }
-                    b' ' | b'\t' | b'(' | b')' => {}
-                    _ => panic!("the kernel's header has more than a sum of numbers there"),
-                }
-                at += 1;
-            }
-            assert!(digits > 0, "the kernel's header has no number there");
-            return sum + number;
-        }
-        while line < header.len() && header[line] != b'\n' {
-            line += 1;
-        }
-        line += 1;
-    }
-    panic!("the kernel's header does not define it")
-}
-
-/// Where a thread's kernel work begins. The addresses are the kernel's own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Door {
-    /// The end of the thread's registers on its kernel stack: `struct pt_regs` is right below it.
-    /// The kernel's functions need its last digit to be 8.
-    pub stack: u64,
-    /// The 32-bit word that says where the thread is.
-    pub state: u64,
-    /// The function the thread enters, with the address of its registers as the argument. The
-    /// thread goes back to its own code when the function returns, with what the registers say then.
-    /// The second argument is 0 for a call. For a touch of memory it is the processor's error code,
-    /// which is never 0 for a thread's own code, and the third is the address.
-    /// For a thread that was stopped for an interrupt it is the highest bit alone.
-    pub enter: u64,
-}
+/// Where the kernel's code notes how far it is with its work, from [`Door::stack`].
+pub(crate) const NOTE: u64 = note(said(KERNELS_DOOR, "HOSTED_DOOR_STACK"));
 
 /// What the instructions need of one thread, in a page that ring 0 alone reaches, under the
 /// process's tables too. GS leads to it while they run.
@@ -187,25 +107,12 @@ pub(crate) fn state_segment(slot: u64) -> u64 {
     slot + std::mem::offset_of!(Slot, ist) as u64 - IST1
 }
 
-/// The second argument of [`Door::enter`] for a thread that was stopped in its own code, for an interrupt
-/// of the kernel's processor. No error code of a page fault has the bit.
-pub(crate) const INTERRUPTED: u64 = 1 << 63;
-
-/// What [`Slot::asked`] says: somebody has the thread stop, or a touch is done with and the host has
-/// something to do in the thread's process before its code goes on.
-pub(crate) const ASKED_STOP: u64 = 1;
-pub(crate) const ASKED_TOUCH: u64 = 2;
-/// The kernel's code set it (`inside_x86_64.S`): a call took something of the process's memory away,
-/// and no other thread's code runs, so the thread does it itself before its own code goes on.
-pub(crate) const ASKED_CHANGES: u64 = said(KERNELS_DOOR, "HOSTED_ASKED_CHANGES");
-
 /// The length of a slot, and where the slots are: in the compartment, and for ring 0.
 pub(crate) const SLOT: u64 = size_of::<Slot>() as u64;
 pub(crate) use crate::inside::SLOTS;
 pub(crate) const SLOTS_BASE: u64 = RING0_BASE + (1 << 30);
 /// How many slots there is room for before the kernel's page tables.
 pub(crate) const SLOT_COUNT: usize = ((crate::inside::TOP - SLOTS) / SLOT) as usize;
-pub(crate) const SLOTS_IN_PAGE: usize = (PAGE / SLOT) as usize;
 
 const _: () = assert!(crate::stop::PLACES <= SLOT_COUNT);
 // The kernel's code writes it there.
@@ -213,7 +120,6 @@ const _: () = assert!(
     std::mem::offset_of!(Slot, asked) as u64 == said(KERNELS_DOOR, "HOSTED_SLOT_ASKED"),
     "the kernel writes elsewhere that a thread is to leave"
 );
-const _: () = assert!(ASKED_CHANGES & (ASKED_STOP | ASKED_TOUCH) == 0);
 /// Where in a slot is what `iretq` takes ([`Slot::here`]).
 pub(crate) const HERE: u64 = std::mem::offset_of!(Slot, ip) as u64;
 

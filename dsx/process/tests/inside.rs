@@ -11,11 +11,12 @@ mod spins;
 use dsx_kernel::spaces::{
     Entrance, KernelMaps, KernelPlace, Left, Registers, Spaces, FLAGS, IP, REGISTERS,
 };
+use dsx_memory::pool::Block;
 use dsx_memory::{Access, Change, Changes, Pool, PAGE, VIEW};
 use dsx_process::ahead::Mode;
 use dsx_process::guests::Guests;
 use dsx_process::kernel::{Asked, Guest, Waiting};
-use dsx_syscall::channel::LEFT_WORDS;
+use dsx_syscall::channel::{no_way, LEFT_WORDS};
 use dsx_syscall::door::{OUTSIDE, REGISTERS_LEN};
 use dsx_syscall::x86_64::{ENTRY_PAGE, FRAME_RFLAGS, FRAME_RIP, RING0_BASE, TOP_TABLE};
 use dsx_syscall::{Compartment, Frame, Reply, Request};
@@ -33,6 +34,39 @@ const CODE_AT: u64 = 0x40_0000;
 
 /// What the kernel's process alone has.
 static OUTSIDE_ONLY: u64 = 7;
+
+/// The kernel was never said to have a place in the processes, so none has a way into it.
+#[test]
+fn x_fr33_a_thread_without_a_way_into_the_kernel_ends_its_process() {
+    if !Compartment::available() {
+        eprintln!("skipped: this computer's hypervisor is off");
+        return;
+    }
+    let pool = Arc::new(Pool::create(2 * VIEW).unwrap());
+    pool.commit(0, 2 * VIEW).unwrap();
+    pool.write(2 * PAGE, &[0x0F, 0x05]).unwrap();
+    let base = pool.address(0) as u64;
+    let guests = Guests::new(HOST.into());
+    assert!(guests.runs_kernel());
+    guests.begin(&pool);
+    let space = guests.open(0, 2).unwrap();
+    guests.map(space, CODE_AT, 1, 2 * PAGE, Access::READ_EXECUTE);
+    let thread = guests.thread_open(space).unwrap();
+    let entrance = Entrance {
+        stack: base + VIEW + 0x2008,
+        door: base + VIEW + 0x3000,
+        enter: base + VIEW,
+    };
+    assert!(!guests.enters(thread, entrance));
+    let mut registers: Registers = [0; REGISTERS];
+    (registers[IP], registers[FLAGS]) = (CODE_AT, 0x202);
+    let left = guests.run(1, thread, &mut registers, true, &AtomicU64::new(0));
+    assert_eq!(
+        left,
+        Left::Gone,
+        "its calls go on without the kernel's code"
+    );
+}
 
 /// Gives the process the piece of the kernel's memory it asked for.
 fn give(guest: &Guest, pool: &Pool, at: u64) {
@@ -98,8 +132,8 @@ fn x_fr1_a_call_is_answered_in_the_compartment_and_one_that_needs_the_host_is_ha
     });
     match channel.next() {
         // The host's number of the thread.
-        Some(Request::Done(1..)) => {}
-        Some(Request::Done(0)) => {
+        Some(Request::Done(1..no_way::NOT_TOLD)) => {}
+        Some(Request::Done(no_way::NO_ROOM)) => {
             eprintln!("skipped: this processor has too few addresses");
             channel.reply(Reply::Exit(0));
             return;
@@ -217,7 +251,7 @@ fn finds_all_that_the_kernel_has(block: bool) {
     let (pool, window) = Pool::for_kernel_with_window(len, room, 32 * VIEW, 0, 1 << 20).unwrap();
     let pool = Arc::new(pool);
     if block {
-        pool.commit_block(code, 2 * VIEW).unwrap();
+        (pool.commit_block(&Block::of_memory(code..code + 2 * VIEW), None)).unwrap();
     }
     pool.commit(0, len).unwrap();
     // The window's own memory is one range, with a piece at each end of it here. The page that is only
@@ -716,7 +750,7 @@ fn x_fr33_the_kernels_code_and_constants_come_with_one_request() {
     let (text, code, data) = (2 * PAGE, VIEW, 4 * VIEW);
     let (constants, there) = (2 * VIEW..4 * VIEW, 3 * VIEW + 0x40);
     let pool = Arc::new(Pool::create(5 * VIEW).unwrap());
-    pool.commit_block(code, 3 * VIEW).unwrap();
+    (pool.commit_block(&Block::of_memory(code..code + 3 * VIEW), None)).unwrap();
     pool.commit(0, 5 * VIEW).unwrap();
     let base = pool.address(0) as u64;
     // mov rax, there; syscall
