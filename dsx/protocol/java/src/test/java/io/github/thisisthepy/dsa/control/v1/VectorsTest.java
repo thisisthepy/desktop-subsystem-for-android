@@ -585,6 +585,70 @@ public final class VectorsTest {
                         .setStream(2)
                         .setData(ByteString.copyFromUtf8("AT")))
                 .build());
+        cases.put("cellular_listening", Envelope.newBuilder()
+                .setCellularListening(CellularListening.newBuilder()
+                        .setListening(true))
+                .build());
+        cases.put("host_cellular_home", Envelope.newBuilder()
+                .setHostCellular(HostCellular.newBuilder()
+                        .setSim(CellularSim.CELLULAR_SIM_READY)
+                        .setRegistration(CellularRegistration.CELLULAR_REGISTRATION_HOME)
+                        .setTechnology(CellularTechnology.CELLULAR_TECHNOLOGY_LTE)
+                        .setNetwork("00101")
+                        .setNetworkName("Test network")
+                        .setHasSignal(true)
+                        .setSignal(20)
+                        .setSimId("8900100000000000013")
+                        .setSubscriber("001010000000001")
+                        .setNumber("+15550100")
+                        .setDeviceId("004400000000001"))
+                .build());
+        cases.put("host_cellular_absent", Envelope.newBuilder()
+                .setHostCellular(HostCellular.newBuilder()
+                        .setSim(CellularSim.CELLULAR_SIM_ABSENT)
+                        .setRegistration(CellularRegistration.CELLULAR_REGISTRATION_NONE)
+                        .setTechnology(CellularTechnology.CELLULAR_TECHNOLOGY_UNKNOWN))
+                .build());
+        cases.put("cellular_received", Envelope.newBuilder()
+                .setCellularReceived(CellularReceived.newBuilder()
+                        .setId(7)
+                        .setPdu(ByteString.copyFrom(new byte[] {
+                                0x05, (byte) 0x91, 0x51, 0x55, 0x10, (byte) 0x99, 0x04, 0x08, (byte) 0x91, 0x51,
+                                0x55, 0x10, 0x32, 0x00, 0x04, 0x62, 0x21, 0x62, 0x21, 0x00,
+                                0x00, 0x00, 0x02, 0x4f, 0x4b})))
+                .build());
+        cases.put("cellular_acknowledge", Envelope.newBuilder()
+                .setCellularAcknowledge(CellularAcknowledge.newBuilder()
+                        .setId(7)
+                        .setHasIt(true))
+                .build());
+        cases.put("cellular_acknowledge_no_room", Envelope.newBuilder()
+                .setCellularAcknowledge(CellularAcknowledge.newBuilder()
+                        .setId(300))
+                .build());
+        cases.put("cellular_room", Envelope.newBuilder()
+                .setCellularRoom(CellularRoom.newBuilder())
+                .build());
+        cases.put("cellular_send", Envelope.newBuilder()
+                .setCellularSend(CellularSend.newBuilder()
+                        .setId(8)
+                        .setPdu(ByteString.copyFrom(new byte[] {
+                                0x00, 0x01, 0x00, 0x08, (byte) 0x91, 0x51, 0x55, 0x10, 0x32, 0x00,
+                                0x04, 0x02, 0x4f, 0x4b})))
+                .build());
+        cases.put("cellular_sent", Envelope.newBuilder()
+                .setCellularSent(CellularSent.newBuilder()
+                        .setId(8)
+                        .setOutcome(CellularOutcome.CELLULAR_OUTCOME_SENT)
+                        .setReference(42))
+                .build());
+        cases.put("cellular_sent_failed", Envelope.newBuilder()
+                .setCellularSent(CellularSent.newBuilder()
+                        .setId(9)
+                        .setOutcome(CellularOutcome.CELLULAR_OUTCOME_FAILED)
+                        .setHasCause(true)
+                        .setCause(38))
+                .build());
         cases.put("location_request_active", Envelope.newBuilder()
                 .setLocationRequest(LocationRequest.newBuilder()
                         .setActive(true)

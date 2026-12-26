@@ -332,11 +332,14 @@ class ClosedApps(
          * Apps the build has that start by themselves and do nothing on a desktop:
          * Cuttlefish's host monitoring service, which reports to a Cuttlefish launcher, and a
          * phone carrier's device financing lock. The image removes or withdraws them too; this
-         * covers a build that still has them.
+         * covers a build that still has them. And the app of a cell network's emergency broadcasts,
+         * which started at each boot: no host's modem gives Android a broadcast. It is inside a
+         * module of the platform's, so the image has it.
          */
         val DESKTOP_UNNEEDED = listOf(
             "com.android.google.gce.gceservice",
             "com.android.devicelockcontroller",
+            "com.android.cellbroadcastreceiver.module",
         )
     }
 }

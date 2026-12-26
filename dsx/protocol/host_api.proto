@@ -2910,6 +2910,11 @@ message Settings {
   // turned it off; a client sends back the value it read. It applies at once, without
   // restarting Android.
   bool host_certificates = 40;
+  // Whether the caller's Android uses the SIM in this computer for text messages. On unless the
+  // user turned it off; a client sends back the value it read. Turned on, it applies from the next
+  // start of Android; turned off, Android sees the SIM go at once. It does nothing on a computer
+  // without a SIM.
+  bool cellular = 96;
   // The root certificates the service found added to this computer's trust stores for the
   // caller, whether or not host_certificates is on. Those the operating system ships are left
   // out. A client cannot change it.

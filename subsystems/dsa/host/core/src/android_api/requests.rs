@@ -840,9 +840,10 @@ impl AndroidApi {
         };
         // An update alert is the host's alone: its desktop opens the update settings on a
         // click, and Android has nothing to open or dismiss. So is a notice that Android was
-        // restarted to recover its graphics.
+        // restarted to recover its graphics, and the offer to restart it for a SIM.
         if update_alerts::is_update_key(action.key())
             || crate::compositor::frame_stall::is_recovery_key(action.key())
+            || action.key() == crate::cellular::NOTICE_KEY
         {
             return response::Body::Done(types::Done {});
         }

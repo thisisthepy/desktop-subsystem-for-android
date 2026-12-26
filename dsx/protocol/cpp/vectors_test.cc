@@ -585,6 +585,63 @@ std::map<std::string, v1::Envelope> Cases() {
     data->set_data("AT");
   }
   {
+    v1::CellularListening* it = cases["cellular_listening"].mutable_cellular_listening();
+    it->set_listening(true);
+  }
+  {
+    v1::HostCellular* it = cases["host_cellular_home"].mutable_host_cellular();
+    it->set_sim(v1::CELLULAR_SIM_READY);
+    it->set_registration(v1::CELLULAR_REGISTRATION_HOME);
+    it->set_technology(v1::CELLULAR_TECHNOLOGY_LTE);
+    it->set_network("00101");
+    it->set_network_name("Test network");
+    it->set_has_signal(true);
+    it->set_signal(20);
+    it->set_sim_id("8900100000000000013");
+    it->set_subscriber("001010000000001");
+    it->set_number("+15550100");
+    it->set_device_id("004400000000001");
+  }
+  {
+    v1::HostCellular* it = cases["host_cellular_absent"].mutable_host_cellular();
+    it->set_sim(v1::CELLULAR_SIM_ABSENT);
+    it->set_registration(v1::CELLULAR_REGISTRATION_NONE);
+    it->set_technology(v1::CELLULAR_TECHNOLOGY_UNKNOWN);
+  }
+  {
+    v1::CellularReceived* it = cases["cellular_received"].mutable_cellular_received();
+    it->set_id(7);
+    it->set_pdu(std::string("\x05\x91\x51\x55\x10\x99\x04\x08\x91\x51\x55\x10\x32\x00\x04\x62\x21\x62\x21\x00\x00\x00\x02\x4f\x4b", 25));
+  }
+  {
+    v1::CellularAcknowledge* it = cases["cellular_acknowledge"].mutable_cellular_acknowledge();
+    it->set_id(7);
+    it->set_has_it(true);
+  }
+  {
+    v1::CellularAcknowledge* it = cases["cellular_acknowledge_no_room"].mutable_cellular_acknowledge();
+    it->set_id(300);
+  }
+  cases["cellular_room"].mutable_cellular_room();
+  {
+    v1::CellularSend* it = cases["cellular_send"].mutable_cellular_send();
+    it->set_id(8);
+    it->set_pdu(std::string("\x00\x01\x00\x08\x91\x51\x55\x10\x32\x00\x04\x02\x4f\x4b", 14));
+  }
+  {
+    v1::CellularSent* it = cases["cellular_sent"].mutable_cellular_sent();
+    it->set_id(8);
+    it->set_outcome(v1::CELLULAR_OUTCOME_SENT);
+    it->set_reference(42);
+  }
+  {
+    v1::CellularSent* it = cases["cellular_sent_failed"].mutable_cellular_sent();
+    it->set_id(9);
+    it->set_outcome(v1::CELLULAR_OUTCOME_FAILED);
+    it->set_has_cause(true);
+    it->set_cause(38);
+  }
+  {
     v1::LocationRequest* request = cases["location_request_active"].mutable_location_request();
     request->set_active(true);
     request->set_interval_ms(1000);

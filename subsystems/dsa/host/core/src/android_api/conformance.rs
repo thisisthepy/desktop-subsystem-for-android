@@ -1192,6 +1192,7 @@ pub fn whole_settings_answer_is_kept(make: MakeLocal<'_>) {
         android.adb_port = 5037;
         android.adb_auto_connect = false;
         android.arm_translation = false;
+        android.cellular = false;
         android.root_elevation = true;
     });
     store.set(&user, &chosen).unwrap();
@@ -1223,6 +1224,7 @@ pub fn whole_settings_answer_is_kept(make: MakeLocal<'_>) {
         adb_auto_connect: false,
         adb_auto_connect_state: "off".into(),
         arm_translation: false,
+        cellular: false,
         stop_without_asking: true,
         file_sharing: false,
         shared_folders: vec!["Pictures".into()],

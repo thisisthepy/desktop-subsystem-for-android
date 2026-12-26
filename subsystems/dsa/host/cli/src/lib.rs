@@ -394,6 +394,8 @@
 //! pointer reaches the top edge of the screen; off, the pointer never does, as a game keeps it
 //! there, and Alt pressed and released still shows the bar and Esc hides it. An app's own
 //! choice (`dsa app-window --top-edge-reveal`) wins over it.
+//! `cellular` (on by default) lets Android use the SIM in the computer for text messages, from its
+//! next start; off, Android sees the SIM go at once. It does nothing without a SIM.
 //! `start-at-sign-in` (on by default) starts the user's Android when they sign in, so the first
 //! app opens without waiting for a boot; off, the window manager and the notification area icon
 //! still start, and Android starts when an app opens, from Start or from `dsa start`.
@@ -1008,6 +1010,8 @@ pub enum Change {
     AppTopEdgeReveal(bool),
     ImageAutoRestart(bool),
     StartAtSignIn(bool),
+    /// Whether Android uses the SIM in this computer for text messages.
+    Cellular(bool),
     HostCertificates(bool),
     RootElevation(bool),
     /// How the account's root requests are approved: "admin" or "owner".
@@ -1085,6 +1089,7 @@ impl Change {
             "developer-mode" => switch().map(Change::DeveloperMode),
             "adb-auto-connect" => switch().map(Change::AdbAutoConnect),
             "arm-translation" => switch().map(Change::ArmTranslation),
+            "cellular" => switch().map(Change::Cellular),
             "stop-without-asking" => switch().map(Change::StopWithoutAsking),
             "file-sharing" => switch().map(Change::FileSharing),
             "shared-folders" => parse_shared_folders(value).map(Change::SharedFolders),
@@ -1115,7 +1120,7 @@ impl Change {
                  image-updates, input-trace, resize-trace, root-elevation, root-approval, \
                  install-policy, install-allowlist, install-allowlist-add, \
                  install-allowlist-remove, memory-limit, developer-mode, adb-port, adb-auto-connect, \
-                 arm-translation, stop-without-asking, file-sharing, shared-folders, \
+                 arm-translation, cellular, stop-without-asking, file-sharing, shared-folders, \
                  touch-gestures-off, app-fullscreen, app-immersive, \
                  app-top-edge-reveal, image-auto-restart, start-at-sign-in, host-certificates, \
                  vulkan-driver and \
@@ -3878,6 +3883,7 @@ pub fn settings_json(report: &SettingsReport) -> Value {
     settings["alternative_stores_allowed"] = Value::from(report.install.alternative_stores_allowed);
     settings["google_play_allowed"] = Value::from(report.install.google_play_allowed);
     settings["start_at_sign_in"] = Value::from(report.settings.start_at_sign_in);
+    settings["cellular"] = Value::from(report.settings.android().cellular);
     let state = |(folder, state): &(String, FolderState)| json!({"folder": folder, "state": state.as_str()});
     settings["shared_folder_states"] = report.folder_states.iter().map(state).collect();
     settings
@@ -4856,6 +4862,10 @@ pub fn describe_settings(report: &SettingsReport) -> String {
             on_off(settings.android().arm_translation)
         ),
         format!(
+            "Text messages with this computer's SIM: {} (cellular)",
+            on_off(settings.android().cellular)
+        ),
+        format!(
             "Stop background apps without asking: {}",
             on_off(settings.stop_without_asking)
         ),
@@ -5342,6 +5352,10 @@ fn settings(invocation: &Invocation, client: &mut HostApiClient) -> Result<Strin
             }),
             Change::ArmTranslation(on) => wanted.set_android(AndroidOptions {
                 arm_translation: *on,
+                ..wanted.android()
+            }),
+            Change::Cellular(on) => wanted.set_android(AndroidOptions {
+                cellular: *on,
                 ..wanted.android()
             }),
             Change::ShowDevice | Change::Device(..) | Change::ResetDevice(_) => {

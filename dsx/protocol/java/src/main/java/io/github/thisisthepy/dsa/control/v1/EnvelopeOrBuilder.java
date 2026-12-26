@@ -2912,6 +2912,83 @@ public interface EnvelopeOrBuilder extends
   io.github.thisisthepy.dsa.control.v1.PowerOff getPowerOff();
 
   /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   * @return Whether the cellularListening field is set.
+   */
+  boolean hasCellularListening();
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   * @return The cellularListening.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularListening getCellularListening();
+
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   * @return Whether the hostCellular field is set.
+   */
+  boolean hasHostCellular();
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   * @return The hostCellular.
+   */
+  io.github.thisisthepy.dsa.control.v1.HostCellular getHostCellular();
+
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   * @return Whether the cellularReceived field is set.
+   */
+  boolean hasCellularReceived();
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   * @return The cellularReceived.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularReceived getCellularReceived();
+
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   * @return Whether the cellularAcknowledge field is set.
+   */
+  boolean hasCellularAcknowledge();
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   * @return The cellularAcknowledge.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularAcknowledge getCellularAcknowledge();
+
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   * @return Whether the cellularRoom field is set.
+   */
+  boolean hasCellularRoom();
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   * @return The cellularRoom.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularRoom getCellularRoom();
+
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   * @return Whether the cellularSend field is set.
+   */
+  boolean hasCellularSend();
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   * @return The cellularSend.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularSend getCellularSend();
+
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   * @return Whether the cellularSent field is set.
+   */
+  boolean hasCellularSent();
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   * @return The cellularSent.
+   */
+  io.github.thisisthepy.dsa.control.v1.CellularSent getCellularSent();
+
+  /**
    * <code>.dsa.control.v1.HostLockRequest host_lock_request = 900;</code>
    * @return Whether the hostLockRequest field is set.
    */

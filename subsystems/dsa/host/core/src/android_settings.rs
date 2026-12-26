@@ -25,6 +25,9 @@
 //! <dir>/users/<user>.root-approval.json
 //!                             how the user's root requests are approved, while it is not the
 //!                             default, and the owner check's key
+//! <dir>/users/<user>.cellular.json
+//!                             whether the computer had a SIM, and which of the modem's messages
+//!                             the user's Android has, as hashes
 //! <dir>/users/<user>.localhost-ports.json
 //!                             the ports of the user's apps opened at the host's localhost
 //! ```
@@ -58,6 +61,7 @@ pub mod sections {
     pub const ROOT_APPS: &str = "root-apps";
     pub const ROOT_APPROVAL: &str = "root-approval";
     pub const LOCALHOST_PORTS: &str = "localhost-ports";
+    pub const CELLULAR: &str = "cellular";
 }
 
 /// The loopback port adb connects to in developer mode unless the user picks another: the one
@@ -126,6 +130,15 @@ pub mod keys {
         default: GuestValue::Bool(true),
         keep: GuestKey::as_given,
     };
+    /// Whether the user's Android uses the SIM in the computer for text messages, from its next
+    /// start; turned off, it stops at once. On by default; it does nothing on a computer
+    /// without a SIM.
+    pub const CELLULAR: GuestKey = GuestKey {
+        name: "cellular",
+        after: "clipboard",
+        default: GuestValue::Bool(true),
+        keep: GuestKey::as_given,
+    };
     /// Whether apps may elevate to root through the host's administrator approval. The
     /// machine's, shared by every user; off unless an administrator turns it on. It takes
     /// effect from the next start of Android.
@@ -146,6 +159,7 @@ pub static LAYOUT: GuestLayout = GuestLayout {
         keys::ADB_PORT,
         keys::ADB_AUTO_CONNECT,
         keys::ARM_TRANSLATION,
+        keys::CELLULAR,
     ],
     machine: &[keys::ROOT_ELEVATION],
     subsystem: crate::IDENTITY.short,
@@ -181,6 +195,8 @@ pub struct AndroidOptions {
     pub adb_auto_connect: bool,
     /// [`keys::ARM_TRANSLATION`].
     pub arm_translation: bool,
+    /// [`keys::CELLULAR`].
+    pub cellular: bool,
     /// [`keys::ROOT_ELEVATION`]; the machine's.
     pub root_elevation: bool,
 }
@@ -206,6 +222,7 @@ impl AndroidOptions {
             adb_port: guest_number(user, &keys::ADB_PORT),
             adb_auto_connect: guest_flag(user, &keys::ADB_AUTO_CONNECT),
             arm_translation: guest_flag(user, &keys::ARM_TRANSLATION),
+            cellular: guest_flag(user, &keys::CELLULAR),
             root_elevation: guest_flag(&guest.machine, &keys::ROOT_ELEVATION),
         }
     }
@@ -232,6 +249,7 @@ impl AndroidOptions {
             &keys::ARM_TRANSLATION,
             GuestValue::Bool(self.arm_translation),
         );
+        user.set(&keys::CELLULAR, GuestValue::Bool(self.cellular));
         guest
             .machine
             .set(&keys::ROOT_ELEVATION, GuestValue::Bool(self.root_elevation));
@@ -1028,6 +1046,13 @@ mod tests {
   "root_elevation": false
 }"#;
 
+    /// [`USER_FILE_BEFORE`] with the keys added since, at their defaults, as it is written now.
+    fn user_file_now() -> String {
+        let last = "  \"arm_translation\": false,\n";
+        assert_eq!(USER_FILE_BEFORE.matches(last).count(), 1);
+        USER_FILE_BEFORE.replace(last, &format!("{last}  \"cellular\": true,\n"))
+    }
+
     /// The settings [`USER_FILE_BEFORE`] and [`MACHINE_FILE_BEFORE`] hold.
     fn settings_before() -> Settings {
         Settings {
@@ -1061,6 +1086,7 @@ mod tests {
                 adb_port: 5037,
                 adb_auto_connect: false,
                 arm_translation: false,
+                cellular: true,
                 root_elevation: true,
             }
         })
@@ -1073,7 +1099,7 @@ mod tests {
         store.set("uid:1000", &settings_before()).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("users").join("uid_1000.json")).unwrap(),
-            USER_FILE_BEFORE
+            user_file_now()
         );
         assert_eq!(
             std::fs::read_to_string(dir.join("machine.json")).unwrap(),
@@ -1104,11 +1130,11 @@ mod tests {
         let store = FileSettings::new(&dir, &LAYOUT);
         assert_eq!(store.get("uid:1000").unwrap(), settings_before());
         assert!(store.machine().root_elevation());
-        // Saving what was read writes the same bytes back.
+        // Saving what was read writes the same bytes back, with the keys added since.
         store.set("uid:1000", &settings_before()).unwrap();
         assert_eq!(
             std::fs::read_to_string(dir.join("users").join("uid_1000.json")).unwrap(),
-            USER_FILE_BEFORE
+            user_file_now()
         );
         // An adb port of 0 reads as the default port, as before.
         std::fs::write(
@@ -1129,6 +1155,16 @@ mod tests {
             "{why}"
         );
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn fr62_the_sim_is_used_unless_the_user_turned_it_off() {
+        let store = FileSettings::new(scratch("cellular"), &LAYOUT);
+        assert!(store.get("uid:1000").unwrap().android().cellular);
+        let off = Settings::default().with_android(|android| android.cellular = false);
+        store.set("uid:1000", &off).unwrap();
+        assert!(!store.get("uid:1000").unwrap().android().cellular);
+        assert!(store.get("uid:1001").unwrap().android().cellular);
     }
 
     #[test]

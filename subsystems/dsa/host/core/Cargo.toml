@@ -41,3 +41,5 @@ sha2 = "0.11"
 
 [dev-dependencies]
 dsa-host-core = { path = ".", features = ["conformance", "test-images"] }
+# The modem the tests play.
+dsx-hal = { workspace = true, features = ["fake-modem"] }

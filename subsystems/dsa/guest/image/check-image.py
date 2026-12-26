@@ -578,6 +578,8 @@ with zipfile.ZipFile(image / "signed-target_files.zip") as z:
             problems.append("dsa-gapps.rc never lays the Google apps over the system")
         # Each folder the Google apps are laid over is in the system, so its overlay mounts.
         problems += make_image.gapps_folder_problems(names)
+    # Telephony, only in a boot with the computer's SIM.
+    problems += make_image.cellular_problems(names, z.read)
     # The add-on disk the Google apps and a user's ARM translation package are mounted from.
     problems += make_image.addon_disk_problems(names, z.read)
     problems += make_image.widevine_problems(names, z.read)

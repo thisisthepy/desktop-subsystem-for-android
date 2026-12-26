@@ -269,6 +269,7 @@ pub mod boot_initrd;
 pub mod boot_signs;
 pub mod bootconfig;
 pub mod camera;
+pub mod cellular;
 pub mod clipboard;
 pub mod compositor;
 pub mod computer_identity;

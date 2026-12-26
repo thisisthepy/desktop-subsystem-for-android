@@ -1121,6 +1121,19 @@ struct Shared {
     prompt_language: Mutex<String>,
     /// The backups, passkeys and KeyMint root key the platform serves the guest.
     host_services: Mutex<host_services::HostServices>,
+    /// The computer's modem, on a host that lends it.
+    cellular: Mutex<Option<Arc<crate::cellular::AndroidCellular>>>,
+    /// The offer to restart Android for a SIM.
+    cellular_offer: Mutex<CellularOffer>,
+}
+
+/// Where the offer to restart Android for a SIM that came after its start stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum CellularOffer {
+    None,
+    /// No program of the user's was there to show it.
+    Waiting,
+    Shown,
 }
 
 /// The root elevation settings as the guest is told them.
@@ -1976,6 +1989,50 @@ impl Shared {
         self.bluetooth.lock().unwrap_or_else(|e| e.into_inner())
     }
 
+    fn cellular(&self) -> Option<Arc<crate::cellular::AndroidCellular>> {
+        self.cellular
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+
+    /// Offers the user a restart for a SIM. Who begins to watch the notifications later is told
+    /// then, so a user whose desktop was not there yet hears it too, and once.
+    fn offer_cellular_restart(&self) {
+        let mut watchers = self
+            .notification_watchers
+            .lock()
+            .unwrap_or_else(|e| e.into_inner());
+        let event = NotificationEvent::Posted(Box::new(crate::cellular::notice()));
+        watchers.retain(|watcher| watcher.send(event.clone()).is_ok());
+        *self.cellular_offer() = if watchers.is_empty() {
+            CellularOffer::Waiting
+        } else {
+            CellularOffer::Shown
+        };
+    }
+
+    fn cellular_offer(&self) -> std::sync::MutexGuard<'_, CellularOffer> {
+        self.cellular_offer
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// Android stopped: what waits for it at the modem waits for the next one, and an offer to
+    /// restart it has nothing to say any more.
+    fn cellular_gone(&self) {
+        let Some(cellular) = self.cellular() else {
+            return;
+        };
+        cellular.guest_ended();
+        let offer = std::mem::replace(&mut *self.cellular_offer(), CellularOffer::None);
+        if offer == CellularOffer::Shown {
+            self.publish_notification(NotificationEvent::Removed {
+                key: crate::cellular::NOTICE_KEY.into(),
+            });
+        }
+    }
+
     /// What the guest wants of the host's location now; every watcher hears a change.
     fn set_location(&self, wanted: Wanted) {
         self.location
@@ -2143,6 +2200,8 @@ impl Session {
             root_approval: Mutex::new(None),
             prompt_language: Mutex::new(String::new()),
             host_services: Mutex::new(host_services::HostServices::default()),
+            cellular: Mutex::new(None),
+            cellular_offer: Mutex::new(CellularOffer::None),
         });
         let freeze_delay = config.freeze_after.unwrap_or(DEFAULT_FREEZE_AFTER);
         let (commands, command_rx) = mpsc::channel();
@@ -4002,12 +4061,54 @@ impl Session {
     /// The watch lasts across restarts of the guest.
     pub fn watch_notifications(&self) -> crate::queue::Receiver<NotificationEvent> {
         let (tx, rx) = crate::queue::channel();
-        self.shared
+        let mut watchers = self
+            .shared
             .notification_watchers
             .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .push(tx);
+            .unwrap_or_else(|e| e.into_inner());
+        let mut offer = self.shared.cellular_offer();
+        if *offer == CellularOffer::Waiting {
+            let notice = Box::new(crate::cellular::notice());
+            let _ = tx.send(NotificationEvent::Posted(notice));
+            *offer = CellularOffer::Shown;
+        }
+        drop(offer);
+        watchers.push(tx);
+        drop(watchers);
         rx
+    }
+
+    /// Lends the guest the computer's modem, which said what the boots of this session carry
+    /// ([`crate::cellular::AndroidCellular::bootconfig`]).
+    pub fn serve_cellular(&self, cellular: Arc<crate::cellular::AndroidCellular>) {
+        use crate::cellular::ForSession;
+        // Not the session itself: it keeps the modem.
+        let shared = Arc::downgrade(&self.shared);
+        let commands = Mutex::new(self.commands.clone());
+        cellular.attach(Some(Arc::new(move |what| {
+            let Some(shared) = shared.upgrade() else {
+                return;
+            };
+            match what {
+                ForSession::ToGuest(told) => {
+                    let commands = commands.lock().unwrap_or_else(|e| e.into_inner()).clone();
+                    send_quietly(&shared, &commands, told.to_control());
+                }
+                ForSession::OfferRestart => shared.offer_cellular_restart(),
+            }
+        })));
+        *self
+            .shared
+            .cellular
+            .lock()
+            .unwrap_or_else(|e| e.into_inner()) = Some(cellular);
+    }
+
+    /// Whether the user's Android uses the SIM in the computer, as their setting says.
+    pub fn set_cellular(&self, on: bool) {
+        if let Some(cellular) = self.shared.cellular() {
+            cellular.set_on(on);
+        }
     }
 
     /// Passes what the user did with a notification to the guest. Opening one, or choosing
@@ -9981,6 +10082,22 @@ impl Worker {
             | Some(Body::BluetoothServerNotified(_)) => {
                 eprintln!("control channel: dropping a Bluetooth message only the host sends");
             }
+            Some(
+                body @ (Body::CellularListening(_)
+                | Body::CellularAcknowledge(_)
+                | Body::CellularRoom(_)
+                | Body::CellularSend(_)),
+            ) => {
+                // A guest whose host lends no modem was started without a radio HAL.
+                if let Some(cellular) = self.shared.cellular() {
+                    cellular.heard(&body);
+                }
+            }
+            Some(Body::HostCellular(_))
+            | Some(Body::CellularReceived(_))
+            | Some(Body::CellularSent(_)) => {
+                eprintln!("control channel: dropping a modem's message only the host sends");
+            }
             Some(Body::ShellOpen(_))
             | Some(Body::ShellInput(_))
             | Some(Body::ShellResize(_))
@@ -10146,6 +10263,8 @@ impl Worker {
         self.shared.language().guest_gone();
         // And its Bluetooth, so the host lets go of what it ran for it.
         self.shared.bluetooth().guest_gone();
+        // And the messages of the computer's modem, which wait for the next one.
+        self.shared.cellular_gone();
         self.shared.set_guest_memory(None);
         // A dump or diagnostics under way gets no more from this guest.
         self.shared

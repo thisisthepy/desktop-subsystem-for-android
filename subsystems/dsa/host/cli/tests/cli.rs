@@ -4669,6 +4669,23 @@ fn fr24_stopping_without_asking_is_a_setting_off_by_default() {
 }
 
 #[test]
+fn fr62_cli_sets_whether_android_uses_the_sim() {
+    let ((listener, _, _), endpoint) = local_pair();
+    let _service = settings_service(listener);
+    let settings = json_of(&dsa(&endpoint, "settings --json"));
+    assert_eq!(settings["cellular"], true);
+    let shown = stdout(&dsa(&endpoint, "settings"));
+    assert!(
+        shown.contains("Text messages with this computer's SIM: on"),
+        "{shown}"
+    );
+    let changed = json_of(&dsa(&endpoint, "settings set cellular off --json"));
+    assert_eq!(changed["cellular"], false);
+    let again = json_of(&dsa(&endpoint, "settings --json"));
+    assert_eq!(again["cellular"], false);
+}
+
+#[test]
 fn fr2_cli_sets_start_at_sign_in() {
     let ((listener, _, _), endpoint) = local_pair();
     let _service = settings_service(listener);

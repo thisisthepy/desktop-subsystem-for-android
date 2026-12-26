@@ -194,7 +194,13 @@ class ClosedAppsTest {
     fun nfr2_the_guest_keeps_few_cached_processes_and_turns_off_phone_only_apps() {
         apps.configure()
         assertEquals(ClosedApps.MAX_CACHED_PROCESSES, processes.cachedLimit)
-        assertEquals(listOf("com.android.google.gce.gceservice", "com.android.devicelockcontroller"), processes.disabled)
+        assertEquals(
+            listOf(
+                "com.android.google.gce.gceservice", "com.android.devicelockcontroller",
+                "com.android.cellbroadcastreceiver.module",
+            ),
+            processes.disabled,
+        )
     }
 
     @Test

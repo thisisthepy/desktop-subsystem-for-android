@@ -26,6 +26,9 @@
 
 #[cfg(any(test, feature = "fake-modem"))]
 pub mod fake;
+mod messages;
+
+pub use messages::is_host_message;
 
 use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::fmt;
@@ -555,10 +558,17 @@ impl Rules {
         self.settle()
     }
 
+    /// Whether the guest that runs was started with telephony.
+    pub fn guest_has_telephony(&self) -> bool {
+        self.guest.as_ref().is_some_and(|guest| guest.telephony)
+    }
+
     /// The guest ended.
     pub fn guest_ended(&mut self) {
         self.guest_stopped_listening();
         self.guest = None;
+        // What arrives until the next one is there comes with the store.
+        self.forget_store();
     }
 
     /// The guest's radio HAL is there, or there again: it is told what the modem is like, and then
@@ -653,6 +663,17 @@ impl Rules {
         }]
     }
 
+    /// The guest gave something to send that is not a message.
+    pub fn refuse(&mut self, id: u32) -> Vec<Step> {
+        if !self.listens() {
+            return Vec::new();
+        }
+        vec![Step::Tell(ToGuest::Sent {
+            id,
+            result: Err(SendFailure::Malformed),
+        })]
+    }
+
     fn listens(&self) -> bool {
         self.guest.as_ref().is_some_and(|guest| guest.listens)
     }
@@ -665,10 +686,7 @@ impl Rules {
 
     /// Whether messages may cross at all now.
     fn messages_open(&self) -> bool {
-        self.on
-            && self.allowed
-            && self.sim_ready()
-            && self.guest.as_ref().is_some_and(|guest| guest.telephony)
+        self.on && self.allowed && self.sim_ready() && self.guest_has_telephony()
     }
 
     /// The SIM now, as it is remembered.
@@ -879,6 +897,11 @@ impl Cellular {
         self.shared.apply(|rules| rules.guest_started(telephony));
     }
 
+    /// Whether the guest that runs was started with telephony.
+    pub fn guest_has_telephony(&self) -> bool {
+        self.shared.held().rules.guest_has_telephony()
+    }
+
     /// See [`Rules::guest_ended`].
     pub fn guest_ended(&self) {
         let mut held = self.shared.held();
@@ -911,6 +934,11 @@ impl Cellular {
     /// See [`Rules::send`].
     pub fn send(&self, id: u32, pdu: Pdu) {
         self.shared.apply(|rules| rules.send(id, pdu));
+    }
+
+    /// See [`Rules::refuse`].
+    pub fn refuse(&self, id: u32) {
+        self.shared.apply(|rules| rules.refuse(id));
     }
 }
 

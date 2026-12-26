@@ -284,6 +284,13 @@ public  final class Envelope extends
     GUEST_DISK_ROOM(832),
     DEVICE_PORT_LISTENING(833),
     POWER_OFF(836),
+    CELLULAR_LISTENING(840),
+    HOST_CELLULAR(841),
+    CELLULAR_RECEIVED(842),
+    CELLULAR_ACKNOWLEDGE(843),
+    CELLULAR_ROOM(844),
+    CELLULAR_SEND(845),
+    CELLULAR_SENT(846),
     HOST_LOCK_REQUEST(900),
     HOST_LOCK(901),
     USER_AUTH_REQUEST(902),
@@ -577,6 +584,13 @@ public  final class Envelope extends
         case 832: return GUEST_DISK_ROOM;
         case 833: return DEVICE_PORT_LISTENING;
         case 836: return POWER_OFF;
+        case 840: return CELLULAR_LISTENING;
+        case 841: return HOST_CELLULAR;
+        case 842: return CELLULAR_RECEIVED;
+        case 843: return CELLULAR_ACKNOWLEDGE;
+        case 844: return CELLULAR_ROOM;
+        case 845: return CELLULAR_SEND;
+        case 846: return CELLULAR_SENT;
         case 900: return HOST_LOCK_REQUEST;
         case 901: return HOST_LOCK;
         case 902: return USER_AUTH_REQUEST;
@@ -13807,6 +13821,356 @@ public  final class Envelope extends
    */
   private void clearPowerOff() {
     if (bodyCase_ == 836) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_LISTENING_FIELD_NUMBER = 840;
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularListening() {
+    return bodyCase_ == 840;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularListening getCellularListening() {
+    if (bodyCase_ == 840) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularListening) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularListening.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   */
+  private void setCellularListening(io.github.thisisthepy.dsa.control.v1.CellularListening value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 840;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   */
+  private void mergeCellularListening(io.github.thisisthepy.dsa.control.v1.CellularListening value) {
+    value.getClass();
+  if (bodyCase_ == 840 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularListening.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularListening.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularListening) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 840;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+   */
+  private void clearCellularListening() {
+    if (bodyCase_ == 840) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int HOST_CELLULAR_FIELD_NUMBER = 841;
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   */
+  @java.lang.Override
+  public boolean hasHostCellular() {
+    return bodyCase_ == 841;
+  }
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.HostCellular getHostCellular() {
+    if (bodyCase_ == 841) {
+       return (io.github.thisisthepy.dsa.control.v1.HostCellular) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.HostCellular.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   */
+  private void setHostCellular(io.github.thisisthepy.dsa.control.v1.HostCellular value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 841;
+  }
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   */
+  private void mergeHostCellular(io.github.thisisthepy.dsa.control.v1.HostCellular value) {
+    value.getClass();
+  if (bodyCase_ == 841 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.HostCellular.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.HostCellular.newBuilder((io.github.thisisthepy.dsa.control.v1.HostCellular) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 841;
+  }
+  /**
+   * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+   */
+  private void clearHostCellular() {
+    if (bodyCase_ == 841) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_RECEIVED_FIELD_NUMBER = 842;
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularReceived() {
+    return bodyCase_ == 842;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularReceived getCellularReceived() {
+    if (bodyCase_ == 842) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularReceived) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularReceived.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   */
+  private void setCellularReceived(io.github.thisisthepy.dsa.control.v1.CellularReceived value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 842;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   */
+  private void mergeCellularReceived(io.github.thisisthepy.dsa.control.v1.CellularReceived value) {
+    value.getClass();
+  if (bodyCase_ == 842 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularReceived.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularReceived.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularReceived) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 842;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+   */
+  private void clearCellularReceived() {
+    if (bodyCase_ == 842) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_ACKNOWLEDGE_FIELD_NUMBER = 843;
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularAcknowledge() {
+    return bodyCase_ == 843;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularAcknowledge getCellularAcknowledge() {
+    if (bodyCase_ == 843) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularAcknowledge) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularAcknowledge.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   */
+  private void setCellularAcknowledge(io.github.thisisthepy.dsa.control.v1.CellularAcknowledge value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 843;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   */
+  private void mergeCellularAcknowledge(io.github.thisisthepy.dsa.control.v1.CellularAcknowledge value) {
+    value.getClass();
+  if (bodyCase_ == 843 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularAcknowledge.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularAcknowledge.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularAcknowledge) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 843;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+   */
+  private void clearCellularAcknowledge() {
+    if (bodyCase_ == 843) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_ROOM_FIELD_NUMBER = 844;
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularRoom() {
+    return bodyCase_ == 844;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularRoom getCellularRoom() {
+    if (bodyCase_ == 844) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularRoom) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularRoom.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   */
+  private void setCellularRoom(io.github.thisisthepy.dsa.control.v1.CellularRoom value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 844;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   */
+  private void mergeCellularRoom(io.github.thisisthepy.dsa.control.v1.CellularRoom value) {
+    value.getClass();
+  if (bodyCase_ == 844 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularRoom.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularRoom.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularRoom) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 844;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+   */
+  private void clearCellularRoom() {
+    if (bodyCase_ == 844) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_SEND_FIELD_NUMBER = 845;
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularSend() {
+    return bodyCase_ == 845;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularSend getCellularSend() {
+    if (bodyCase_ == 845) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularSend) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularSend.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   */
+  private void setCellularSend(io.github.thisisthepy.dsa.control.v1.CellularSend value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 845;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   */
+  private void mergeCellularSend(io.github.thisisthepy.dsa.control.v1.CellularSend value) {
+    value.getClass();
+  if (bodyCase_ == 845 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularSend.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularSend.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularSend) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 845;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+   */
+  private void clearCellularSend() {
+    if (bodyCase_ == 845) {
+      bodyCase_ = 0;
+      body_ = null;
+    }
+  }
+
+  public static final int CELLULAR_SENT_FIELD_NUMBER = 846;
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   */
+  @java.lang.Override
+  public boolean hasCellularSent() {
+    return bodyCase_ == 846;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   */
+  @java.lang.Override
+  public io.github.thisisthepy.dsa.control.v1.CellularSent getCellularSent() {
+    if (bodyCase_ == 846) {
+       return (io.github.thisisthepy.dsa.control.v1.CellularSent) body_;
+    }
+    return io.github.thisisthepy.dsa.control.v1.CellularSent.getDefaultInstance();
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   */
+  private void setCellularSent(io.github.thisisthepy.dsa.control.v1.CellularSent value) {
+    value.getClass();
+  body_ = value;
+    bodyCase_ = 846;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   */
+  private void mergeCellularSent(io.github.thisisthepy.dsa.control.v1.CellularSent value) {
+    value.getClass();
+  if (bodyCase_ == 846 &&
+        body_ != io.github.thisisthepy.dsa.control.v1.CellularSent.getDefaultInstance()) {
+      body_ = io.github.thisisthepy.dsa.control.v1.CellularSent.newBuilder((io.github.thisisthepy.dsa.control.v1.CellularSent) body_)
+          .mergeFrom(value).buildPartial();
+    } else {
+      body_ = value;
+    }
+    bodyCase_ = 846;
+  }
+  /**
+   * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+   */
+  private void clearCellularSent() {
+    if (bodyCase_ == 846) {
       bodyCase_ = 0;
       body_ = null;
     }
@@ -27296,6 +27660,342 @@ public  final class Envelope extends
     }
 
     /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularListening() {
+      return instance.hasCellularListening();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularListening getCellularListening() {
+      return instance.getCellularListening();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    public Builder setCellularListening(io.github.thisisthepy.dsa.control.v1.CellularListening value) {
+      copyOnWrite();
+      instance.setCellularListening(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    public Builder setCellularListening(
+        io.github.thisisthepy.dsa.control.v1.CellularListening.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularListening(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    public Builder mergeCellularListening(io.github.thisisthepy.dsa.control.v1.CellularListening value) {
+      copyOnWrite();
+      instance.mergeCellularListening(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularListening cellular_listening = 840;</code>
+     */
+    public Builder clearCellularListening() {
+      copyOnWrite();
+      instance.clearCellularListening();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    @java.lang.Override
+    public boolean hasHostCellular() {
+      return instance.hasHostCellular();
+    }
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.HostCellular getHostCellular() {
+      return instance.getHostCellular();
+    }
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    public Builder setHostCellular(io.github.thisisthepy.dsa.control.v1.HostCellular value) {
+      copyOnWrite();
+      instance.setHostCellular(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    public Builder setHostCellular(
+        io.github.thisisthepy.dsa.control.v1.HostCellular.Builder builderForValue) {
+      copyOnWrite();
+      instance.setHostCellular(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    public Builder mergeHostCellular(io.github.thisisthepy.dsa.control.v1.HostCellular value) {
+      copyOnWrite();
+      instance.mergeHostCellular(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.HostCellular host_cellular = 841;</code>
+     */
+    public Builder clearHostCellular() {
+      copyOnWrite();
+      instance.clearHostCellular();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularReceived() {
+      return instance.hasCellularReceived();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularReceived getCellularReceived() {
+      return instance.getCellularReceived();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    public Builder setCellularReceived(io.github.thisisthepy.dsa.control.v1.CellularReceived value) {
+      copyOnWrite();
+      instance.setCellularReceived(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    public Builder setCellularReceived(
+        io.github.thisisthepy.dsa.control.v1.CellularReceived.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularReceived(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    public Builder mergeCellularReceived(io.github.thisisthepy.dsa.control.v1.CellularReceived value) {
+      copyOnWrite();
+      instance.mergeCellularReceived(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularReceived cellular_received = 842;</code>
+     */
+    public Builder clearCellularReceived() {
+      copyOnWrite();
+      instance.clearCellularReceived();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularAcknowledge() {
+      return instance.hasCellularAcknowledge();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularAcknowledge getCellularAcknowledge() {
+      return instance.getCellularAcknowledge();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    public Builder setCellularAcknowledge(io.github.thisisthepy.dsa.control.v1.CellularAcknowledge value) {
+      copyOnWrite();
+      instance.setCellularAcknowledge(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    public Builder setCellularAcknowledge(
+        io.github.thisisthepy.dsa.control.v1.CellularAcknowledge.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularAcknowledge(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    public Builder mergeCellularAcknowledge(io.github.thisisthepy.dsa.control.v1.CellularAcknowledge value) {
+      copyOnWrite();
+      instance.mergeCellularAcknowledge(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularAcknowledge cellular_acknowledge = 843;</code>
+     */
+    public Builder clearCellularAcknowledge() {
+      copyOnWrite();
+      instance.clearCellularAcknowledge();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularRoom() {
+      return instance.hasCellularRoom();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularRoom getCellularRoom() {
+      return instance.getCellularRoom();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    public Builder setCellularRoom(io.github.thisisthepy.dsa.control.v1.CellularRoom value) {
+      copyOnWrite();
+      instance.setCellularRoom(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    public Builder setCellularRoom(
+        io.github.thisisthepy.dsa.control.v1.CellularRoom.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularRoom(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    public Builder mergeCellularRoom(io.github.thisisthepy.dsa.control.v1.CellularRoom value) {
+      copyOnWrite();
+      instance.mergeCellularRoom(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularRoom cellular_room = 844;</code>
+     */
+    public Builder clearCellularRoom() {
+      copyOnWrite();
+      instance.clearCellularRoom();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularSend() {
+      return instance.hasCellularSend();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularSend getCellularSend() {
+      return instance.getCellularSend();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    public Builder setCellularSend(io.github.thisisthepy.dsa.control.v1.CellularSend value) {
+      copyOnWrite();
+      instance.setCellularSend(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    public Builder setCellularSend(
+        io.github.thisisthepy.dsa.control.v1.CellularSend.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularSend(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    public Builder mergeCellularSend(io.github.thisisthepy.dsa.control.v1.CellularSend value) {
+      copyOnWrite();
+      instance.mergeCellularSend(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSend cellular_send = 845;</code>
+     */
+    public Builder clearCellularSend() {
+      copyOnWrite();
+      instance.clearCellularSend();
+      return this;
+    }
+
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    @java.lang.Override
+    public boolean hasCellularSent() {
+      return instance.hasCellularSent();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    @java.lang.Override
+    public io.github.thisisthepy.dsa.control.v1.CellularSent getCellularSent() {
+      return instance.getCellularSent();
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    public Builder setCellularSent(io.github.thisisthepy.dsa.control.v1.CellularSent value) {
+      copyOnWrite();
+      instance.setCellularSent(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    public Builder setCellularSent(
+        io.github.thisisthepy.dsa.control.v1.CellularSent.Builder builderForValue) {
+      copyOnWrite();
+      instance.setCellularSent(builderForValue.build());
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    public Builder mergeCellularSent(io.github.thisisthepy.dsa.control.v1.CellularSent value) {
+      copyOnWrite();
+      instance.mergeCellularSent(value);
+      return this;
+    }
+    /**
+     * <code>.dsa.control.v1.CellularSent cellular_sent = 846;</code>
+     */
+    public Builder clearCellularSent() {
+      copyOnWrite();
+      instance.clearCellularSent();
+      return this;
+    }
+
+    /**
      * <code>.dsa.control.v1.HostLockRequest host_lock_request = 900;</code>
      */
     @java.lang.Override
@@ -28248,6 +28948,13 @@ public  final class Envelope extends
             io.github.thisisthepy.dsa.control.v1.SetTaskReturnSize.class,
             io.github.thisisthepy.dsa.control.v1.SetTaskTurnSize.class,
             io.github.thisisthepy.dsa.control.v1.PowerOff.class,
+            io.github.thisisthepy.dsa.control.v1.CellularListening.class,
+            io.github.thisisthepy.dsa.control.v1.HostCellular.class,
+            io.github.thisisthepy.dsa.control.v1.CellularReceived.class,
+            io.github.thisisthepy.dsa.control.v1.CellularAcknowledge.class,
+            io.github.thisisthepy.dsa.control.v1.CellularRoom.class,
+            io.github.thisisthepy.dsa.control.v1.CellularSend.class,
+            io.github.thisisthepy.dsa.control.v1.CellularSent.class,
             io.github.thisisthepy.dsa.control.v1.HostLockRequest.class,
             io.github.thisisthepy.dsa.control.v1.HostLock.class,
             io.github.thisisthepy.dsa.control.v1.UserAuthRequest.class,
@@ -28265,7 +28972,7 @@ public  final class Envelope extends
             io.github.thisisthepy.dsa.control.v1.UnlistedAppIcon.class,
           };
           java.lang.String info =
-              "\u0000\u0116\u0001\u0000\u0001\u03a2\u0116\u0000\u0000\u0000\u0001<\u0000\u0002<" +
+              "\u0000\u011d\u0001\u0000\u0001\u03a2\u011d\u0000\u0000\u0000\u0001<\u0000\u0002<" +
               "\u0000\u0003<\u0000\u0004<\u0000\u0005<\u0000\u0006<\u0000\u0007<\u0000\b<\u0000" +
               "\t<\u0000\n<\u0000\u000b<\u0000\f<\u0000\r<\u0000\u000e<\u0000\u000f<\u0000\u0010" +
               "<\u0000\u0011<\u0000\u0012<\u0000\u0013<\u0000\u0014<\u0000\u0015<\u0000\u0016<\u0000" +
@@ -28302,9 +29009,10 @@ public  final class Envelope extends
               "\u032f<\u0000\u0330<\u0000\u0331<\u0000\u0332<\u0000\u0333<\u0000\u0334<\u0000\u0335" +
               "<\u0000\u0336<\u0000\u0337<\u0000\u0338<\u0000\u0339<\u0000\u033a<\u0000\u033b<\u0000" +
               "\u033c<\u0000\u033d<\u0000\u033e<\u0000\u033f<\u0000\u0340<\u0000\u0341<\u0000\u0342" +
-              "<\u0000\u0343<\u0000\u0344<\u0000\u0384<\u0000\u0385<\u0000\u0386<\u0000\u0387<\u0000" +
-              "\u0388<\u0000\u0389<\u0000\u038a<\u0000\u0398<\u0000\u0399<\u0000\u039a<\u0000\u039b" +
-              "<\u0000\u039c<\u0000\u039d<\u0000\u039e<\u0000\u03a2<\u0000";
+              "<\u0000\u0343<\u0000\u0344<\u0000\u0348<\u0000\u0349<\u0000\u034a<\u0000\u034b<\u0000" +
+              "\u034c<\u0000\u034d<\u0000\u034e<\u0000\u0384<\u0000\u0385<\u0000\u0386<\u0000\u0387" +
+              "<\u0000\u0388<\u0000\u0389<\u0000\u038a<\u0000\u0398<\u0000\u0399<\u0000\u039a<\u0000" +
+              "\u039b<\u0000\u039c<\u0000\u039d<\u0000\u039e<\u0000\u03a2<\u0000";
           return newMessageInfo(DEFAULT_INSTANCE, info, objects);
       }
       // fall through

@@ -3217,6 +3217,12 @@ pub struct Settings {
     /// restarting Android.
     #[prost(bool, tag = "40")]
     pub host_certificates: bool,
+    /// Whether the caller's Android uses the SIM in this computer for text messages. On unless the
+    /// user turned it off; a client sends back the value it read. Turned on, it applies from the next
+    /// start of Android; turned off, Android sees the SIM go at once. It does nothing on a computer
+    /// without a SIM.
+    #[prost(bool, tag = "96")]
+    pub cellular: bool,
     /// The root certificates the service found added to this computer's trust stores for the
     /// caller, whether or not host_certificates is on. Those the operating system ships are left
     /// out. A client cannot change it.
