@@ -153,7 +153,7 @@ impl<S: StreamSocket + 'static> Connection for FramedConnection<S> {
         if let Some(frame) = self.take_frame()? {
             return Ok(frame);
         }
-        let deadline = timeout.map(|timeout| Instant::now() + timeout);
+        let deadline = timeout.and_then(|timeout| Instant::now().checked_add(timeout));
         let mut chunk = vec![0u8; 64 * 1024];
         let mut first_read = true;
         loop {
