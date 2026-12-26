@@ -6,6 +6,7 @@
 // goes back or runs ahead of what was written.
 
 #include <cstdint>
+#include <limits>
 #include <vector>
 
 #include "output_stream_logic.h"
@@ -199,6 +200,32 @@ TEST(pr4_a_short_read_sends_only_whole_frames) {
     EXPECT_EQ(r.fmqByteCount, 8);
     EXPECT_EQ(sink.sent.size(), 1u);
     EXPECT_EQ(sink.sent[0].bytes, 8u);
+}
+
+TEST(pr4_an_oversized_burst_is_clamped_to_the_stream_buffer) {
+    class BoundedSource final : public PcmSource {
+       public:
+        size_t read(uint8_t* out, size_t max) override {
+            if (max > largestRequest) largestRequest = max;
+            const size_t n = max < available ? max : available;
+            for (size_t i = 0; i < n; ++i) out[i] = 0;
+            available -= n;
+            return n;
+        }
+
+        size_t available = static_cast<size_t>(kBurstBytes);
+        size_t largestRequest = 0;
+    };
+
+    FakeSink sink;
+    FakeClock clock;
+    BoundedSource source;
+    OutputStreamLogic logic(sink, clock, format());
+    logic.handle(command(Command::Kind::Start), source);
+    const Reply r = logic.handle(command(Command::Kind::Burst, std::numeric_limits<int32_t>::max()), source);
+    EXPECT_EQ(r.status, kStatusOk);
+    EXPECT_EQ(r.fmqByteCount, kBurstBytes);
+    EXPECT_EQ(source.largestRequest, static_cast<size_t>(kBurstBytes));
 }
 
 int main() { return dsa::test::runAll(); }
