@@ -62,9 +62,28 @@ static void pr3_a_closed_connection_is_a_failed_read() {
     EXPECT(stream.readFully(buffer, 4) == nullptr);
 }
 
+static void nfr5_the_end_of_a_connection_is_seen_without_waiting() {
+    // The process pipe says so whether the renderer the process registered with still runs.
+    // Nobody reads it, so nothing else would tell.
+    HvSocketStream unconnected(64);
+    EXPECT(unconnected.ended());
+
+    int pair[2];
+    EXPECT(socketpair(AF_UNIX, SOCK_STREAM, 0, pair) == 0);
+    HvSocketStream stream(64);
+    stream.fd_ = pair[0];
+    EXPECT(!stream.ended());
+    // An answer that waits to be read is not the end.
+    EXPECT(write(pair[1], "abcd", 4) == 4);
+    EXPECT(!stream.ended());
+    close(pair[1]);
+    EXPECT(stream.ended());
+}
+
 int main() {
     pr3_reading_nothing_succeeds();
     pr3_a_closed_connection_is_a_failed_read();
+    nfr5_the_end_of_a_connection_is_seen_without_waiting();
     std::printf("%s\n", failures == 0 ? "ok" : "FAILED");
     return failures == 0 ? 0 : 1;
 }

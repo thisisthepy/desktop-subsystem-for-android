@@ -68,6 +68,12 @@ elif [[ -f "${cmake_bin%/*}/ninja.exe" ]]; then
     generator=(-G Ninja -DCMAKE_MAKE_PROGRAM="${cmake_bin%/*}/ninja.exe")
 fi
 
+# In CI one run shows the errors of every file, not only those of the first that fails.
+keep_going=()
+if [[ -n "${CI:-}" ]]; then
+    keep_going=(-k 0)
+fi
+
 # Mesa's shared Vulkan code (the runtime, util, WSI and their generated sources), from
 # Mesa's own Meson build for the Android target.
 host_tag="linux-x86_64"
@@ -133,7 +139,7 @@ if [[ ! -f "$mesa_build/out/build.ninja" ]]; then
         -Degl=disabled -Dopengl=false -Dglx=disabled -Dgles1=disabled -Dgles2=disabled \
         -Dzstd=disabled -Dandroid-libbacktrace=disabled
 fi
-PATH="$mesa_bin:$PATH" ninja -C "$mesa_build/out" \
+PATH="$mesa_bin:$PATH" ninja -C "$mesa_build/out" "${keep_going[@]}" \
     src/c11/impl/libmesa_util_c11.a src/util/libmesa_util.a \
     src/util/libxmlconfig.a ${mesa_sse41} src/util/blake3/libblake3.a src/util/u_gralloc/lib_mesa_u_gralloc.a \
     src/compiler/libcompiler.a src/vulkan/util/libvulkan_util.a \
@@ -151,7 +157,11 @@ PATH="$mesa_bin:$PATH" ninja -C "$mesa_build/out" \
     -DSCRATCH_DIR="$scratch" \
     -DMESA_BUILD_DIR="$mesa_build/out"
 
-"$cmake_bin" --build "$out_dir" --target OpenglSystemCommon vulkan.ranchu
+build_options=()
+if [[ ${#generator[@]} -gt 0 && ${#keep_going[@]} -gt 0 ]]; then
+    build_options=(-- "${keep_going[@]}")  # Ninja's own option: Make reads it another way
+fi
+"$cmake_bin" --build "$out_dir" --target OpenglSystemCommon vulkan.ranchu "${build_options[@]}"
 
 echo "Built library: $out_dir/libOpenglSystemCommon.so"
 echo "Built library: $out_dir/vulkan.ranchu.so"

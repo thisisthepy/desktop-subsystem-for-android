@@ -18,6 +18,12 @@ class GraphicsBuildTests(unittest.TestCase):
         self.assertIn("OpenglSystemCommon", script)
         self.assertIn("vulkan.ranchu", script)
 
+    def test_pr3_a_ci_build_goes_on_to_every_file_after_an_error(self):
+        script = BUILD_SCRIPT.read_text()
+        self.assertIn('if [[ -n "${CI:-}" ]]; then\n    keep_going=(-k 0)', script)
+        self.assertIn('ninja -C "$mesa_build/out" "${keep_going[@]}"', script)
+        self.assertIn('vulkan.ranchu "${build_options[@]}"', script)
+
     def test_pr3_cmake_defines_guest_library_and_stub_linkage(self):
         cmake = CMAKE_FILE.read_text()
         self.assertIn("add_library(OpenglSystemCommon SHARED", cmake)

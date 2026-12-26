@@ -140,6 +140,8 @@ git -C $GfxstreamDir clean -fdx
 # memory handle type leaves the renderer no format, and it stops itself at every start.
 # Without 0057 a renderer whose instance has no device UUID (Dozen) shows a guest no device, and
 # ANGLE fails every display.
+# Without 0058 a render thread whose guest process never sends the number it waits for keeps a
+# whole core busy for ever, and what any guest process leaves behind is not freed any more.
 # A patch that does not apply stops the fetch.
 $PatchDir = Join-Path $RepoRoot "dsa/graphics/patches"
 $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
@@ -195,7 +197,8 @@ $Patches = @(Get-ChildItem -Path $PatchDir -Filter "0001-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0054-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0055-*.patch") +
     @(Get-ChildItem -Path $PatchDir -Filter "0056-*.patch") +
-    @(Get-ChildItem -Path $PatchDir -Filter "0057-*.patch")
+    @(Get-ChildItem -Path $PatchDir -Filter "0057-*.patch") +
+    @(Get-ChildItem -Path $PatchDir -Filter "0058-*.patch")
 foreach ($Patch in $Patches) {
     Write-Host "Applying patch: $($Patch.Name)"
     git -C $GfxstreamDir apply --recount $Patch.FullName
