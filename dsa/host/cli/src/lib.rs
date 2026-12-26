@@ -1318,6 +1318,12 @@ fn takes_yes(command: Option<Command>) -> bool {
     )
 }
 
+fn deadline_after(timeout: Duration) -> Result<Instant, String> {
+    Instant::now()
+        .checked_add(timeout)
+        .ok_or_else(|| format!("--timeout is too large: {} seconds", timeout.as_secs()))
+}
+
 /// Parses the arguments after the program name.
 pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut command = None;
@@ -2131,7 +2137,9 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
                 let seconds: u64 = value
                     .parse()
                     .map_err(|_| format!("--timeout needs a number of seconds, not {value:?}"))?;
-                timeout = Some(Duration::from_secs(seconds));
+                let duration = Duration::from_secs(seconds);
+                deadline_after(duration)?;
+                timeout = Some(duration);
             }
             "--pipe" | "--socket" => {
                 let value = args.next().ok_or_else(|| format!("{arg} needs a value"))?;
@@ -4252,7 +4260,7 @@ fn android_restart(
             detail
         });
     };
-    let deadline = Instant::now() + invocation.timeout;
+    let deadline = deadline_after(invocation.timeout)?;
     // The next status the watch tells, or what the command says when its time is up.
     let mut next = |status: &Status, goal: &str| {
         watch.next_status(deadline).map_err(|error| match error {
@@ -5393,7 +5401,7 @@ fn update(
     if !invocation.wait || update.installing.is_none() {
         return Ok(answer(None));
     }
-    let deadline = Instant::now() + invocation.timeout;
+    let deadline = deadline_after(invocation.timeout)?;
     let late = |last: Option<Status>| {
         // A setup that failed before it stopped the service leaves it running, and the
         // service says so in its status.
@@ -7172,7 +7180,7 @@ fn launch_and_wait_first_frame(
     allow_foreground();
     client.launch_app(package).map_err(|e| e.to_string())?;
     let answered = host_clock();
-    let deadline = Instant::now() + invocation.timeout;
+    let deadline = deadline_after(invocation.timeout)?;
     // The app's tasks, and every task the service was asked about.
     let mut tasks: Vec<i32> = Vec::new();
     let mut asked: Vec<i32> = Vec::new();
@@ -7489,7 +7497,7 @@ pub fn run_with_starter(
     if !invocation.wait || invocation.command == Command::Freeze {
         return Ok(show(&status));
     }
-    let deadline = Instant::now() + invocation.timeout;
+    let deadline = deadline_after(invocation.timeout)?;
     // The service answers a start once the session has moved on, so a Stopped answer
     // means the start has already failed.
     let (done, failed): (&[SessionState], &[SessionState]) = match invocation.command {

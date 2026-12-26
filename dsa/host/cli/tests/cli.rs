@@ -5950,3 +5950,10 @@ fn fr45_dsa_settings_sets_the_install_policy_and_refuses_what_the_organization_m
         "{text}"
     );
 }
+
+#[test]
+fn fr2_overflowing_timeout_is_refused_without_panicking() {
+    let err = parse(&args("start --wait --timeout 18446744073709551615")).unwrap_err();
+    assert!(err.contains("--timeout"), "{err}");
+    assert!(err.contains("too large"), "{err}");
+}
