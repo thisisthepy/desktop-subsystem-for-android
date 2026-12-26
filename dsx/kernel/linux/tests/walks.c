@@ -33,7 +33,7 @@ typedef unsigned long word;
 
 #if defined(__x86_64__)
 
-enum { READ = 0, WRITE = 1, MMAP = 9, MPROTECT = 10, MUNMAP = 11, PREAD = 17, PWRITE = 18, SCHED_YIELD = 24,
+enum { READ = 0, WRITE = 1, CLOSE = 3, MMAP = 9, MPROTECT = 10, MUNMAP = 11, PREAD = 17, PWRITE = 18, SCHED_YIELD = 24,
        MINCORE = 27, MADVISE = 28, CLONE = 56, WAIT = 61, FTRUNCATE = 77, MOUNT = 165, REBOOT = 169,
        CLOCK_GETTIME = 228, EXIT_ALL = 231, OPENAT = 257, MEMFD = 319 };
 
@@ -61,7 +61,7 @@ __asm__(
 
 #elif defined(__aarch64__)
 
-enum { MOUNT = 40, FTRUNCATE = 46, OPENAT = 56, READ = 63, WRITE = 64, PREAD = 67, PWRITE = 68, EXIT_ALL = 94,
+enum { MOUNT = 40, FTRUNCATE = 46, OPENAT = 56, CLOSE = 57, READ = 63, WRITE = 64, PREAD = 67, PWRITE = 68, EXIT_ALL = 94,
        CLOCK_GETTIME = 113, SCHED_YIELD = 124, REBOOT = 142, MUNMAP = 215, CLONE = 220, MMAP = 222,
        MPROTECT = 226, MINCORE = 232, MADVISE = 233, WAIT = 260, MEMFD = 279 };
 
@@ -285,6 +285,111 @@ static void starts_anew(void)
 	}
 }
 
+/* Every word of the page but the first, which is the program's, is zero. */
+static void rest_is_zeros(const char *pages, word count, const char *what)
+{
+	word at, in;
+
+	for (at = 0; at < count; at++)
+		for (in = 1; in < PAGE / sizeof(word); in++)
+			if (((const word *)(pages + at * PAGE))[in])
+				fail(what);
+}
+
+/*
+ * The kernel had bytes of its own in memory that a program gets as new next. Whatever way a page goes to the
+ * process, the program finds zeros there, as do the kernel when it reads it for the program, a child that
+ * has it from its maker, and the next one that gets it as new.
+ */
+static void after_the_kernels(void)
+{
+	static const char what[] = "new memory held what the kernel had there before";
+	static char half[PAGE] __attribute__((aligned(4096)));
+	word count = 16 * MIB / PAGE, round, at, in;
+
+	for (round = 0; round < 6; round++) {
+		long file = must(call(MEMFD, (long)"had", 0, 0, 0, 0, 0), "memfd_create");
+		char *pages;
+		long child;
+		int status = 0;
+
+		for (in = 0; in < PAGE / sizeof(word); in++)
+			((word *)half)[in] = 0xa5a5a5a5a5a5a5a5UL;
+		for (at = 0; at < count; at++)
+			if (call(PWRITE, file, (long)half, PAGE, (long)(at * PAGE), 0, 0) != (long)PAGE)
+				fail("a file of memory took no page");
+		must(call(CLOSE, file, 0, 0, 0, 0, 0), "close");
+
+		pages = map(count);
+		/* One by one from the end, so that no walk brings them, and then in order. */
+		for (at = 0; at < count; at++)
+			*(volatile word *)(pages + (round % 2 ? at : count - 1 - at) * PAGE) = at + 1;
+		rest_is_zeros(pages, count, what);
+
+		child = must(call(CLONE, SIGCHLD, 0, 0, 0, 0, 0), "clone");
+		if (!child) {
+			char *more = map(count / 4);
+
+			rest_is_zeros(pages, count, what);
+			for (at = 0; at < count / 4; at++)
+				*(volatile word *)(more + at * PAGE) = 1;
+			rest_is_zeros(more, count / 4, what);
+			end(0);
+		}
+		if (call(WAIT, child, (long)&status, 0, 0, 0, 0) != child || status)
+			fail(what);
+
+		file = must(call(MEMFD, (long)"seen", 0, 0, 0, 0, 0), "memfd_create");
+		for (at = 0; at < count; at += 61) {
+			if (call(PWRITE, file, (long)(pages + at * PAGE), PAGE, 0, 0, 0) != (long)PAGE ||
+			    call(PREAD, file, (long)half, PAGE, 0, 0, 0) != (long)PAGE)
+				fail("a page did not go through a file");
+			rest_is_zeros(half, 1, what);
+		}
+		must(call(CLOSE, file, 0, 0, 0, 0, 0), "close");
+		unmap(pages, count);
+	}
+}
+
+/*
+ * What may be done with a program's own pages changes and changes back, between a fork and a write that
+ * have the bytes elsewhere for a while. They are the same bytes each time.
+ */
+static void keeps_its_own(void)
+{
+	word count = 2 * MIB / PAGE, round, at;
+	char *pages = map(count);
+
+	for (at = 0; at < count; at++)
+		*(volatile word *)(pages + at * PAGE) = at;
+	for (round = 0; round < 64; round++) {
+		must(call(MPROTECT, (long)pages, (long)(count * PAGE), READ_ONLY, 0, 0, 0), "mprotect");
+		if (round % 8 == 3) {
+			int status = 0;
+			long child = must(call(CLONE, SIGCHLD, 0, 0, 0, 0, 0), "clone");
+
+			if (!child) {
+				for (at = 0; at < count; at++)
+					if (*(volatile word *)(pages + at * PAGE) != at + round)
+						end(1);
+				end(0);
+			}
+			if (call(WAIT, child, (long)&status, 0, 0, 0, 0) != child || status)
+				fail("a child had other bytes than its maker");
+		}
+		must(call(MPROTECT, (long)pages, (long)(count * PAGE), READ_WRITE, 0, 0, 0), "mprotect");
+		for (at = 0; at < count; at++) {
+			volatile word *one = (volatile word *)(pages + at * PAGE);
+
+			if (*one != at + round)
+				fail("a page lost its bytes as what may be done with it changed");
+			*one = at + round + 1;
+		}
+	}
+	rest_is_zeros(pages, count, "a page got bytes as what may be done with it changed");
+	unmap(pages, count);
+}
+
 /* A child and its maker each write to pages that a walk brought, also to some that nobody used. */
 static void forks(void)
 {
@@ -420,6 +525,8 @@ void begin(void)
 	in_order();
 	here_and_there();
 	starts_anew();
+	after_the_kernels();
+	keeps_its_own();
 	forks();
 	parts();
 	reads_a_file();
