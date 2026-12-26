@@ -483,7 +483,7 @@ impl<'a> Image<'a> {
             });
         }
 
-        let relocations = self.relocations(memory)?;
+        let relocations = self.relocations(|at| u64_at(memory, at))?;
         let mut applied = 0;
         if let Some((table, size)) = relocations {
             for index in 0..size / RELOCATION_SIZE {
@@ -509,8 +509,29 @@ impl<'a> Image<'a> {
         })
     }
 
-    /// Where the placed image's relocation table is and how long, from its dynamic table.
-    fn relocations(&self, memory: &[u8]) -> Result<Option<(usize, usize)>, ImageError> {
+    /// The first of the image's bytes that depends on where the image is ([`Image::place`] writes it), or
+    /// where the image ends. What is before it is in memory as it is in the file.
+    pub fn first_moved(&self) -> Result<u64, ImageError> {
+        // The image is not placed yet, so each word is read where the file has it.
+        let word = |at: usize| {
+            let at = at as u64;
+            (self.segments.iter())
+                .find(|it| it.address <= at && at + 8 <= it.address + it.file_size)
+                .map_or(0, |it| {
+                    u64_at(self.file, (it.file_offset + (at - it.address)) as usize)
+                })
+        };
+        let (table, size) = self.relocations(word)?.unwrap_or_default();
+        let places = (0..size / RELOCATION_SIZE).map(|index| word(table + index * RELOCATION_SIZE));
+        Ok(places.min().unwrap_or(u64::MAX).min(self.span))
+    }
+
+    /// Where the image's relocation table is and how long, from its dynamic table. `word` gives the eight
+    /// bytes that begin at a byte of the image.
+    fn relocations(
+        &self,
+        word: impl Fn(usize) -> u64,
+    ) -> Result<Option<(usize, usize)>, ImageError> {
         let Some((dynamic, dynamic_size)) = self.dynamic else {
             return Ok(None);
         };
@@ -520,8 +541,8 @@ impl<'a> Image<'a> {
         // Checked in parse: the dynamic table is inside the span.
         for index in 0..dynamic_size as usize / DYNAMIC_SIZE {
             let entry = dynamic as usize + index * DYNAMIC_SIZE;
-            let value = u64_at(memory, entry + 8);
-            match u64_at(memory, entry) {
+            let value = word(entry + 8);
+            match word(entry) {
                 DYNAMIC_END => break,
                 DYNAMIC_RELOCATIONS => table = Some(value),
                 DYNAMIC_RELOCATIONS_SIZE => size = Some(value),
@@ -537,10 +558,7 @@ impl<'a> Image<'a> {
                 "its relocation table has entries of an unknown size",
             ));
         }
-        if table
-            .checked_add(size)
-            .is_none_or(|end| end > memory.len() as u64)
-        {
+        if table.checked_add(size).is_none_or(|end| end > self.span) {
             return Err(ImageError::OutOfBounds("relocation table"));
         }
         Ok(Some((table as usize, size as usize)))

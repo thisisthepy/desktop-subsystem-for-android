@@ -59,6 +59,10 @@ extern const char hosted_inside_tail[], hosted_inside_tail_end[];
 asmlinkage void hosted_take_over(struct pt_regs *record, struct hosted_door *door,
 				 unsigned long irqs_on);
 
+#if defined(CONFIG_HOSTED_INSIDE) && defined(CONFIG_SMP) && !defined(CONFIG_HOSTED_LOCK_WAIT)
+#error "the kernel's code runs in its programs' processes, so who waits for a lock has to sleep (CONFIG_HOSTED_LOCK_WAIT)"
+#endif
+
 void __init hosted_inside_begins(const struct hosted_host *host)
 {
 	if (!host->inside)
@@ -67,7 +71,7 @@ void __init hosted_inside_begins(const struct hosted_host *host)
 	/*
 	 * The host may keep the holder of a lock from running once that is a program's thread, and whoever
 	 * waits for the lock would spin until it runs again. No thread enters then, and each call leaves its
-	 * compartment.
+	 * compartment. No kernel that is to run inside is without it (CONFIG_HOSTED_INSIDE).
 	 */
 	if (IS_ENABLED(CONFIG_SMP) && !IS_ENABLED(CONFIG_HOSTED_LOCK_WAIT)) {
 		static const char spins[] =
@@ -133,7 +137,7 @@ void hosted_door_open(void)
 	if (WARN_ON_ONCE(hosted_stack_pointer < door_stack() + 512))
 		return;
 	memset(&thread->door, 0, sizeof(thread->door));
-	/* A thread whose host has no way in leaves its compartment for each call. */
+	/* A thread that the host has no way in for does not run: its process is ended. */
 	hosted_host->guest_inside(thread->guest, door_stack(), (unsigned long)&thread->door,
 				  (unsigned long)hosted_inside);
 }

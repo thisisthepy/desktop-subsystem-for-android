@@ -246,15 +246,30 @@ pub struct HostConfig {
 
 /// The programs of an Android whose kernel is a program of this host.
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(from = "KernelProcessKeys")]
 pub struct KernelProcess {
     /// `dsa-kernel.exe` ([`KERNEL_PROGRAM`]), with `dsa-process.exe` ([`GUEST_PROGRAM`]), the
     /// program of Android's processes, beside it.
     pub program: PathBuf,
-    /// Whether the kernel's code also runs in the compartments of Android's processes, for their own
-    /// system calls. No installer writes it: without it, every call goes to the kernel's program.
-    #[serde(default)]
-    pub inside: bool,
+}
+
+/// [`KernelProcess`] as the file has it.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct KernelProcessKeys {
+    program: PathBuf,
+    /// Chose, up to the 1.3.0 development builds, whether the kernel's code also runs in Android's
+    /// processes. It always does where the host can, so what a file says here changes nothing.
+    #[serde(default, rename = "inside")]
+    _inside: serde::de::IgnoredAny,
+}
+
+impl From<KernelProcessKeys> for KernelProcess {
+    fn from(keys: KernelProcessKeys) -> Self {
+        Self {
+            program: keys.program,
+        }
+    }
 }
 
 /// The kernel's program as installed.
@@ -407,8 +422,7 @@ impl HostConfig {
             // The VM's kernel is one this package no longer has.
             notes.extend(installed.replace_vm(&mut ours, Some(&self.kernel)));
             if let Some(InstalledKernel { program, kernel }) = ours {
-                let inside = self.kernel_process.as_ref().is_some_and(|it| it.inside);
-                self.kernel_process = Some(KernelProcess { program, inside });
+                self.kernel_process = Some(KernelProcess { program });
                 self.kernel = kernel;
             }
         }

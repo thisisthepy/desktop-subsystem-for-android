@@ -38,8 +38,8 @@ pub struct Start {
     /// ([`dsx_memory::Peer::reserve_pool`]), when the kernel's code is to run in its compartment
     /// too. 0 when the process finds addresses by itself.
     pub pool_at: u64,
-    /// What the process has of the pool as one piece ([`dsx_memory::Pool::with_block`]), or nothing.
-    pub block: std::ops::Range<u64>,
+    /// What the process is given of the pool at once ([`dsx_memory::Pool::with_block`]), or nothing.
+    pub block: dsx_memory::pool::Block,
     /// Up to which byte, from the end of the pool on, the kernel's process has pages of the host's files
     /// ([`dsx_memory::Pool::room`]), which no other process is given. 0 when it does not say.
     pub files_end: u64,
@@ -111,8 +111,10 @@ impl Start {
             self.own_at,
             self.barriers,
             self.pool_at,
-            self.block.start,
-            self.block.end,
+            self.block.all.start,
+            self.block.all.end,
+            self.block.file_end,
+            self.block.from,
             self.files_end,
             self.empties as u64,
         ];
@@ -136,11 +138,11 @@ impl Start {
             .split_ascii_whitespace()
             .map(|value| value.parse().ok())
             .collect::<Option<_>>()?;
-        let (fixed, rest) = values.split_at_checked(20 + KERNEL)?;
+        let (fixed, rest) = values.split_at_checked(22 + KERNEL)?;
         let (&rings, rest) = rest.split_first()?;
         let (rings, platform) = rest.split_at_checked(rings.try_into().ok()?)?;
-        let (fixed, kernel_is) = fixed.split_at(20);
-        let [pool, pool_len, call, kernel, caller, control_call, control_kernel, control_caller, marks, asked, bell, changes_at, changes_pages, own_at, barriers, pool_at, block_at, block_end, files_end, empties] =
+        let (fixed, kernel_is) = fixed.split_at(22);
+        let [pool, pool_len, call, kernel, caller, control_call, control_kernel, control_caller, marks, asked, bell, changes_at, changes_pages, own_at, barriers, pool_at, block_at, block_end, block_file_end, block_from, files_end, empties] =
             *fixed
         else {
             return None;
@@ -161,7 +163,11 @@ impl Start {
             own_at,
             barriers,
             pool_at,
-            block: block_at..block_end,
+            block: dsx_memory::pool::Block {
+                all: block_at..block_end,
+                file_end: block_file_end,
+                from: block_from,
+            },
             files_end,
             empties: empties != 0,
             kernel: kernel_is.try_into().ok()?,
@@ -219,7 +225,11 @@ mod tests {
             own_at: 0x7FF0_0000_0000,
             barriers: 1 << 4,
             pool_at: 0x7FE0_0000_0000,
-            block: 0..0xC0_0000,
+            block: dsx_memory::pool::Block {
+                all: 0..0xC0_0000,
+                file_end: 0x70_0000,
+                from: 0x1_0000,
+            },
             files_end: (1 << 40) + (1 << 30),
             empties: false,
             kernel: [

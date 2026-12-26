@@ -27,10 +27,12 @@
 //!
 //! What the kernel has behind that, its window's own memory and a table of its process's, is in pieces
 //! as well where its code runs in the guest processes too ([`Behind`]): only a piece can be given to one.
-//! There the kernel's code and constants are one block, which a process is given whole and to read alone.
+//! There the kernel's code and constants are one block, which a process is given at once and to read alone.
+//! Its first pieces are the image file's own pages in every process, as nothing writes there.
 
 use crate::mach::{self, Right};
 use crate::peer::Pieces;
+use crate::pool::Block;
 use crate::{PAGE, VIEW};
 use std::collections::BTreeMap;
 use std::io::{Error, ErrorKind, Result};
@@ -331,8 +333,8 @@ pub(crate) struct Section {
     parts: Mutex<Parts>,
     // The maker's: which parts of 64 KiB are ready, a bit each.
     ready: Option<Ready>,
-    // The parts that a guest process is given as one piece, to read alone, once there are any.
-    block: OnceLock<Range<u64>>,
+    // What a guest process is given at once, to read alone, once there is any.
+    block: OnceLock<Block>,
     // The addresses are a part of what `Behind` has, which lets go of them.
     within: bool,
     // A guest process's: where the pieces it is given come from. `None` for the maker, which runs
@@ -471,22 +473,58 @@ impl Section {
         }
     }
 
-    /// Has the `len` bytes from `at`, whole pieces of which there is none yet, be one block: a guest process
-    /// is given all of them at once, and to read alone.
-    pub(crate) fn commit_block(&self, at: u64, len: u64) -> Result<()> {
-        self.has_block(at, len)?;
-        self.commit(at, len)?;
+    /// Has `block`, of whose pieces there is none yet, be there: the first of them mapped from `code`, to be
+    /// read alone, and the others as memory. A guest process is given each of the two at once.
+    pub(crate) fn commit_block(
+        &self,
+        block: &Block,
+        code: Option<&crate::code::host::Code>,
+    ) -> Result<()> {
+        self.maker()?;
+        self.has_block(block.clone())?;
+        let (all, file_end) = (&block.all, block.file_end);
+        if file_end < all.end {
+            self.commit(file_end, all.end - file_end)?;
+        }
         let mut parts = self.held();
-        let made = NEXT.fetch_add(1, Ordering::Relaxed);
-        for (part, ..) in Self::parts_of(at, len) {
-            parts.made[part] = made;
+        if let Some(code) = code.filter(|_| file_end > all.start) {
+            // SAFETY: the range is inside the view, as `Pool` checked, and nothing uses it yet; the mapping
+            // takes its place.
+            let view = unsafe {
+                libc::mmap(
+                    self.view.add(all.start as usize).cast(),
+                    (file_end - all.start) as usize,
+                    libc::PROT_READ,
+                    libc::MAP_PRIVATE | libc::MAP_FIXED,
+                    code.descriptor(),
+                    block.from as libc::off_t,
+                )
+            };
+            if view == libc::MAP_FAILED {
+                return Err(Error::last_os_error());
+            }
+        }
+        for given in [all.start..file_end, file_end..all.end] {
+            if given.is_empty() {
+                continue;
+            }
+            let made = NEXT.fetch_add(1, Ordering::Relaxed);
+            for (part, ..) in Self::parts_of(given.start, given.end - given.start) {
+                (parts.made[part], parts.free[part]) = (made, 0);
+                self.mark(&parts, part);
+            }
         }
         Ok(())
     }
 
-    /// The maker has these bytes in one block.
-    pub(crate) fn has_block(&self, at: u64, len: u64) -> Result<()> {
-        if at % VIEW != 0 || len == 0 || len % VIEW != 0 || self.block.set(at..at + len).is_err() {
+    /// The maker has these bytes at once.
+    pub(crate) fn has_block(&self, block: Block) -> Result<()> {
+        let (all, file_end) = (block.all.clone(), block.file_end);
+        let whole = [all.start, file_end, all.end]
+            .iter()
+            .all(|at| at % VIEW == 0);
+        let right = whole && !all.is_empty() && (all.start..=all.end).contains(&file_end);
+        if !right || self.block.set(block).is_err() {
             return Err(Error::new(
                 ErrorKind::InvalidInput,
                 "a pool has one block at the most, of whole pieces",
@@ -495,20 +533,21 @@ impl Section {
         Ok(())
     }
 
-    pub(crate) fn block(&self) -> Option<Range<u64>> {
-        self.block.get().cloned()
+    pub(crate) fn block(&self) -> Option<&Block> {
+        self.block.get()
     }
 
-    /// How long the block is that this process was given at `at`, if one begins there.
+    /// How long the part of the block is that this process was given at `at`, if one begins there.
     pub(crate) fn given_block_at(&self, at: u64) -> Option<u64> {
-        (self.from.as_ref().and(self.block.get()))
-            .filter(|block| block.start == at)
-            .map(|block| block.end - block.start)
+        self.from.as_ref()?;
+        (self.block_of(at))
+            .filter(|part| part.start == at)
+            .map(|part| part.end - part.start)
     }
 
-    /// The block that the byte at `at` is in.
-    fn block_of(&self, at: u64) -> Option<&Range<u64>> {
-        self.block.get().filter(|block| block.contains(&at))
+    /// What is given at once of the block that the byte at `at` is in.
+    fn block_of(&self, at: u64) -> Option<Range<u64>> {
+        Some(self.block.get()?.part_at(at)?.0)
     }
 
     /// Whether this process was given the piece that holds `at`, and has it.

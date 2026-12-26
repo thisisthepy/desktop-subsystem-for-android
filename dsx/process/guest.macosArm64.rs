@@ -292,7 +292,7 @@ fn run(start: Start) -> Result<i32, Failure> {
     let own = OwnPages::of(own, start.pool_len)?;
     let reach = start.kernel[1].max(start.pool_len);
     let mut pool = Pool::open_with_window(pieces, start.pool_len, reach)?;
-    if !start.block.is_empty() {
+    if !start.block.all.is_empty() {
         pool = pool.with_block(start.block.clone())?;
     }
     let pool = Arc::new(pool);

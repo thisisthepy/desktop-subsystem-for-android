@@ -784,7 +784,7 @@ fn run(
     // else here uses them.
     let pool = unsafe {
         let mut pool = inside::host::pool(start.pool_at, start.pool_len, &start.kernel)?;
-        if !start.block.is_empty() {
+        if !start.block.all.is_empty() {
             pool = pool.with_block(start.block.clone())?;
         }
         // The piece that holds the queue is the first one the process has; the queue gives it

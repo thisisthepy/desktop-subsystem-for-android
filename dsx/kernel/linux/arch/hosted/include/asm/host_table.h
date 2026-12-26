@@ -1196,8 +1196,8 @@ struct hosted_host {
 	 * From here on the system calls of the guest thread `thread`, which waits for the calling task, enter
 	 * the kernel's code at `enter` in the thread's compartment, with its registers (struct pt_regs) right
 	 * below `stack`. `door` is its struct hosted_door. guest_run returns with HOSTED_LEFT_INSIDE when that
-	 * code leaves the compartment before it is through. 1, or 0 when the thread's calls go on leaving the
-	 * compartment.
+	 * code leaves the compartment before it is through. 1, or 0 when the thread is gone: the host ends the
+	 * process of one that has no way in, and says so.
 	 */
 	unsigned long (*guest_inside)(unsigned long thread, unsigned long stack, unsigned long door, unsigned long enter);
 	/*
@@ -1222,7 +1222,8 @@ struct hosted_host {
 	 * Kernel code in a compartment finds the kernel's own mappings by the tables that begin at byte `tables`
 	 * of the kernel's memory: one page for each of the `count` GiB of addresses from `start` on, as the
 	 * processor reads tables of that level. Called once, before the first guest process. Where the kernel's
-	 * memory begins in every compartment, which the tables name it by, or 0 when no compartment has them.
+	 * memory begins in every compartment, which the tables name it by, or 0 when a compartment has too few
+	 * addresses for it, and the kernel cannot run here.
 	 */
 	unsigned long (*inside_maps)(unsigned long start, unsigned long count, unsigned long tables);
 	/*

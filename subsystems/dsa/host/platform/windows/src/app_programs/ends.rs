@@ -11,7 +11,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
-use dsx_process::told_ends::{keep, Kept, Told};
+use dsx_process::told_ends::{keep, Kept};
 use dsx_setup::endings;
 
 use super::maker::Ends;
@@ -31,21 +31,22 @@ pub struct AppEnds {
     programs: PathBuf,
     /// The program of the processes that are no app's.
     guest_program: PathBuf,
-    told: Told,
+    /// Windows may be told ([`keep`]).
+    trusted: bool,
     /// Windows was told of the names that were there, so it is of each that comes.
     kept: AtomicBool,
 }
 
 impl AppEnds {
-    /// `inside` says whether the kernel's code runs in Android's processes, and `by_service` whether this is
-    /// the installed service and not a program of the user's, which could not change the computer's settings.
-    pub fn new(programs: &Path, guest_program: &Path, inside: bool, by_service: bool) -> Self {
+    /// `by_service` says whether this is the installed service and not a program of the user's, which could
+    /// not change the computer's settings.
+    pub fn new(programs: &Path, guest_program: &Path, by_service: bool) -> Self {
         // Nothing of DSA's is signed yet, so only who tries out a development build has it.
         let trusted = by_service && crate::VERSION.contains("-dev.");
         Self {
             programs: programs.to_path_buf(),
             guest_program: guest_program.to_path_buf(),
-            told: Told { inside, trusted },
+            trusted,
             kept: AtomicBool::new(false),
         }
     }
@@ -60,7 +61,7 @@ impl AppEnds {
         let names: Vec<String> = file_names(&self.programs).into_iter().collect();
         let names: Vec<&str> = names.iter().map(String::as_str).collect();
         let notice = self.programs.join(NOTICE);
-        let kept = keep(&self.guest_program, &names, &notice, self.told);
+        let kept = keep(&self.guest_program, &names, &notice, self.trusted);
         self.kept.store(kept == Ok(Kept::Told), Ordering::Release);
         kept
     }

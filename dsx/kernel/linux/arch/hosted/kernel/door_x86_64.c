@@ -6,6 +6,7 @@
 
 #include <linux/align.h>
 #include <linux/init.h>
+#include <linux/kernel.h>
 #include <linux/ptrace.h>
 #include <linux/sched.h>
 #include <linux/unaligned.h>
@@ -14,6 +15,7 @@
 #include <asm/host.h>
 #include <asm/inside.h>
 #include <asm/processor.h>
+#include <asm/stack.h>
 
 /* The addresses of a program begin here in the kernel's tables of a compartment. */
 #define WINDOW	0xffff800000000000UL
@@ -42,9 +44,24 @@ unsigned int hosted_door_access(unsigned long code)
 				    HOSTED_ACCESS_READ;
 }
 
+/*
+ * A call of the host's is left with the address it returns to on top of the stack. hosted_go_outside() may
+ * have a frame of its own there, with whatever its caller had in the registers it keeps, so the first of the
+ * values that is the kernel's code is its caller.
+ */
 unsigned long hosted_door_caller(const unsigned long *words)
 {
-	return READ_ONCE(*(unsigned long *)words[HOSTED_DOOR_SP]);
+	const unsigned long *values = (const unsigned long *)words[HOSTED_DOOR_SP];
+	const unsigned long *end = (const unsigned long *)hosted_stack_end();
+	unsigned int at;
+
+	for (at = 0; at < 8 && values + at < end; at++) {
+		unsigned long value = READ_ONCE(values[at]);
+
+		if (core_kernel_text(value))
+			return value;
+	}
+	return words[HOSTED_DOOR_IP];
 }
 
 void hosted_door_rest(struct thread_struct *thread, const unsigned long *words)

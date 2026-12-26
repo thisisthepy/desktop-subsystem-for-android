@@ -73,7 +73,7 @@ pub fn start_line(pool_len: u64, changes_at: u64, changes_pages: u64) -> Start {
         own_at: 0,
         barriers: 0,
         pool_at: 0,
-        block: 0..0,
+        block: Default::default(),
         files_end: 0,
         empties: false,
         kernel: [0; crate::start::KERNEL],
@@ -769,7 +769,7 @@ impl Guest {
             let line = Start {
                 kernel,
                 rings: rings.to_vec(),
-                block: pool.block().unwrap_or_default(),
+                block: (pool.block().cloned()).unwrap_or_default(),
                 files_end: pool.len() + pool.room(),
                 ..start_line(pool.len(), changes_at, changes_pages)
             };
@@ -1071,7 +1071,7 @@ impl crate::guests::Process for Guest {
 
     fn give_beside(&self, pool: &Pool, piece: u64) -> Option<u64> {
         let block = pool.block();
-        if block.is_some_and(|block| block.contains(&piece)) || pool.piece(piece).is_none() {
+        if block.is_some_and(|block| block.all.contains(&piece)) || pool.piece(piece).is_none() {
             return None;
         }
         Guest::give_piece(self, piece).ok()

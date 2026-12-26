@@ -37,7 +37,6 @@ fn main() -> ExitCode {
         // It is there to run programs, and none runs here.
         file_room: 0,
         memory_in: None,
-        inside: false,
         command_line,
         // As many processors as the host has, in all its groups, each a thread of this process.
         processors: dsx_kernel::processors::count(),

@@ -95,8 +95,16 @@ pub trait Spaces: Sync {
     /// later calls a place in its memory is a byte of this pool.
     fn begin(&self, memory: &Arc<Pool>);
 
-    /// The kernel's memory is at `place` in this process, and its code is to run in the compartments
-    /// of the guest's processes too ([`Spaces::enters`]). `false` on a host where it cannot.
+    /// Whether the kernel's code runs in the compartments of the guest's processes on this host, for
+    /// their own system calls ([`Spaces::enters`]). Elsewhere each call leaves its process for the
+    /// kernel's.
+    fn runs_kernel(&self) -> bool {
+        false
+    }
+
+    /// The kernel's memory is at `place` in this process, for a host that runs its code in the guest's
+    /// processes ([`Spaces::runs_kernel`]). `false` when it has no place there: the kernel does not
+    /// start then.
     fn kernel_inside(&self, _place: &KernelPlace) -> bool {
         false
     }
@@ -111,14 +119,15 @@ pub trait Spaces: Sync {
 
     /// The kernel keeps the processor's tables for its own mappings at `maps`: the compartments made
     /// from here on have them too. Where the kernel's memory begins in each compartment, by which the
-    /// tables name its pages. `None` where there is no such place, and the kernel's code leaves the
-    /// compartment for what it mapped.
+    /// tables name its pages. `None` where the compartments have too few addresses for it: the kernel
+    /// says so and ends.
     fn kernel_maps(&self, _maps: &KernelMaps) -> Option<u64> {
         None
     }
 
     /// From here on the system calls of `thread`, which waits for the kernel, enter the kernel's code
-    /// in its compartment as `door` says. `false` when they go on leaving the compartment.
+    /// in its compartment as `door` says. `false` when the thread is gone, or has no way in, for which
+    /// its process is ended.
     fn enters(&self, _thread: u64, _door: Entrance) -> bool {
         false
     }

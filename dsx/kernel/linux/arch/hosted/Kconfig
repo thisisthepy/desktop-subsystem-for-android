@@ -162,13 +162,20 @@ config HOSTED_DOOR
 	  The kernel's code can run in the compartments of its programs, on a host that lets it
 	  (kernel/door.c). WebAssembly is no code of the processor's that a compartment could run.
 
+# The processors whose kernels always run in the compartments of their programs, where the host has any.
+# One whose host has them on as well (RUNS_KERNEL in dsx/process/guests.mingw.rs) is added to this line.
+config HOSTED_INSIDE
+	def_bool HOSTED_X86_64
+
 config HOSTED_LOCK_WAIT
-	bool "Sleep on the host while a lock is another processor's"
+	bool "Sleep on the host while a lock is another processor's" if !HOSTED_INSIDE
 	depends on SMP
+	default y if HOSTED_INSIDE
 	select TRACEPOINTS
 	help
 	  For a kernel whose code runs in the processes of its programs, where the host may keep the
-	  holder of a lock from running. A lock says which processor has it. Who waits for it has the
+	  holder of a lock from running. One that always does (HOSTED_INSIDE) has it, also
+	  where its host has no compartments: it is the same image. A lock says which processor has it. Who waits for it has the
 	  host run that processor and sleeps until the lock is let go of. Without it a waiter spins,
 	  as on a machine whose processors always run.
 

@@ -1,6 +1,7 @@
 //! Who gets to hold a pool, and what the host keeps for it.
 #![cfg(windows)]
 
+use dsx_memory::pool::Block;
 use dsx_memory::{Access, AddressSpace, Attach, Change, Memory, Pool, PAGE, VIEW};
 use std::sync::Arc;
 use windows_sys::Win32::Foundation::{GetHandleInformation, HANDLE, HANDLE_FLAG_INHERIT};
@@ -394,10 +395,11 @@ fn x_fr33_a_block_of_the_pool_is_given_at_once_and_only_to_read() {
     };
     let pool = Pool::create(8 * VIEW).unwrap();
     pool.commit(0, VIEW).unwrap();
-    assert!(pool.commit_block(0, 2 * VIEW).is_err(), "a piece is there");
-    assert!(pool.commit_block(VIEW + PAGE, 2 * VIEW).is_err());
-    pool.commit_block(2 * VIEW, 3 * VIEW).unwrap();
-    assert!(pool.commit_block(6 * VIEW, VIEW).is_err(), "there is one");
+    let commit = |from: u64, to: u64| pool.commit_block(&Block::of_memory(from..to), None);
+    assert!(commit(0, 2 * VIEW).is_err(), "a piece is there");
+    assert!(commit(VIEW + PAGE, 3 * VIEW + PAGE).is_err());
+    commit(2 * VIEW, 5 * VIEW).unwrap();
+    assert!(commit(6 * VIEW, 7 * VIEW).is_err(), "there is one");
     pool.commit(0, 8 * VIEW).unwrap();
     assert_eq!(pool.committed(), 8 * VIEW);
     for piece in 0..8 {
@@ -407,7 +409,9 @@ fn x_fr33_a_block_of_the_pool_is_given_at_once_and_only_to_read() {
         assert_eq!(pool.start_of(at * VIEW + PAGE), start * VIEW);
     }
     let there = Pool::open(pool.len()).unwrap();
-    let there = there.with_block(2 * VIEW..5 * VIEW).unwrap();
+    let there = there
+        .with_block(Block::of_memory(2 * VIEW..5 * VIEW))
+        .unwrap();
     let reads = |piece: u64| {
         let mut read = [0];
         there.read(piece * VIEW + 5, &mut read).unwrap();
@@ -437,6 +441,52 @@ fn x_fr33_a_block_of_the_pool_is_given_at_once_and_only_to_read() {
     }
     assert!(pool.give_back(4 * VIEW, VIEW).is_err(), "it stays");
     assert_eq!(pool.committed(), 8 * VIEW);
+}
+
+/// The first pieces of a block are the image file's, in the maker's view and in another's, and are no
+/// memory of the pool's.
+#[test]
+fn x_nfr7_the_first_pieces_of_a_block_are_the_image_files_for_every_process() {
+    let bytes: Vec<u8> = (0..5 * VIEW).map(|at| (at / VIEW) as u8 + 1).collect();
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pool-block-file");
+    std::fs::write(&path, &bytes).unwrap();
+    let file = dsx_memory::CodeFile::open(&path).unwrap();
+    let pool = Pool::create(6 * VIEW).unwrap();
+    let block = |from| Block {
+        all: VIEW..5 * VIEW,
+        file_end: 3 * VIEW,
+        from,
+    };
+    assert!(pool.commit_block(&block(2 * VIEW), None).is_err());
+    assert!(pool.commit_block(&block(4 * VIEW), Some(&file)).is_err());
+    (pool.commit_block(&block(2 * VIEW), Some(&file))).unwrap();
+    pool.commit(0, 6 * VIEW).unwrap();
+    assert_eq!(pool.committed(), 4 * VIEW, "the file's take no memory");
+    pool.write(3 * VIEW, &[7]).unwrap();
+    pool.write(4 * VIEW, &[8]).unwrap();
+
+    let there = Pool::open(pool.len()).unwrap();
+    let there = there.with_block(block(2 * VIEW)).unwrap();
+    for (at, start, len) in [(1, 1, 2), (2, 1, 2), (3, 3, 2), (4, 3, 2)] {
+        let from = there.start_of(at * VIEW + PAGE);
+        assert_eq!((from, pool.start_of(at * VIEW)), (start * VIEW, from));
+        assert_eq!(there.piece_len(from), len * VIEW);
+        if !there.has_given(at * VIEW) {
+            give(&pool, &there, from);
+        }
+    }
+    for pool in [&pool, &there] {
+        let read = [1, 2, 3, 4].map(|at| {
+            let mut read = [0];
+            pool.read(at * VIEW, &mut read).unwrap();
+            read[0]
+        });
+        assert_eq!(read, [3, 4, 7, 8]);
+    }
+    let pages = pool.code_pages(0, pool.len()).unwrap();
+    assert!(pages.cached >= 2 * PAGE && pages.own == 0, "{pages:?}");
+    there.take(VIEW).unwrap();
+    assert!(!there.has_given(2 * VIEW) && there.has_given(4 * VIEW));
 }
 
 #[test]

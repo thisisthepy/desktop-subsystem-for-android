@@ -51,7 +51,7 @@ pub struct Guest {
     /// Where the process's view of the pool is ([`Start::pool_at`]), or 0 when this process does not
     /// know.
     pool_at: u64,
-    /// What it has as one piece ([`Start::block`]), to read alone.
+    /// What it is given at once ([`Start::block`]), to read alone.
     block: std::ops::Range<u64>,
     /// The pieces of the pool the process was given ([`Guest::give_piece`]), by where each is.
     pieces: Mutex<Pieces>,
@@ -467,7 +467,7 @@ impl Waiting {
                 // As much as it opens (`inside::pool`).
                 len => peer.reserve_pool(len.max(pool.len()))?,
             },
-            block: pool.block().unwrap_or(0..0),
+            block: (pool.block().cloned()).unwrap_or_default(),
             files_end: pool.len() + pool.room(),
             empties: false,
             barriers: 0,
@@ -544,7 +544,7 @@ impl Waiting {
             pid: self.pid,
             own_at: self.start.own_at,
             pool_at: self.start.pool_at,
-            block: self.start.block.clone(),
+            block: self.start.block.all.clone(),
             pieces: Mutex::new(pieces),
             _left: None,
             _tie: self.tie,
@@ -921,7 +921,7 @@ impl crate::guests::Process for Guest {
     }
 
     fn give_beside(&self, pool: &Pool, piece: u64) -> Option<u64> {
-        if pool.block().is_some_and(|block| block.contains(&piece)) {
+        if pool.block().is_some_and(|block| block.all.contains(&piece)) {
             return None;
         }
         pool.with_piece(piece, |handle, made| {

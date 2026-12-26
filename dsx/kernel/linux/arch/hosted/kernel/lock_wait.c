@@ -2,6 +2,9 @@
 /*
  * Locks whose waiters sleep on the host (asm/lock_wait.h). How a spinlock waits and wakes is in
  * asm/change_queue.h, and what is here is the lock of one writer or many readers.
+ *
+ * A change here or in __switch_to() is merged only after the workflow "Core kernel test" passed for its branch
+ * (`core_kernel` of "Checks"): locks.sh is what finds two processors that wait for each other.
  */
 
 #include <linux/atomic.h>

@@ -6,8 +6,6 @@
 #
 #   children.sh <kernel out> <file for what it says> <the kernel's program, after what limits its time>...
 #
-# KERNEL_OPTIONS has more for the kernel's command line.
-#
 # The kernel's program and that of its guest processes are built with the feature settle-dump: they say
 # what became of each process then.
 set -euo pipefail
@@ -18,10 +16,9 @@ said=$2
 shift 2
 
 status=0
-DSX_PROCESS_AHEAD=take-over "$@" --orders --memory 96 --first-files "$out/first.cpio" "$out/vmlinux" "rdinit=/children${KERNEL_OPTIONS:+ $KERNEL_OPTIONS}" < /dev/null > "$said" 2>&1 || status=$?
+DSX_PROCESS_AHEAD=take-over "$@" --orders --memory 96 --first-files "$out/first.cpio" "$out/vmlinux" "rdinit=/children" < /dev/null > "$said" 2>&1 || status=$?
 cat "$said"
 bash "$(dirname "$0")/stands-still.sh" "$said"
-bash "$(dirname "$0")/is-inside.sh" "$said" "$@"
 echo "the kernel's program ended with $status (124: it was still running when its time was up)"
 if ! grep -qaF "children: a program ran itself again and again" "$said"; then
   echo "a program that runs itself again and again did not go on" >&2

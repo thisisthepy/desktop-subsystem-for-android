@@ -152,7 +152,6 @@ fn options() -> Options {
         map_range: 1 << 20,
         file_room: 0,
         memory_in: None,
-        inside: false,
         command_line: "quiet loglevel=0".into(),
         processors: 1,
         folders: Vec::new(),
@@ -182,6 +181,22 @@ fn fr48_a_kernel_is_entered_with_the_hosts_table_and_left_when_it_halts() {
         assert_eq!(code, Ended::Halted(7), "the code the kernel halted with");
         assert_eq!(printed, [MESSAGE.to_vec(), b"quiet".to_vec()]);
     }
+}
+
+#[test]
+fn x_fr33_a_kernel_whose_code_has_no_place_in_the_guests_processes_does_not_start() {
+    let _alone = alone();
+    let options = Options {
+        memory: dsx_memory::VIEW as usize * 16,
+        ..options()
+    };
+    // It runs the kernel's code in the guest's processes, and finds no place for it there.
+    let host = OneCall {
+        inside: true,
+        ..OneCall::default()
+    };
+    let ended = run_with(sample(), options, &mut |_| {}, &host);
+    assert!(matches!(ended, Err(StartError::NoPlaceInside)), "{ended:?}");
 }
 
 #[test]
@@ -1329,11 +1344,11 @@ fn nfr1_memory_at_the_kernels_own_addresses_is_there_when_it_asks_and_goes_back(
     ];
     // Also where that memory is in pieces that other processes can be given.
     for inside in [false, true] {
-        let options = Options {
+        let host = OneCall {
             inside,
-            ..options()
+            ..OneCall::default()
         };
-        let ended = run(&image_of(&code), &options, &mut |_| {}).unwrap();
+        let ended = run_with(image_of(&code), options(), &mut |_| {}, &host).unwrap();
         assert_eq!(ended, Ended::Halted(0b111 << 4 | 2), "inside: {inside}");
     }
 }
@@ -1583,6 +1598,8 @@ fn thread_user() -> Vec<u8> {
 struct OneCall {
     spaces: Recorded,
     seen: std::sync::Mutex<Vec<String>>,
+    /// The kernel's code is to run in the guest's processes.
+    inside: bool,
 }
 
 impl OneCall {
@@ -1593,6 +1610,9 @@ impl OneCall {
 
 impl Spaces for OneCall {
     fn begin(&self, _memory: &Arc<Pool>) {}
+    fn runs_kernel(&self) -> bool {
+        self.inside
+    }
     fn on_gone(&self, _gone: Box<dyn Fn() + Send + Sync>) {}
     fn gone(&self, _spaces: &mut [u64]) -> usize {
         0

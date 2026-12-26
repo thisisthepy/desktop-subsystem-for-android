@@ -2,8 +2,9 @@
 //! gone once all its pages are free and nobody maps it any more.
 #![cfg(target_os = "macos")]
 
+use dsx_memory::pool::Block;
 use dsx_memory::table::Table;
-use dsx_memory::{Access, Gathered, OwnPages, Peer, Pool, Window, PAGE, VIEW};
+use dsx_memory::{Access, CodeFile, Gathered, OwnPages, Peer, Pool, Window, PAGE, VIEW};
 use std::io::{BufRead, BufReader, ErrorKind, Write};
 use std::process::{Child, ChildStdin, ChildStdout, Command, Stdio};
 
@@ -212,8 +213,9 @@ impl Other {
             .env(REACH, pool.inside_len().to_string())
             .env(
                 BLOCK,
-                pool.block()
-                    .map_or(String::new(), |it| format!("{} {}", it.start, it.end)),
+                pool.block().map_or(String::new(), |it| {
+                    format!("{} {} {}", it.all.start, it.file_end, it.all.end)
+                }),
             )
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -259,8 +261,16 @@ fn other_process() {
     let _own = OwnPages::of(own, len).unwrap();
     let reach = std::env::var(REACH).unwrap().parse().unwrap();
     let mut pool = Pool::open_with_window(pieces, len, reach).unwrap();
-    if let Some((from, to)) = std::env::var(BLOCK).unwrap().split_once(' ') {
-        let block = from.parse().unwrap()..to.parse().unwrap();
+    let block = std::env::var(BLOCK).unwrap();
+    let block: Vec<u64> = (block.split_whitespace())
+        .map(|at| at.parse().unwrap())
+        .collect();
+    if let [start, file_end, end] = block[..] {
+        let block = Block {
+            all: start..end,
+            file_end,
+            from: 0,
+        };
         pool = pool.with_block(block).unwrap();
     }
     println!("## met");
@@ -450,27 +460,44 @@ fn x_fr33_another_process_is_given_the_windows_own_memory_in_pieces() {
 
 #[test]
 fn x_fr33_the_kernels_code_is_given_whole_and_to_read_alone() {
+    // The image file has the first piece from its second one on.
+    let path = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("pieces-code-file");
+    let mut bytes = vec![0u8; 2 * VIEW as usize];
+    bytes[VIEW as usize + 9] = 5;
+    std::fs::write(&path, &bytes).unwrap();
+    let file = CodeFile::open(&path).unwrap();
     let (pool, _window) = Pool::for_kernel_with_window(8 * VIEW, 0, VIEW, 0, MIB).unwrap();
     pool.commit(0, VIEW).unwrap();
-    pool.commit_block(2 * VIEW, 3 * VIEW).unwrap();
+    let block = Block {
+        all: 2 * VIEW..5 * VIEW,
+        file_end: 3 * VIEW,
+        from: VIEW,
+    };
+    pool.commit_block(&block, Some(&file)).unwrap();
+    let another = Block::of_memory(5 * VIEW..6 * VIEW);
     assert!(
-        pool.commit_block(5 * VIEW, VIEW).is_err(),
+        pool.commit_block(&another, None).is_err(),
         "there is one at the most"
     );
     pool.write(4 * VIEW + 9, &[6]).unwrap();
-    assert_eq!(pool.start_of(4 * VIEW + 9), 2 * VIEW);
-    assert_eq!(
-        pool.piece(4 * VIEW).unwrap().1,
-        pool.piece(2 * VIEW).unwrap().1
-    );
+    assert_eq!(byte(&pool, 2 * VIEW + 9), 5);
+    assert_eq!(pool.start_of(2 * VIEW + 9), 2 * VIEW);
+    assert_eq!(pool.start_of(4 * VIEW + 9), 3 * VIEW);
+    let number = |at| pool.piece(at).unwrap().1;
+    assert_eq!(number(4 * VIEW), number(3 * VIEW));
+    assert_ne!(number(2 * VIEW), number(3 * VIEW));
     // Sealed, as the kernel's code is, it can still be given.
-    pool.seal_code(2 * VIEW, VIEW).unwrap();
+    pool.seal_code(2 * VIEW, 2 * VIEW).unwrap();
     let mut other = Other::start(&pool);
     let (peer, _) = Peer::meet(other.child.id(), &pool, 0).unwrap();
     assert_eq!(other.hear(), "met");
-    let (number, _) = peer.send_piece(&pool, 2 * VIEW).unwrap();
-    assert_eq!(other.ask("give", 2 * VIEW, number), "true");
-    assert_eq!(other.ask("has", 2 * VIEW, 0), format!("true {}", 3 * VIEW));
+    for at in [2 * VIEW, 3 * VIEW] {
+        let (number, _) = peer.send_piece(&pool, at).unwrap();
+        assert_eq!(other.ask("give", at, number), "true");
+    }
+    assert_eq!(other.ask("has", 2 * VIEW, 0), format!("true {VIEW}"));
+    assert_eq!(other.ask("has", 3 * VIEW, 0), format!("true {}", 2 * VIEW));
+    assert_eq!(other.ask("look", 2 * VIEW + 9, 0), "5");
     assert_eq!(other.ask("has", 4 * VIEW, 0), format!("true {VIEW}"));
     assert_eq!(other.ask("look", 4 * VIEW + 9, 0), "6");
     assert_eq!(other.ask("take", 2 * VIEW, 0), "false", "it stays");

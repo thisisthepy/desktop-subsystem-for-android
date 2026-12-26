@@ -25,6 +25,7 @@
 
 use crate::beside::{self, Beside, Kind, Place, Whose};
 use crate::contain::Container;
+use crate::guests::Guests;
 use dsx_setup::endings;
 use std::fs::File;
 use std::io::{Error, Read, Result, Write};
@@ -183,16 +184,6 @@ pub fn is_waited_for(program: &Path) -> Result<bool> {
     Ok(told.try_recv().is_ok())
 }
 
-/// What a subsystem says of itself for [`keep`].
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Told {
-    /// The kernel's code runs in the guest's processes (`--kernel-inside`).
-    pub inside: bool,
-    /// The subsystem's programs are signed, or are a development build's: a security program may look twice
-    /// at a program that nobody signed and that is started as others end.
-    pub trusted: bool,
-}
-
 /// What [`keep`] did.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Kept {
@@ -203,28 +194,28 @@ pub enum Kept {
     NotTrusted,
 }
 
-impl Told {
-    /// Whether ends are to be told of: the one rule for every subsystem.
-    fn is_to_be(self) -> Kept {
-        match self {
-            Told { inside: false, .. } => Kept::NotInside,
-            Told { trusted: false, .. } => Kept::NotTrusted,
-            _ => Kept::Told,
-        }
+/// Whether ends are to be told of: the one rule for every subsystem.
+fn is_to_be(runs_kernel: bool, trusted: bool) -> Kept {
+    match (runs_kernel, trusted) {
+        (false, _) => Kept::NotInside,
+        (_, false) => Kept::NotTrusted,
+        _ => Kept::Told,
     }
 }
 
 /// Has Windows start `notice` before a guest process is ended whose program has the file name of `program` or
-/// one of `others`, and no other of this subsystem's; or takes all of that back, as `told` says. A Windows
-/// that does not wait for the notice program has nothing set: each end would only take longer. An
-/// administrator's rights are needed.
+/// one of `others`, and no other of this subsystem's; or takes all of that back, where the kernel's code
+/// does not run in the guest's processes ([`Guests::RUNS_KERNEL`]) or the subsystem is not `trusted`: its
+/// programs are neither signed nor a development build's, and a security program may look twice at a
+/// program that nobody signed and that is started as others end. A Windows that does not wait for the
+/// notice program has nothing set: each end would only take longer. An administrator's rights are needed.
 pub fn keep(
     program: &Path,
     others: &[&str],
     notice: &Path,
-    told: Told,
+    trusted: bool,
 ) -> std::result::Result<Kept, String> {
-    let kept = told.is_to_be();
+    let kept = is_to_be(<Guests>::RUNS_KERNEL, trusted);
     if kept != Kept::Told {
         endings::clear(notice)?;
         return Ok(kept);
@@ -304,10 +295,9 @@ mod tests {
 
     #[test]
     fn x_fr35_only_a_guest_with_the_kernels_code_in_its_processes_is_told_of_ends() {
-        let kept = |inside, trusted| Told { inside, trusted }.is_to_be();
-        assert_eq!(kept(true, true), Kept::Told);
-        assert_eq!(kept(true, false), Kept::NotTrusted);
-        assert_eq!(kept(false, true), Kept::NotInside);
-        assert_eq!(kept(false, false), Kept::NotInside);
+        assert_eq!(is_to_be(true, true), Kept::Told);
+        assert_eq!(is_to_be(true, false), Kept::NotTrusted);
+        assert_eq!(is_to_be(false, true), Kept::NotInside);
+        assert_eq!(is_to_be(false, false), Kept::NotInside);
     }
 }
