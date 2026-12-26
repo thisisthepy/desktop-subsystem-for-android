@@ -45,10 +45,16 @@ signed() {
       "target/debug/dsx-process-kernel" "target/debug/dsx-process-host"
   fi
 }
+# timed.sh ends one that hangs with a tool of Windows. On a Mac the host's own alarm does, and the guest's
+# processes end with the kernel's.
+limit=("$scripts/timed.sh" 300)
+if [ "$(uname -s)" = Darwin ]; then
+  limit=(perl -e 'alarm shift; exec @ARGV or die "$!"' 300)
+fi
 runs() {
   local name=$1
   shift
-  bash "$scripts/$name.sh" "$out" "$said/$name-said.txt" "$scripts/timed.sh" 300 "$program" --kernel-inside "$@"
+  bash "$scripts/$name.sh" "$out" "$said/$name-said.txt" "${limit[@]}" "$program" --kernel-inside "$@"
 }
 
 if ! cargo run -q -p dsx-syscall --example hypervisor; then
