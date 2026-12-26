@@ -101,7 +101,7 @@ use crate::arm_translation::ArmTranslation;
 use crate::data_disk::DataDisk;
 use crate::gamepad::GamepadDevices;
 use crate::gapps::Gapps;
-use crate::guest_mouse::{GuestMouse, MouseCall, MouseError};
+use crate::guest_mouse::{GuestMouse, MouseCall};
 use crate::key_map_touch::{KeyMapTouchscreen, TouchAction};
 
 /// The agent's package, which is the name of its process.
@@ -227,17 +227,12 @@ pub enum SendError {
     Malformed(String),
     /// It is a message only the daemon itself may send, or carries no message at all.
     NotAllowed(String),
-    /// A move of the guest's mouse to a place, before the pointer's place is known: the caller
-    /// reads the place from the framework, gives it, and moves again.
-    Unplaced(String),
 }
 
 impl std::fmt::Display for SendError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            SendError::Malformed(why) | SendError::NotAllowed(why) | SendError::Unplaced(why) => {
-                f.write_str(why)
-            }
+            SendError::Malformed(why) | SendError::NotAllowed(why) => f.write_str(why),
         }
     }
 }
@@ -916,9 +911,9 @@ impl Router {
     }
 
     /// The agent passes on the host's mouse: `kind` 0 moves the pointer to (`x`, `y`), pixels of
-    /// the display, 1 says the pointer is there, 2 moves it by (`x`, `y`) under pointer capture;
-    /// `buttons` are the buttons down after it, in Android's numbering, and `wheel` and `hwheel`
-    /// the wheels' turn in 120ths of a notch. Only the agent may.
+    /// the display, 2 moves it by (`x`, `y`) under pointer capture; `buttons` are the buttons
+    /// down after it, in Android's numbering, and `wheel` and `hwheel` the wheels' turn in
+    /// 120ths of a notch. Only the agent may.
     #[allow(clippy::too_many_arguments)]
     pub fn mouse(
         &self,
@@ -942,10 +937,7 @@ impl Router {
             .ok_or_else(|| SendError::NotAllowed("this guest has no mouse".to_string()))?;
         mouse
             .report(call, buttons, wheel, hwheel)
-            .map_err(|error| match error {
-                MouseError::Unplaced => SendError::Unplaced(error.to_string()),
-                MouseError::Device(why) => SendError::NotAllowed(why),
-            })
+            .map_err(SendError::NotAllowed)
     }
 
     /// The host went away: no window it showed lifts the key map's touches or releases the
@@ -1198,9 +1190,9 @@ impl Router {
             if let Some(touchscreen) = &self.key_map_touches {
                 touchscreen.cancel_all("the agent is gone");
             }
-            // So are the mouse buttons it held, and the pointer's place it gave.
+            // So are the mouse buttons it held.
             if let Some(mouse) = &self.guest_mouse {
-                mouse.agent_gone();
+                mouse.release_all("the agent is gone");
             }
             // The shutdown it had begun may have died with the framework, as when the zygote
             // restarts. One that got as far as init goes on unchanged.

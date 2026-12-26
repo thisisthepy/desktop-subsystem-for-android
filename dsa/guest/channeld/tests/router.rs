@@ -1603,20 +1603,19 @@ fn fr5_the_agent_alone_moves_the_guests_mouse_and_its_buttons_go_up_with_the_hos
     let id = router.subscribe(AGENT, agent);
     router.from_guest(AGENT, agent_connected()).unwrap();
 
-    // Only the agent, and a move to a place waits for the pointer's place.
+    // Only the agent, and only the calls there are.
     assert!(matches!(
-        router.mouse(COMPOSER, 1, 0.0, 0.0, 0, 0, 0),
+        router.mouse(COMPOSER, 0, 0.0, 0.0, 0, 0, 0),
         Err(SendError::NotAllowed(_))
     ));
     assert!(matches!(
-        router.mouse(AGENT, 0, 5.0, 5.0, 1, 0, 0),
-        Err(SendError::Unplaced(_))
+        router.mouse(AGENT, 1, 5.0, 5.0, 1, 0, 0),
+        Err(SendError::Malformed(_))
     ));
     assert!(matches!(
         router.mouse(AGENT, 7, 5.0, 5.0, 0, 0, 0),
         Err(SendError::Malformed(_))
     ));
-    router.mouse(AGENT, 1, 4.0, 4.0, 0, 0, 0).unwrap();
     router.mouse(AGENT, 0, 5.0, 5.0, 1, 0, 0).unwrap();
     assert_eq!(mouse.buttons(), 1);
 
@@ -1627,10 +1626,9 @@ fn fr5_the_agent_alone_moves_the_guests_mouse_and_its_buttons_go_up_with_the_hos
     assert_eq!(release[0].code, BTN_LEFT);
     assert_eq!(release[0].value, 0);
 
-    // The agent goes away: its button goes up and the place it gave is forgotten.
+    // The agent goes away: its button goes up.
     router.host_connected();
     router.mouse(AGENT, 0, 6.0, 5.0, 1, 0, 0).unwrap();
     assert!(router.remove(id));
     assert_eq!(mouse.buttons(), 0);
-    assert_eq!(mouse.place(), None);
 }

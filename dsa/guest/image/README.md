@@ -296,7 +296,9 @@ aapt2 from the Android SDK's build-tools for the system screen overlays.
   drop their GPU context, build a new one once the GPU answers, and draw every window again,
   instead of aborting and restarting the framework. The files must come from the image's own
   build number and architecture; `image.json` lists their SHA-256 under `framework`, and
-  `check-image.py` finds them in the image. `sepolicy/gpu-reset.cil` lets SurfaceFlinger tell
+  `check-image.py` finds them in the image. `libinputflinger` comes from the same build: it puts
+  the mouse pointer at the place `dsa-channeld`'s mouse says, so `check-image.py` refuses an image
+  with only one of the two. `sepolicy/gpu-reset.cil` lets SurfaceFlinger tell
   the apps of a reset through `debug.dsa.gpu.resets`.
 - The same Framework build makes DSA's KeyMint, `dsa-keymint`. The KeyMint APEX the published
   build selects wraps every key under a fixed all-zero root key, so a copy of the guest's disk

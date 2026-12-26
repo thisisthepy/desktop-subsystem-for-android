@@ -36,7 +36,7 @@ class PointerCaptureTest {
     private val daemon = FakeMouseChannel()
     private val windows = FakeWindows()
     private val log = RecordingLog()
-    private val mouse = GuestMouse(daemon, { 300f to 200f }, { 1200 to 800 }, log)
+    private val mouse = GuestMouse(daemon, { 1200 to 800 }, log)
     private var focused: Int? = 7
     private val packages = mutableMapOf(7 to "com.example.game", 8 to "com.example.notes")
     private val sent = mutableListOf<Pair<Int, Boolean>>()
@@ -151,10 +151,9 @@ class PointerCaptureTest {
         daemon.calls.clear()
         capture.handle(captured(dx = 1f))
         assertTrue(daemon.calls.isEmpty())
-        // The mouse moves to a place again from where the framework says its pointer is: the
-        // daemon forgot the place under capture.
+        // The mouse says its place again, with the next event and nothing before it.
         mouse.moveTo(10f, 10f, 0)
-        assertEquals(listOf(MouseChannel.PLACE, MouseChannel.MOVE_TO), daemon.calls.map { it.kind })
+        assertEquals(listOf(MouseChannel.MOVE_TO), daemon.calls.map { it.kind })
     }
 
     @Test

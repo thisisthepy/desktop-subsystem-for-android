@@ -14,6 +14,14 @@
       },
       "clang": "clang-r563880c",
       "rust": "1.88.0",
+      "published": {
+        "x86_64": {
+          "SYSTEM/lib64/libinputflinger.so": "b24ac68ad54df8326a5356aadfb9be1565470f52305fd6a3ce8a8c30ab630482"
+        },
+        "arm64": {
+          "SYSTEM/lib64/libinputflinger.so": "7c06627eddf2c513d571e438834d5053fc45bd98d815a72a6b0ffe32f5c6371b"
+        }
+      },
       "projects": [
         {
           "path": "art",
@@ -374,6 +382,16 @@
           "commit": "ca128b78c0b6629ffe88edc04d2a9415adbafcd0"
         },
         {
+          "path": "external/libchrome",
+          "url": "https://android.googlesource.com/platform/external/libchrome",
+          "commit": "b6d25f9bf679b5dee1af847d14a3573d9fcb768f"
+        },
+        {
+          "path": "external/libchrome-gestures",
+          "url": "https://android.googlesource.com/platform/external/libchrome-gestures",
+          "commit": "82d36e535aaa8778c28e9af158eb58710ee3a1d1"
+        },
+        {
           "path": "external/libcxx",
           "url": "https://android.googlesource.com/platform/external/libcxx",
           "commit": "88894a62bb97313ed9bf79a546f1486de4b2e723"
@@ -382,6 +400,11 @@
           "path": "external/libcxxabi",
           "url": "https://android.googlesource.com/platform/external/libcxxabi",
           "commit": "84450eba5a24fe5b7df77ed1307bfada05b14dc7"
+        },
+        {
+          "path": "external/libevent",
+          "url": "https://android.googlesource.com/platform/external/libevent",
+          "commit": "7aa80c89ba1a5503da29f48baf660cdda47d51fc"
         },
         {
           "path": "external/libjpeg-turbo",
@@ -412,6 +435,11 @@
             "include",
             "src"
           ]
+        },
+        {
+          "path": "external/libpalmrejection",
+          "url": "https://android.googlesource.com/platform/external/libpalmrejection",
+          "commit": "8fed07868a7efb8cad6467119c3de47bace7999f"
         },
         {
           "path": "external/libpng",
@@ -1011,6 +1039,7 @@
             "include",
             "libs/android_runtime_lazy",
             "libs/arect",
+            "libs/attestation",
             "libs/battery",
             "libs/binder",
             "libs/binderdebug",
@@ -1034,7 +1063,9 @@
             "libs/ui",
             "opengl",
             "services/audiomanager",
+            "services/batteryservice",
             "services/displayservice",
+            "services/inputflinger",
             "services/powermanager",
             "services/surfaceflinger",
             "services/utils",
@@ -1070,6 +1101,9 @@
             "drm/common/aidl/aidl_api/android.hardware.drm.common",
             "drm/common/aidl/android/hardware/drm",
             "graphics",
+            "input/common/aidl",
+            "input/processor/aidl/aidl_api/android.hardware.input.processor",
+            "input/processor/aidl/android",
             "media/1.0",
             "media/bufferpool/2.0",
             "media/bufferpool/aidl/aidl_api/android.hardware.media.bufferpool2",
@@ -1145,6 +1179,10 @@
           "url": "https://android.googlesource.com/platform/packages/modules/StatsD",
           "commit": "aae39057403d4538cb56c856b880fd02d5765a1e",
           "cone": [
+            "aidl",
+            "flags",
+            "lib/libkll",
+            "lib/libstatsd_shared_definitions",
             "lib/libstatspull",
             "lib/libstatssocket"
           ]
@@ -1259,6 +1297,7 @@
             "libpackagelistparser",
             "libprocessgroup",
             "libstats/bootstrap",
+            "libstats/expresslog",
             "libstats/pull_lazy",
             "libstats/socket_lazy",
             "libsync",
@@ -1504,6 +1543,14 @@
       },
       "clang": "clang-r584948b",
       "rust": "1.93.1",
+      "published": {
+        "x86_64": {
+          "SYSTEM/lib64/libinputflinger.so": "9dd16a3c28d0a9606830c0702a47e12f9a9845a03fb5d394fa1d250504c2bfba"
+        },
+        "arm64": {
+          "SYSTEM/lib64/libinputflinger.so": "b2b645f64fe182aea94f8bb82ddc85b6ba23f0872a5f1d893c067144cf030a6c"
+        }
+      },
       "projects": [
         {
           "path": "art",
@@ -1865,6 +1912,16 @@
           "commit": "9a2ead0b5a377a75849cb0656aa553b5452a7080"
         },
         {
+          "path": "external/libchrome",
+          "url": "https://android.googlesource.com/platform/external/libchrome",
+          "commit": "0aba0dccfcd93d8303678a4beb61594f7582c73c"
+        },
+        {
+          "path": "external/libchrome-gestures",
+          "url": "https://android.googlesource.com/platform/external/libchrome-gestures",
+          "commit": "6c2310952338e9f094a1aeb6a83f7356ff5d6042"
+        },
+        {
           "path": "external/libcxx",
           "url": "https://android.googlesource.com/platform/external/libcxx",
           "commit": "88894a62bb97313ed9bf79a546f1486de4b2e723"
@@ -1873,6 +1930,11 @@
           "path": "external/libcxxabi",
           "url": "https://android.googlesource.com/platform/external/libcxxabi",
           "commit": "84450eba5a24fe5b7df77ed1307bfada05b14dc7"
+        },
+        {
+          "path": "external/libevent",
+          "url": "https://android.googlesource.com/platform/external/libevent",
+          "commit": "44754c0dfee5dc81723013498398034176e6d81e"
         },
         {
           "path": "external/libjpeg-turbo",
@@ -1903,6 +1965,11 @@
             "include",
             "src"
           ]
+        },
+        {
+          "path": "external/libpalmrejection",
+          "url": "https://android.googlesource.com/platform/external/libpalmrejection",
+          "commit": "8fed07868a7efb8cad6467119c3de47bace7999f"
         },
         {
           "path": "external/libpng",
@@ -2484,6 +2551,7 @@
             "api",
             "cmds/idmap2",
             "core/java/android/app/privatecompute",
+            "core/java/android/attention",
             "core/java/android/companion/virtual/flags",
             "core/java/android/companion/virtualnative",
             "core/java/android/content/res",
@@ -2554,6 +2622,8 @@
             "include",
             "libs/android_runtime_lazy",
             "libs/arect",
+            "libs/attention",
+            "libs/attestation",
             "libs/battery",
             "libs/binder",
             "libs/binderdebug",
@@ -2580,6 +2650,8 @@
             "libs/ui",
             "opengl",
             "services/audiomanager",
+            "services/batteryservice",
+            "services/inputflinger",
             "services/powermanager",
             "services/surfaceflinger",
             "services/utils",
@@ -2614,6 +2686,9 @@
             "drm/common/aidl/aidl_api/android.hardware.drm.common",
             "drm/common/aidl/android/hardware/drm",
             "graphics",
+            "input/common/aidl",
+            "input/processor/aidl/aidl_api/android.hardware.input.processor",
+            "input/processor/aidl/android",
             "media/1.0",
             "media/bufferpool/2.0",
             "media/bufferpool/aidl/aidl_api/android.hardware.media.bufferpool2",
@@ -2688,6 +2763,10 @@
           "url": "https://android.googlesource.com/platform/packages/modules/StatsD",
           "commit": "8129a553528b0ef83e87e00c9f2604ed8afb2949",
           "cone": [
+            "aidl",
+            "flags",
+            "lib/libkll",
+            "lib/libstatsd_shared_definitions",
             "lib/libstatspull",
             "lib/libstatssocket"
           ]
@@ -2813,6 +2892,7 @@
             "libpackagelistparser",
             "libprocessgroup",
             "libstats/bootstrap",
+            "libstats/expresslog",
             "libstats/pull_lazy",
             "libstats/socket_lazy",
             "libsync",

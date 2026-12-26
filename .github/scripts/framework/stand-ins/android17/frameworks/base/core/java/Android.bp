@@ -1,9 +1,9 @@
 // Stands in for frameworks/base/core/java/Android.bp, which the lock leaves out and build.sh
 // puts in its place. The tree takes only the folders of core/java that SurfaceFlinger, libhwui,
-// libEGL and libandroid_runtime need, and the real file declares the framework's Java, AIDL and
+// libEGL, libandroid_runtime and libinputflinger need, and the real file declares the framework's Java, AIDL and
 // test modules over all of core/java: Soong's analysis stops on those whose sources are not in
 // the tree (an aidl_interface whose srcs match nothing, a gensrcs with no input). This file
-// keeps the package, the modules those four libraries reach, the modules other build files in the
+// keeps the package, the modules those five libraries reach, the modules other build files in the
 // tree name (other than Java ones), and the modules those name in turn, each exactly as
 // upstream writes it.
 
@@ -16,6 +16,23 @@ package {
     //   SPDX-license-identifier-BSD
     //   legacy_unencumbered
     default_applicable_licenses: ["frameworks_base_license"],
+}
+
+aidl_interface {
+    name: "attentionmanager_native_aidl",
+    srcs: [
+        "android/attention/InteractionState.aidl",
+    ],
+    host_supported: true,
+    unstable: true,
+    backend: {
+        java: {
+            enabled: true,
+        },
+        cpp: {
+            enabled: true,
+        },
+    },
 }
 
 aidl_library {

@@ -521,18 +521,17 @@ dropped.
 
 - The mouse is a real mouse of the guest's, never injected: `dsa-channeld` makes "DSA
   mouse" on uinput at boot, and the agent gives it each of the host's mouse events through the
-  daemon's `mouse` call (`input/GuestMouse.kt`). The daemon moves Android's own pointer to the
-  event's place as whole-pixel relative motion (`REL_X`, `REL_Y`) from where the pointer is,
-  presses and releases the primary, secondary and middle buttons as the host holds them, and
+  daemon's `mouse` call (`input/GuestMouse.kt`). The device says on two absolute axes (`ABS_X`,
+  `ABS_Y`, in display pixels) where the pointer is, and Android's input reader puts its own
+  pointer there (framework patch "put the guest's mouse pointer where the mouse says it is"),
+  so a lost report leaves no distance behind. Under pointer capture it reports relative motion
+  (`REL_X`, `REL_Y`). It presses and releases the primary, secondary and middle buttons as the host holds them, and
   turns the wheels in the 120ths of a notch the host gives (`REL_WHEEL_HI_RES`,
   `REL_HWHEEL_HI_RES`, with `REL_WHEEL` and `REL_HWHEEL` for each whole notch). Android's input
   reader then makes the hover, the presses, the right button's context click, the drags and the
   scrolls, from a mouse device, so `MotionEvent.getDevice()` is that mouse.
-- The daemon keeps where the pointer is. It starts from the place the framework reports
-  (`IInputManager.getCursorPositionInLogicalDisplay`), which the agent reads when the daemon
-  does not know it (the daemon or the agent started again, or pointer capture ended) and when
-  the display changes. The host draws its own cursor: the guest's displays hide theirs and do
-  not scale the mouse's motion (framework patch 0024).
+- The host draws its own cursor: the guest's displays hide theirs and do not scale the mouse's
+  motion (framework patch 0024).
 - The host's cancel releases the buttons. When the pointer leaves the window it is in, the
   agent parks it at the display's bottom right pixel, so no app keeps a hover the user no longer
   sees. Tasks never cover that pixel: they stay out of a one pixel strip on the right and at the

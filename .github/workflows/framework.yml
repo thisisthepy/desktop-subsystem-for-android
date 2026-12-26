@@ -1,5 +1,6 @@
 # Builds SurfaceFlinger, libhwui and libEGL with DSA's GPU device loss recovery,
-# libandroid_runtime, which gives Google Play the computer's memory, and DSA's KeyMint, whose root key of key blobs comes from the DSA host, and
+# libandroid_runtime, which gives Google Play the computer's memory, libinputflinger, which puts
+# the guest's mouse pointer where the host says it is, and DSA's KeyMint, whose root key of key blobs comes from the DSA host, and
 # services.jar, whose window manager gives a dialog no caption bar inset, with framework.jar,
 # whose views a task set to forced system scaling rebuilds at a new density (the patches in
 # dsa/guest/framework/patches), for each Android version in dsa/guest/framework/framework-lock.json
@@ -131,7 +132,7 @@ jobs:
             .github/scripts/framework/check-patches.sh "$android" "$RUNNER_TEMP/patch-check-$android"
           done
 
-  # SurfaceFlinger, libhwui, libEGL, libandroid_runtime and the KeyMint, in the reduced tree. It
+  # SurfaceFlinger, libhwui, libEGL, libandroid_runtime, libinputflinger and the KeyMint, in the reduced tree. It
   # starts with the services build and does not wait for it: services.jar is added to its files
   # afterwards, by the framework job below.
   native:
@@ -257,6 +258,14 @@ jobs:
             --top "$DSA_TRANSLATOR_WORK/aosp" --out "$out"
           find "$out" -type f -exec ls -l {} +
           echo "out=$out" >> "$GITHUB_OUTPUT"
+
+      # libinputflinger carries the input of every app and only one of its mappers is changed, so
+      # it is held against the published build's own, which is made from this processor's target:
+      # no exported symbol gone, the same libraries needed, and about the same size.
+      - name: Compare with the published library
+        run: |
+          uv run dsa/guest/framework/published.py check --android "$ANDROID_BRANCH" \
+            --arch "${{ matrix.arch }}" --collected "${{ steps.collect.outputs.out }}"
 
       # Not the artifact the image release takes (that is the framework job's), so a reader never
       # finds the native files before services.jar has had its chance to join them. Only the

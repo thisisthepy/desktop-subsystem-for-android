@@ -5,8 +5,8 @@ list's edge the stretch under a mouse's wheel that it has under a finger, and 00
 ScrollView, HorizontalScrollView and AbsListView (ListView, GridView) stretched their edge for a
 rotary encoder's step past the end and left a mouse's wheel out (`!event.isFromSource(
 InputDevice.SOURCE_MOUSE)`). The host's mouse reaches the guest as the events of a real mouse,
-"DSA mouse", which the control daemon makes on uinput and moves by the distance to the host's
-pointer, so the display must neither draw that pointer nor scale its motion. Whether the patches
+"DSA mouse", which the control daemon makes on uinput, so the display must neither draw its pointer
+nor scale its motion. Where the pointer is, the mouse itself says (test_mouse_place_patches.py). Whether the patches
 apply to the pinned source is checked by .github/scripts/framework/check-patches.sh in the
 framework build; these tests check what they change, for every Android release DSA ships."""
 
@@ -126,7 +126,7 @@ class MouseWheelPatchTests(unittest.TestCase):
                               "            dsaHostDrawsPointer(viewport.displayId);", joined)
                 # The guest's mouse is tied to no display, so its reader looks its scaling up
                 # under INVALID_DISPLAY: with scaling on there, a 262 dpi display scales every
-                # move by 0.82 and the pointer falls short of where the daemon puts it.
+                # move an app gets under pointer capture by 0.82.
                 self.assertIn("setMouseScalingEnabledInternal(false, Display.INVALID_DISPLAY);",
                               joined)
                 # The file as the patch leaves it around its hunk: the added and the kept lines
@@ -161,10 +161,7 @@ class MouseWheelPatchTests(unittest.TestCase):
         # Both wheels and their high resolution axes, so the reader turns them in 120ths.
         for axis in ("REL_WHEEL", "REL_HWHEEL", "REL_WHEEL_HI_RES", "REL_HWHEEL_HI_RES", "REL_X", "REL_Y"):
             self.assertIn(f"(EV_REL, {axis}),", daemon)
-        # The agent calls the daemon, and reads the framework's pointer only when the daemon
-        # does not know it.
         self.assertIn("MouseChannel.MOVE_TO", agent)
-        self.assertIn("catch (e: IllegalStateException)", agent)
         # Nothing of the mouse is injected any more.
         for gone in ("GUEST_MOUSE", "mouseDevice", "AXIS_VSCROLL", "AXIS_RELATIVE_X"):
             self.assertNotIn(gone, injector)

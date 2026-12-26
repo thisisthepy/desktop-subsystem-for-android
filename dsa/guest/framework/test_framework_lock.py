@@ -575,6 +575,31 @@ class NinjaInputsTests(unittest.TestCase):
             self.assertNotIn("cone", gemmlowp)
             self.assertNotIn("patterns", gemmlowp)
 
+    def test_fr5_what_libinputflinger_is_built_from_is_fetched(self):
+        # Worked out from every Android.bp of both releases before the first build: the modules
+        # libinputflinger reaches that nothing else in the tree did.
+        both = {
+            "frameworks/native": ["libs/attestation", "services/batteryservice", "services/inputflinger"],
+            "hardware/interfaces": ["input/common/aidl",
+                                    "input/processor/aidl/aidl_api/android.hardware.input.processor",
+                                    "input/processor/aidl/android"],
+            "packages/modules/StatsD": ["aidl", "flags", "lib/libkll", "lib/libstatsd_shared_definitions"],
+            "system/core": ["libstats/expresslog"],
+        }
+        only = {"android16": {}, "android17": {"frameworks/native": ["libs/attention"],
+                                               "frameworks/base": ["core/java/android/attention"]}}
+        for version in framework_lock.load()["versions"]:
+            projects = {p["path"]: p for p in version["projects"]}
+            for wanted in (both, only[version["android"]]):
+                for path, folders in wanted.items():
+                    for folder in folders:
+                        self.assertIn(folder, projects[path]["cone"], f"{version['android']} {path}")
+            for whole in ("external/libchrome", "external/libchrome-gestures", "external/libevent",
+                          "external/libpalmrejection"):
+                self.assertNotIn("cone", projects[whole], whole)
+        core = (STAND_INS / "android17/frameworks/base/core/java/Android.bp").read_text()
+        self.assertIn('name: "attentionmanager_native_aidl"', core)
+
     def test_nfr5_boringssls_go_build_tools_are_fetched(self):
         # bssl_inject_hash and the Go packages it uses, which the fifth run stopped on.
         lock = framework_lock.load()

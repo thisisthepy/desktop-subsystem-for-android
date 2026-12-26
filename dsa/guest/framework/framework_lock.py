@@ -1,9 +1,10 @@
 """Reads and checks framework-lock.json, the pins the patched framework build is made from.
 
 The build makes SurfaceFlinger, libhwui and libEGL with DSA's GPU device loss recovery,
-libandroid_runtime, whose Process.getTotalMemory gives Google Play the computer's memory, and
+libandroid_runtime, whose Process.getTotalMemory gives Google Play the computer's memory,
+libinputflinger, which puts the guest's mouse pointer where the host says it is, and
 DSA's KeyMint, whose root key of key blobs comes from the DSA host (the patches in
-patches/<project>/<android>/). The image takes the first four in place of the published build's
+patches/<project>/<android>/). The image takes the first five in place of the published build's
 own, and installs the KeyMint in place of the build's KeyMint APEX (make-image.py --framework).
 Their neighbours in the image stay the published ones, so each must be built from the exact
 source of the build the image is made from.
@@ -12,8 +13,8 @@ The lock holds one entry per Android version DSA ships an image of (android16, a
 entry names that published build (build_id and target, the ones dsa/guest/image/inputs.json
 pins), the build's own manifest (manifest_<build_id>.xml, by URL and SHA-256) and release
 configuration, the Clang and Rust versions it used (its SYSTEM/etc/build_flags.json and
-build/soong say which), and the projects the build fetches, each at the commit the manifest
-gives it.
+build/soong say which), the SHA-256 of the published files the build compares its own with
+(published.py), and the projects the build fetches, each at the commit the manifest gives it.
 
 Projects are written as in dsa/guest/arm-translation/digitalis-lock.json (cone or patterns for
 a project fetched in part) and fetched by .github/scripts/translator/fetch-source.py.
@@ -75,7 +76,14 @@ OUTPUTS = {
     # The framework's JNI library, whose Process.getTotalMemory gives the apps the guest names
     # (Google Play) the computer's memory as ActivityManager's totalMem.
     "SYSTEM/lib64/libandroid_runtime.so": "system/lib64/libandroid_runtime.so",
+    # The input reader and dispatcher, whose cursor mapper takes the place the guest's mouse
+    # says, and its wheel's turn as it is.
+    "SYSTEM/lib64/libinputflinger.so": "system/lib64/libinputflinger.so",
 }
+# The files the build compares with the published build's own before it keeps them (published.py):
+# libinputflinger carries the input of every app, and only one of its mappers may differ. The
+# lock's "published" pins the build's own file, one for each processor.
+PUBLISHED_OUTPUTS = ["SYSTEM/lib64/libinputflinger.so"]
 
 # DSA's KeyMint: the nonsecure KeyMint service whose TA takes the root key of key blobs from the
 # DSA host (the patches in patches/hardware/interfaces, and in patches/system/keymint for
@@ -183,7 +191,8 @@ REQUIRED = ["build/make", "build/soong", "build/release", "build/blueprint",
             "external/rust/crates/openssl", "external/boringssl"]
 # The folders of a project fetched in part that the patches and the targets need.
 REQUIRED_FOLDERS = {
-    "frameworks/native": ["libs/renderengine", "services/surfaceflinger", "opengl", "libs/binder/rust"],
+    "frameworks/native": ["libs/renderengine", "services/surfaceflinger", "services/inputflinger", "opengl",
+                          "libs/binder/rust"],
     "frameworks/base": ["libs/hwui", "core/jni"],
     "hardware/interfaces": ["security/keymint/aidl", "security/rkp/aidl", "security/secureclock/aidl",
                             "security/sharedsecret/aidl"],
@@ -245,6 +254,11 @@ def check(lock, images=None, patches=PATCHES):
             raise LockError(f"{android}'s manifest is not build {build_id}'s own manifest")
         if not SHA256.match(manifest.get("sha256", "")):
             raise LockError(f"{android}'s manifest is not pinned by its SHA-256")
+        published = version.get("published") or {}
+        for arch in ARCHES:
+            for name in PUBLISHED_OUTPUTS:
+                if not SHA256.match(str((published.get(arch) or {}).get(name))):
+                    raise LockError(f"{android} does not pin the published build's {name} for {arch} by its SHA-256")
         projects = version.get("projects")
         if not isinstance(projects, list) or not projects:
             raise LockError(f"{android} has no projects")

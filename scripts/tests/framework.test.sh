@@ -23,6 +23,8 @@ uv run dsa/guest/framework/test_webview_zygote_patches.py
 uv run dsa/guest/framework/test_microg_signature_patches.py
 uv run dsa/guest/framework/test_verifier_timeout_patches.py
 uv run dsa/guest/framework/test_mouse_wheel_patches.py
+uv run dsa/guest/framework/test_mouse_place_patches.py
+uv run dsa/guest/framework/test_published.py
 uv run dsa/guest/framework/test_scrollbar_thumb_patches.py
 uv run dsa/guest/framework/test_keyboard_device_patches.py
 uv run dsa/guest/framework/test_pointer_capture_patches.py

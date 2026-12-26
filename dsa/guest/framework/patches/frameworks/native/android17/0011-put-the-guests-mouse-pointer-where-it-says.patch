@@ -1,0 +1,172 @@
+Subject: InputReader: put the guest's mouse pointer where the mouse says it is
+
+The host's pointer moves the guest's through a mouse device, "DSA mouse". It reported only
+relative motion, the distance from where the pointer was. When the reader falls behind, the
+kernel drops what no longer fits the device's queue, and every distance in it with it: Android
+logs "Detected input event buffer overrun" and its pointer is then beside the host's for good,
+so clicks land beside where the user sees the pointer.
+
+The device now has the two absolute axes as well and says on them which pixel of the display the
+pointer is at. CursorInputMapper puts that place on every event of this device as its cursor
+position, and PointerChoreographer already moves the pointer to a cursor position it is given
+("an absolute mouse device") and works out the relative motion. After an overrun the reader asks
+the kernel for the axes and the buttons, so the next event is at the right place again. The
+place is display pixels and is not scaled by the axis' range. While an app holds pointer capture
+the device's relative motion is used, as before.
+
+The wheel of this device is no longer accelerated. The reader multiplies fast turns of a mouse's
+wheel (from 15 notches a second), so half a notch did not arrive as 0.5. The host has already
+decided how far a turn scrolls.
+
+Every other pointing device is as it was.
+
+Applies to frameworks/native at ae266dcb706d083868578cfedce381ef44488a07 (Android 17), after 0010.
+---
+diff --git a/services/inputflinger/reader/mapper/CursorInputMapper.cpp b/services/inputflinger/reader/mapper/CursorInputMapper.cpp
+index da0901b..6a26a7a 100644
+--- a/services/inputflinger/reader/mapper/CursorInputMapper.cpp
++++ b/services/inputflinger/reader/mapper/CursorInputMapper.cpp
+@@ -62,6 +62,13 @@ inline bool isDensityValueSupportedForScaling(float density) {
+ // The default velocity control parameters that has no effect.
+ static const VelocityControlParameters FLAT_VELOCITY_CONTROL_PARAMS{};
+ 
++// DSA: the guest's mouse, which the host's pointer moves. It has the two absolute axes beside a
++// mouse's relative ones and says on them which pixel of the display the pointer is at.
++static bool saysWherePointerIs(const InputDeviceContext& deviceContext) {
++    return deviceContext.getName() == "DSA mouse" && deviceContext.hasAbsoluteAxis(ABS_X) &&
++            deviceContext.hasAbsoluteAxis(ABS_Y);
++}
++
+ // --- CursorMotionAccumulator ---
+ 
+ CursorMotionAccumulator::CursorMotionAccumulator() {
+@@ -156,6 +163,8 @@ void CursorInputMapper::dump(std::string& dump) {
+     dump += StringPrintf(INDENT3 "ViewportDensityDpi: %d\n", mViewportDensityDpi);
+     dump += StringPrintf(INDENT3 "ViewportXDpi: %f\n", mViewportXDpi);
+     dump += StringPrintf(INDENT3 "ViewportYDpi: %f\n", mViewportYDpi);
++    dump += StringPrintf(INDENT3 "DsaPointerPlace: %s (%d, %d)\n", toString(mSaysPlace), mPlaceX,
++                         mPlaceY);
+     dump += StringPrintf(INDENT3 "ButtonState: 0x%08x\n", mButtonState);
+     dump += StringPrintf(INDENT3 "Down: %s\n", toString(isPointerDown(mButtonState)));
+     dump += StringPrintf(INDENT3 "DownTime: %" PRId64 "\n", mDownTime);
+@@ -239,6 +248,13 @@ std::list<NotifyArgs> CursorInputMapper::reset(nsecs_t when) {
+     mCursorMotionAccumulator.reset(getDeviceContext());
+     mCursorScrollAccumulator.reset(getDeviceContext());
+ 
++    if (mSaysPlace) {
++        // After an overrun this is what the kernel holds, however many moves were lost.
++        mPlaceX = getDeviceContext().getAbsoluteAxisValue(ABS_X).value_or(mPlaceX);
++        mPlaceY = getDeviceContext().getAbsoluteAxisValue(ABS_Y).value_or(mPlaceY);
++        mPlaceChanged = true;
++    }
++
+     return InputMapper::reset(when);
+ }
+ 
+@@ -247,6 +263,15 @@ std::list<NotifyArgs> CursorInputMapper::process(const RawEvent& rawEvent) {
+     mCursorButtonAccumulator.process(rawEvent);
+     mCursorMotionAccumulator.process(rawEvent);
+     mCursorScrollAccumulator.process(rawEvent);
++    if (mSaysPlace && rawEvent.type == EV_ABS) {
++        if (rawEvent.code == ABS_X) {
++            mPlaceX = rawEvent.value;
++            mPlaceChanged = true;
++        } else if (rawEvent.code == ABS_Y) {
++            mPlaceY = rawEvent.value;
++            mPlaceChanged = true;
++        }
++    }
+ 
+     if (rawEvent.type == EV_SYN && rawEvent.code == SYN_REPORT) {
+         const auto [eventTime, readTime] =
+@@ -286,9 +311,15 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
+     int32_t buttonsPressed = currentButtonState & ~lastButtonState;
+     int32_t buttonsReleased = lastButtonState & ~currentButtonState;
+ 
+-    float deltaX = mCursorMotionAccumulator.getRelativeX() * mXScale;
+-    float deltaY = mCursorMotionAccumulator.getRelativeY() * mYScale;
++    // While an app holds pointer capture the mouse is a relative one, as any other is.
++    const bool atPlace = mSaysPlace && mParameters.mode == Parameters::Mode::POINTER;
++    float deltaX = atPlace ? 0 : mCursorMotionAccumulator.getRelativeX() * mXScale;
++    float deltaY = atPlace ? 0 : mCursorMotionAccumulator.getRelativeY() * mYScale;
+     bool moved = deltaX != 0 || deltaY != 0;
++    if (atPlace) {
++        moved = mPlaceChanged;
++        mPlaceChanged = false;
++    }
+ 
+     // Rotate delta according to orientation.
+     rotateDelta(mOrientation, &deltaX, &deltaY);
+@@ -315,6 +346,11 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
+ 
+     float xCursorPosition = AMOTION_EVENT_INVALID_CURSOR_POSITION;
+     float yCursorPosition = AMOTION_EVENT_INVALID_CURSOR_POSITION;
++    if (atPlace) {
++        // PointerChoreographer puts the pointer here and works out the relative motion.
++        xCursorPosition = static_cast<float>(mPlaceX);
++        yCursorPosition = static_cast<float>(mPlaceY);
++    }
+ 
+     // Moving an external trackball or mouse should wake the device.
+     // We don't do this for internal cursor devices to prevent them from waking up
+@@ -343,6 +379,9 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
+             // Pointer capture and navigation modes
+             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_X, deltaX);
+             moveCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, deltaY);
++        } else if (atPlace) {
++            moveCoords.setAxisValue(AMOTION_EVENT_AXIS_X, xCursorPosition);
++            moveCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, yCursorPosition);
+         }
+ 
+         moveCoords.setAxisValue(AMOTION_EVENT_AXIS_PRESSURE, wasDown ? 1.0f : 0.0f);
+@@ -367,6 +406,10 @@ std::list<NotifyArgs> CursorInputMapper::sync(nsecs_t when, nsecs_t readTime) {
+         PointerCoords pointerCoords;
+         pointerCoords.clear();
+         pointerCoords.setAxisValue(AMOTION_EVENT_AXIS_PRESSURE, down ? 1.0f : 0.0f);
++        if (atPlace) {
++            pointerCoords.setAxisValue(AMOTION_EVENT_AXIS_X, xCursorPosition);
++            pointerCoords.setAxisValue(AMOTION_EVENT_AXIS_Y, yCursorPosition);
++        }
+ 
+         if (buttonsReleased) {
+             BitSet32 released(buttonsReleased);
+@@ -464,6 +507,7 @@ void CursorInputMapper::configureBasicParams() {
+ 
+     // Configure basic parameters.
+     mParameters = computeParameters(getDeviceContext());
++    mSaysPlace = saysWherePointerIs(getDeviceContext());
+ 
+     // Configure device mode.
+     switch (mParameters.mode) {
+@@ -538,8 +582,11 @@ void CursorInputMapper::configureOnChangePointerSpeed(const InputReaderConfigura
+                     ? createAccelerationCurveForPointerSensitivity(config.mousePointerSpeed)
+                     : createFlatAccelerationCurve(config.mousePointerSpeed));
+ 
+-    mWheelXVelocityControl.setParameters(config.wheelVelocityControlParameters);
+-    mWheelYVelocityControl.setParameters(config.wheelVelocityControlParameters);
++    // The host has already decided how far a turn of its wheel scrolls.
++    const VelocityControlParameters& wheelParameters =
++            mSaysPlace ? FLAT_VELOCITY_CONTROL_PARAMS : config.wheelVelocityControlParameters;
++    mWheelXVelocityControl.setParameters(wheelParameters);
++    mWheelYVelocityControl.setParameters(wheelParameters);
+ }
+ 
+ void CursorInputMapper::configureOnChangeDisplayInfo(const InputReaderConfiguration& config) {
+diff --git a/services/inputflinger/reader/mapper/CursorInputMapper.h b/services/inputflinger/reader/mapper/CursorInputMapper.h
+index 7215403..9b31776 100644
+--- a/services/inputflinger/reader/mapper/CursorInputMapper.h
++++ b/services/inputflinger/reader/mapper/CursorInputMapper.h
+@@ -126,6 +126,13 @@ private:
+ 
+     bool mMouseReverseVerticalScrolling = false;
+ 
++    // DSA: whether this is the guest's mouse, which says where the pointer is, the pixel of the
++    // display it last said, and whether no event has carried that place yet.
++    bool mSaysPlace = false;
++    int32_t mPlaceX = 0;
++    int32_t mPlaceY = 0;
++    bool mPlaceChanged = false;
++
+     explicit CursorInputMapper(InputDeviceContext& deviceContext,
+                                const InputReaderConfiguration& readerConfig);
+     void dumpParameters(std::string& dump);

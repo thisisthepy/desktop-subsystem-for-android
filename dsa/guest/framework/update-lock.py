@@ -6,6 +6,8 @@
 It reads the build number and target dsa/guest/image/inputs.json pins for that Android version,
 downloads that build's manifest (manifest_<build_id>.xml) from ci.android.com, and sets the
 lock's build, manifest SHA-256 and every project's repository and commit to the manifest's.
+The published files the build compares its own with (framework_lock.PUBLISHED_OUTPUTS) are
+fetched from the new build for each processor, and pinned by their SHA-256.
 With --add, the named manifest projects join the lock whole (narrow them to a cone by hand).
 release, clang and rust are left as they are: read them from the new build's
 SYSTEM/etc/build_flags.json (RELEASE_BUILD_CLANG_VERSION and the release the build ID names)
@@ -22,6 +24,7 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import framework_lock  # noqa: E402
+import published  # noqa: E402
 
 
 def main():
@@ -45,6 +48,8 @@ def main():
             text = response.read()
     version["manifest"] = {"url": url, "sha256": hashlib.sha256(text).hexdigest()}
 
+    version["published"] = published.pins(images, version["android_major"])
+
     commits = framework_lock.manifest_commits(text)
     paths = {p["path"] for p in version["projects"]}
     for path in args.add:
@@ -64,7 +69,8 @@ def main():
         raise SystemExit(f"build {image['build_id']}'s manifest has no {', '.join(missing)}")
     version["projects"].sort(key=lambda p: p["path"])
     # Keep the key order of the other entries.
-    version["projects"] = [{k: p[k] for k in ("path", "url", "commit", "cone", "patterns", "linkfiles", "copyfiles")
+    version["projects"] = [{k: p[k] for k in ("path", "url", "commit", "cone", "patterns", "exclude", "linkfiles",
+                                                "copyfiles")
                             if k in p} for p in version["projects"]]
     framework_lock.check(lock, images)
     framework_lock.LOCK.write_text(json.dumps(lock, indent=2) + "\n")

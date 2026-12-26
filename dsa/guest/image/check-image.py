@@ -23,7 +23,8 @@ other dex, another boot image or another compiler filter, when the files
 do not match image.json, when an arm64 image carries an ARM translation package or an x86_64
 image's default one does not match image.json or would be refused by the host, when the patched
 framework image.json names (SurfaceFlinger, libhwui and libEGL from the Framework build) is not
-in the image as built, when DSA's KeyMint from the same build, when image.json names it, is not
+in the image as built, when only one of dsa-channeld and libinputflinger has the mouse that says
+where the pointer is, when DSA's KeyMint from the same build, when image.json names it, is not
 in the image as built, would not start in the KeyMint HAL's domain or lacks a library, or runs
 beside a KeyMint APEX the kernel command line still selects, when the kernel or a DSA guest
 binary is built for another
@@ -422,6 +423,8 @@ with zipfile.ZipFile(image / "signed-target_files.zip") as z:
         problems += make_image.keymint_key_problems(names, z.read)
         # The host's root certificates among Android's system certificates.
         problems += make_image.cacerts_problems(names, z.read)
+        # The mouse's two halves, the daemon's device and the framework's input reader, of one source.
+        problems += make_image.pointer_place_problems(names, z.read)
         # The guest's DNS, answered by the host's resolver through the daemon's stub.
         problems += make_image.dns_problems(names, z.read)
 

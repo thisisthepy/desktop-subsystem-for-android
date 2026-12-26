@@ -19,10 +19,7 @@ class PointerInputTest {
     private val bounds = mutableMapOf(7 to TaskBounds(100, 50, 500, 650), 8 to TaskBounds(600, 50, 1000, 650))
     private val navigation = mutableListOf<Triple<Int, Int, Boolean>>()
     private val daemon = FakeMouseChannel()
-
-    /** Where the framework says its pointer is. */
-    private var cursor: Pair<Float, Float>? = 300f to 200f
-    private val mouse = GuestMouse(daemon, { cursor }, { 1200 to 800 }, log)
+    private val mouse = GuestMouse(daemon, { 1200 to 800 }, log)
     private val input = PointerInput(injector, { bounds[it] }, log, mouse) { taskId, keyCode, down ->
         navigation += Triple(taskId, keyCode, down)
     }
@@ -93,10 +90,9 @@ class PointerInputTest {
         input.handle(event(PointerAction.POINTER_ACTION_UP, 9f, 7f))
 
         assertTrue(injector.injected.isEmpty())
-        // The daemon did not know the place: the framework's was given first, once.
-        assertEquals(MouseChannel.PLACE, daemon.calls.first().kind)
-        assertEquals(300f to 200f, daemon.calls.first().let { it.x to it.y })
-        assertEquals(1, daemon.calls.count { it.kind == MouseChannel.PLACE })
+        // One call for each event: nothing is asked or told first.
+        assertEquals(4, daemon.calls.size)
+        assertTrue(daemon.calls.all { it.kind == MouseChannel.MOVE_TO })
         // Each event goes to its place on the display, the task's place added.
         assertEquals(
             listOf(
@@ -107,8 +103,7 @@ class PointerInputTest {
             ),
             daemon.moves(),
         )
-        // Relative to where the framework's pointer was.
-        assertEquals(listOf(-195 to -145, 1 to 0, 3 to 2), daemon.motion)
+        assertTrue(daemon.motion.isEmpty())
     }
 
     @Test
@@ -195,31 +190,13 @@ class PointerInputTest {
     }
 
     @Test
-    fun fr5_the_pointers_place_is_read_again_when_the_daemon_forgets_it() {
+    fun fr5_an_event_is_at_its_place_after_the_daemon_started_again() {
         input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 5f, 5f))
-        // The daemon started again, or a capture ended: it does not know where the pointer is.
         daemon.place = null
-        cursor = 50f to 60f
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 6f, 5f))
-
-        assertEquals(2, daemon.calls.count { it.kind == MouseChannel.PLACE })
-        assertEquals(50f to 60f, daemon.calls.last { it.kind == MouseChannel.PLACE }.let { it.x to it.y })
-        assertEquals(106 to 55, daemon.place)
-
-        // A framework that has no pointer yet: it goes to the top left corner, where it stops.
-        daemon.place = null
-        cursor = null
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 7f, 5f))
-        assertEquals(107 to 55, daemon.place)
-        assertTrue(daemon.calls.any { it.kind == MouseChannel.CAPTURED && it.x < -10_000f })
-    }
-
-    @Test
-    fun fr5_a_display_change_gives_the_daemon_the_pointers_place_again() {
-        input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 5f, 5f))
-        cursor = 400f to 300f
-        mouse.displayChanged()
-        assertEquals(400 to 300, daemon.place)
+        daemon.calls.clear()
+        input.handle(event(PointerAction.POINTER_ACTION_DOWN, 6f, 5f, buttons = MotionEvent.BUTTON_PRIMARY))
+        assertEquals(listOf(Triple(106f, 55f, MotionEvent.BUTTON_PRIMARY)), daemon.moves())
+        assertEquals(1, daemon.calls.size)
     }
 
     @Test
@@ -227,7 +204,7 @@ class PointerInputTest {
         daemon.connected = false
         input.handle(event(PointerAction.POINTER_ACTION_HOVER_MOVE, 5f, 5f))
         assertTrue(daemon.calls.isEmpty())
-        val refusing = GuestMouse({ _, _, _, _, _, _ -> throw IllegalArgumentException("no mouse") }, { cursor }, { 1200 to 800 }, log)
+        val refusing = GuestMouse({ _, _, _, _, _, _ -> throw IllegalArgumentException("no mouse") }, { 1200 to 800 }, log)
         refusing.moveTo(1f, 1f, 0)
         refusing.moveTo(2f, 1f, 0)
         assertEquals(1, log.lines.count { "refused the host's mouse" in it })

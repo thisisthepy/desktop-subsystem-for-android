@@ -35,10 +35,34 @@ class GuestMouseTest {
 
         // With the buttons held, parking releases them and moves the pointer to the spot.
         val daemon = FakeMouseChannel()
-        val mouse = GuestMouse(daemon, { 5f to 5f }, { 800 to 600 }, RecordingLog())
+        val mouse = GuestMouse(daemon, { 800 to 600 }, RecordingLog())
         mouse.moveTo(10f, 10f, 1)
         assertTrue(mouse.park())
         assertEquals(Triple(799f, 599f, 0), daemon.moves().last())
         assertEquals(0, daemon.buttons)
+    }
+
+    @Test
+    fun fr5_every_pixel_of_the_largest_display_is_given_as_it_is() {
+        val daemon = FakeMouseChannel()
+        val mouse = GuestMouse(daemon, { 16384 to 16384 }, RecordingLog())
+        for (pixel in listOf(0, 1, 8191, 16382, 16383)) {
+            assertTrue(mouse.moveTo(pixel.toFloat(), pixel.toFloat(), 0))
+            assertEquals(pixel to pixel, daemon.place)
+        }
+    }
+
+    @Test
+    fun fr5_a_display_of_another_size_bounds_the_next_event() {
+        // The host makes the display larger when a window opens on a second monitor.
+        var display = 1200 to 800
+        val daemon = FakeMouseChannel()
+        val mouse = GuestMouse(daemon, { display }, RecordingLog())
+        mouse.moveTo(5000f, 700f, 0)
+        assertEquals(1199 to 700, daemon.place)
+        display = 6000 to 2160
+        mouse.moveTo(5000f, 700f, 1)
+        assertEquals(5000 to 700, daemon.place)
+        assertEquals(2, daemon.calls.size)
     }
 }

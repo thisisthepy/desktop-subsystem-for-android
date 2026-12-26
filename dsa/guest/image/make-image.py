@@ -46,8 +46,9 @@ The results go to dsa/target/image/<version>/:
   start while the user has installed no package of their own.
 
 With --framework, the system partition carries the patched SurfaceFlinger, libhwui and libEGL
-that recover from a GPU device loss, and libandroid_runtime, which gives Google Play the
-computer's memory, in place of the build's own (FRAMEWORK_FILES), and
+that recover from a GPU device loss, libandroid_runtime, which gives Google Play the
+computer's memory, and libinputflinger, which puts the mouse pointer where the host says it is,
+in place of the build's own (FRAMEWORK_FILES), and
 image.json describes them under "framework". When the framework build has DSA's KeyMint
 (KEYMINT_FILES), whose root key of key blobs comes from the host, the vendor partition carries it
 in place of the KeyMint APEX, which the image then does not select. When it has services.jar
@@ -5063,6 +5064,38 @@ def checked_framework(folder, build_id, android_major, arch):
     return payloads, description
 
 
+# The mouse pointer's place is said by one half and read by the other: the daemon's mouse device
+# has the absolute axes the place is on, and the framework build's libinputflinger puts the
+# pointer there. Beside the published library the new daemon's mouse never moves the pointer;
+# beside a daemon that gives distances the new library still loses the pointer's place. Each is
+# known by a text only it has: the library's line in `dumpsys input`, and the daemon's error for
+# the axes.
+INPUT_LIBRARY = "SYSTEM/lib64/libinputflinger.so"
+PLACE_MARK_LIBRARY = b"DsaPointerPlace: "
+PLACE_MARK_DAEMON = b"the mouse's place axes: "
+
+
+def pointer_place_problems(names, read):
+    """Why the guest's mouse would not put the pointer where the host's is, given the names in an
+    image's target files and a function that reads one."""
+    daemon = "VENDOR/bin/dsa-channeld"
+    missing = [name for name in (daemon, INPUT_LIBRARY) if name not in names]
+    if missing:
+        return [f"{name} is missing, so the host's mouse does not reach Android" for name in missing]
+    says = PLACE_MARK_DAEMON in read(daemon)
+    takes = PLACE_MARK_LIBRARY in read(INPUT_LIBRARY)
+    if says and not takes:
+        return [f"{INPUT_LIBRARY} does not take the place dsa-channeld's mouse says, so the pointer never "
+                "moves: make the image with the Framework build of the same source"]
+    if takes and not says:
+        return ["dsa-channeld's mouse says no place, which the image's libinputflinger.so waits for, so clicks "
+                "drift beside the pointer after a lost move: build dsa-channeld from the same source"]
+    if not says:
+        return ["neither dsa-channeld nor libinputflinger.so has the mouse that says its place, so clicks drift "
+                "beside the pointer after a lost move"]
+    return []
+
+
 def framework_entry(description, payloads=None):
     """What image.json says of the framework an image carries: each file's SHA-256 as the image
     has it, which for services.jar is the jar as image_services_jar stores it (from `payloads`,
@@ -5110,8 +5143,9 @@ def check_framework(manifest, names, read):
             continue
         data = read(name)
         if hashlib.sha256(data).hexdigest() != files.get(name):
-            problems.append(f"{name} is not the framework build's file that image.json names, so the "
-                            "image does not recover from a GPU device loss")
+            effect = ("the mouse pointer is not where the host's is" if name == INPUT_LIBRARY else
+                      "the image does not recover from a GPU device loss")
+            problems.append(f"{name} is not the framework build's file that image.json names, so {effect}")
         if elf_machine(data[:64]) != machine:
             problems.append(f"{name} is built for ELF machine {elf_machine(data[:64])}, not {arch}")
     for name in FRAMEWORK_JAVA_FILES:
@@ -10811,7 +10845,8 @@ def main():
                              "an x86_64 image carries as its default translator, and releases beside it")
     parser.add_argument("--framework", type=Path,
                         help="a folder from the Framework build (framework.json and the files it names): "
-                             "SurfaceFlinger, libhwui and libEGL that recover from a GPU device loss, and "
+                             "SurfaceFlinger, libhwui and libEGL that recover from a GPU device loss, "
+                             "libinputflinger, which puts the mouse pointer where the host says it is, and "
                              "DSA's KeyMint, whose root key comes from the host, built from the image's own "
                              "build for its architecture")
     parser.add_argument("--uncompressed-erofs", action="store_true",

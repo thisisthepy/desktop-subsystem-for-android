@@ -287,9 +287,6 @@ class Agent(
     /** The framework's pointer capture: which window holds it, and ending it for the host. */
     pointerCaptureWindows: io.github.thisisthepy.dsa.agent.input.PointerCaptureWindows =
         io.github.thisisthepy.dsa.agent.input.PointerCaptureWindows.NONE,
-    /** Where the framework's mouse pointer is, which the guest's mouse starts from. */
-    cursorPosition: io.github.thisisthepy.dsa.agent.input.CursorPosition =
-        io.github.thisisthepy.dsa.agent.input.CursorPosition { null },
     /** User 0's lock, which follows the host's sign-in ([HostLock]). */
     lockSettings: io.github.thisisthepy.dsa.agent.lock.LockCalls =
         io.github.thisisthepy.dsa.agent.lock.LockCalls.NONE,
@@ -371,7 +368,6 @@ class Agent(
     /** The control daemon's mouse, which the host's mouse moves, on the input thread. */
     private val guestMouse = io.github.thisisthepy.dsa.agent.input.GuestMouse(
         { kind, x, y, buttons, wheel, hwheel -> channel.mouse(kind, x, y, buttons, wheel, hwheel) },
-        cursorPosition,
         ::displaySizeForInput,
         log,
     )
@@ -870,10 +866,8 @@ class Agent(
     private fun listenToDisplay() {
         try {
             windowing.listenToDisplay {
-                // The mouse's display is read again, and the framework may have moved its
-                // pointer with the display: the daemon is told where it is now.
+                // The mouse's display is read again with its next event, which says its place.
                 inputDisplaySize = null
-                inputScheduler.post { guestMouse.displayChanged() }
                 scheduler.post {
                     requestRefresh()
                     // After the refresh, which reads the display's new size.

@@ -63,7 +63,7 @@
 # carry one, as ARM apps run on them without translation.
 #
 # Each image carries the patched SurfaceFlinger, libhwui and libEGL that recover from a GPU
-# device loss (described in its image.json under "framework"): the files the newest passing
+# device loss, and libinputflinger, whose mouse pointer is where dsa-channeld says (described in its image.json under "framework"): the files the newest passing
 # "Framework build" run on preview (a Development build: on its own branch) made for that Android version and architecture from the
 # pinned lock and patches. Run that workflow first when dsa/guest/framework changes. A
 # development build needs only the newest Android's files of its architecture, so it takes
