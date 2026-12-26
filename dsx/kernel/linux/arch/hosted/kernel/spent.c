@@ -40,6 +40,7 @@
 #include <asm/queue.h>
 #include <asm/sections.h>
 #include <asm/spent.h>
+#include <asm/stack.h>
 #include <asm/syscall.h>
 
 /* So that a check that compiles every file has nothing to compile in this one. */
