@@ -220,7 +220,11 @@ impl<'a> Server<'a> {
             }
             kind::TREMOVE => {
                 let fid = input.u32()?;
-                let path = self.resolve(fid);
+                let path = match self.known(fid) {
+                    Ok(entry) if entry.names.is_empty() => Err(errno::EACCES),
+                    Ok(_) => self.resolve(fid),
+                    Err(code) => Err(code),
+                };
                 self.fids.remove(&fid);
                 remove(&path?)?;
                 Ok(Vec::new())
@@ -414,7 +418,12 @@ impl<'a> Server<'a> {
         }
         if valid & SETATTR_MTIME != 0 {
             let when = if valid & SETATTR_MTIME_SET != 0 {
-                UNIX_EPOCH + std::time::Duration::new(mtime.0, mtime.1.min(999_999_999) as u32)
+                UNIX_EPOCH
+                    .checked_add(std::time::Duration::new(
+                        mtime.0,
+                        mtime.1.min(999_999_999) as u32,
+                    ))
+                    .ok_or(errno::EINVAL)?
             } else {
                 SystemTime::now()
             };
@@ -589,6 +598,9 @@ impl<'a> Server<'a> {
         let new_dir = input.u32()?;
         let name = input.string()?;
         check_name(&name)?;
+        if self.known(fid)?.names.is_empty() {
+            return Err(errno::EACCES);
+        }
         let from = self.resolve(fid)?;
         let to = self.resolve(new_dir)?.join(&name);
         self.rename_paths(fid, &from, new_dir, &to)?;
@@ -992,5 +1004,85 @@ mod tests {
         assert_eq!(reply[4], kind::RLERROR);
         assert_eq!(u16::from_le_bytes([reply[5], reply[6]]), 9);
         assert_eq!(server.handle(&[1, 2]).get(4), Some(&kind::RLERROR));
+    }
+
+    #[test]
+    fn fr29_shared_root_cannot_be_removed_or_renamed_and_overflow_mtime_is_refused() {
+        let dir = std::env::temp_dir().join(format!("dsa-ninep-harden-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        let file_path = dir.join("note.txt");
+        std::fs::write(&file_path, b"hi").unwrap();
+
+        let root_dir = dir.clone();
+        let roots = move |share: &str| (share == "Docs").then(|| root_dir.clone());
+        let shared = |_: &str| true;
+        let space = |_: &Path| None;
+        let mut server = Server::new(&roots, &shared, &space);
+
+        // Attach root fid 1 and fid 2.
+        for fid in [1u32, 2u32] {
+            let mut attach = Output::default();
+            attach.u32(fid);
+            attach.u32(u32::MAX);
+            attach.string("root");
+            attach.string("Docs");
+            let reply = server.handle(&attach.message(kind::TATTACH, 1));
+            assert_eq!(reply[4], kind::TATTACH + 1);
+        }
+
+        // TRENAME on the attached root fid must be refused with EACCES.
+        let mut rename = Output::default();
+        rename.u32(1);
+        rename.u32(2);
+        rename.string("moved");
+        let reply = server.handle(&rename.message(kind::TRENAME, 2));
+        assert_eq!(reply[4], kind::RLERROR);
+        assert_eq!(
+            u32::from_le_bytes(reply[7..11].try_into().unwrap()),
+            errno::EACCES
+        );
+        assert!(dir.exists());
+
+        // Walk fid 1 -> fid 3 ("note.txt") and send TSETATTR with overflowing mtime.
+        let mut walk = Output::default();
+        walk.u32(1);
+        walk.u32(3);
+        walk.u16(1);
+        walk.string("note.txt");
+        let reply = server.handle(&walk.message(kind::TWALK, 3));
+        assert_eq!(reply[4], kind::TWALK + 1);
+
+        let mut setattr = Output::default();
+        setattr.u32(3);
+        setattr.u32(SETATTR_MTIME | SETATTR_MTIME_SET);
+        setattr.u32(0); // mode
+        setattr.u32(0); // uid
+        setattr.u32(0); // gid
+        setattr.u64(0); // size
+        setattr.u64(0); // atime_sec
+        setattr.u64(0); // atime_nsec
+        setattr.u64(u64::MAX); // mtime_sec (overflows SystemTime)
+        setattr.u64(0); // mtime_nsec
+        let reply = server.handle(&setattr.message(kind::TSETATTR, 4));
+        assert_eq!(reply[4], kind::RLERROR);
+        assert_eq!(
+            u32::from_le_bytes(reply[7..11].try_into().unwrap()),
+            errno::EINVAL
+        );
+
+        // Remove the file so the root folder is empty, then TREMOVE on root fid 1 must still fail.
+        std::fs::remove_file(&file_path).unwrap();
+        let mut remove_req = Output::default();
+        remove_req.u32(1);
+        let reply = server.handle(&remove_req.message(kind::TREMOVE, 5));
+        assert_eq!(reply[4], kind::RLERROR);
+        assert_eq!(
+            u32::from_le_bytes(reply[7..11].try_into().unwrap()),
+            errno::EACCES
+        );
+        assert!(dir.exists());
+
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
