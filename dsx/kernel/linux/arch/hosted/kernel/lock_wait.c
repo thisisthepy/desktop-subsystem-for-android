@@ -268,7 +268,7 @@ static void have_run(struct task_struct *task, unsigned int cpu)
 #ifdef CONFIG_HOSTED_TEST_LOCK_WAIT
 	WRITE_ONCE(hosted_slept_for, task);
 #endif
-#ifdef CONFIG_HOSTED_X86_64
+#ifdef CONFIG_HOSTED_DOOR
 	if (READ_ONCE(task->thread.door.state) != HOSTED_DOOR_INSIDE)
 		return;
 	/* Said first, for a thread that is just about to be through with its call. */

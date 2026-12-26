@@ -34,7 +34,9 @@
 SYM_CODE_START(hosted_interrupt_entry)
 	mov	x0, sp
 	bl	hosted_interrupt
-	/* It returns with interrupts off. The end of this stack, as hosted_stack_end() finds it: */
+	/* It returns with interrupts off. A call that left a compartment goes on here too (door.c). */
+SYM_INNER_LABEL(hosted_interrupt_resume, SYM_L_GLOBAL)
+	/* The end of this stack, as hosted_stack_end() finds it: */
 	mov	x0, sp
 	adrp	x1, hosted_memory_base
 	ldr	x1, [x1, :lo12:hosted_memory_base]
@@ -58,6 +60,8 @@ SYM_INNER_LABEL(hosted_interrupt_on, SYM_L_GLOBAL)
 	str	xzr, [x0, #-HOSTED_STACK_IRQS_ON * 8]
 	b	hosted_interrupt_entry
 1:
+	/* And here one whose interrupts are off, which stay so. */
+SYM_INNER_LABEL(hosted_interrupt_back, SYM_L_GLOBAL)
 	ldr	x15, [sp, #HOSTED_PT_PSTATE]
 	msr	nzcv, x15
 	ldp	x0, x1, [sp, #HOSTED_PT_REGS + 0 * 8]

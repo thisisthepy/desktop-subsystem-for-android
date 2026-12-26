@@ -277,7 +277,7 @@ impl Compartment {
         Ok(match registers {
             None => LeftBy::Elsewhere,
             Some(registers) => {
-                visits::words_of(&registers, 0, 0).map_or(LeftBy::OnTheWay, LeftBy::Code)
+                visits::words_of_gone(&registers).map_or(LeftBy::OnTheWay, LeftBy::Code)
             }
         })
     }

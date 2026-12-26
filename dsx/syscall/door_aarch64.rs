@@ -29,7 +29,7 @@
 
 use super::*;
 use crate::aarch64::{self, EC_DATA_ABORT, EC_SVC, ENTRY, FROM_EL0, PAGE, PSTATE_USER, VECTORS};
-use crate::inside::aarch64::SLOTS_BASE;
+use crate::inside::aarch64::{KERNEL_SPACE, SLOTS_BASE};
 use crate::inside::{SLOTS, TOP};
 use std::mem::offset_of;
 use std::sync::OnceLock;
@@ -74,8 +74,14 @@ pub(crate) struct Slot {
     /// kernel's code write the first, and the way in for a touch the second.
     pub asked: u64,
     pub touched: u64,
-    pub rest: [u64; 2],
+    /// Where [`Doorway::ring`] is, for the kernel's code, which has it from here (`direct_arm64.S`).
+    pub ring: u64,
+    pub rest: u64,
 }
+// The kernel has the processors forget by this number what they looked up for its code.
+const _: () = assert!(KERNEL_SPACE == said(KERNELS_DOOR, "HOSTED_KERNEL_SPACE"));
+const _: () = assert!(offset_of!(Slot, ring) as u64 == said(KERNELS_DOOR, "HOSTED_SLOT_RING"));
+const _: () = assert!(offset_of!(Slot, asked) as u64 == said(KERNELS_DOOR, "HOSTED_SLOT_ASKED"));
 
 /// The length of a slot, and how many there is room for before the kernel's page tables.
 pub(crate) const SLOT: u64 = size_of::<Slot>() as u64;
@@ -443,6 +449,12 @@ impl Doorway {
     /// Whether `at` is an `hvc` of the way. As with [`aarch64::is_hvc`] the processor goes on behind it.
     pub(crate) fn is_hvc(&self, at: u64) -> bool {
         [self.tell, self.parting, self.gone - 4, self.ring].contains(&at)
+    }
+
+    /// Whether `at` is in [`Doorway::ring`], which is the kernel's own work: its result is not used, and
+    /// whoever goes on for a thread that is gone does so where it returns to.
+    pub(crate) fn is_ringing(&self, at: u64) -> bool {
+        (self.ring..self.end).contains(&at)
     }
 
     /// Whether `at` is an `eret` where everything is as the thread has it but for where it goes on, which

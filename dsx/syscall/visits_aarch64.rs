@@ -109,6 +109,18 @@ pub(super) fn words_of(
     Some(words)
 }
 
+/// As [`words_of`], for a thread that is gone. What it had the host wake it may not have, but the host looks
+/// for that itself where a process ended. So one that stood there goes on behind it, as any other in the
+/// kernel's code.
+pub(super) fn words_of_gone(registers: &[u64]) -> Option<[u64; LEFT_WORDS]> {
+    const PC: usize = GENERAL.len() + 2;
+    let mut registers = registers.to_vec();
+    if Doorway::get().is_ringing(registers[PC]) {
+        registers[PC] = registers[30];
+    }
+    words_of(&registers, 0, 0)
+}
+
 /// Where the code of a thread goes on that has these PC, PSTATE, ELR_EL1 and SPSR_EL1, and its state there.
 pub(super) fn goes_on(at: u64, state: u64, elr: u64, spsr: u64) -> (u64, u64) {
     match stands(at, state) {
@@ -159,6 +171,7 @@ impl Visits {
             stack: door.stack,
             state: door.state,
             enter: door.enter,
+            ring: Doorway::get().ring,
             ..Slot::default()
         });
     }
@@ -766,5 +779,26 @@ mod tests {
             });
             assert_eq!(came.unwrap(), expected.map_or(other, Came::To));
         }
+    }
+
+    #[test]
+    fn x_nfr5_a_thread_that_ends_as_it_rings_is_at_the_kernels_work() {
+        let way = Doorway::get();
+        let (mut thread, visits) = Thread::raised(way::CALL, Kernel::Rings(3));
+        let came = visits.run(&mut thread, &mut false, |_| None).unwrap();
+        assert_eq!(came, Came::To(Exit::Rings { number: 3 }));
+        thread.cpu.x[30] = way::ENTER + 0x40;
+        // Before the host had it leave, and after.
+        for at in [way.ring, way.ring + 4] {
+            thread.cpu.pc = at;
+            let registers = thread.get(&left_registers()).unwrap();
+            assert_eq!(words_of(&registers, 0, 0), None, "it can go on by itself");
+            let words = words_of_gone(&registers).expect("the kernel's process goes on with it");
+            assert_eq!(words[32], way::ENTER + 0x40);
+            assert_eq!(words[31], thread.cpu.sp);
+        }
+        // One on the way in or out is not.
+        thread.cpu.pc = way.begin;
+        assert_eq!(words_of_gone(&thread.get(&left_registers()).unwrap()), None);
     }
 }

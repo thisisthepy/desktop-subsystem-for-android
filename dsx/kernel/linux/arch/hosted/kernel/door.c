@@ -29,7 +29,7 @@
 #include <linux/sched.h>
 #include <linux/string.h>
 #include <linux/thread_info.h>
-#include <linux/unaligned.h>
+#include <linux/uaccess.h>
 #include <linux/vmalloc.h>
 
 #include <asm/direct.h>
@@ -40,6 +40,7 @@
 #include <asm/irqflags.h>
 #include <asm/processor.h>
 #include <asm/queue.h>
+#include <asm/shown.h>
 #include <asm/spent.h>
 #include <asm/sections.h>
 #include <asm/stack.h>
@@ -52,23 +53,14 @@ static struct hosted_host table __ro_after_init;
 /* The host's own, which only the kernel's process can read. */
 static const unsigned long *outside __ro_after_init;
 
-/* inside_x86_64.S */
+/* inside_x86_64.S and inside_arm64.S */
 asmlinkage void hosted_inside(struct pt_regs *regs, unsigned long code, unsigned long address);
 extern const char hosted_inside_tail[], hosted_inside_tail_end[];
 asmlinkage void hosted_take_over(struct pt_regs *record, struct hosted_door *door,
 				 unsigned long irqs_on);
 
-/* The addresses of a program begin here in the kernel's tables of a compartment. */
-#define WINDOW	0xffff800000000000UL
-
-/* CPUID 7, EBX: the processor refuses ring 0 a program's page (SMAP). */
-#define FEATURES	7
-#define FEATURE_SMAP	(1u << 20)
-
 void __init hosted_inside_begins(const struct hosted_host *host)
 {
-	unsigned int a = FEATURES, b, c = 0, d;
-
 	if (!host->inside)
 		return;
 	table = *host;
@@ -88,9 +80,7 @@ void __init hosted_inside_begins(const struct hosted_host *host)
 	}
 	outside = (const unsigned long *)host;
 	hosted_host = &table;
-	asm("cpuid" : "+a" (a), "=b" (b), "+c" (c), "=d" (d));
-	hosted_inside_smap = b & FEATURE_SMAP;
-	hosted_inside_window = WINDOW;
+	hosted_door_finds();
 }
 
 void hosted_go_outside(void)
@@ -129,7 +119,8 @@ bool hosted_inside_send(unsigned int cpu, unsigned long interrupt)
 
 static unsigned long door_stack(void)
 {
-	return (unsigned long)hosted_stack_end() - HOSTED_DOOR_STACK;
+	return (unsigned long)hosted_stack_end() -
+	       (IS_ENABLED(CONFIG_HOSTED_ARM64) ? HOSTED_DOOR_STACK_ARM64 : HOSTED_DOOR_STACK);
 }
 
 void hosted_door_open(void)
@@ -164,13 +155,13 @@ static bool nothing_in(unsigned long start, unsigned long length)
  * It is what is likely, and decides nothing but the way. A call that needs the host after all leaves in the
  * middle, as any other does, but holds the lock of the program's memory as it does.
  */
-static bool changes_outside(const struct pt_regs *regs)
+static bool changes_outside(long number, const unsigned long *arguments)
 {
-	unsigned long start = regs->di, length = regs->si, brk;
+	unsigned long start = arguments[0], length = arguments[1], brk;
 
-	switch (regs->orig_ax) {
+	switch (number) {
 	case __NR_mmap:
-		return (regs->r10 & MAP_FIXED) && !nothing_in(start, length);
+		return (arguments[3] & MAP_FIXED) && !nothing_in(start, length);
 	case __NR_brk:
 		brk = READ_ONCE(current->mm->brk);
 		return start && start < brk &&
@@ -178,13 +169,13 @@ static bool changes_outside(const struct pt_regs *regs)
 	case __NR_mprotect:
 	case __NR_pkey_mprotect:
 		/* What stays there to be read is changed in the compartment (mm/space.c). */
-		return !(regs->dx & PROT_READ) && !nothing_in(start, length);
+		return !(arguments[2] & PROT_READ) && !nothing_in(start, length);
 	case __NR_mremap:
-		return (regs->r10 & MREMAP_FIXED) || !nothing_in(start, length);
+		return (arguments[3] & MREMAP_FIXED) || !nothing_in(start, length);
 	case __NR_madvise:
 		if (current->thread.door.files_to)
 			return false;
-		switch ((int)regs->dx) {
+		switch ((int)arguments[2]) {
 		case MADV_NORMAL:
 		case MADV_RANDOM:
 		case MADV_SEQUENTIAL:
@@ -213,16 +204,16 @@ static bool changes_outside(const struct pt_regs *regs)
  * pages no more, which the thread does itself at the call's end. What a call takes otherwise goes on in the
  * kernel's process, as does this one where a page of the program's comes to it meanwhile.
  */
-static void takes_files(const struct pt_regs *regs)
+static void takes_files(long number, const unsigned long *arguments)
 {
-	unsigned long start = regs->di, end, length = regs->si;
+	unsigned long start = arguments[0], end, length = arguments[1];
 	struct hosted_door *door = &current->thread.door;
 	struct mm_struct *mm = current->mm;
 	struct vm_area_struct *vma;
 	bool files = false;
 
-	if (regs->orig_ax != __NR_munmap &&
-	    (regs->orig_ax != __NR_madvise || (int)regs->dx != MADV_DONTNEED))
+	if (number != __NR_munmap &&
+	    (number != __NR_madvise || (int)arguments[2] != MADV_DONTNEED))
 		return;
 	if (!PAGE_ALIGNED(start) || check_add_overflow(start, PAGE_ALIGN(length), &end) ||
 	    nothing_in(start, length) || !mmap_read_trylock(mm))
@@ -247,9 +238,9 @@ static void takes_files(const struct pt_regs *regs)
  * some of the program's memory away, changes its threads, waits for a time or for another process, or
  * makes code.
  */
-static bool begins_outside(const struct pt_regs *regs)
+static bool begins_outside(long number, const unsigned long *arguments)
 {
-	switch (regs->orig_ax) {
+	switch (number) {
 	case __NR_mmap:
 	case __NR_munmap:
 	case __NR_mremap:
@@ -257,7 +248,7 @@ static bool begins_outside(const struct pt_regs *regs)
 	case __NR_pkey_mprotect:
 	case __NR_brk:
 	case __NR_madvise:
-		return changes_outside(regs);
+		return changes_outside(number, arguments);
 	case __NR_process_madvise:
 	case __NR_mlock:
 	case __NR_mlock2:
@@ -269,8 +260,11 @@ static bool begins_outside(const struct pt_regs *regs)
 	case __NR_membarrier:
 	case __NR_clone:
 	case __NR_clone3:
+#ifdef __NR_fork
 	case __NR_fork:
 	case __NR_vfork:
+	case __NR_pause:
+#endif
 	case __NR_execve:
 	case __NR_execveat:
 	case __NR_exit:
@@ -279,7 +273,6 @@ static bool begins_outside(const struct pt_regs *regs)
 	case __NR_rt_sigreturn:
 	case __NR_rt_sigsuspend:
 	case __NR_rt_sigtimedwait:
-	case __NR_pause:
 	case __NR_nanosleep:
 	case __NR_clock_nanosleep:
 	case __NR_sched_yield:
@@ -358,21 +351,21 @@ static void begins(bool changes_only)
 asmlinkage __visible struct hosted_door *hosted_inside_work(struct pt_regs *at)
 {
 	struct pt_regs *regs = &current->thread.regs;
-	long number = at->orig_ax;
+	unsigned long arguments[6];
+	long number;
 
+	hosted_shown_visit();
 	*regs = *at;
+	number = syscall_get_nr(current, regs);
+	syscall_get_arguments(current, regs, arguments);
 	begins(number == __NR_mprotect || number == __NR_pkey_mprotect);
 	local_irq_enable();
-	takes_files(regs);
-	if (begins_outside(regs) || (read_thread_flags() & WATCHED))
+	takes_files(number, arguments);
+	if (begins_outside(number, arguments) || (read_thread_flags() & WATCHED))
 		hosted_go_outside();
 	hosted_guest_syscall(regs);
 	return ends(at);
 }
-
-/* The bits of the processor's error code of a page fault. */
-#define FAULT_WRITE	(1UL << 1)
-#define FAULT_FETCH	(1UL << 4)
 
 /*
  * The interrupts of the processor that wait, for which the host stopped the thread in its program. They
@@ -388,7 +381,7 @@ static void take_interrupts(struct thread_struct *thread)
 
 /*
  * One touch of memory that the program does not have, as `code` says it: the processor brings it here
- * without the host. A new page is queued for the program's process (mm/queue_x86_64.c), and the host's
+ * without the host. A new page is queued for the program's process (mm/queue.c), and the host's
  * thread there takes it from the host before the program goes on. All else goes on in the kernel's
  * process, as a call does.
  */
@@ -397,6 +390,7 @@ asmlinkage __visible struct hosted_door *hosted_inside_touch(struct pt_regs *at,
 {
 	struct pt_regs *regs = &current->thread.regs;
 
+	hosted_shown_visit();
 	*regs = *at;
 	begins(false);
 	if (code == HOSTED_INSIDE_INTERRUPT) {
@@ -409,16 +403,15 @@ asmlinkage __visible struct hosted_door *hosted_inside_touch(struct pt_regs *at,
 	/* What another thread queued may be all there is to it. The process has that first. */
 	if (hosted_queue_waits(current->mm))
 		return ends(at);
-	hosted_guest_memory(regs, address, code & FAULT_WRITE ? HOSTED_ACCESS_WRITE :
-					   code & FAULT_FETCH ? HOSTED_ACCESS_EXECUTE :
-								HOSTED_ACCESS_READ);
+	/* A tag in the address (ARM64's top byte) is no part of where the memory is. */
+	hosted_guest_memory(regs, untagged_addr(address), hosted_door_access(code));
 	return ends(at);
 }
 
 /* Whether the thread came for a touch or an interrupt, and for no call. */
-static bool at_touch(const struct thread_struct *thread)
+static bool at_touch(struct task_struct *task)
 {
-	return (long)thread->regs.orig_ax == -1;
+	return syscall_get_nr(task, &task->thread.regs) == -1;
 }
 
 /* Whether `ip` is one of the host's calls: a call into the host is left at its first instruction. */
@@ -448,10 +441,6 @@ static bool is_code(unsigned long ip)
 	return area && (area->flags & VM_FLUSH_RESET_PERMS);
 }
 
-/* The flags the kernel's code computes with, and the one that is always set. */
-#define FLAGS_KEPT	0xcd5UL
-#define FLAGS_FIXED	0x202UL
-
 bool hosted_went_outside(unsigned long irqs_on)
 {
 	struct thread_struct *thread = &current->thread;
@@ -459,7 +448,6 @@ bool hosted_went_outside(unsigned long irqs_on)
 	const unsigned long *words = door->words;
 	unsigned long ip = READ_ONCE(words[HOSTED_DOOR_IP]);
 	unsigned long sp = READ_ONCE(words[HOSTED_DOOR_SP]);
-	unsigned long flags = READ_ONCE(words[HOSTED_DOOR_FLAGS]);
 	unsigned long mended = hosted_user_fixup(ip);
 	unsigned long bottom = (unsigned long)hosted_stack_end() - THREAD_SIZE;
 	struct pt_regs *record;
@@ -474,12 +462,12 @@ bool hosted_went_outside(unsigned long irqs_on)
 		return false;
 	}
 	/* Of a call of the host's and of hosted_go_outside(), whoever called that. */
-	hosted_spent_left(at_touch(thread) ? HOSTED_SPENT_MEMORY : thread->regs.orig_ax,
+	hosted_spent_left(at_touch(current) ? HOSTED_SPENT_MEMORY :
+					      syscall_get_nr(current, &thread->regs),
 			  host_call(ip) || ip - (unsigned long)hosted_go_outside < 64 ?
-				  READ_ONCE(*(unsigned long *)sp) : ip);
+				  hosted_door_caller(words) : ip);
 	/* The rest of the program's registers were in thread->regs as the call began. */
-	thread->fsbase = words[HOSTED_DOOR_FSBASE];
-	thread->gsbase = words[HOSTED_DOOR_GSBASE];
+	hosted_door_rest(thread, words);
 	thread->whole = true;
 	thread->changed = true;
 	WRITE_ONCE(thread->wanted, false);
@@ -487,17 +475,8 @@ bool hosted_went_outside(unsigned long irqs_on)
 	if (ip >= (unsigned long)hosted_inside_tail && ip < (unsigned long)hosted_inside_tail_end)
 		goto done;
 
-	/* As the host leaves the registers of code that an interrupt broke off (interrupt_x86_64.S). */
-	put_unaligned(ip, (unsigned long *)(sp - 8));
-	put_unaligned((flags & FLAGS_KEPT) | FLAGS_FIXED, (unsigned long *)(sp - 16));
-	record = (struct pt_regs *)ALIGN_DOWN(sp - 16 - sizeof(*record), 16);
-	*record = (struct pt_regs) {
-		.ax = words[0], .cx = words[1], .dx = words[2], .bx = words[3],
-		.sp = sp, .bp = words[5], .si = words[6], .di = words[7],
-		.r8 = words[8], .r9 = words[9], .r10 = words[10], .r11 = words[11],
-		.r12 = words[12], .r13 = words[13], .r14 = words[14], .r15 = words[15],
-		.orig_ax = -1, .ip = ip, .flags = flags,
-	};
+	/* As the host leaves the registers of code that an interrupt broke off. */
+	record = hosted_door_record(words, ip, sp);
 	WRITE_ONCE(door->taken, 1);
 	hosted_take_over(record, door, irqs_on);
 	WRITE_ONCE(door->taken, 0);

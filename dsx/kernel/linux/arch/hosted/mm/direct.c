@@ -2,14 +2,8 @@
 /*
  * The memory of the current task's program, used where it is: asm/direct.h.
  *
- * On ARM64 the kernel does not run in a compartment yet, and all of this is left to the way outside.
- * There the program's tables go into TTBR1_EL1, which leads to the same kind of window, and the bytes
- * are moved with ldtr and sttr, a word at a time and then a byte. Those have the program's rights in
- * EL1 however PSTATE.PAN is, so nothing is opened and nothing is to be closed: PAN stays set. A word is
- * changed with the exclusive load and store that have the program's rights (FEAT_LSUI), or where the
- * processor has none, with PAN off for ldaxr and stlxr alone. The exception level cannot be read in
- * EL0, so the word that says where the thread is has to say it. Each instruction is in a table of the
- * same kind, whose fixup sets PAN only where it runs in EL1.
+ * On ARM64 the bytes are moved with ldtr and sttr, which have the program's rights in EL1. A word is
+ * changed with the exclusive load and store of EL1's own rights, which are the program's for its pages.
  */
 
 #include <linux/cache.h>
@@ -24,7 +18,7 @@
 unsigned long hosted_inside_window __ro_after_init;
 bool hosted_inside_smap __ro_after_init;
 
-#ifdef CONFIG_HOSTED_X86_64
+#ifdef CONFIG_HOSTED_DOOR
 
 /* As many bytes as are done before the interrupts are looked at, as code outside does at each page. */
 #define RUN	(64UL << 10)
@@ -50,11 +44,11 @@ unsigned long hosted_direct_bytes(unsigned long address, void *kernel, unsigned 
 		unsigned long left;
 
 		if (what == CLEAR_USER)
-			left = hosted_direct_clear(user, now, hosted_inside_smap);
+			left = hosted_direct_clear(user, now, HOSTED_DIRECT_TOLD);
 		else if (what == TO_USER)
-			left = hosted_direct_copy(user, kernel + done, now, hosted_inside_smap);
+			left = hosted_direct_to(user, kernel + done, now, HOSTED_DIRECT_TOLD);
 		else
-			left = hosted_direct_copy(kernel + done, user, now, hosted_inside_smap);
+			left = hosted_direct_from(kernel + done, user, now, HOSTED_DIRECT_TOLD);
 		done += now - left;
 		if (left)
 			break;
@@ -71,7 +65,7 @@ bool hosted_direct_cmpxchg(unsigned long address, u32 *old, u32 new)
 {
 	unsigned long at = window(address, sizeof(u32));
 
-	return at && hosted_direct_word((u32 *)at, old, new, hosted_inside_smap);
+	return at && hosted_direct_word((u32 *)at, old, new, HOSTED_DIRECT_TOLD);
 }
 
 unsigned long hosted_user_fixup(unsigned long at)

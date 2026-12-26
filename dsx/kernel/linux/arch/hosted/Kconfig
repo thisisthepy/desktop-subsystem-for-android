@@ -156,6 +156,12 @@ config SMP
 	  Each processor of the kernel is one thread of the host process, so the kernel can run
 	  as many tasks at once as the host has processors.
 
+config HOSTED_DOOR
+	def_bool !HOSTED_WASM
+	help
+	  The kernel's code can run in the compartments of its programs, on a host that lets it
+	  (kernel/door.c). WebAssembly is no code of the processor's that a compartment could run.
+
 config HOSTED_LOCK_WAIT
 	bool "Sleep on the host while a lock is another processor's"
 	depends on SMP

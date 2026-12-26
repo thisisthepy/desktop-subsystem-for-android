@@ -25,16 +25,40 @@ unsigned long hosted_direct_bytes(unsigned long address, void *kernel, unsigned 
  */
 bool hosted_direct_cmpxchg(unsigned long address, u32 *old, u32 new);
 
-#ifdef CONFIG_HOSTED_X86_64
-/* mm/direct_x86_64.S. The first two return how many bytes are left. */
-unsigned long hosted_direct_copy(void *to, const void *from, unsigned long count, bool guarded);
-unsigned long hosted_direct_clear(void *to, unsigned long count, bool guarded);
-bool hosted_direct_word(u32 *word, u32 *old, u32 new, bool guarded);
+#ifdef CONFIG_HOSTED_DOOR
 /*
- * In a compartment: has the program's process wake processor `cpu`, which sleeps in the host, and goes on.
- * False, with nothing done, outside of one.
+ * mm/direct_x86_64.S and mm/direct_arm64.S. The copies and the one that clears return how many bytes are
+ * left. The last argument is what each processor's needs to know of the thread.
+ *
+ * hosted_ring(), in a compartment: has the program's process wake processor `cpu`, which sleeps in the
+ * host, and goes on. False, with nothing done, outside of one.
  */
+#ifdef CONFIG_HOSTED_ARM64
+/* Where the word is that says whether the thread is in its compartment. */
+typedef const u32 *hosted_direct_told;
+#define HOSTED_DIRECT_TOLD	(&current->thread.door.state)
+unsigned long hosted_direct_from(void *kernel, const void *user, unsigned long count,
+				 hosted_direct_told told);
+unsigned long hosted_direct_to(void *user, const void *kernel, unsigned long count,
+			       hosted_direct_told told);
+bool hosted_direct_ring(unsigned long cpu, hosted_direct_told told);
+#define hosted_ring(cpu)	hosted_direct_ring(cpu, HOSTED_DIRECT_TOLD)
+/* The counter as the program reads it, or HOSTED_NO_CYCLES outside. */
+u64 hosted_direct_counter(hosted_direct_told told);
+/* Has every processor forget what it looked up in the kernel's tables of the compartment. False outside. */
+bool hosted_direct_forget(hosted_direct_told told);
+#else
+/* Whether the processor refuses a program's memory unless it is opened (SMAP). */
+typedef bool hosted_direct_told;
+#define HOSTED_DIRECT_TOLD	hosted_inside_smap
+unsigned long hosted_direct_copy(void *to, const void *from, unsigned long count,
+				 hosted_direct_told told);
+#define hosted_direct_from	hosted_direct_copy
+#define hosted_direct_to	hosted_direct_copy
 bool hosted_ring(unsigned long cpu);
+#endif
+unsigned long hosted_direct_clear(void *user, unsigned long count, hosted_direct_told told);
+bool hosted_direct_word(u32 *word, u32 *old, u32 new, hosted_direct_told told);
 
 /* Instructions from `begin` up to `end`, and where to go on from any of them, each from its own place. */
 struct hosted_direct_way {

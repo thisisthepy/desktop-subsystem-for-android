@@ -11,17 +11,48 @@
 #include <linux/init.h>
 #include <linux/kernel.h>
 #include <linux/printk.h>
+#include <linux/sched.h>
 #include <linux/string.h>
 
 #include <asm/direct.h>
 #include <asm/door.h>
 #include <asm/host.h>
 
+#ifdef CONFIG_HOSTED_ARM64
+#define WAYS	8
+#define TOLD	(&current->thread.door.state)
+
+/*
+ * Goes on at `fixup` as code that left with these registers: `left` bytes to go, `result` as what a word
+ * held, and `failed` as what the store that was to change it said. Nothing is open on this processor.
+ */
+static unsigned long goes_on(unsigned long fixup, unsigned long result, unsigned long left, u32 *old,
+			     bool *open, unsigned long failed)
+{
+	register unsigned long x0 asm("x0") = 0;
+	register u32 *x1 asm("x1") = old;
+	register unsigned long x2 asm("x2") = left;
+	register unsigned long x6 asm("x6") = result;
+	register unsigned long x7 asm("x7") = failed;
+
+	/* What rings goes back to where x9 says, as it called another function. */
+	asm volatile("adr x9, 1f\n\t"
+		     "blr %[fixup]\n"
+		     "1:"
+		     : "+r" (x0), "+r" (x1), "+r" (x2), "+r" (x6), "+r" (x7)
+		     : [fixup] "r" (fixup)
+		     : "x3", "x4", "x5", "x9", "x30", "memory", "cc");
+	*open = false;
+	return x0;
+}
+#else
+#define WAYS	5
+#define TOLD	true
 #define AC	0x40000
 
 /* Goes on at `fixup` as code that left with these registers, and with the program's memory open. */
 static unsigned long goes_on(unsigned long fixup, unsigned long result, unsigned long left, u32 *old,
-			     bool *open)
+			     bool *open, unsigned long failed)
 {
 	unsigned long flags;
 
@@ -40,6 +71,7 @@ static unsigned long goes_on(unsigned long fixup, unsigned long result, unsigned
 	*open = flags & AC;
 	return result;
 }
+#endif
 
 static const char *wrong_ways(void)
 {
@@ -61,33 +93,62 @@ static const char *wrong_ways(void)
 			return "a place to go on at has another";
 		before = end;
 	}
-	if (hosted_direct_ways_end - hosted_direct_ways != 5)
+	if (hosted_direct_ways_end - hosted_direct_ways != WAYS)
 		return "a function is not among the ways";
 	if (hosted_user_fixup(before) || hosted_user_fixup((unsigned long)wrong_ways))
 		return "code that uses no program's memory goes on elsewhere";
 	return NULL;
 }
 
+static unsigned long goes_to(const struct hosted_direct_way *way)
+{
+	return (unsigned long)&way->fixup + way->fixup;
+}
+
+/* The way that begins right in the function at `at`. */
+static const struct hosted_direct_way *way_in(void *at)
+{
+	const struct hosted_direct_way *way;
+
+	for (way = hosted_direct_ways; way < hosted_direct_ways_end; way++)
+		if ((unsigned long)&way->begin + way->begin >= (unsigned long)at)
+			break;
+	return way;
+}
+
 static const char *wrong_fixups(void)
 {
 	/* The copy's, and those of the word before and after it was changed. */
-	const struct hosted_direct_way *copy = &hosted_direct_ways[0], *word = &hosted_direct_ways[2];
-	const struct hosted_direct_way *ring = &hosted_direct_ways[4];
-	unsigned long left = (unsigned long)&copy->fixup + copy->fixup;
-	unsigned long not = (unsigned long)&word->fixup + word->fixup;
-	unsigned long done = (unsigned long)&word[1].fixup + word[1].fixup;
-	unsigned long unrung = (unsigned long)&ring->fixup + ring->fixup;
+	const struct hosted_direct_way *word = way_in(hosted_direct_word);
+#ifdef CONFIG_HOSTED_ARM64
+	unsigned long unrung = goes_to(way_in(hosted_direct_ring));
+#else
+	unsigned long unrung = goes_to(way_in(hosted_ring));
+#endif
+	unsigned long left = goes_to(way_in(hosted_direct_from));
+	unsigned long not = goes_to(word), done = goes_to(word + 1);
 	u32 old = 1;
 	bool open;
 
-	if (goes_on(left, 9, 5, &old, &open) != 5 || open)
+	if (goes_on(left, 9, 5, &old, &open, 0) != 5 || open)
 		return "a copy that stopped does not say what is left, or leaves the memory open";
-	if (goes_on(not, 9, 0, &old, &open) || open || old != 1)
+	if (goes_on(goes_to(way_in(hosted_direct_to)), 9, 5, &old, &open, 0) != 5 || open ||
+	    goes_on(goes_to(way_in(hosted_direct_clear)), 9, 5, &old, &open, 0) != 5 || open)
+		return "bytes that were not all written are not said to be left";
+	if (goes_on(not, 9, 0, &old, &open, 0) || open || old != 1)
 		return "a word that was not changed is said to be, or its memory stays open";
-	if (goes_on(done, 9, 0, &old, &open) != 1 || open || old != 9)
+	if (IS_ENABLED(CONFIG_HOSTED_ARM64) && (goes_on(done, 9, 0, &old, &open, 1) || old != 1))
+		return "a word whose store failed is said to be changed";
+	if (goes_on(done, 9, 0, &old, &open, 0) != 1 || open || old != 9)
 		return "a word that was changed is not said to be, or its memory stays open";
-	if (goes_on(unrung, 9, 0, &old, &open) != 0)
+	if (goes_on(unrung, 9, 0, &old, &open, 0) != 0)
 		return "a processor that was not rung is said to be";
+#ifdef CONFIG_HOSTED_ARM64
+	if (goes_on(goes_to(way_in(hosted_direct_counter)), 9, 0, &old, &open, 0) != ~0UL)
+		return "a counter that was not read has a value";
+	if (goes_on(goes_to(way_in(hosted_direct_forget)), 9, 0, &old, &open, 0))
+		return "what was not forgotten is said to be";
+#endif
 	return NULL;
 }
 
@@ -98,23 +159,32 @@ static const char *wrong_outside(void)
 
 	if (hosted_is_inside())
 		return "the kernel's process is taken for a compartment";
-	if (hosted_direct_copy(to, from, sizeof(to), true) != sizeof(to) || strcmp(to, "before"))
+	if (hosted_direct_to(to, from, sizeof(to), TOLD) != sizeof(to) || strcmp(to, "before") ||
+	    hosted_direct_from(to, from, sizeof(to), TOLD) != sizeof(to) || strcmp(to, "before"))
 		return "a copy was made outside";
-	if (hosted_direct_clear(to, sizeof(to), true) != sizeof(to) || strcmp(to, "before"))
+	if (hosted_direct_clear(to, sizeof(to), TOLD) != sizeof(to) || strcmp(to, "before"))
 		return "bytes were cleared outside";
-	if (hosted_direct_word(&word, &old, 4, true) || word != 3 || old != 3)
+	if (hosted_direct_word(&word, &old, 4, TOLD) || word != 3 || old != 3)
 		return "a word was changed outside";
 	if (hosted_ring(0) || hosted_inside_send(0, HOSTED_IRQ_RESCHEDULE))
 		return "a processor is rung outside";
+#ifdef CONFIG_HOSTED_ARM64
+	if (hosted_direct_counter(TOLD) != ~0UL || hosted_direct_forget(TOLD))
+		return "the compartment's counter or tables are used outside";
+#endif
 	return NULL;
 }
 
 static const char *wrong_range(void)
 {
-	const unsigned long end = 1UL << 47, gap = HOSTED_INSIDE_GAP, behind = HOSTED_INSIDE_GAP_END;
+	const unsigned long gap = HOSTED_INSIDE_GAP, behind = HOSTED_INSIDE_GAP_END;
+	/* On ARM64 the gap is the end of a program's addresses. */
+	const unsigned long end = IS_ENABLED(CONFIG_HOSTED_ARM64) ? 1UL << 48 : 1UL << 47;
+	const bool more = behind < end;
 
 	if (!hosted_direct_has(0, gap, end) || !hosted_direct_has(gap - 4, 4, end) ||
-	    !hosted_direct_has(behind, end - behind, end) || !hosted_direct_has(end - 4, 4, end))
+	    hosted_direct_has(behind, end - behind, end) != more ||
+	    hosted_direct_has(end - 4, 4, end) != more)
 		return "a program's own bytes are refused";
 	if (hosted_direct_has(gap - 4, 5, end) || hosted_direct_has(gap, 4, end) ||
 	    hosted_direct_has(behind - 1, 2, end) || hosted_direct_has(0, end, end))
