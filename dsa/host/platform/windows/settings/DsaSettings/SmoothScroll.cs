@@ -48,12 +48,13 @@ public static class SmoothScroll
     {
         if (d is ScrollViewer viewer)
         {
+            var enabled = (bool)e.NewValue;
+            viewer.Loaded -= OnViewerLoaded;
             // The scrollbar visibility is set by the time the viewer is in a tree, and a
             // viewer that never scrolls sideways pans only up and down.
-            viewer.PanningMode = (bool)e.NewValue ? PanningFor(viewer) : PanningMode.None;
-            if ((bool)e.NewValue)
+            viewer.PanningMode = enabled ? PanningFor(viewer) : PanningMode.None;
+            if (enabled)
             {
-                viewer.Loaded -= OnViewerLoaded;
                 viewer.Loaded += OnViewerLoaded;
             }
         }
@@ -85,16 +86,21 @@ public static class SmoothScroll
         }
     }
 
-    private static PanningMode PanningFor(ScrollViewer viewer)
-    {
-        var sideways = viewer.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled;
-        var vertical = viewer.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled;
-        if (sideways && vertical)
+    private static PanningMode PanningFor(ScrollViewer viewer) =>
+        WheelScroll.PanningFor(
+            canScrollHorizontally: viewer.HorizontalScrollBarVisibility != ScrollBarVisibility.Disabled,
+            canScrollVertically: viewer.VerticalScrollBarVisibility != ScrollBarVisibility.Disabled,
+            isSingleLineTextHost: IsSingleLineTextHost(viewer)) switch
         {
-            return PanningMode.Both;
-        }
-        return sideways ? PanningMode.HorizontalOnly : PanningMode.VerticalOnly;
-    }
+            PanningAxes.Both => PanningMode.Both,
+            PanningAxes.HorizontalOnly => PanningMode.HorizontalOnly,
+            PanningAxes.VerticalOnly => PanningMode.VerticalOnly,
+            _ => PanningMode.None,
+        };
+
+    private static bool IsSingleLineTextHost(ScrollViewer viewer) =>
+        viewer.TemplatedParent is PasswordBox
+        || viewer.TemplatedParent is TextBox { AcceptsReturn: false, TextWrapping: TextWrapping.NoWrap };
 
     /// <summary>A pan that reaches the end of the content is not passed on: the library would
     /// bounce the whole window.</summary>
@@ -124,7 +130,10 @@ public static class SmoothScroll
 
     private static IntPtr HorizontalWheelHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
     {
-        if (msg != WmMouseHWheel || Mouse.DirectlyOver is not DependencyObject origin)
+        if (msg != WmMouseHWheel
+            || Mouse.DirectlyOver is not DependencyObject origin
+            || PresentationSource.FromDependencyObject(origin) is not HwndSource source
+            || source.Handle != hwnd)
         {
             return IntPtr.Zero;
         }
@@ -147,6 +156,10 @@ public static class SmoothScroll
         for (var node = origin; node is not null; node = Parent(node))
         {
             if (node is not ScrollViewer viewer)
+            {
+                continue;
+            }
+            if (!horizontal && IsSingleLineTextHost(viewer))
             {
                 continue;
             }

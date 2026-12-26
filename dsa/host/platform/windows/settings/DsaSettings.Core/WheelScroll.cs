@@ -1,5 +1,14 @@
 namespace Dsa.Settings.Core;
 
+/// <summary>Which axes a scroll viewer pans on under touch.</summary>
+public enum PanningAxes
+{
+    None,
+    VerticalOnly,
+    HorizontalOnly,
+    Both,
+}
+
 /// <summary>
 /// How far a scroll viewer moves for one wheel message, and whether it moves at all.
 ///
@@ -42,5 +51,28 @@ public static class WheelScroll
             return false;
         }
         return delta > 0 ? offset > 0 : offset < maxOffset;
+    }
+
+    /// <summary>Which axes a viewer pans on under touch. A viewer whose scrollbars are disabled
+    /// on both axes does not pan, and a single-line text field's inner viewer stays out of touch
+    /// panning so a vertical drag over it scrolls the page around it.</summary>
+    public static PanningAxes PanningFor(
+        bool canScrollHorizontally,
+        bool canScrollVertically,
+        bool isSingleLineTextHost = false)
+    {
+        if (isSingleLineTextHost)
+        {
+            return PanningAxes.None;
+        }
+        if (canScrollHorizontally && canScrollVertically)
+        {
+            return PanningAxes.Both;
+        }
+        if (canScrollHorizontally)
+        {
+            return PanningAxes.HorizontalOnly;
+        }
+        return canScrollVertically ? PanningAxes.VerticalOnly : PanningAxes.None;
     }
 }
