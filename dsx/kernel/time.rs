@@ -208,7 +208,6 @@ impl Shared {
     fn new(pending: Words, asks: Option<Asks>) -> io::Result<Shared> {
         let processors = pending.len();
         Ok(Shared {
-            pending,
             asks,
             asked: Mutex::new(Asked {
                 due: vec![None; processors].into(),
@@ -221,12 +220,13 @@ impl Shared {
                 sleeps: vec![false; processors].into(),
             }),
             changed: host::Alarm::new()?,
-            rings: (0..processors)
-                .map(|_| host::Ring::new())
+            rings: (pending.iter())
+                .map(host::Ring::new)
                 .collect::<io::Result<_>>()?,
             inside: AtomicBool::new(false),
             noted: (0..processors).map(|_| Noted(AtomicU64::new(0))).collect(),
             locks: Seats::new(processors, host::awake, crate::start::end_holder),
+            pending,
         })
     }
 
