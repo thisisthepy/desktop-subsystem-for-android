@@ -6,7 +6,8 @@
  * hosted_data over a folder of it, and does with files what programs do with those of an ext4: it writes and
  * reads them, has them in its memory, makes them longer and shorter, leaves holes in them and asks for
  * room, finds them by their handles and lays an overlayfs over them. What write() put into a file is in
- * the memory of whoever maps it at once, and the other way round.
+ * the memory of whoever maps it at once, and the other way round. A file that is read in order in memory
+ * comes in larger parts, and no other does.
  *
  * Then it makes more files than the small ext4 has places for: that has to grow. In the end it unmounts it all,
  * mounts it again and finds everything as it was, and once more with a limit to what the files take. plain.sh
@@ -54,7 +55,7 @@ typedef unsigned int half;
 #if defined(__x86_64__)
 
 enum { WRITE = 1, CLOSE = 3, FSTAT = 5, LSEEK = 8, MMAP = 9, MUNMAP = 11, IOCTL = 16, PREAD = 17, PWRITE = 18,
-       NANOSLEEP = 35, FSYNC = 74, FTRUNCATE = 77, STATFS = 137, GETDENTS = 217, MOUNT = 165, UMOUNT = 166, REBOOT = 169,
+       MINCORE = 27, NANOSLEEP = 35, FSYNC = 74, FTRUNCATE = 77, STATFS = 137, GETDENTS = 217, MOUNT = 165, UMOUNT = 166, REBOOT = 169,
        SETXATTR = 188, GETXATTR = 191, EXIT_ALL = 231, OPENAT = 257, MKDIRAT = 258, MKNODAT = 259,
        UNLINKAT = 263, SPLICE = 275, TEE = 276, PIPE2 = 293, UTIMENSAT = 280, FALLOCATE = 285, NAME_TO_HANDLE = 303, OPEN_BY_HANDLE = 304, RENAMEAT = 316, SYNCFS = 306 };
 
@@ -92,7 +93,7 @@ __asm__(
 enum { IOCTL = 29, SETXATTR = 5, GETXATTR = 8, MKNODAT = 33, MKDIRAT = 34, UNLINKAT = 35, UMOUNT = 39, MOUNT = 40, STATFS = 43,
        NANOSLEEP = 101, FTRUNCATE = 46, FALLOCATE = 47, OPENAT = 56, CLOSE = 57, PIPE2 = 59, SPLICE = 76, TEE = 77, GETDENTS = 61, LSEEK = 62, WRITE = 64, PREAD = 67,
        PWRITE = 68, FSTAT = 80, FSYNC = 82, UTIMENSAT = 88, EXIT_ALL = 94, REBOOT = 142, MUNMAP = 215,
-       MMAP = 222, NAME_TO_HANDLE = 264, OPEN_BY_HANDLE = 265, RENAMEAT = 276, SYNCFS = 267 };
+       MINCORE = 232, MMAP = 222, NAME_TO_HANDLE = 264, OPEN_BY_HANDLE = 265, RENAMEAT = 276, SYNCFS = 267 };
 
 struct about {
 	word device, number;
@@ -275,6 +276,68 @@ static void unmount_it(void)
 {
 	MUST(call(UMOUNT, (long)"/data", 0, 0, 0, 0, 0));
 	MUST(call(UMOUNT, (long)"/lower", 0, 0, 0, 0, 0));
+}
+
+/* How many of the `pages` pages from `at` on the program has. */
+static long has_there(const char *at, long pages)
+{
+	static unsigned char is[4096];
+	long page, sum = 0;
+
+	CHECK(pages <= (long)sizeof(is));
+	MUST(call(MINCORE, (long)at, pages * PAGE, (long)is, 0, 0, 0));
+	for (page = 0; page < pages; page++)
+		sum += is[page] & 1;
+	return sum;
+}
+
+/*
+ * A program that reads a file in its memory from one end to the other gets more of it at once, the longer it
+ * does (arch/hosted/mm/walks.c). One that reads here and there, and one that runs a file, get the 64 KiB
+ * around what they touch and no more. All find what the file holds.
+ */
+static void check_in_order(void)
+{
+	const long all = 16 * MIB, pieces = all / PIECE, each = PIECE / PAGE;
+	long file = MUST(open_file("/data/long", READ_WRITE | MADE)), at, most = 0;
+	char *shown;
+
+	for (at = 0; at < pieces; at++) {
+		long page;
+
+		for (page = 0; page < each; page++)
+			*(long *)(bytes + page * PAGE) = at * each + page + 1;
+		GIVES(call(PWRITE, file, (long)bytes, PIECE, at * PIECE, 0, 0), PIECE);
+	}
+
+	shown = map(file, all, PRIVATE);
+	for (at = 0; at < pieces; at += 3)
+		GIVES(*(volatile long *)(shown + at * PIECE + 5 * PAGE), at * each + 6);
+	GIVES(has_there(shown, all / PAGE), (pieces + 2) / 3 * each);
+	MUST(call(MUNMAP, (long)shown, all, 0, 0, 0, 0));
+
+	shown = (char *)MUST(call(MMAP, 0, all, 5, PRIVATE, file, 0));
+	for (at = 0; at < pieces / 2; at++)
+		GIVES(*(volatile long *)(shown + at * PIECE), at * each + 1);
+	GIVES(has_there(shown, all / PAGE), pieces / 2 * each);
+	MUST(call(MUNMAP, (long)shown, all, 0, 0, 0, 0));
+
+	shown = map(file, all, PRIVATE);
+	for (at = 0; at < all / PAGE; at++) {
+		GIVES(*(volatile long *)(shown + at * PAGE), at + 1);
+		if (at % each == 0 && at < all / PAGE / 2) {
+			long more = has_there(shown, all / PAGE) - at - each;
+
+			CHECK(more >= 0 && more <= at / 4 + each && more <= 2 * MIB / PAGE);
+			most = more > most ? more : most;
+		}
+	}
+	CHECK(most);
+	say_number("plain: of a file that was read in order at most ", most * 4);
+	say(" KiB came before they were read\n");
+	MUST(call(MUNMAP, (long)shown, all, 0, 0, 0, 0));
+	close_file(file);
+	MUST(call(UNLINKAT, AT_CWD, (long)"/data/long", 0, 0, 0, 0));
 }
 
 /* write() and the pages of a program are the same bytes, and a file is as long as it says. */
@@ -831,6 +894,7 @@ void begin(void)
 	MUST(call(MKNODAT, AT_CWD, (long)"/dev/plain-data", DISK, DATA_DISK, 0, 0));
 	mount_it();
 	check_one_copy();
+	check_in_order();
 	check_times();
 	check_holes();
 	check_room();

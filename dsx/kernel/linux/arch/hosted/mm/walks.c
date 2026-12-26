@@ -371,6 +371,46 @@ void hosted_walk_wrote(struct mm_struct *mm, unsigned long from, unsigned long t
 	mmap_read_unlock(mm);
 }
 
+/*
+ * A file that is read in order goes by the same steps. Its pages are the host's cache of the file, which has
+ * them whether or not a program maps them, so none is memory of the guest's and none has to go back. A file of
+ * code is run here and there, and a step comes only where all of it before was touched: such a file never
+ * brings more than its own fault does.
+ */
+unsigned long hosted_walk_reads(struct vm_area_struct *vma, unsigned long from, unsigned long to)
+{
+	struct mm_struct *mm = vma->vm_mm;
+	struct hosted_walks *walks;
+	struct tail tail = {};
+	unsigned long step;
+
+	if (mm != current->mm || (vma->vm_flags & (VM_EXEC | VM_RAND_READ)))
+		return 0;
+	walks = walks_of(mm);
+	if (!walks)
+		return 0;
+	spin_lock(&walks->lock);
+	step = hosted_walk_step(walk_on(walks, from, to, &tail)->walked);
+	spin_unlock(&walks->lock);
+	give_back(mm, tail);
+	return step > SZ_64K ? min(step, vma->vm_end - to) : 0;
+}
+
+void hosted_walk_read(struct mm_struct *mm, unsigned long to, unsigned long end)
+{
+	struct hosted_walks *walks = READ_ONCE(mm->context.walks);
+	struct hosted_walk *walk;
+
+	spin_lock(&walks->lock);
+	walk = walk_to(walks, to);
+	if (walk) {
+		walk->next = end;
+		walk->unused = end;
+		walk->walked += end - to;
+	}
+	spin_unlock(&walks->lock);
+}
+
 /* Gives back what the process of `mm` never used of its walks, which go on as if it had. */
 static void let_go(struct mm_struct *mm)
 {

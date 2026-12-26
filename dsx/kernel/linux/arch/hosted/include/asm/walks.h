@@ -63,6 +63,15 @@ void hosted_walk_over(struct mm_struct *mm, struct hosted_run *run, bool held);
  */
 void hosted_walk_wrote(struct mm_struct *mm, unsigned long from, unsigned long to);
 
+/*
+ * A program touched the file that `vma` maps, and the kernel put what it has there from `from` to `to` in the
+ * program's tables. How many bytes behind `to` are to come as well: 0 where the program does not read the
+ * file from one end to the other, or has not for long. With the lock of the address space.
+ */
+unsigned long hosted_walk_reads(struct vm_area_struct *vma, unsigned long from, unsigned long to);
+/* They came, from `to` to `end`: the next touch behind them goes on with it. */
+void hosted_walk_read(struct mm_struct *mm, unsigned long to, unsigned long end);
+
 /* The process is not in front any more: what it did not use of its walks goes, a moment later. */
 void hosted_walks_rest(struct mm_struct *mm);
 /* The same for every process, as the host's memory is short or nobody looks at the guest. */
@@ -81,6 +90,12 @@ static inline void hosted_walk_goes_on(struct vm_area_struct *vma, unsigned long
 				       struct hosted_run *run) { }
 static inline void hosted_walk_over(struct mm_struct *mm, struct hosted_run *run, bool held) { }
 static inline void hosted_walk_wrote(struct mm_struct *mm, unsigned long from, unsigned long to) { }
+static inline unsigned long hosted_walk_reads(struct vm_area_struct *vma, unsigned long from,
+					      unsigned long to)
+{
+	return 0;
+}
+static inline void hosted_walk_read(struct mm_struct *mm, unsigned long to, unsigned long end) { }
 static inline void hosted_walks_rest(struct mm_struct *mm) { }
 static inline void hosted_walks_let_go(void) { }
 static inline void hosted_walks_say(void) { }
