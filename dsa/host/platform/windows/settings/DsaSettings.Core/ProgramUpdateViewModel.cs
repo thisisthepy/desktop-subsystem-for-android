@@ -45,7 +45,8 @@ public sealed class ProgramUpdateViewModel : ObservableObject
     /// <summary>Whether an update is under way, so the page shows its progress and the user
     /// should not close DSA or start Android apps.</summary>
     public bool InProgress => _phase is ProgramUpdatePhase.Starting or ProgramUpdatePhase.Downloading
-        or ProgramUpdatePhase.StoppingAndroid or ProgramUpdatePhase.Installing or ProgramUpdatePhase.Restarting;
+        or ProgramUpdatePhase.StoppingAndroid or ProgramUpdatePhase.BackingUp or ProgramUpdatePhase.MovingData
+        or ProgramUpdatePhase.Installing or ProgramUpdatePhase.Restarting;
 
     /// <summary>Whether the install-now button may start an update: not while one runs.</summary>
     public bool CanStartUpdate => !InProgress;
@@ -61,6 +62,8 @@ public sealed class ProgramUpdateViewModel : ObservableObject
         ProgramUpdatePhase.Starting => _text.Get("ProgramUpdate_Starting"),
         ProgramUpdatePhase.Downloading => Fill("ProgramUpdate_Downloading"),
         ProgramUpdatePhase.StoppingAndroid => Fill("ProgramUpdate_StoppingAndroid"),
+        ProgramUpdatePhase.BackingUp => _text.Get("ProgramUpdate_BackingUp"),
+        ProgramUpdatePhase.MovingData => Fill("ProgramUpdate_MovingData"),
         ProgramUpdatePhase.Installing => Fill("ProgramUpdate_Installing"),
         ProgramUpdatePhase.Restarting => _text.Get("ProgramUpdate_Restarting"),
         _ => "",
@@ -96,7 +99,14 @@ public sealed class ProgramUpdateViewModel : ObservableObject
     /// the moment it is asked. Returns the service's answer, or null when it was refused, in
     /// which case <see cref="Error"/> says why. An answer without a version means DSA is up to
     /// date.</summary>
-    public async Task<ProgramUpdateAnswer?> UpdateNowAsync()
+    public Task<ProgramUpdateAnswer?> UpdateNowAsync() => StartAsync(_service.UpdateNowAsync);
+
+    /// <summary>Starts the update to the next major version, which the user chose, and shows it
+    /// as <see cref="UpdateNowAsync"/> does.</summary>
+    public Task<ProgramUpdateAnswer?> StartNextVersionAsync(string? backup, bool otherAccounts) =>
+        StartAsync(() => _service.StartNextVersionAsync(backup, otherAccounts));
+
+    private async Task<ProgramUpdateAnswer?> StartAsync(Func<Task<ProgramUpdateAnswer>> start)
     {
         if (InProgress)
         {
@@ -110,7 +120,7 @@ public sealed class ProgramUpdateViewModel : ObservableObject
         Set(ProgramUpdatePhase.Starting);
         try
         {
-            var answer = await _service.UpdateNowAsync().ConfigureAwait(true);
+            var answer = await start().ConfigureAwait(true);
             _asking = false;
             if (answer.Installing is not { } version)
             {
@@ -119,7 +129,7 @@ public sealed class ProgramUpdateViewModel : ObservableObject
             }
             // A poll may already have seen a later phase, or the service go away.
             if (_phase is ProgramUpdatePhase.Starting or ProgramUpdatePhase.Downloading
-                or ProgramUpdatePhase.StoppingAndroid)
+                or ProgramUpdatePhase.StoppingAndroid or ProgramUpdatePhase.BackingUp or ProgramUpdatePhase.MovingData)
             {
                 Set(ProgramUpdatePhase.Installing, version);
             }
@@ -244,6 +254,7 @@ public sealed class ProgramUpdateViewModel : ObservableObject
             // Until the request is answered, only a phase of this update counts: the result
             // of an earlier one, or nothing yet, leaves the page saying it is getting ready.
             if (reported is { Phase: ProgramUpdatePhase.Downloading or ProgramUpdatePhase.StoppingAndroid
+                or ProgramUpdatePhase.BackingUp or ProgramUpdatePhase.MovingData
                 or ProgramUpdatePhase.Installing or ProgramUpdatePhase.Restarting })
             {
                 Set(reported.Phase, reported.Version);

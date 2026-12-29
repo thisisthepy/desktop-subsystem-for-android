@@ -674,9 +674,17 @@ pub fn owner_pipe_sddl(sid: &str) -> String {
 }
 
 #[cfg(windows)]
+pub(crate) use self::os::answer_in_session;
+#[cfg(windows)]
 pub use self::os::{
     hello_enrolled, run_helper, screen_reader_running, UacPrompt, WindowsOwnerKeys,
 };
+
+/// The account with SID `sid` as `DOMAIN\name`; empty when Windows cannot name it.
+#[cfg(windows)]
+pub fn account_name(sid: &str) -> String {
+    os::account_name(sid)
+}
 
 #[cfg(windows)]
 mod os {
@@ -738,7 +746,7 @@ mod os {
     /// can be started or stopped at any time. No when it cannot tell, which leaves the prompt
     /// its default time.
     pub fn screen_reader_running(sid: &str) -> bool {
-        match answer_in_session(sid, SCREEN_READER_ARGUMENT) {
+        match answer_in_session(sid, SCREEN_READER_ARGUMENT, SESSION_QUESTION_WAIT) {
             Ok(code) => screen_reader_of_exit(code),
             Err(why) => {
                 eprintln!(
@@ -757,16 +765,24 @@ mod os {
     /// exit code. No logon is tried and no account database is read. An error when it cannot
     /// tell, such as when the user has no session.
     pub fn hello_enrolled(sid: &str) -> Result<bool, String> {
-        hello_enrolled_of_exit(answer_in_session(sid, HELLO_ENROLLED_ARGUMENT)?)
+        hello_enrolled_of_exit(answer_in_session(
+            sid,
+            HELLO_ENROLLED_ARGUMENT,
+            SESSION_QUESTION_WAIT,
+        )?)
     }
 
     /// Starts the installed window host in the session of the user with SID `sid` with
-    /// `argument`, and returns its exit code. The process's end wakes the wait, with no
-    /// polling; one that hangs past [`SESSION_QUESTION_WAIT`] is ended and is an error.
-    fn answer_in_session(sid: &str, argument: &str) -> Result<u32, String> {
+    /// `arguments`, and returns its exit code. The process's end wakes the wait, with no
+    /// polling; one that hangs past `wait` is ended and is an error.
+    pub(crate) fn answer_in_session(
+        sid: &str,
+        arguments: &str,
+        wait: Duration,
+    ) -> Result<u32, String> {
         let process = window_host()
-            .and_then(|program| crate::window_manager::start_as_user(sid, &program, argument))?;
-        let deadline = crate::stop_event::deadline_after(Some(SESSION_QUESTION_WAIT));
+            .and_then(|program| crate::window_manager::start_as_user(sid, &program, arguments))?;
+        let deadline = crate::stop_event::deadline_after(Some(wait));
         let ended = crate::stop_event::wait_until_deadline(deadline, |millis| {
             // SAFETY: a process handle the call above returned and `process` owns.
             unsafe { WaitForSingleObject(process.0, millis) }

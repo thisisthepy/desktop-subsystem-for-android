@@ -37,6 +37,9 @@ inputs:
   prerelease-program-list-url:
     description: The pre-release channel's signed program list
     required: true
+  next-program-list-url:
+    description: The signed list that offers the next major version
+    required: true
   channel:
     description: The installer's release channel, stable or prerelease
     required: true
@@ -120,6 +123,7 @@ runs:
           -PresetMajors ([int[]]@($env:PRESET_MAJORS -split ' ' | Where-Object { $_ })) `
           -ProgramListUrl '${{ inputs.program-list-url }}' `
           -PrereleaseProgramListUrl '${{ inputs.prerelease-program-list-url }}' `
+          -NextProgramListUrl '${{ inputs.next-program-list-url }}' `
           -Channel '${{ inputs.channel }}'
 
     # The renderer is linked into dsa-gfx.exe, whose PDB names its functions and lines (the

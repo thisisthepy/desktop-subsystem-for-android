@@ -115,6 +115,8 @@ public sealed partial class DsaService
     public static ProgramUpdatePhase ReadProgramUpdatePhase(string? name) => name switch
     {
         "downloading" => ProgramUpdatePhase.Downloading,
+        "backing_up" => ProgramUpdatePhase.BackingUp,
+        "moving_data" => ProgramUpdatePhase.MovingData,
         "stopping_android" => ProgramUpdatePhase.StoppingAndroid,
         "installing" => ProgramUpdatePhase.Installing,
         "restarting" => ProgramUpdatePhase.Restarting,
@@ -790,11 +792,10 @@ public sealed partial class DsaService
 
     /// <summary>Installs the newest version of DSA now. Returns the version setup installs, or
     /// none when DSA is up to date, with what the service said.</summary>
-    public async Task<ProgramUpdateAnswer> UpdateNowAsync()
-    {
-        var json = await RunJsonAsync("update").ConfigureAwait(true);
-        return new ProgramUpdateAnswer(
-            OptionalString(json, "installing") is { Length: > 0 } version ? version : null,
-            String(json, "detail"));
-    }
+    public async Task<ProgramUpdateAnswer> UpdateNowAsync() =>
+        ReadProgramUpdateAnswer(await RunJsonAsync("update").ConfigureAwait(true));
+
+    private static ProgramUpdateAnswer ReadProgramUpdateAnswer(JsonElement json) => new(
+        OptionalString(json, "installing") is { Length: > 0 } version ? version : null,
+        String(json, "detail"));
 }

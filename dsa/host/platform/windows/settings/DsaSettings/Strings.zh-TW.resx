@@ -528,6 +528,89 @@ Android 與其應用程式會繼續執行。</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>要立即安裝最新版本嗎？</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>全新 DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} 已推出</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>結構全新。DSA {0} 不使用虛擬機器即可執行 Android，因此佔用的記憶體更少，應用程式也能立即開啟。</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>您的應用程式和資料會一併移動。只有在 DSA {0} 開啟移動後的資料之後，舊資料才會刪除。如果失敗，會回到此版本，一切維持原樣。</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>需要一些時間。Android 的所有資料會複製一次，因此所需時間與在此磁碟機上複製同樣多的資料差不多。完成之前無法使用 Android。</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>此版本大約還會支援一年。您可以繼續使用它，並隨時從此頁面更新。</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>{0} 上需要的可用空間：{1}（現有 {2}）</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>{0} 還需要 {1} 可用空間。</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>這部電腦上下列其他帳戶的 Android 資料也會移動：{0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>您選擇了稍後決定。DSA 過一段時間會再次詢問。</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>您選擇了繼續使用此版本。DSA 不會再次詢問。</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>現在無法開始更新</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>立即更新</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>稍後</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>繼續使用此版本</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>要先建立備份檔案嗎？</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>DSA {0} 開啟您的資料後，此版本的資料複本會被刪除。此後，只有備份檔案才能復原此版本的資料。
+
+備份包含您帳戶的所有 Android 資料。此版本可以在這部電腦上使用此帳戶還原。
+
+更新會停止 Android 並關閉其應用程式。</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>建立備份</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>不備份</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>要在沒有備份的情況下更新嗎？</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>此動作無法復原。DSA {0} 開啟您的資料後，將無法再回到此版本的資料。
+
+如果更新在此之前失敗，仍會回到此版本，一切維持原樣。</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>不備份並更新</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>也要為其他帳戶更新嗎？</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA 由這部電腦上的所有帳戶共用，因此下列帳戶的 Android 也會停止，資料也會移動：{0}。
+
+您的備份檔案不包含他們的資料。在您更新之前，他們可以各自在自己的帳戶中建立備份。</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>為所有人更新</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA 會停止所有使用者的 Android，並安裝最新版本。
 
@@ -553,6 +636,12 @@ Android 與其應用程式會繼續執行。</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>正在停止 Android 以安裝 DSA {0}</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>正在備份 Android 的資料</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>正在將您的應用程式和資料移至 DSA {0}</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>正在安裝 DSA {0}</value>
@@ -2173,6 +2262,56 @@ DSA 不會隨附或轉發此轉譯器。</value>
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>無法開啟 Android 的金鑰</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>備份檔案</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>已完成</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>將 Android 的所有資料備份至檔案</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>將您的應用程式、帳戶和應用程式資料寫入您所選位置的一個檔案。Android 會先停止，其應用程式會關閉。該檔案只能在這部電腦上使用此帳戶還原。</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>儲存至檔案</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>從備份檔案還原</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>以檔案中的資料取代 Android 的所有資料。會先檢查整個檔案，因此損毀的檔案不會變更任何內容。</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>選擇檔案</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>要以備份取代 Android 的資料嗎？</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>還原</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>比備份更新的應用程式、帳戶和資料將會遺失。此動作無法復原。
+
+Android 會先停止，其應用程式會關閉。</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>已備份至 {0}（{1}）</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Android 的資料已還原為 {0} 建立的備份</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>儲存 Android 資料的備份</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>選擇 Android 資料的備份</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>DSA 備份</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>重設</value>

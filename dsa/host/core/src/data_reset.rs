@@ -32,6 +32,29 @@ pub trait UserDataReset: Send + Sync {
     fn replace_disk(&self, user: &str) -> Result<(), String>;
 }
 
+/// Stops `android` and waits at most `wait` for it to stop. An error is the state it is in.
+pub fn stop_android(android: &dyn UserAndroid, wait: Duration) -> Result<(), SessionState> {
+    if android.state() == SessionState::Stopped {
+        return Ok(());
+    }
+    let deadline = Instant::now() + wait;
+    let mut state = SessionState::Stopping;
+    let stopped = wait_for_status(
+        &[android],
+        deadline,
+        || android.stop(),
+        || {
+            state = android.state();
+            state == SessionState::Stopped
+        },
+    );
+    if stopped {
+        Ok(())
+    } else {
+        Err(state)
+    }
+}
+
 /// Stops `android`, waits at most `wait` for it to stop, and has `reset` replace the data
 /// disk of `user`.
 pub fn reset_user_data(
@@ -40,26 +63,13 @@ pub fn reset_user_data(
     user: &str,
     wait: Duration,
 ) -> Result<(), String> {
-    if android.state() != SessionState::Stopped {
-        let deadline = Instant::now() + wait;
-        let mut state = SessionState::Stopping;
-        let stopped = wait_for_status(
-            &[android],
-            deadline,
-            || android.stop(),
-            || {
-                state = android.state();
-                state == SessionState::Stopped
-            },
-        );
-        if !stopped {
-            return Err(format!(
-                "Android did not stop within {} s (it is {state}), so its data was left as it \
-                 is; stop it and try again",
-                wait.as_secs()
-            ));
-        }
-    }
+    stop_android(android, wait).map_err(|state| {
+        format!(
+            "Android did not stop within {} s (it is {state}), so its data was left as it is; \
+             stop it and try again",
+            wait.as_secs()
+        )
+    })?;
     reset.replace_disk(user)?;
     // The fresh disk holds no key wrapped under the old KeyMint root key, so a new one is made
     // at the next start. That is also how a root key that can no longer be opened (its TPM

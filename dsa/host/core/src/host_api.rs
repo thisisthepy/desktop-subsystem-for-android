@@ -126,6 +126,9 @@ use crate::tasks::{
 };
 use crate::touch_gestures::TouchGesturesState;
 use crate::update::alerts::{self as update_alerts, UpdateAlert};
+use crate::update::next_version::Answer;
+use crate::v2_move::Need;
+use crate::v2_update::{NextState, Start as NextStart, V2Update};
 use crate::widevine::{self, WidevinePackage, WidevineStatus};
 use crate::widget_stacks;
 use crate::widgets::{
@@ -1596,6 +1599,10 @@ pub enum ProgramPhase {
     StoppingAndroid,
     /// Setup is installing the new version; it stops the service and starts the new one.
     Installing,
+    /// The user's Android data is being written to the backup file they picked.
+    BackingUp,
+    /// Every user's Android data is being put into the shape of the next major version.
+    MovingData,
     /// Setup has installed the new version and the service is restarting into it.
     Restarting,
     /// The service is the version an update has just installed.
@@ -1611,6 +1618,8 @@ impl ProgramPhase {
             ProgramPhase::Downloading => "downloading",
             ProgramPhase::StoppingAndroid => "stopping_android",
             ProgramPhase::Installing => "installing",
+            ProgramPhase::BackingUp => "backing_up",
+            ProgramPhase::MovingData => "moving_data",
             ProgramPhase::Restarting => "restarting",
             ProgramPhase::Applied => "applied",
             ProgramPhase::Failed => "failed",
@@ -1627,6 +1636,8 @@ impl ProgramPhase {
             ProgramPhase::Downloading => types::ProgramUpdatePhase::Downloading,
             ProgramPhase::StoppingAndroid => types::ProgramUpdatePhase::StoppingAndroid,
             ProgramPhase::Installing => types::ProgramUpdatePhase::Installing,
+            ProgramPhase::BackingUp => types::ProgramUpdatePhase::BackingUp,
+            ProgramPhase::MovingData => types::ProgramUpdatePhase::MovingData,
             ProgramPhase::Restarting => types::ProgramUpdatePhase::Restarting,
             ProgramPhase::Applied => types::ProgramUpdatePhase::Applied,
             ProgramPhase::Failed => types::ProgramUpdatePhase::Failed,
@@ -1638,6 +1649,8 @@ impl ProgramPhase {
             types::ProgramUpdatePhase::Downloading => ProgramPhase::Downloading,
             types::ProgramUpdatePhase::StoppingAndroid => ProgramPhase::StoppingAndroid,
             types::ProgramUpdatePhase::Installing => ProgramPhase::Installing,
+            types::ProgramUpdatePhase::BackingUp => ProgramPhase::BackingUp,
+            types::ProgramUpdatePhase::MovingData => ProgramPhase::MovingData,
             types::ProgramUpdatePhase::Restarting => ProgramPhase::Restarting,
             types::ProgramUpdatePhase::Applied => ProgramPhase::Applied,
             types::ProgramUpdatePhase::Failed => ProgramPhase::Failed,
@@ -1693,6 +1706,12 @@ impl fmt::Display for ProgramProgress {
                 "installing DSA {version}; do not close DSA or start Android apps until the \
                  update is done"
             ),
+            ProgramPhase::BackingUp => {
+                write!(f, "backing up Android's data before DSA {version}")
+            }
+            ProgramPhase::MovingData => {
+                write!(f, "moving Android's data to DSA {version}")
+            }
             ProgramPhase::Restarting => write!(
                 f,
                 "DSA is restarting to finish the update to {version}; do not close DSA or \
@@ -3388,6 +3407,7 @@ const MEMORY_WAIT: Duration = Duration::from_secs(3);
 pub struct HostApiService {
     androids: Arc<dyn UserAndroids>,
     program: Option<Arc<dyn UpdateProgram>>,
+    v2_update: Option<Arc<V2Update>>,
     settings: Option<(Arc<dyn SettingsStore>, ServiceFacts)>,
     /// The organization's policy the settings follow, for the settings it decides.
     org_policy: Option<Arc<crate::org_policy::OrganizationPolicy>>,
@@ -3509,6 +3529,7 @@ impl HostApiService {
         HostApiService {
             androids,
             program: None,
+            v2_update: None,
             settings: None,
             org_policy: None,
             android_version: None,
@@ -3667,6 +3688,13 @@ impl HostApiService {
     /// The service that answers `dsa update` with `program`.
     pub fn with_program_updates(mut self, program: Arc<dyn UpdateProgram>) -> HostApiService {
         self.program = Some(program);
+        self
+    }
+
+    /// The service that offers the next major version and backs up and restores a user's
+    /// Android data as one file, with `v2_update`.
+    pub fn with_v2_update(mut self, v2_update: Arc<V2Update>) -> HostApiService {
+        self.v2_update = Some(v2_update);
         self
     }
 
@@ -7141,6 +7169,23 @@ impl HostApiService {
                 }
             }
             Some(request::Body::ResetData(_)) => self.reset_data(peer),
+            Some(request::Body::GetNextVersion(_)) => {
+                let state = self
+                    .v2_update
+                    .as_ref()
+                    .map(|update| update.state(&peer.user));
+                response::Body::NextVersion(next_version_to_wire(state.unwrap_or_default()))
+            }
+            Some(request::Body::AnswerNextVersion(answer)) => {
+                self.answer_next_version(peer, answer.answer())
+            }
+            Some(request::Body::StartNextVersion(start)) => self.start_next_version(peer, start),
+            Some(request::Body::BackUpData(to)) => {
+                self.data_backup(peer, &to.path, "backing up", V2Update::back_up)
+            }
+            Some(request::Body::RestoreData(from)) => {
+                self.data_backup(peer, &from.path, "restoring", V2Update::restore)
+            }
             Some(request::Body::BackupNow(_)) => self.backup_now(peer),
             Some(request::Body::GetBackup(_)) => self.get_backup(peer),
             Some(request::Body::RestoreBackup(_)) => self.restore_backup(peer),
@@ -7591,6 +7636,11 @@ impl HostApiService {
                         | request::Body::ListAppWindowSettings(_)
                         | request::Body::SetAppWindowSettings(_)
                         | request::Body::ResetData(_)
+                        | request::Body::GetNextVersion(_)
+                        | request::Body::AnswerNextVersion(_)
+                        | request::Body::StartNextVersion(_)
+                        | request::Body::BackUpData(_)
+                        | request::Body::RestoreData(_)
                         | request::Body::GetAndroidVersions(_)
                         | request::Body::UseAndroidVersion(_)
                         | request::Body::RestartForUpdate(_)
@@ -8944,6 +8994,82 @@ impl HostApiService {
         }
     }
 
+    fn answer_next_version(&self, peer: &Peer, answer: types::NextVersionAnswer) -> response::Body {
+        let answer = match answer {
+            types::NextVersionAnswer::Later => Answer::Later,
+            types::NextVersionAnswer::Stay => Answer::Stay,
+            types::NextVersionAnswer::Unspecified => {
+                return error(ErrorCode::Unavailable, "the answer is empty".into())
+            }
+        };
+        let Some(update) = &self.v2_update else {
+            return no_v2_update(ErrorCode::Unavailable);
+        };
+        match update.answer(&peer.user, answer) {
+            Ok(()) => response::Body::Done(types::Done {}),
+            Err(why) => error(ErrorCode::Unavailable, why),
+        }
+    }
+
+    /// Updates the computer to the next major version as the caller chose it.
+    fn start_next_version(&self, peer: &Peer, start: types::StartNextVersion) -> response::Body {
+        let Some(update) = &self.v2_update else {
+            return no_v2_update(ErrorCode::UpdateFailed);
+        };
+        let backup = match Some(start.backup_path).filter(|path| !path.is_empty()) {
+            None => None,
+            Some(path) => match full_path(&path) {
+                Ok(path) => Some(path),
+                Err(why) => return error(ErrorCode::UpdateFailed, why),
+            },
+        };
+        eprintln!(
+            "local API: {} asked to update to the next major version of DSA",
+            peer.user
+        );
+        let start = NextStart {
+            backup,
+            without_backup: start.without_backup,
+            other_accounts: start.other_accounts,
+        };
+        match update.start(&peer.user, &start) {
+            Ok(update) => response::Body::ProgramUpdate(types::ProgramUpdate {
+                installing: update.installing.unwrap_or_default(),
+                detail: update.detail,
+            }),
+            Err(why) => {
+                eprintln!("local API: the next major version was not started: {why}");
+                error(ErrorCode::UpdateFailed, why)
+            }
+        }
+    }
+
+    /// Backs up or restores the caller's data with `work`, which `what` names.
+    fn data_backup(
+        &self,
+        peer: &Peer,
+        path: &str,
+        what: &str,
+        work: fn(&V2Update, &str, &std::path::Path) -> Result<crate::data_backup::Header, String>,
+    ) -> response::Body {
+        let Some(update) = &self.v2_update else {
+            return no_v2_update(ErrorCode::Unavailable);
+        };
+        let done = full_path(path).and_then(|path| work(update, &peer.user, &path));
+        match done {
+            Ok(header) => response::Body::DataBackup(types::DataBackup {
+                path: path.to_string(),
+                bytes: header.bytes(),
+                made_at: header.made_at,
+                dsa_version: header.dsa_version,
+            }),
+            Err(why) => {
+                eprintln!("local API: {what} the Android data of {}: {why}", peer.user);
+                error(ErrorCode::Unavailable, why)
+            }
+        }
+    }
+
     /// Restarts the caller's Android into the Android image that waits for it.
     fn restart_for_update(&self, peer: &Peer) -> response::Body {
         let android = match self.androids.android(&peer.user) {
@@ -10071,6 +10197,97 @@ pub struct HostApiClient {
     timeout: Duration,
 }
 
+/// How long a client waits to hear where the next major version stands: every account's disk is
+/// looked at, on a hard disk that may have to wake up.
+const NEXT_VERSION_WAIT: Duration = Duration::from_secs(60);
+
+/// A backup of a user's Android data as one file.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DataBackup {
+    pub path: String,
+    /// The size of the data in it.
+    pub bytes: u64,
+    /// When it was made, in seconds since 1970.
+    pub made_at: u64,
+    /// The version of DSA that made it.
+    pub dsa_version: String,
+}
+
+fn no_v2_update(code: ErrorCode) -> response::Body {
+    error(
+        code,
+        "this service offers no next major version and no backup of Android's data as a file"
+            .into(),
+    )
+}
+
+/// The path a client gave, which must not depend on the folder either program runs in.
+fn full_path(path: &str) -> Result<std::path::PathBuf, String> {
+    let path = std::path::PathBuf::from(path);
+    if path.is_absolute() {
+        Ok(path)
+    } else {
+        Err(format!(
+            "{:?} is not the full path of a file",
+            path.display()
+        ))
+    }
+}
+
+fn path_text(path: &std::path::Path) -> Result<String, ClientError> {
+    path.to_str().map(str::to_string).ok_or_else(|| {
+        ClientError::Malformed(format!(
+            "{} cannot be written as text, so the service cannot be told of it",
+            path.display()
+        ))
+    })
+}
+
+fn next_version_to_wire(state: NextState) -> types::NextVersionState {
+    types::NextVersionState {
+        version: state.version.unwrap_or_default(),
+        answer: match state.answer {
+            None => types::NextVersionAnswer::Unspecified,
+            Some(Answer::Later) => types::NextVersionAnswer::Later,
+            Some(Answer::Stay) => types::NextVersionAnswer::Stay,
+        }
+        .into(),
+        needs: state
+            .needs
+            .into_iter()
+            .map(|need| types::VolumeNeed {
+                volume: need.volume,
+                needed_bytes: need.needed,
+                free_bytes: need.free,
+            })
+            .collect(),
+        other_accounts: state.others,
+        obstacle: state.obstacle.unwrap_or_default(),
+    }
+}
+
+fn next_version_from_wire(state: types::NextVersionState) -> NextState {
+    NextState {
+        answer: match state.answer() {
+            types::NextVersionAnswer::Unspecified => None,
+            types::NextVersionAnswer::Later => Some(Answer::Later),
+            types::NextVersionAnswer::Stay => Some(Answer::Stay),
+        },
+        version: Some(state.version).filter(|version| !version.is_empty()),
+        needs: state
+            .needs
+            .into_iter()
+            .map(|need| Need {
+                volume: need.volume,
+                needed: need.needed_bytes,
+                free: need.free_bytes,
+            })
+            .collect(),
+        others: state.other_accounts,
+        obstacle: Some(state.obstacle).filter(|why| !why.is_empty()),
+    }
+}
+
 impl HostApiClient {
     /// Connects through `connector` and completes the handshake, waiting at most `timeout`
     /// for each step.
@@ -10117,6 +10334,80 @@ impl HostApiClient {
             _ => Err(ClientError::Malformed(
                 "expected the answer that the data was reset".into(),
             )),
+        }
+    }
+
+    /// Where the next major version stands for the caller. Measuring the room each user's data
+    /// needs may take a moment.
+    pub fn next_version(&mut self) -> Result<NextState, ClientError> {
+        match self.exchange(
+            request::Body::GetNextVersion(types::GetNextVersion {}),
+            NEXT_VERSION_WAIT,
+        )? {
+            response::Body::NextVersion(state) => Ok(next_version_from_wire(state)),
+            _ => Err(ClientError::Malformed(
+                "expected where the next version stands".into(),
+            )),
+        }
+    }
+
+    /// Answers the offer of the next major version.
+    pub fn answer_next_version(&mut self, answer: Answer) -> Result<(), ClientError> {
+        let answer = match answer {
+            Answer::Later => types::NextVersionAnswer::Later,
+            Answer::Stay => types::NextVersionAnswer::Stay,
+        };
+        self.done(request::Body::AnswerNextVersion(types::AnswerNextVersion {
+            answer: answer.into(),
+        }))
+    }
+
+    /// Updates this computer to the next major version as `start` says. Returns once the data
+    /// is carried and the installation begins, which stops the service.
+    pub fn start_next_version(&mut self, start: &NextStart) -> Result<ProgramUpdate, ClientError> {
+        let backup_path = match &start.backup {
+            Some(path) => path_text(path)?,
+            None => String::new(),
+        };
+        match self.exchange(
+            request::Body::StartNextVersion(types::StartNextVersion {
+                backup_path,
+                without_backup: start.without_backup,
+                other_accounts: start.other_accounts,
+            }),
+            crate::v2_update::ANSWER_WAIT,
+        )? {
+            response::Body::ProgramUpdate(update) => Ok(ProgramUpdate {
+                installing: Some(update.installing).filter(|version| !version.is_empty()),
+                detail: update.detail,
+            }),
+            _ => Err(ClientError::Malformed(
+                "expected the answer to the start of an update".into(),
+            )),
+        }
+    }
+
+    /// Writes the caller's Android data to the file `path`. Android stops first.
+    pub fn back_up_data(&mut self, path: &std::path::Path) -> Result<DataBackup, ClientError> {
+        let path = path_text(path)?;
+        self.data_backup(request::Body::BackUpData(types::BackUpData { path }))
+    }
+
+    /// Puts the data in the backup `path` in place of the caller's. Android stops first.
+    pub fn restore_data(&mut self, path: &std::path::Path) -> Result<DataBackup, ClientError> {
+        let path = path_text(path)?;
+        self.data_backup(request::Body::RestoreData(types::RestoreData { path }))
+    }
+
+    fn data_backup(&mut self, body: request::Body) -> Result<DataBackup, ClientError> {
+        match self.exchange(body, crate::v2_update::ANSWER_WAIT)? {
+            response::Body::DataBackup(backup) => Ok(DataBackup {
+                path: backup.path,
+                bytes: backup.bytes,
+                made_at: backup.made_at,
+                dsa_version: backup.dsa_version,
+            }),
+            _ => Err(ClientError::Malformed("expected a data backup".into())),
         }
     }
 

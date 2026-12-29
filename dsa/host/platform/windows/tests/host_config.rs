@@ -748,6 +748,29 @@ fn fr15_a_test_packages_configuration_does_not_survive_a_real_upgrade_silently()
 }
 
 #[test]
+fn fr55_an_upgrade_brings_the_list_of_the_next_major_version() {
+    use dsa_host_windows::host_config::InstalledPackage;
+    const LIST: &str = "https://example.invalid/dsa/program-next.json";
+    let mut config = HostConfig::parse(LEFT_BY_A_TEST_PACKAGE).unwrap();
+    assert!(config.next_version_settings("1.2.6").unwrap().is_none());
+    let package = InstalledPackage::parse(&REAL_PACKAGE.replace(
+        r#""program_list_url""#,
+        &format!(r#""next_program_list_url": "{LIST}", "program_list_url""#),
+    ))
+    .unwrap();
+    config.apply_package(&package);
+    let settings = config.next_version_settings("1.2.6").unwrap().unwrap();
+    assert_eq!(settings.list_url, LIST);
+    // Kept when the program is updated, and not among the downloads the uninstaller removes.
+    assert!(settings.state.starts_with(config.settings_dir()));
+
+    // A computer that takes its updates from elsewhere is not offered what this package names.
+    let mut own = HostConfig::parse(SELF_UPDATING).unwrap();
+    own.apply_package(&package);
+    assert!(own.next_version_settings("1.2.6").unwrap().is_none());
+}
+
+#[test]
 fn fr15_a_release_list_the_user_chose_is_kept_and_reported() {
     use dsa_host_windows::host_config::InstalledPackage;
     let mut config = HostConfig::parse(SELF_UPDATING).unwrap();

@@ -16,6 +16,7 @@ public partial class App : Application
     private static GeneralViewModel? _general;
     private static SettingsViewModel? _settings;
     private static ProgramUpdateViewModel? _programUpdate;
+    private static NextVersionViewModel? _nextVersion;
     private static MemoryViewModel? _memory;
     private static InstallViewModel? _install;
     private static AppsViewModel? _apps;
@@ -28,6 +29,7 @@ public partial class App : Application
     internal static GeneralViewModel General => _general ??= new(Service, Text);
     internal static SettingsViewModel Settings => _settings ??= new(Service, Text);
     internal static ProgramUpdateViewModel ProgramUpdate => _programUpdate ??= new(Service, Text);
+    internal static NextVersionViewModel NextVersion => _nextVersion ??= new(Service, Text, ProgramUpdate);
     internal static MemoryViewModel Memory => _memory ??= new(Service, Text);
     internal static InstallViewModel Install => _install ??= new(Service, Text);
     internal static AppsViewModel Apps => _apps ??= new(new AppsService(Cli), Text);

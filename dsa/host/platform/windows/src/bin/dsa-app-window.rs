@@ -78,6 +78,17 @@ fn main() -> std::process::ExitCode {
     }) {
         return std::process::ExitCode::from(code);
     }
+    // Started by the service to say whether the keys sealed for the next version open here.
+    if let Some(folder) = dsa_host_windows::next_keys::asked(&args) {
+        let (code, opened) = dsa_host_windows::next_keys::answer(&folder);
+        if let Err(why) = opened {
+            note(
+                logger.as_deref(),
+                &format!("the keys in {} do not open: {why}", folder.display()),
+            );
+        }
+        return std::process::ExitCode::from(code as u8);
+    }
     // Started by the service to ask the computer's administrator to approve one of the app's
     // root requests (the UAC prompt under this program's name and icon), or to say whether a
     // screen reader runs in this session, which gives that prompt longer.

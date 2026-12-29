@@ -247,7 +247,8 @@ impl Addon {
         }
     }
 
-    fn of_file_name(name: &[u8]) -> Option<Addon> {
+    /// The add-on whose image is named `name`.
+    pub(crate) fn of_file_name(name: &[u8]) -> Option<Addon> {
         Addon::ALL
             .into_iter()
             .find(|addon| addon.file_name().as_bytes() == name)
@@ -357,6 +358,18 @@ impl AddonDisk {
     /// Where the disk the next start puts in place is, until then.
     pub fn pending_path(&self) -> PathBuf {
         self.beside(".next")
+    }
+
+    /// Every file that makes up the disk and the pending one, in the order they are put in a
+    /// place: the digests of each first, so a disk is never there without its own.
+    pub fn files(&self) -> [PathBuf; 4] {
+        let pending = self.pending_path();
+        [
+            records_path(&self.path),
+            self.path.clone(),
+            records_path(&pending),
+            pending,
+        ]
     }
 
     /// Where a disk is written until it is whole.

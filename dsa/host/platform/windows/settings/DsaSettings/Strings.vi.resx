@@ -528,6 +528,89 @@ Android và các ứng dụng vẫn tiếp tục chạy.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>Cài đặt phiên bản mới nhất ngay?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>DSA mới</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>Đã có DSA {0}</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>Cấu trúc đã thay đổi. DSA {0} chạy Android mà không cần máy ảo, nên dùng ít bộ nhớ hơn và ứng dụng mở ngay.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>Ứng dụng và dữ liệu của bạn được chuyển theo. Dữ liệu cũ chỉ bị xóa sau khi DSA {0} đã mở được dữ liệu đã chuyển. Nếu thất bại, phiên bản này trở lại với mọi thứ như cũ.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Việc này mất thời gian. Toàn bộ dữ liệu Android được sao chép một lần, nên thời gian chuyển gần bằng thời gian sao chép chừng ấy dữ liệu trên ổ đĩa này. Bạn không thể dùng Android cho đến khi xong.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Phiên bản này được hỗ trợ thêm khoảng một năm. Bạn có thể ở lại và cập nhật từ trang này bất cứ lúc nào.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>Dung lượng trống cần có trên {0}: {1} (còn trống {2})</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>{0} cần thêm {1} dung lượng trống.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Dữ liệu Android của các tài khoản khác trên PC này cũng được chuyển: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Bạn đã chọn quyết định sau. DSA sẽ hỏi lại sau một thời gian.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Bạn đã chọn ở lại phiên bản này. DSA sẽ không hỏi lại.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>Hiện chưa thể bắt đầu cập nhật</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Cập nhật ngay</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Để sau</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Ở lại phiên bản này</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Tạo tệp sao lưu trước?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>Sau khi DSA {0} mở dữ liệu của bạn, bản dữ liệu của phiên bản này sẽ bị xóa. Khi đó chỉ tệp sao lưu mới có thể khôi phục dữ liệu của phiên bản này.
+
+Bản sao lưu chứa toàn bộ dữ liệu Android của tài khoản bạn. Phiên bản này có thể khôi phục nó trên PC này và với tài khoản này.
+
+Việc cập nhật sẽ dừng Android và đóng các ứng dụng của nó.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Tạo bản sao lưu</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Không sao lưu</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Cập nhật mà không sao lưu?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>Không thể hoàn tác việc này. Sau khi DSA {0} mở dữ liệu của bạn, không có cách nào quay lại dữ liệu của phiên bản này.
+
+Nếu cập nhật thất bại trước đó, phiên bản này vẫn trở lại với mọi thứ như cũ.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Cập nhật không sao lưu</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Cập nhật cho cả tài khoản khác?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA được dùng chung cho mọi tài khoản trên PC này, nên Android của họ cũng dừng và dữ liệu của họ cũng được chuyển: {0}.
+
+Tệp sao lưu của bạn không chứa dữ liệu của họ. Mỗi người có thể tạo bản sao lưu từ tài khoản của mình trước khi bạn cập nhật.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Cập nhật cho mọi người</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA sẽ dừng Android của mọi người dùng và cài phiên bản mới nhất.
 
@@ -553,6 +636,12 @@ Dịch vụ DSA khởi động lại khi cài đặt xong.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>Đang dừng Android để cài đặt DSA {0}</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Đang sao lưu dữ liệu Android</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Đang chuyển ứng dụng và dữ liệu của bạn sang DSA {0}</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>Đang cài đặt DSA {0}</value>
@@ -2173,6 +2262,56 @@ Xóa chúng cùng khóa của chúng, hay giữ lại để khôi phục sau?</v
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Không thể mở khóa của Android</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>Tệp sao lưu</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Đã xong</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Sao lưu toàn bộ dữ liệu Android vào tệp</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Ghi ứng dụng, tài khoản và dữ liệu ứng dụng của bạn vào một tệp ở nơi bạn chọn. Trước đó Android dừng và các ứng dụng của nó đóng lại. Chỉ có thể khôi phục tệp trên PC này với tài khoản này.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>Lưu vào tệp</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Khôi phục từ tệp sao lưu</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Thay toàn bộ dữ liệu Android bằng dữ liệu trong tệp. Toàn bộ tệp được kiểm tra trước, nên tệp hỏng sẽ không thay đổi gì.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Chọn tệp</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Thay dữ liệu Android bằng bản sao lưu?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Khôi phục</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>Ứng dụng, tài khoản và dữ liệu mới hơn bản sao lưu sẽ bị mất. Không thể hoàn tác việc này.
+
+Trước đó Android dừng và các ứng dụng của nó đóng lại.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>Đã sao lưu vào {0} ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Dữ liệu Android đã trở về như bản sao lưu tạo lúc {0}</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Lưu bản sao lưu dữ liệu Android</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Chọn bản sao lưu dữ liệu Android</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>Bản sao lưu DSA</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Đặt lại</value>

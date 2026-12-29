@@ -2364,6 +2364,10 @@ enum ProgramUpdatePhase {
   // The update failed and the version before it is still installed; the update notice
   // says why.
   PROGRAM_UPDATE_PHASE_FAILED = 6;
+  // The user's Android data is being written to the backup file they chose.
+  PROGRAM_UPDATE_PHASE_BACKING_UP = 7;
+  // Android's data is being put in the shape the next major version keeps it in.
+  PROGRAM_UPDATE_PHASE_MOVING_DATA = 8;
 }
 
 // Where an update of DSA itself stands.
@@ -2662,6 +2666,89 @@ message NetworkStatus {
 // disk with a fresh one from the Android image. The system image and DSA's settings stay as
 // they are. The answer is Done once the new disk is in place; the next start boots it.
 message ResetData {}
+
+// Asks where the next major version of DSA stands for the caller. It moves Android's data to
+// another shape, so it is never installed like the updates before it: the user is told of it
+// and chooses. The answer is NextVersionState.
+message GetNextVersion {}
+
+// What a user answered to the offer of the next major version.
+enum NextVersionAnswer {
+  // They did not answer.
+  NEXT_VERSION_ANSWER_UNSPECIFIED = 0;
+  // They are asked again after a while.
+  NEXT_VERSION_ANSWER_LATER = 1;
+  // They stay on this major version and are not asked again. They can still update from the
+  // settings.
+  NEXT_VERSION_ANSWER_STAY = 2;
+}
+
+// Keeps the caller's answer to the offer of the next major version. The answer is Done.
+message AnswerNextVersion {
+  NextVersionAnswer answer = 1;
+}
+
+// How much free space the update to the next major version needs on one volume.
+message VolumeNeed {
+  // The volume, as the host names it, such as "C:\".
+  string volume = 1;
+  uint64 needed_bytes = 2;
+  uint64 free_bytes = 3;
+}
+
+// Where the next major version of DSA stands for the caller.
+message NextVersionState {
+  // The version offered. Empty when none is, or when this service cannot move to one.
+  string version = 1;
+  NextVersionAnswer answer = 2;
+  // The free space the move needs beside the data there is, by volume, without a backup's. An
+  // estimate while Android runs.
+  repeated VolumeNeed needs = 3;
+  // The other accounts of this computer whose Android data moves too.
+  repeated string other_accounts = 4;
+  // Why the update cannot start now, in words that say what to do. Empty when it can.
+  string obstacle = 5;
+}
+
+// Updates this computer to the next major version of DSA: stops every user's Android, writes
+// the caller's backup, puts everybody's data in the next version's shape beside the old, and
+// installs the next version, which stops this service. The old data is removed only after the
+// next version has opened the new; when it does not, this version comes back with the old data.
+// The answer is ProgramUpdate, or ERROR_CODE_UPDATE_FAILED with nothing changed.
+message StartNextVersion {
+  // The full path of the file the caller's data is backed up to first, made as the caller.
+  // Empty without a backup.
+  string backup_path = 1;
+  // The caller was told that the update cannot be undone without a backup, and goes on.
+  bool without_backup = 2;
+  // The caller was told which other accounts' data moves too, and goes on.
+  bool other_accounts = 3;
+}
+
+// Writes the caller's whole Android data to one file, made as the caller, for a restore on this
+// computer and account. Their Android stops first. The answer is DataBackup.
+message BackUpData {
+  // The full path of the file. A backup there already is replaced; any other file is not.
+  string path = 1;
+}
+
+// Puts the data of a file that BackUpData wrote in place of the caller's Android data. Their
+// Android stops first. A file that is damaged, or was made for another account, changes
+// nothing. The answer is DataBackup.
+message RestoreData {
+  string path = 1;
+}
+
+// A backup of a user's Android data as one file.
+message DataBackup {
+  string path = 1;
+  // The size of the data in it.
+  uint64 bytes = 2;
+  // When it was made, in seconds since 1970.
+  uint64 made_at = 3;
+  // The version of DSA that made it.
+  string dsa_version = 4;
+}
 
 // Backs up every app of the caller's Android now, into the caller's backup folder, encrypted
 // with the key the host's credential store keeps for them. Android has to be running
@@ -4109,6 +4196,11 @@ message Request {
     ListGraphicsMemory list_graphics_memory = 842;
     GrowGraphicsTable grow_graphics_table = 843;
     ShrinkGraphicsTable shrink_graphics_table = 844;
+    GetNextVersion get_next_version = 860;
+    AnswerNextVersion answer_next_version = 861;
+    StartNextVersion start_next_version = 862;
+    BackUpData back_up_data = 863;
+    RestoreData restore_data = 864;
   }
 }
 
@@ -4155,6 +4247,8 @@ message Response {
     KeysPressed keys_pressed = 767;
     GraphicsMemoryGrowth graphics_memory_growth = 840;
     GraphicsMemoryPieces graphics_memory_pieces = 841;
+    NextVersionState next_version = 860;
+    DataBackup data_backup = 861;
   }
 }
 

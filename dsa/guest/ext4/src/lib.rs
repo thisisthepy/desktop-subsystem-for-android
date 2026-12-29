@@ -12,6 +12,7 @@ use std::io;
 pub mod files;
 mod free;
 pub mod journal;
+pub mod verity;
 
 pub use free::free_space;
 

@@ -221,6 +221,40 @@
                     </ui:CardControl.Header>
                 </ui:CardControl>
 
+                <TextBlock Text="{l:Text DataBackupHeader.Text}" Style="{StaticResource SectionHeader}" />
+                <ui:InfoBar Title="{l:Text DataBackupDoneBar.Title}" Message="{Binding DataBackupDone, Mode=OneWay}"
+                            Severity="Success" IsClosable="False" IsOpen="{Binding HasDataBackupDone, Mode=OneWay}" />
+                <ui:CardControl Icon="{ui:SymbolIcon Save24}">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="{l:Text DataBackupCard.Header}" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="{l:Text DataBackupCard.Description}" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <StackPanel Style="{StaticResource CardControls}">
+                        <ui:ProgressRing IsIndeterminate="True" Width="20" Height="20" Margin="0,0,12,0"
+                                         Visibility="{Binding IsSavingData, Converter={StaticResource Visible}}"
+                                         AutomationProperties.Name="{l:Text DataBackupCard.Header}" />
+                        <ui:Button Content="{l:Text DataBackupButton.Content}" Click="OnSaveData"
+                                   IsEnabled="{Binding CanUseDataBackup, Mode=OneWay}" />
+                    </StackPanel>
+                </ui:CardControl>
+                <ui:CardControl Icon="{ui:SymbolIcon History24}">
+                    <ui:CardControl.Header>
+                        <StackPanel>
+                            <TextBlock Text="{l:Text DataRestoreCard.Header}" Style="{StaticResource CardTitle}" />
+                            <TextBlock Text="{l:Text DataRestoreCard.Description}" Style="{StaticResource CardDescription}" />
+                        </StackPanel>
+                    </ui:CardControl.Header>
+                    <StackPanel Style="{StaticResource CardControls}">
+                        <ui:ProgressRing IsIndeterminate="True" Width="20" Height="20" Margin="0,0,12,0"
+                                         Visibility="{Binding IsRestoringData, Converter={StaticResource Visible}}"
+                                         AutomationProperties.Name="{l:Text DataRestoreCard.Header}" />
+                        <ui:Button Content="{l:Text DataRestoreButton.Content}" Click="OnRestoreData"
+                                   IsEnabled="{Binding CanUseDataBackup, Mode=OneWay}" />
+                    </StackPanel>
+                </ui:CardControl>
+
                 <TextBlock Text="{l:Text ResetDataHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <ui:InfoBar Title="{l:Text ResetDoneBar.Title}" Message="{l:Text ResetDoneBar.Message}"
                             Severity="Success" IsClosable="False" IsOpen="{Binding ResetDone, Mode=OneWay}" />

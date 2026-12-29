@@ -63,6 +63,26 @@ internal static class Shell
         return await box.ShowDialogAsync() == MessageBoxResult.Primary;
     }
 
+    /// <summary>Asks a question with two answers and a way out: true for <paramref name="yes"/>,
+    /// false for <paramref name="no"/>, null when cancelled or closed.</summary>
+    public static async Task<bool?> Choose(string title, string message, string yes, string no)
+    {
+        var box = new MessageBox
+        {
+            Title = title,
+            Content = new System.Windows.Controls.TextBlock { Text = message, TextWrapping = System.Windows.TextWrapping.Wrap },
+            PrimaryButtonText = yes,
+            SecondaryButtonText = no,
+            CloseButtonText = App.Text.Get("CancelButton"),
+        };
+        return await box.ShowDialogAsync() switch
+        {
+            MessageBoxResult.Primary => true,
+            MessageBoxResult.Secondary => false,
+            _ => null,
+        };
+    }
+
     public static async Task<bool> Confirm(string title, string message, string action)
     {
         var box = new MessageBox

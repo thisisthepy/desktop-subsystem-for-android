@@ -103,3 +103,43 @@ impl dsa_host_core::host_facts::HostFacts for Facts {
         self.1
     }
 }
+
+#[test]
+fn fr56_the_add_ons_in_use_are_those_a_boot_is_told_of() {
+    use dsa_host_core::addon_disk::Addon;
+    use dsa_host_core::arm_translation::Package;
+    use dsa_host_core::bootconfig::addons_in_use;
+    use dsa_host_core::gapps::{GappsPackage, IMAGE_FORMAT};
+    use dsa_host_core::settings::{MemorySettings, Settings, SettingsStore};
+    let store = MemorySettings::default();
+    let used = || addons_in_use(&store, "user").unwrap();
+    assert!(used().is_empty());
+    let mut gapps: GappsPackage = serde_json::from_value(serde_json::json!({
+        "variant": "core", "version": "20261101", "android_version": "17.0", "sdk": 37,
+        "arch": "x86_64", "file": "a.zip", "source": "https://example.invalid", "md5": "",
+        "image_format": IMAGE_FORMAT,
+    }))
+    .unwrap();
+    store.set_gapps("user", Some(&gapps)).unwrap();
+    let translator = Package {
+        name: "Translator".into(),
+        version: "1".into(),
+        library: "libberberis_arm64.so".into(),
+        abis: vec!["arm64-v8a".into()],
+        license: String::new(),
+    };
+    store
+        .set_arm_translation("user", Some(&translator))
+        .unwrap();
+    assert_eq!(used(), [Addon::Gapps, Addon::ArmTranslation]);
+    // Turned off by the user, or of a format no boot takes.
+    let off = Settings {
+        arm_translation: false,
+        ..store.get("user").unwrap()
+    };
+    store.set("user", &off).unwrap();
+    assert_eq!(used(), [Addon::Gapps]);
+    gapps.image_format = IMAGE_FORMAT - 1;
+    store.set_gapps("user", Some(&gapps)).unwrap();
+    assert!(used().is_empty());
+}

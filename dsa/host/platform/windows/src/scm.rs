@@ -21,7 +21,7 @@ use dsa_transport::Stop;
 use windows_sys::Win32::Foundation::{
     ERROR_CALL_NOT_IMPLEMENTED, ERROR_INSUFFICIENT_BUFFER, ERROR_SERVICE_ALREADY_RUNNING,
     ERROR_SERVICE_CANNOT_ACCEPT_CTRL, ERROR_SERVICE_DISABLED, ERROR_SERVICE_DOES_NOT_EXIST,
-    ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
+    ERROR_SERVICE_MARKED_FOR_DELETE, ERROR_SERVICE_NOT_ACTIVE, NO_ERROR,
 };
 use windows_sys::Win32::Storage::FileSystem::DELETE;
 use windows_sys::Win32::System::Services::{
@@ -944,6 +944,73 @@ pub fn register_or_update_service(
             "updating service {name:?} failed: {}",
             std::io::Error::last_os_error()
         ));
+    }
+    Ok(())
+}
+
+/// Has the SCM start the service `name` again when it ends with an error: after a minute, then
+/// after five, and not a third time before the computer starts again or a day has gone by.
+pub fn restart_on_failure(name: &str) -> Result<(), String> {
+    use windows_sys::Win32::System::Services::{
+        SC_ACTION, SC_ACTION_NONE, SC_ACTION_RESTART, SERVICE_CONFIG_FAILURE_ACTIONS,
+        SERVICE_CONFIG_FAILURE_ACTIONS_FLAG, SERVICE_FAILURE_ACTIONSW,
+        SERVICE_FAILURE_ACTIONS_FLAG,
+    };
+    let service = open_service(name, SERVICE_CHANGE_CONFIG | SERVICE_START)?;
+    let action = |kind, minutes: u32| SC_ACTION {
+        Type: kind,
+        Delay: minutes * 60_000,
+    };
+    let mut actions = [
+        action(SC_ACTION_RESTART, 1),
+        action(SC_ACTION_RESTART, 5),
+        action(SC_ACTION_NONE, 0),
+    ];
+    let failure = SERVICE_FAILURE_ACTIONSW {
+        dwResetPeriod: 24 * 60 * 60,
+        lpRebootMsg: std::ptr::null_mut(),
+        lpCommand: std::ptr::null_mut(),
+        cActions: actions.len() as u32,
+        lpsaActions: actions.as_mut_ptr(),
+    };
+    // Also when it reports the error itself, rather than only when its process dies.
+    let flag = SERVICE_FAILURE_ACTIONS_FLAG {
+        fFailureActionsOnNonCrashFailures: 1,
+    };
+    for (level, info) in [
+        (
+            SERVICE_CONFIG_FAILURE_ACTIONS,
+            (&raw const failure).cast::<c_void>(),
+        ),
+        (
+            SERVICE_CONFIG_FAILURE_ACTIONS_FLAG,
+            (&raw const flag).cast::<c_void>(),
+        ),
+    ] {
+        // SAFETY: a valid service handle and the structure this information level takes.
+        if unsafe { ChangeServiceConfig2W(service.0, level, info) } == 0 {
+            return Err(format!(
+                "having service {name:?} started again after an error failed: {}",
+                std::io::Error::last_os_error()
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// Deletes the registration of the service `name` without stopping it: one that runs goes on to
+/// its end and is not started again. Does nothing when there is none.
+pub fn mark_for_deletion(name: &str) -> Result<(), String> {
+    if query_binary_path(name)?.is_none() {
+        return Ok(());
+    }
+    let service = open_service(name, DELETE)?;
+    // SAFETY: handle opened with DELETE right.
+    if unsafe { DeleteService(service.0) } == 0 {
+        let error = std::io::Error::last_os_error();
+        if error.raw_os_error() != Some(ERROR_SERVICE_MARKED_FOR_DELETE as i32) {
+            return Err(format!("deleting service {name:?} failed: {error}"));
+        }
     }
     Ok(())
 }

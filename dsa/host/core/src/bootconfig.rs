@@ -43,6 +43,25 @@ pub fn for_boot(
         )
 }
 
+/// The add-ons `user`'s settings have the next boot start with, when their images are on the
+/// add-on disk: those [`for_boot`] would name. A record that cannot be read is an error, as
+/// nobody can tell then.
+pub fn addons_in_use(store: &dyn SettingsStore, user: &str) -> Result<Vec<Addon>, String> {
+    let gapps = store
+        .gapps(user)?
+        .is_some_and(|package| !package.outdated());
+    let translator = store.arm_translation(user)?.is_some() && store.get(user)?.arm_translation;
+    let widevine = store.widevine(user)?.is_some();
+    Ok([
+        (Addon::Gapps, gapps),
+        (Addon::ArmTranslation, translator),
+        (Addon::Widevine, widevine),
+    ]
+    .into_iter()
+    .filter_map(|(addon, used)| used.then_some(addon))
+    .collect())
+}
+
 /// `initrd` followed by `text` as bootconfig: the text, NUL-terminated and padded with NULs
 /// to a multiple of four bytes, its size and checksum (little-endian 32-bit), and the magic.
 pub fn append(initrd: &[u8], text: &str) -> Vec<u8> {

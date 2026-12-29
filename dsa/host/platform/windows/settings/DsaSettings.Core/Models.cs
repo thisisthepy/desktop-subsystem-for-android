@@ -53,6 +53,10 @@ public enum ProgramUpdatePhase
     Downloading,
     /// <summary>Every user's Android is being stopped so setup can run.</summary>
     StoppingAndroid,
+    /// <summary>Android's data is being backed up to a file, before the next major version.</summary>
+    BackingUp,
+    /// <summary>Android's data is being moved to the next major version.</summary>
+    MovingData,
     /// <summary>Setup is installing the new version.</summary>
     Installing,
     /// <summary>The service is restarting into the new version, or is away while setup

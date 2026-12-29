@@ -4,7 +4,7 @@
 
 use dsa_host_core::host_keys::{load_or_create, HostKeyStore, KeyError, KeyPurpose, Sealer};
 use dsa_host_windows::credential_store::{
-    for_user, sealer_of, DpapiSealer, TpmDpapiSealer, DPAPI, TPM12_DPAPI, TPM_DPAPI,
+    for_user, sealer_of, DpapiSealer, Holder, TpmDpapiSealer, DPAPI, TPM12_DPAPI, TPM_DPAPI,
 };
 use dsa_host_windows::pipe::current_user_sid;
 
@@ -43,7 +43,7 @@ fn fr36_keymint_root_key_is_sealed_by_the_host() {
     let data = std::fs::read(keys.path(KeyPurpose::KeyMintRoot)).unwrap();
     // The TPM seals it wherever the computer has one that works; DPAPI only where it has none,
     // and then the reason is told.
-    let tpm = TpmDpapiSealer::check(&sid);
+    let tpm = TpmDpapiSealer::check(&sid, Holder::Process);
     let protection = keys.protection(KeyPurpose::KeyMintRoot).unwrap().unwrap();
     match &tpm {
         Ok(sealer) => {

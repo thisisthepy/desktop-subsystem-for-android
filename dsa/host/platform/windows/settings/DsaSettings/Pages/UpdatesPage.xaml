@@ -23,6 +23,42 @@
                 <ui:InfoBar Title="{l:Text AdminBar.Title}" Message="{l:Text AdminBar.Message}" Severity="Warning"
                             IsClosable="False" IsOpen="{Binding NeedsAdministrator, Mode=OneWay}" />
 
+                <!-- The next major version of DSA, once there is one to choose: what it changes, in
+                     four points, and the user's answer. The notification that offers it opens this
+                     page, so the section comes first. -->
+                <StackPanel x:Name="NextVersion" Visibility="{Binding IsOffered, Converter={StaticResource Visible}}">
+                    <TextBlock Text="{l:Text NextVersionHeader.Text}" Style="{StaticResource SectionHeader}" />
+                    <ui:InfoBar Title="{l:Text UpdateNowFailed}" Severity="Error" IsClosable="False"
+                                IsOpen="{Binding HasError, Mode=OneWay}" Message="{Binding Error, Mode=OneWay}" />
+                    <ui:InfoBar Title="{l:Text NextVersionObstacleBar.Title}" Severity="Warning" IsClosable="False"
+                                IsOpen="{Binding HasObstacle, Mode=OneWay}" Message="{Binding ObstacleText, Mode=OneWay}" />
+                    <ui:CardControl Icon="{ui:SymbolIcon ArrowUpload24}">
+                        <ui:CardControl.Header>
+                            <StackPanel>
+                                <TextBlock Text="{Binding Title, Mode=OneWay}" Style="{StaticResource CardTitle}" />
+                                <TextBlock l:Words.Text="{Binding StructureText, Mode=OneWay}" Style="{StaticResource CardDescription}" />
+                                <TextBlock l:Words.Text="{Binding MoveText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0" />
+                                <TextBlock l:Words.Text="{Binding TimeText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0" />
+                                <TextBlock l:Words.Text="{Binding SupportText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0" />
+                                <TextBlock l:Words.Text="{Binding NeedText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0"
+                                           Visibility="{Binding HasNeed, Converter={StaticResource Visible}}" />
+                                <TextBlock l:Words.Text="{Binding OthersText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0"
+                                           Visibility="{Binding HasOthers, Converter={StaticResource Visible}}" />
+                                <TextBlock l:Words.Text="{Binding AnswerText, Mode=OneWay}" Style="{StaticResource CardDescription}" Margin="0,6,0,0"
+                                           Visibility="{Binding HasAnswer, Converter={StaticResource Visible}}" />
+                                <WrapPanel Margin="0,12,0,0">
+                                    <ui:Button Content="{l:Text NextVersionUpdateButton.Content}" Appearance="Primary" Margin="0,0,8,8"
+                                               Click="OnNextVersionUpdate" IsEnabled="{Binding CanUpdate, Mode=OneWay}" />
+                                    <ui:Button Content="{l:Text NextVersionLaterButton.Content}" Margin="0,0,8,8"
+                                               Click="OnNextVersionLater" IsEnabled="{Binding CanAnswer, Mode=OneWay}" />
+                                    <ui:Button Content="{l:Text NextVersionStayButton.Content}" Margin="0,0,0,8"
+                                               Click="OnNextVersionStay" IsEnabled="{Binding CanAnswer, Mode=OneWay}" />
+                                </WrapPanel>
+                            </StackPanel>
+                        </ui:CardControl.Header>
+                    </ui:CardControl>
+                </StackPanel>
+
                 <!-- Android: the image and its updates. -->
                 <TextBlock Text="{l:Text UpdatesAndroidHeader.Text}" Style="{StaticResource SectionHeader}" />
                 <StackPanel x:Name="AndroidStatus">

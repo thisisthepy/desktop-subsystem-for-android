@@ -1829,3 +1829,54 @@ fn fr15_an_update_refused_because_android_did_not_stop_reports_no_phase() {
     );
     assert_eq!(h.installer.runs(), 0);
 }
+
+#[test]
+fn fr55_a_later_major_version_is_never_installed_from_an_ordinary_list() {
+    // A 2.0 that ended up in the ordinary list by mistake must not reach a user whose data has
+    // not moved.
+    match program::decide("1.2.6", &list_of("2.0.0", b"setup")).unwrap() {
+        ProgramDecision::NotNewer(why) => assert!(why.contains("user chooses it"), "{why}"),
+        other => panic!("{other:?}"),
+    }
+    for (running, offered) in [("1.2.6", "1.3.0"), ("0.2.4", "1.0.0"), ("2.0.0", "2.1.0")] {
+        assert!(
+            matches!(
+                program::decide(running, &list_of(offered, b"setup")).unwrap(),
+                ProgramDecision::Install(_)
+            ),
+            "{running} to {offered}"
+        );
+    }
+}
+
+#[test]
+fn fr56_the_return_is_over_once_a_user_was_told_and_not_before() {
+    use dsa_host_core::update::alerts::{AlertKind, Subject};
+    let status = Arc::new(ProgramStatus::default());
+    let android = WithProgramStatus {
+        android: Arc::new(FakeAndroid::new()),
+        status: Arc::clone(&status),
+    };
+    let over = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+    let told = Arc::clone(&over);
+    status.returned_from(
+        "2.0.0",
+        "its Android did not start",
+        Box::new(move || {
+            told.fetch_add(1, Ordering::Relaxed);
+        }),
+    );
+    let alerts = android.untold_update_alerts("ann");
+    assert_eq!(alerts.len(), 1);
+    assert_eq!(
+        (alerts[0].subject, alerts[0].kind),
+        (Subject::Next, AlertKind::Failed)
+    );
+    assert_eq!(over.load(Ordering::Relaxed), 0, "nobody was told yet");
+    android.update_alert_told("ann", &alerts[0]);
+    assert_eq!(over.load(Ordering::Relaxed), 1);
+    // Another user is told too, and what was over stays over.
+    assert_eq!(android.untold_update_alerts("bob").len(), 1);
+    android.update_alert_told("bob", &alerts[0]);
+    assert_eq!(over.load(Ordering::Relaxed), 1);
+}

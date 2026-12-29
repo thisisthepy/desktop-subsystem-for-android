@@ -528,6 +528,89 @@ Android e le sue app restano in esecuzione.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>Installare ora la versione più recente?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>Nuovo DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} è disponibile</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>La struttura è nuova. DSA {0} esegue Android senza una macchina virtuale, quindi usa meno memoria e le app si aprono subito.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>App e dati ti seguono. I vecchi dati vengono eliminati solo dopo che DSA {0} ha aperto quelli trasferiti. Se non riesce, torna questa versione con tutto com'era.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Ci vuole tempo. Tutti i dati di Android vengono copiati una volta, quindi il trasferimento dura circa quanto copiare la stessa quantità su questa unità. Fino alla fine non puoi usare Android.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Questa versione è supportata per circa un altro anno. Puoi restare su questa e aggiornare da questa pagina quando vuoi.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>Spazio libero necessario su {0}: {1} ({2} liberi)</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>Su {0} mancano {1} di spazio libero.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Vengono trasferiti anche i dati di Android di questi altri account di questo PC: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Hai scelto di decidere più tardi. DSA lo chiederà di nuovo tra qualche tempo.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Hai scelto di restare su questa versione. DSA non lo chiederà più.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>L'aggiornamento non può iniziare ora</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Aggiorna ora</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Più tardi</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Resta su questa versione</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Creare prima un file di backup?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>Dopo che DSA {0} ha aperto i tuoi dati, la copia di questa versione viene eliminata. Da quel momento solo un file di backup può riportare i dati di questa versione.
+
+Il backup contiene tutti i dati di Android del tuo account. Questa versione può ripristinarlo su questo PC e con questo account.
+
+L'aggiornamento arresta Android e chiude le sue app.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Crea un backup</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Senza backup</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Aggiornare senza backup?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>L'operazione non può essere annullata. Dopo che DSA {0} ha aperto i tuoi dati, non si può tornare ai dati di questa versione.
+
+Se l'aggiornamento non riesce prima, questa versione torna comunque con tutto com'era.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Aggiorna senza backup</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Aggiornare anche per gli altri account?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA è condiviso da tutti gli account di questo PC, quindi anche il loro Android si arresta e i loro dati vengono trasferiti: {0}.
+
+Il tuo file di backup non contiene i loro dati. Ognuno può creare un backup dal proprio account prima dell'aggiornamento.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Aggiorna per tutti</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA arresta l'Android di ogni utente e installa la versione più recente.
 
@@ -553,6 +636,12 @@ Al termine dell'installazione il servizio DSA si riavvia.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>Arresto di Android per installare DSA {0}</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Backup dei dati di Android in corso</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Trasferimento di app e dati a DSA {0}</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>Installazione di DSA {0}</value>
@@ -2173,6 +2262,56 @@ Eliminarli insieme alla loro chiave, o conservarli per un ripristino futuro?</va
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Impossibile aprire le chiavi di Android</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>File di backup</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Fatto</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Salva tutti i dati di Android in un file</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Scrive app, account e dati delle app in un solo file, dove preferisci. Prima Android si arresta e le sue app si chiudono. Il file può essere ripristinato solo su questo PC con questo account.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>Salva in un file</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Ripristina da un file di backup</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Sostituisce tutti i dati di Android con quelli del file. Prima viene controllato l'intero file, quindi uno danneggiato non cambia nulla.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Scegli un file</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Sostituire i dati di Android con il backup?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Ripristina</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>App, account e dati più recenti del backup vanno persi. L'operazione non può essere annullata.
+
+Prima Android si arresta e le sue app si chiudono.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>Backup salvato in {0} ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>I dati di Android sono quelli del backup creato il {0}</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Salva il backup dei dati di Android</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Scegli un backup dei dati di Android</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>Backup di DSA</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Reimpostazione</value>

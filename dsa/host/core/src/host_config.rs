@@ -124,6 +124,11 @@ pub struct UpdateSettings {
     /// existed has none, and its `program_list_url` is then the only list.
     #[serde(default)]
     pub prerelease_program_list_url: Option<String>,
+    /// The signed list that offers the next major version, read beside whichever program list
+    /// the computer follows. That version moves Android's data, so it is offered and never
+    /// installed by itself. Without it no next major version is offered.
+    #[serde(default)]
+    pub next_program_list_url: Option<String>,
     /// The channel the installer was published on: `stable` or `prerelease`. A computer
     /// whose settings record no channel yet starts on it. Without it the version decides:
     /// below 1.0 every release is a pre-release.

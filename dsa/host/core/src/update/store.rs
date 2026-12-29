@@ -1301,6 +1301,25 @@ fn download(
     })
 }
 
+/// Downloads the setup file `setup` to `path` and checks its size and hash. It is on the disk
+/// when this returns.
+pub fn download_setup(
+    setup: &super::program::SetupFile,
+    path: &Path,
+    fetch: &dyn Fetch,
+) -> Result<(), String> {
+    let expected = Expected {
+        name: setup.url.rsplit('/').next().unwrap_or("setup"),
+        url: &setup.url,
+        size: setup.size,
+        sha256: &setup.sha256,
+        list: "next version's list",
+    };
+    download_checked(&expected, path, fetch, &mut |_| {}).map_err(|failure| match failure {
+        DownloadFailure::Download(why) | DownloadFailure::Store(why) => why,
+    })
+}
+
 /// Reads all of a `Read`, for small files such as the release list.
 pub fn read_all(mut reader: impl Read) -> io::Result<Vec<u8>> {
     let mut bytes = Vec::new();

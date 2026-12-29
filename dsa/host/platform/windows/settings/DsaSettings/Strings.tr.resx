@@ -528,6 +528,89 @@ Android ve uygulamaları çalışmaya devam eder.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>En yeni sürüm şimdi yüklensin mi?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>Yeni DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} kullanılabilir</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>Yapı yenilendi. DSA {0}, Android'i sanal makine olmadan çalıştırır; bu yüzden daha az bellek kullanır ve uygulamalar hemen açılır.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>Uygulamalarınız ve verileriniz sizinle taşınır. Eski veriler ancak DSA {0} taşınan verileri açtıktan sonra silinir. Bu başarısız olursa her şey eskisi gibi olacak şekilde bu sürüm geri gelir.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Zaman alır. Android'in tüm verileri bir kez kopyalanır; bu yüzden taşıma, bu sürücüde o kadar veriyi kopyalamak kadar sürer. Bitene kadar Android'i kullanamazsınız.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Bu sürüm yaklaşık bir yıl daha desteklenir. Bu sürümde kalabilir ve istediğiniz zaman bu sayfadan güncelleyebilirsiniz.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>{0} üzerinde gereken boş alan: {1} ({2} boş)</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>{0} üzerinde {1} daha boş alan gerekiyor.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Bu bilgisayardaki şu diğer hesapların Android verileri de taşınır: {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Daha sonra karar vermeyi seçtiniz. DSA bir süre sonra yeniden sorar.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Bu sürümde kalmayı seçtiniz. DSA yeniden sormaz.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>Güncelleme şu anda başlatılamıyor</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Şimdi güncelle</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Daha sonra</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Bu sürümde kal</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Önce bir yedek dosyası oluşturulsun mu?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>DSA {0} verilerinizi açtıktan sonra bu sürümün kopyası silinir. Ondan sonra bu sürümün verilerini yalnızca bir yedek dosyası geri getirebilir.
+
+Yedek, hesabınızın tüm Android verilerini içerir. Bu sürüm onu bu bilgisayarda ve bu hesapla geri yükleyebilir.
+
+Güncelleme Android'i durdurur ve uygulamalarını kapatır.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Yedek oluştur</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Yedek olmadan</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Yedek olmadan güncellensin mi?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>Bu geri alınamaz. DSA {0} verilerinizi açtıktan sonra bu sürümün verilerine dönmenin yolu yoktur.
+
+Güncelleme bundan önce başarısız olursa bu sürüm yine de her şey eskisi gibi olacak şekilde geri gelir.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Yedek olmadan güncelle</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Diğer hesaplar için de güncellensin mi?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA bu bilgisayardaki tüm hesaplarca paylaşılır; bu yüzden onların Android'i de durur ve verileri de taşınır: {0}.
+
+Yedek dosyanız onların verilerini içermez. Siz güncellemeden önce her biri kendi hesabından yedek oluşturabilir.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Herkes için güncelle</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA her kullanıcının Android'ini durdurur ve en yeni sürümü yükler.
 
@@ -553,6 +636,12 @@ Kurulum bitince DSA hizmeti yeniden başlar.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>DSA {0} yüklenmek üzere Android durduruluyor</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Android'in verileri yedekleniyor</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Uygulamalarınız ve verileriniz DSA {0} sürümüne taşınıyor</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>DSA {0} yükleniyor</value>
@@ -2173,6 +2262,56 @@ Bunlar ve anahtarları da silinsin mi, yoksa daha sonra geri yüklemek için tut
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Android'in anahtarları açılamadı</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>Yedek dosyası</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Bitti</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Android'in tüm verilerini bir dosyaya yedekle</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Uygulamalarınızı, hesaplarınızı ve uygulama verilerini seçtiğiniz yerdeki tek bir dosyaya yazar. Önce Android durur ve uygulamaları kapanır. Dosya yalnızca bu bilgisayarda bu hesapla geri yüklenebilir.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>Dosyaya kaydet</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Yedek dosyasından geri yükle</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Android'in tüm verilerini dosyadakilerle değiştirir. Önce dosyanın tamamı denetlenir; bu yüzden bozuk bir dosya hiçbir şeyi değiştirmez.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Dosya seç</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Android'in verileri yedekle değiştirilsin mi?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Geri yükle</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>Yedekten daha yeni uygulamalar, hesaplar ve veriler kaybolur. Bu geri alınamaz.
+
+Önce Android durur ve uygulamaları kapanır.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>{0} konumuna yedeklendi ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Android'in verileri {0} tarihinde alınan yedekteki gibi</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Android verilerinin yedeğini kaydet</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Android verilerinin bir yedeğini seçin</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>DSA yedeği</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Sıfırla</value>

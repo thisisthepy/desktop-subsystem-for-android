@@ -183,6 +183,11 @@ impl Version {
         self.dev.is_none() && (self.part(0) == 0 || self.parts.iter().skip(2).all(|p| *p == 0))
     }
 
+    /// The first number.
+    pub fn major(&self) -> u64 {
+        self.part(0)
+    }
+
     fn part(&self, i: usize) -> u64 {
         self.parts.get(i).copied().unwrap_or(0)
     }
@@ -299,7 +304,9 @@ pub enum ProgramDecision {
 }
 
 /// Decides whether to move from `running` to what `list` offers. Only a newer version is
-/// ever installed; an equal or lower one is not, and the reason says so.
+/// ever installed; an equal or lower one is not, and the reason says so. Neither is a version of
+/// a later major from 1.0 on: it keeps the user's data another way, so it is installed only when
+/// the user chooses it, after their data has moved ([`super::next_version`]).
 pub fn decide(running: &str, list: &ProgramManifest) -> Result<ProgramDecision, ProgramError> {
     let running = Version::parse(running).map_err(|why| {
         ProgramError::Refused(format!(
@@ -307,6 +314,12 @@ pub fn decide(running: &str, list: &ProgramManifest) -> Result<ProgramDecision, 
         ))
     })?;
     let offered = Version::parse(&list.version).map_err(ProgramError::BadList)?;
+    if running.major() >= 1 && offered.major() > running.major() {
+        return Ok(ProgramDecision::NotNewer(format!(
+            "the program list offers DSA {offered}, a later major version than the installed \
+             {running}, which is installed only when the user chooses it"
+        )));
+    }
     Ok(match offered.cmp(&running) {
         Ordering::Greater => ProgramDecision::Install(offered),
         Ordering::Equal => ProgramDecision::NotNewer(format!(

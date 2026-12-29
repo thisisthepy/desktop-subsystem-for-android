@@ -23,6 +23,8 @@ public partial class UpdatesPage : Page
 
     private static ProgramUpdateViewModel ProgramUpdate => App.ProgramUpdate;
 
+    private static NextVersionViewModel Next => App.NextVersion;
+
     public UpdatesPage()
     {
         InitializeComponent();
@@ -30,6 +32,7 @@ public partial class UpdatesPage : Page
         AndroidStatus.DataContext = Android;
         AndroidChoice.DataContext = Android;
         ProgramProgress.DataContext = ProgramUpdate;
+        NextVersion.DataContext = Next;
         // The gate follows the update; the button inside it follows the settings.
         UpdateNowGate.DataContext = ProgramUpdate;
         UpdateNowButton.DataContext = ViewModel;
@@ -72,7 +75,7 @@ public partial class UpdatesPage : Page
         {
             ProgramUpdate.CameBack += OnServiceBack;
             await ProgramUpdate.PollAsync();
-            await Task.WhenAll(ViewModel.LoadAsync(), Android.LoadAsync());
+            await Task.WhenAll(ViewModel.LoadAsync(), Android.LoadAsync(), Next.LoadAsync());
             await ShowNoticeAsync();
         };
         Unloaded += (_, _) =>
@@ -99,7 +102,7 @@ public partial class UpdatesPage : Page
     /// version among it.</summary>
     private async void OnServiceBack(object? sender, EventArgs e)
     {
-        await Task.WhenAll(ViewModel.LoadAsync(), Android.LoadAsync());
+        await Task.WhenAll(ViewModel.LoadAsync(), Android.LoadAsync(), Next.LoadAsync());
         await ShowNoticeAsync();
     }
 
@@ -209,6 +212,46 @@ public partial class UpdatesPage : Page
             await Shell.Tell(App.Text.Get("SettingsErrorBar.Title"), problem);
         }
         await Android.LoadAsync();
+    }
+
+    private async void OnNextVersionLater(object sender, RoutedEventArgs e) =>
+        await Next.AnswerAsync(NextVersionAnswer.Later);
+
+    private async void OnNextVersionStay(object sender, RoutedEventArgs e) =>
+        await Next.AnswerAsync(NextVersionAnswer.Stay);
+
+    /// <summary>Asks for a backup file first. Going on without one takes a second agreement
+    /// that the update cannot be undone, and moving other accounts' data takes one that names
+    /// them. Closing any of the questions changes nothing.</summary>
+    private async void OnNextVersionUpdate(object sender, RoutedEventArgs e)
+    {
+        var makeBackup = await Shell.Choose(App.Text.Get("NextVersionBackup.Title"), Next.BackupQuestion,
+            App.Text.Get("NextVersionBackup.Make"), App.Text.Get("NextVersionBackup.Skip"));
+        if (makeBackup is null)
+        {
+            return;
+        }
+        string? backup = null;
+        if (makeBackup == true)
+        {
+            backup = DataBackupFile.PickToSave(this);
+            if (backup is null)
+            {
+                return;
+            }
+        }
+        else if (!await Shell.Confirm(App.Text.Get("NextVersionNoBackup.Title"), Next.NoBackupWarning,
+                     App.Text.Get("NextVersionNoBackup.Action")))
+        {
+            return;
+        }
+        if (Next.HasOthers && !await Shell.Confirm(App.Text.Get("NextVersionOthers.Title"), Next.OthersWarning,
+                App.Text.Get("NextVersionOthers.Action")))
+        {
+            return;
+        }
+        // From here the page shows the progress of the update, as for any other.
+        await Next.UpdateAsync(backup);
     }
 
     private async void OnUpdateNow(object sender, RoutedEventArgs e)

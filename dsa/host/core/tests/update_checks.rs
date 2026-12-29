@@ -291,6 +291,7 @@ fn settings() -> UpdateSettings {
         boot_timeout_secs: 300,
         program_list_url: None,
         prerelease_program_list_url: None,
+        next_program_list_url: None,
         channel: None,
         program: true,
         program_dir: None,

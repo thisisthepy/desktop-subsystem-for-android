@@ -7,7 +7,8 @@
 //! lowercase hexadecimal. The host file holds the bytes as ext4 puts them on its disk, encrypted
 //! with the file's own key when the file is, so the VM's blocks go there as they are, in the
 //! order of the file: nothing is decrypted, and no key is needed. fs-verity's tree and
-//! descriptor follow the end of the file there, as in ext4. ext4 keeps the room of each file's
+//! descriptor follow the end of the file there, as in ext4, and an extended attribute of the
+//! file says where the descriptor is ([`VERITY_ATTRIBUTE`]), since ext4 no longer has it. ext4 keeps the room of each file's
 //! blocks (quotas count them), so its extents stay; the blocks themselves are left out of the
 //! kernel's disk, where they read as zeros and take no room.
 //!
@@ -21,13 +22,14 @@
 //! large volume would come to take that much of the host's disk. A longer one is shortened
 //! ([`journal::shorten`]) and the blocks it gives back are left out of the kernel's disk.
 
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::fs::{self, File};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
 use dsa_ext4::files::{self, Inode, INODE_EA, INODE_INLINE, INODE_VERITY, TYPE_FILE};
 use dsa_ext4::journal::{self, Replay, Shortened};
+use dsa_ext4::verity::{self, Attribute};
 use dsa_ext4::{read_descriptors, read_superblock, u32_at, Checksum, Group, Layout};
 
 use crate::disk::gpt::Partition;
@@ -38,6 +40,11 @@ const BG_INODE_UNINIT: u16 = 0x0001;
 /// The superblock's fields that name inodes the file system keeps for itself: the journal, the
 /// quota files and the orphan file. Their blocks stay in the ext4.
 const OWN_INODES: [usize; 5] = [0xE0, 0x240, 0x244, 0x26C, 0x280];
+/// The attribute in which the kernel's `/data` keeps where a file's fs-verity descriptor is, as
+/// ext4 names it (its number for `trusted.`, and the rest): the descriptor's offset in the host
+/// file (8 bytes), its length (4) and four zeros, little endian.
+const VERITY_PREFIX: u8 = 4;
+const VERITY_ATTRIBUTE: &[u8] = b"dsx.verity";
 /// How much is read at a time.
 const CHUNK: usize = 1 << 20;
 
@@ -56,8 +63,10 @@ pub(super) struct Split {
     /// The blocks the kernel's disk leaves out, `(first, count)`, in order, none touching
     /// another: those whose bytes went to host files, and those a shortened journal gave back.
     pub content: Vec<(u64, u64)>,
-    /// The journal shortened, and the blocks of the ext4 that changes.
+    /// The journal shortened.
     pub journal: Option<Shortened>,
+    /// The blocks of the ext4 that the split changes, with what each holds then.
+    pub blocks: BTreeMap<u64, Vec<u8>>,
     /// The files carried, and the bytes their host files hold.
     pub files: u64,
     pub bytes: u64,
@@ -106,6 +115,16 @@ fn read_view<F: Read + Seek>(
         done += n;
     }
     Ok(())
+}
+
+/// Puts what `blocks` (of `bs` bytes) hold into `buf`, which was read at `offset`.
+fn put_blocks(blocks: &BTreeMap<u64, Vec<u8>>, bs: u64, offset: u64, buf: &mut [u8]) {
+    let end = offset + buf.len() as u64;
+    for (&block, new) in blocks.range(offset / bs..end.div_ceil(bs)) {
+        let (from, to) = ((block * bs).max(offset), ((block + 1) * bs).min(end));
+        buf[(from - offset) as usize..(to - offset) as usize]
+            .copy_from_slice(&new[(from - block * bs) as usize..(to - block * bs) as usize]);
+    }
 }
 
 /// Splits the ext4 in the VM disk's `part`: writes the host file of every regular file in
@@ -183,6 +202,9 @@ pub(super) fn split<F: Read + Seek>(
             .as_ref()
             .map_or_else(Vec::new, |s| s.freed.clone()),
         journal: None,
+        blocks: shortened
+            .as_ref()
+            .map_or_else(BTreeMap::new, |s| s.blocks.clone()),
         files: 0,
         bytes: 0,
     };
@@ -236,8 +258,43 @@ pub(super) fn split<F: Read + Seek>(
                 } else {
                     inode.size().next_multiple_of(bs)
                 };
-                for e in written() {
-                    found.content.push((e.start, e.len));
+                if inode.flags() & INODE_VERITY != 0 {
+                    // As the changes before it leave the ext4: files share blocks of inodes, and
+                    // can share one of attributes.
+                    let mut now = |offset: u64, buf: &mut [u8]| {
+                        view(offset, buf)?;
+                        put_blocks(&found.blocks, bs, offset, buf);
+                        Ok(())
+                    };
+                    let why = |why: String| bad(format!("file {number}: {why}"));
+                    let place =
+                        verity::descriptor(&layout, inode, &extents, &mut now).map_err(why)?;
+                    let mut value = [0u8; 16];
+                    value[..8].copy_from_slice(&place.at.to_le_bytes());
+                    value[8..12].copy_from_slice(&place.bytes.to_le_bytes());
+                    let attribute = Attribute {
+                        prefix: VERITY_PREFIX,
+                        name: VERITY_ATTRIBUTE,
+                        value: &value,
+                    };
+                    let changed = verity::say_where(&layout, number, raw, attribute, &mut now)
+                        .map_err(why)?;
+                    let table = group.inode_table * bs + at * layout.inode_bytes;
+                    let mut block = vec![0u8; bs as usize];
+                    now(table / bs * bs, &mut block).map_err(|e| {
+                        bad(format!("file {number}'s inode could not be read: {e}"))
+                    })?;
+                    let place = (table % bs) as usize;
+                    block[place..place + size].copy_from_slice(&changed.inode);
+                    found.blocks.insert(table / bs, block);
+                    found.blocks.extend(changed.blocks);
+                    for e in &changed.extents {
+                        found.content.push((e.start, e.len));
+                    }
+                } else {
+                    for e in written() {
+                        found.content.push((e.start, e.len));
+                    }
                 }
                 if end == 0 || written().next().is_none() {
                     continue;
@@ -290,7 +347,7 @@ pub(super) fn split<F: Read + Seek>(
 
 /// Makes a chunk of the userdata partition at `at` what the kernel's disk holds there: the
 /// journal's newest copies in place, the superblock and the journal marked replayed, the blocks
-/// a shortened journal changes, and the blocks of files' bytes and those the journal gave back
+/// the split changes, and the blocks of files' bytes and those the journal gave back
 /// left out (zeros). `cursor` follows the content blocks as the chunks go on.
 pub(super) fn fix_chunk<F: Read + Seek>(
     found: &Split,
@@ -326,13 +383,7 @@ pub(super) fn fix_chunk<F: Read + Seek>(
             replay.clean_superblock(&mut bytes[place..place + bs as usize]);
         }
     }
-    if let Some(shortened) = &found.journal {
-        for (&block, new) in shortened.blocks.range(at / bs..end.div_ceil(bs)) {
-            let place = (block * bs - at) as usize;
-            let n = (bs as usize).min(bytes.len() - place);
-            bytes[place..place + n].copy_from_slice(&new[..n]);
-        }
-    }
+    put_blocks(&found.blocks, bs, at, bytes);
     while *cursor < found.content.len() {
         let (start, count) = found.content[*cursor];
         let (from, to) = (start * bs, (start + count) * bs);
@@ -353,8 +404,8 @@ pub(super) fn fix_chunk<F: Read + Seek>(
     Ok(())
 }
 
-/// Whether the chunk at `at` of `len` bytes has a block the journal holds a copy of, or one a
-/// shortened journal changes: it is read even where the VM's disk has nothing there.
+/// Whether the chunk at `at` of `len` bytes has a block the journal holds a copy of, or one the
+/// split changes: it is read even where the VM's disk has nothing there.
 pub(super) fn replayed_in(found: &Split, at: u64, len: u64) -> bool {
     let bs = found.block_bytes;
     let blocks = at / bs..(at + len).div_ceil(bs);
@@ -362,8 +413,5 @@ pub(super) fn replayed_in(found: &Split, at: u64, len: u64) -> bool {
         .replay
         .as_ref()
         .is_some_and(|replay| blocks.clone().any(|block| replay.block(block).is_some()))
-        || found
-            .journal
-            .as_ref()
-            .is_some_and(|s| s.blocks.range(blocks).next().is_some())
+        || found.blocks.range(blocks).next().is_some()
 }

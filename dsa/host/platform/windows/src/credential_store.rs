@@ -23,6 +23,11 @@
 //! same key with it, so nothing is lost. The backup key is always `dpapi`: a backup is restored
 //! on another computer with its recovery key.
 //!
+//! Windows keeps the TPM keys of each account apart. The service, as SYSTEM, seals with keys of
+//! the machine's, named for the user, which no program of the user's can open. What such a
+//! program is to open is sealed by a TPM key of the user's own ([`of_the_users_own`]), which the
+//! service makes and uses as them.
+//!
 //! A key the TPM sealed opens only with that TPM. One that is locked out says so and is tried
 //! again at the next start; one that was turned off says to turn it on again; one that was
 //! cleared (or a disk moved to another computer) says the key is gone with it. The key is never
@@ -228,7 +233,7 @@ pub fn sealer_named(
 }
 
 #[cfg(windows)]
-pub use self::sealers::{DpapiSealer, TpmDpapiSealer, WindowsSealers};
+pub use self::sealers::{DpapiSealer, Holder, TpmDpapiSealer, WindowsSealers};
 
 #[cfg(windows)]
 mod sealers {
@@ -437,6 +442,25 @@ mod sealers {
         tpm_version(text.trim_end_matches('\0'))
     }
 
+    /// Whose TPM key seals for a user.
+    #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+    pub enum Holder {
+        /// This process's account: the machine's for the service.
+        Process,
+        /// The user, as whom it is made and used.
+        User,
+    }
+
+    impl Holder {
+        /// Runs `work`, which uses the TPM key of `sid`, as its holder.
+        fn run<T>(self, sid: &str, work: impl FnOnce() -> T) -> Result<T, KeyError> {
+            match self {
+                Holder::Process => Ok(work()),
+                Holder::User => as_user(sid, work),
+            }
+        }
+    }
+
     /// The TPM key of one user, through the Microsoft Platform Crypto Provider.
     struct TpmKey {
         name: Vec<u16>,
@@ -446,10 +470,10 @@ mod sealers {
     }
 
     impl TpmKey {
-        fn of(sid: &str) -> TpmKey {
+        fn of(sid: &str, holder: Holder) -> TpmKey {
             TpmKey {
                 name: wide(&tpm_key_name(sid)),
-                machine: !current_user_sid().is_ok_and(|me| me == sid),
+                machine: holder == Holder::Process && !current_user_sid().is_ok_and(|me| me == sid),
             }
         }
 
@@ -586,20 +610,28 @@ mod sealers {
     pub struct TpmDpapiSealer {
         sid: String,
         version: TpmVersion,
+        holder: Holder,
     }
 
     impl TpmDpapiSealer {
-        pub fn new(sid: &str, version: TpmVersion) -> TpmDpapiSealer {
+        pub fn new(sid: &str, version: TpmVersion, holder: Holder) -> TpmDpapiSealer {
             TpmDpapiSealer {
                 sid: sid.to_string(),
                 version,
+                holder,
             }
         }
 
         /// The sealer of the computer's TPM, if it can seal and open for this user now: its
         /// provider opens, it reports a TPM version DSA knows, the user's key is there or can
         /// be made, and a test secret goes through it and back. `Err` says why not.
-        pub fn check(sid: &str) -> Result<TpmDpapiSealer, String> {
+        pub fn check(sid: &str, holder: Holder) -> Result<TpmDpapiSealer, String> {
+            holder
+                .run(sid, || Self::check_as_holder(sid, holder))
+                .map_err(|why| why.to_string())?
+        }
+
+        fn check_as_holder(sid: &str, holder: Holder) -> Result<TpmDpapiSealer, String> {
             let provider =
                 provider().map_err(|hr| unusable_reason("opening the TPM's key provider", hr))?;
             let version = platform_version(&provider).ok_or_else(|| {
@@ -607,7 +639,7 @@ mod sealers {
                  no TPM that DSA can use"
                     .to_string()
             })?;
-            let key = TpmKey::of(sid)
+            let key = TpmKey::of(sid, holder)
                 .open_or_create(&provider)
                 .map_err(|hr| unusable_reason("making the TPM key", hr))?;
             let probe = [0x5Au8; 32];
@@ -621,7 +653,7 @@ mod sealers {
                     version.label()
                 ));
             }
-            Ok(TpmDpapiSealer::new(sid, version))
+            Ok(TpmDpapiSealer::new(sid, version, holder))
         }
     }
 
@@ -638,25 +670,30 @@ mod sealers {
                     unusable_reason(step, hr)
                 ))
             };
-            let provider = provider().map_err(|hr| failed("opening the TPM's key provider", hr))?;
-            let key = TpmKey::of(&self.sid)
-                .open_or_create(&provider)
-                .map_err(|hr| failed("making the TPM key", hr))?;
-            let inner = rsa(&key, self.version, plain, true)
-                .map_err(|hr| failed("encrypting to the TPM key", hr))?;
+            let inner = self.holder.run(&self.sid, || {
+                let provider =
+                    provider().map_err(|hr| failed("opening the TPM's key provider", hr))?;
+                let key = TpmKey::of(&self.sid, self.holder)
+                    .open_or_create(&provider)
+                    .map_err(|hr| failed("making the TPM key", hr))?;
+                rsa(&key, self.version, plain, true)
+                    .map_err(|hr| failed("encrypting to the TPM key", hr))
+            })??;
             dpapi_protect(&self.sid, &inner, &dpapi_entropy(self.name(), label), label)
         }
 
         fn unseal(&self, sealed: &[u8], label: &str) -> Result<Vec<u8>, KeyError> {
             let inner =
                 dpapi_unprotect(&self.sid, sealed, &dpapi_entropy(self.name(), label), label)?;
-            let provider = provider()
-                .map_err(|hr| unseal_error(label, "opening the TPM's key provider", hr))?;
-            let key = TpmKey::of(&self.sid)
-                .open(&provider)
-                .map_err(|hr| unseal_error(label, "opening the TPM key", hr))?;
-            rsa(&key, self.version, &inner, false)
-                .map_err(|hr| unseal_error(label, "decrypting with the TPM key", hr))
+            self.holder.run(&self.sid, || {
+                let provider = provider()
+                    .map_err(|hr| unseal_error(label, "opening the TPM's key provider", hr))?;
+                let key = TpmKey::of(&self.sid, self.holder)
+                    .open(&provider)
+                    .map_err(|hr| unseal_error(label, "opening the TPM key", hr))?;
+                rsa(&key, self.version, &inner, false)
+                    .map_err(|hr| unseal_error(label, "decrypting with the TPM key", hr))
+            })?
         }
 
         fn kind(&self) -> &str {
@@ -678,19 +715,21 @@ mod sealers {
     /// The sealers of the user with SID `sid` on this computer.
     pub struct WindowsSealers {
         sid: String,
+        holder: Holder,
     }
 
     impl WindowsSealers {
-        pub fn new(sid: &str) -> WindowsSealers {
+        pub fn new(sid: &str, holder: Holder) -> WindowsSealers {
             WindowsSealers {
                 sid: sid.to_string(),
+                holder,
             }
         }
     }
 
     impl SealerSource for WindowsSealers {
         fn hardware(&self, _: KeyPurpose) -> Hardware {
-            match TpmDpapiSealer::check(&self.sid) {
+            match TpmDpapiSealer::check(&self.sid, self.holder) {
                 Ok(sealer) => Hardware::Usable(Arc::new(sealer)),
                 Err(why) => Hardware::Unusable(why),
             }
@@ -705,7 +744,7 @@ mod sealers {
                 name,
                 purpose,
                 || Arc::new(DpapiSealer::new(&self.sid)),
-                |version| Arc::new(TpmDpapiSealer::new(&self.sid, version)),
+                |version| Arc::new(TpmDpapiSealer::new(&self.sid, version, self.holder)),
             )
         }
     }
@@ -809,7 +848,16 @@ impl dsa_host_core::host_keys::HostKeyStore for UserKeys {
 #[cfg(windows)]
 pub fn for_user(sid: &str, dir: &Path) -> UserKeys {
     UserKeys {
-        inner: SealedKeys::new(dir, Arc::new(WindowsSealers::new(sid))),
+        inner: SealedKeys::new(dir, Arc::new(WindowsSealers::new(sid, Holder::Process))),
+    }
+}
+
+/// The store of the user with SID `sid` in `dir` whose TPM key is the user's own, so that both
+/// the service, as them, and any program they run open it.
+#[cfg(windows)]
+pub fn of_the_users_own(sid: &str, dir: &Path) -> UserKeys {
+    UserKeys {
+        inner: SealedKeys::new(dir, Arc::new(WindowsSealers::new(sid, Holder::User))),
     }
 }
 

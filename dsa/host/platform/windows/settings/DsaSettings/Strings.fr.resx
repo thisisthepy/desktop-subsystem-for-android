@@ -528,6 +528,89 @@ Android et ses applications continuent de s'exécuter.</value>
   <data name="UpdateNowTitle" xml:space="preserve">
     <value>Installer maintenant la dernière version ?</value>
   </data>
+  <data name="NextVersionHeader.Text" xml:space="preserve">
+    <value>Nouveau DSA</value>
+  </data>
+  <data name="NextVersion_Title" xml:space="preserve">
+    <value>DSA {0} est disponible</value>
+  </data>
+  <data name="NextVersion_Structure" xml:space="preserve">
+    <value>La structure est nouvelle. DSA {0} exécute Android sans machine virtuelle : il utilise moins de mémoire et les applications s'ouvrent aussitôt.</value>
+  </data>
+  <data name="NextVersion_Move" xml:space="preserve">
+    <value>Vos applications et vos données vous suivent. Les anciennes données ne sont supprimées qu'une fois que DSA {0} a ouvert les données transférées. En cas d'échec, cette version revient, avec tout comme avant.</value>
+  </data>
+  <data name="NextVersion_Time" xml:space="preserve">
+    <value>Cela prend du temps. Toutes les données d'Android sont copiées une fois : le transfert dure à peu près autant que la copie de ce volume sur ce lecteur. Android est inutilisable jusqu'à la fin.</value>
+  </data>
+  <data name="NextVersion_Support" xml:space="preserve">
+    <value>Cette version est encore prise en charge pendant environ un an. Vous pouvez la garder et mettre à jour depuis cette page quand vous le souhaitez.</value>
+  </data>
+  <data name="NextVersion_Need" xml:space="preserve">
+    <value>Espace libre nécessaire sur {0} : {1} ({2} libres)</value>
+  </data>
+  <data name="NextVersion_Short" xml:space="preserve">
+    <value>Il manque {1} d'espace libre sur {0}.</value>
+  </data>
+  <data name="NextVersion_Others" xml:space="preserve">
+    <value>Les données Android de ces autres comptes de ce PC sont aussi transférées : {0}</value>
+  </data>
+  <data name="NextVersion_AnsweredLater" xml:space="preserve">
+    <value>Vous avez choisi de décider plus tard. DSA vous le redemandera dans quelque temps.</value>
+  </data>
+  <data name="NextVersion_AnsweredStay" xml:space="preserve">
+    <value>Vous avez choisi de garder cette version. DSA ne vous le redemandera pas.</value>
+  </data>
+  <data name="NextVersionObstacleBar.Title" xml:space="preserve">
+    <value>La mise à jour ne peut pas commencer maintenant</value>
+  </data>
+  <data name="NextVersionUpdateButton.Content" xml:space="preserve">
+    <value>Mettre à jour maintenant</value>
+  </data>
+  <data name="NextVersionLaterButton.Content" xml:space="preserve">
+    <value>Plus tard</value>
+  </data>
+  <data name="NextVersionStayButton.Content" xml:space="preserve">
+    <value>Garder cette version</value>
+  </data>
+  <data name="NextVersionBackup.Title" xml:space="preserve">
+    <value>Créer d'abord un fichier de sauvegarde ?</value>
+  </data>
+  <data name="NextVersion_BackupBody" xml:space="preserve">
+    <value>Une fois que DSA {0} a ouvert vos données, la copie de cette version est supprimée. Ensuite, seul un fichier de sauvegarde peut rétablir les données de cette version.
+
+La sauvegarde contient toutes les données Android de votre compte. Cette version peut la restaurer, sur ce PC et avec ce compte.
+
+La mise à jour arrête Android et ferme ses applications.</value>
+  </data>
+  <data name="NextVersionBackup.Make" xml:space="preserve">
+    <value>Créer une sauvegarde</value>
+  </data>
+  <data name="NextVersionBackup.Skip" xml:space="preserve">
+    <value>Sans sauvegarde</value>
+  </data>
+  <data name="NextVersionNoBackup.Title" xml:space="preserve">
+    <value>Mettre à jour sans sauvegarde ?</value>
+  </data>
+  <data name="NextVersion_NoBackupBody" xml:space="preserve">
+    <value>Cette action est irréversible. Une fois que DSA {0} a ouvert vos données, il n'y a plus de retour possible aux données de cette version.
+
+Si la mise à jour échoue avant, cette version revient quand même, avec tout comme avant.</value>
+  </data>
+  <data name="NextVersionNoBackup.Action" xml:space="preserve">
+    <value>Mettre à jour sans sauvegarde</value>
+  </data>
+  <data name="NextVersionOthers.Title" xml:space="preserve">
+    <value>Mettre à jour aussi pour les autres comptes ?</value>
+  </data>
+  <data name="NextVersion_OthersBody" xml:space="preserve">
+    <value>DSA est partagé par tous les comptes de ce PC : leur Android s'arrête et leurs données sont aussi transférées : {0}.
+
+Votre fichier de sauvegarde ne contient pas leurs données. Chacun peut créer une sauvegarde depuis son propre compte avant la mise à jour.</value>
+  </data>
+  <data name="NextVersionOthers.Action" xml:space="preserve">
+    <value>Mettre à jour pour tous</value>
+  </data>
   <data name="UpdateNowBody" xml:space="preserve">
     <value>DSA arrête l'Android de chaque utilisateur et installe la dernière version.
 
@@ -553,6 +636,12 @@ Le service DSA redémarre une fois l'installation terminée.</value>
   </data>
   <data name="ProgramUpdate_StoppingAndroid" xml:space="preserve">
     <value>Arrêt d'Android pour installer DSA {0}</value>
+  </data>
+  <data name="ProgramUpdate_BackingUp" xml:space="preserve">
+    <value>Sauvegarde des données d'Android</value>
+  </data>
+  <data name="ProgramUpdate_MovingData" xml:space="preserve">
+    <value>Transfert de vos applications et données vers DSA {0}</value>
   </data>
   <data name="ProgramUpdate_Installing" xml:space="preserve">
     <value>Installation de DSA {0}</value>
@@ -2173,6 +2262,56 @@ Les supprimer avec leur clé, ou les garder pour une restauration ultérieure ?<
   </data>
   <data name="KeyProblemBar.Title" xml:space="preserve">
     <value>Impossible d'ouvrir les clés d'Android</value>
+  </data>
+  <data name="DataBackupHeader.Text" xml:space="preserve">
+    <value>Fichier de sauvegarde</value>
+  </data>
+  <data name="DataBackupDoneBar.Title" xml:space="preserve">
+    <value>Terminé</value>
+  </data>
+  <data name="DataBackupCard.Header" xml:space="preserve">
+    <value>Sauvegarder toutes les données d'Android dans un fichier</value>
+  </data>
+  <data name="DataBackupCard.Description" xml:space="preserve">
+    <value>Écrit vos applications, comptes et données d'application dans un seul fichier, à l'emplacement de votre choix. Android s'arrête d'abord et ses applications se ferment. Le fichier ne peut être restauré que sur ce PC avec ce compte.</value>
+  </data>
+  <data name="DataBackupButton.Content" xml:space="preserve">
+    <value>Enregistrer dans un fichier</value>
+  </data>
+  <data name="DataRestoreCard.Header" xml:space="preserve">
+    <value>Restaurer depuis un fichier de sauvegarde</value>
+  </data>
+  <data name="DataRestoreCard.Description" xml:space="preserve">
+    <value>Remplace toutes les données d'Android par celles du fichier. Le fichier entier est d'abord vérifié : un fichier endommagé ne change rien.</value>
+  </data>
+  <data name="DataRestoreButton.Content" xml:space="preserve">
+    <value>Choisir un fichier</value>
+  </data>
+  <data name="DataRestoreConfirm.Title" xml:space="preserve">
+    <value>Remplacer les données d'Android par la sauvegarde ?</value>
+  </data>
+  <data name="DataRestoreConfirm.Action" xml:space="preserve">
+    <value>Restaurer</value>
+  </data>
+  <data name="DataRestore_Warning" xml:space="preserve">
+    <value>Les applications, comptes et données plus récents que la sauvegarde sont perdus. Cette action est irréversible.
+
+Android s'arrête d'abord et ses applications se ferment.</value>
+  </data>
+  <data name="DataBackup_Saved" xml:space="preserve">
+    <value>Sauvegarde enregistrée dans {0} ({1})</value>
+  </data>
+  <data name="DataBackup_Restored" xml:space="preserve">
+    <value>Les données d'Android sont celles de la sauvegarde du {0}</value>
+  </data>
+  <data name="DataBackup_SaveTitle" xml:space="preserve">
+    <value>Enregistrer la sauvegarde des données d'Android</value>
+  </data>
+  <data name="DataBackup_OpenTitle" xml:space="preserve">
+    <value>Choisir une sauvegarde des données d'Android</value>
+  </data>
+  <data name="DataBackup_FileFilter" xml:space="preserve">
+    <value>Sauvegarde DSA</value>
   </data>
   <data name="ResetDataHeader.Text" xml:space="preserve">
     <value>Réinitialisation</value>

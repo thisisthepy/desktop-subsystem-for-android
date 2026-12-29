@@ -58,6 +58,8 @@ copies only `setup.exe` itself, because the package is embedded in it.)
   it quietly once no user's Android is running (or at once on `dsa update`). Setup logs to
   `C:\ProgramData\DSA\logs\setup-<version>.log`. `"program": false` in the `update`
   section of the configuration turns it off.
+- With `-NextProgramListUrl` as well, the service offers the next major version that list
+  names. It is never installed without the user's choice, because it moves Android's data.
 - With `-PrereleaseProgramListUrl` as well, a computer that takes pre-releases reads that
   list beside the stable one and installs the higher version. `-Channel` (`stable` or
   `prerelease`) records the channel the installer is published on; a first installation

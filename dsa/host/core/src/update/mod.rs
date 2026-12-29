@@ -38,6 +38,7 @@ pub mod alerts;
 pub mod current;
 pub mod local;
 pub mod manifest;
+pub mod next_version;
 pub mod policy;
 pub mod program;
 pub mod program_service;

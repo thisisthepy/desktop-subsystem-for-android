@@ -405,6 +405,12 @@ impl HostConfig {
                         ours.program_dir = theirs.program_dir.clone();
                     }
                 }
+                // An upgrade keeps the configuration, and one from before the next major version
+                // names no list for it.
+                if ours.next_program_list_url.is_none() && ours.trusted_keys == theirs.trusted_keys
+                {
+                    ours.next_program_list_url = theirs.next_program_list_url.clone();
+                }
                 // The channel of the installer used last, for a computer whose settings
                 // record none yet.
                 ours.channel = theirs.channel.or(ours.channel);
@@ -427,6 +433,7 @@ impl HostConfig {
                     ours.trusted_keys = theirs.trusted_keys.clone();
                     ours.program_list_url = theirs.program_list_url.clone();
                     ours.prerelease_program_list_url = theirs.prerelease_program_list_url.clone();
+                    ours.next_program_list_url = theirs.next_program_list_url.clone();
                     ours.program_dir = theirs.program_dir.clone();
                 } else if differs {
                     notes.push(format!(
@@ -490,6 +497,33 @@ impl HostConfig {
             stop_timeout: Duration::from_secs(self.stop_timeout_secs + 15),
             settle: Duration::from_secs(60),
         }))
+    }
+
+    /// Where the next major version is learnt of, running version `running`. `None` when the
+    /// file names no list for it, or DSA does not update itself.
+    pub fn next_version_settings(
+        &self,
+        running: &str,
+    ) -> Result<Option<dsa_host_core::update::next_version::NextVersionSettings>, HostConfigError>
+    {
+        let Some(update) = self
+            .update
+            .as_ref()
+            .filter(|_| self.program_updates_available())
+        else {
+            return Ok(None);
+        };
+        let Some(list_url) = update.next_program_list_url.clone() else {
+            return Ok(None);
+        };
+        Ok(Some(
+            dsa_host_core::update::next_version::NextVersionSettings {
+                list_url,
+                keys: update.keys()?,
+                running: running.to_string(),
+                state: self.settings_dir().join("next-version.json"),
+            },
+        ))
     }
 
     /// Whether this installation updates DSA itself at all.

@@ -531,6 +531,10 @@
 //! settings stay. Without `--yes` it only says what would be lost. With `--json` it prints
 //! `reset`.
 //!
+//! `dsa next-version` shows the next major version of DSA once there is one, and answers its
+//! offer or updates to it; `dsa data-backup` writes Android's whole data to one file and
+//! restores it ([`next_version`]).
+//!
 //! `dsa status` says `Active` only once Android has finished booting and its agent is connected.
 //! An Android that runs but has taken too long is `Stalled`, and a line after the state says why
 //! and what to do; so does `problem` in the JSON. `dsa start --wait` fails on it.
@@ -613,6 +617,8 @@ pub const USAGE: &str =
      files [open] | gapps [status | install [--progress] | remove] | \
      stores [status | install onestore|aurora|fdroid|microg [--progress]] | \
      drm widevine [status | install [--yes] | remove] | reset-data --yes | \
+     next-version [status | later | stay | update (--backup <file> | --without-backup) \
+     [--other-accounts]] | data-backup <file> | data-backup restore <file> --yes | \
      backup [status | on | off [--delete-backups] | now | restore | key show | \
      key import <recovery key> | key export <file> | \
      key restore <file> <recovery key>] | \
@@ -624,6 +630,7 @@ pub mod desktop;
 pub mod device;
 pub mod game_controls;
 pub mod logs;
+pub mod next_version;
 
 /// What to ask the service.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -717,6 +724,11 @@ pub enum Command {
     FilesOpen,
     /// Erase the user's Android data, once [`Invocation::yes`] confirms it.
     ResetData,
+    /// Say where the next major version stands, answer its offer or update to it
+    /// ([`Invocation::next`]).
+    NextVersion,
+    /// Back up Android's data to one file, or restore it ([`Invocation::data_backup`]).
+    DataBackup,
     /// Say where the user's app data backup stands.
     BackupStatus,
     /// Turn the user's backup on.
@@ -1242,6 +1254,10 @@ pub struct Invocation {
     pub gamepads: Option<game_controls::GamepadsAction>,
     /// What to do with the key maps, for `dsa keymap`.
     pub keymap: Option<game_controls::KeyMapAction>,
+    /// What to do about the next major version, for `dsa next-version`.
+    pub next: Option<next_version::NextAction>,
+    /// What to do with the backup of Android's data, for `dsa data-backup`.
+    pub data_backup: Option<next_version::BackupAction>,
     /// The keys `dsa key` presses, and in which app.
     pub key: Option<game_controls::KeyPress>,
     /// Print the answer as JSON.
@@ -1314,7 +1330,12 @@ fn is_package_name(name: &str) -> bool {
 fn takes_yes(command: Option<Command>) -> bool {
     matches!(
         command,
-        Some(Command::ResetData | Command::ArmTranslationFetchGoogle | Command::WidevineInstall)
+        Some(
+            Command::ResetData
+                | Command::DataBackup
+                | Command::ArmTranslationFetchGoogle
+                | Command::WidevineInstall
+        )
     )
 }
 
@@ -1333,6 +1354,7 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
     let mut app_window: Option<AppWindowAction> = None;
     let mut games: Option<GamesAction> = None;
     let mut game_words: Vec<String> = Vec::new();
+    let mut next_words: Vec<String> = Vec::new();
     let mut hold: Option<String> = None;
     let mut json = false;
     let mut yes = false;
@@ -1364,6 +1386,22 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
             "games" if command.is_none() => command = Some(Command::Games),
             "gamepads" if command.is_none() => command = Some(Command::Gamepads),
             "keymap" if command.is_none() => command = Some(Command::KeyMap),
+            "next-version" if command.is_none() => command = Some(Command::NextVersion),
+            "data-backup" if command.is_none() => command = Some(Command::DataBackup),
+            "--backup" if command == Some(Command::NextVersion) => {
+                next_words.push(arg.clone());
+                next_words.extend(args.next().cloned());
+            }
+            "--without-backup" | "--other-accounts" if command == Some(Command::NextVersion) => {
+                next_words.push(arg.clone());
+            }
+            word if matches!(
+                command,
+                Some(Command::NextVersion) | Some(Command::DataBackup)
+            ) && !word.starts_with("--") =>
+            {
+                next_words.push(word.to_string());
+            }
             "key" if command.is_none() => command = Some(Command::Key),
             word if matches!(
                 command,
@@ -2189,6 +2227,14 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         Command::Gamepads => Some(game_controls::parse_gamepads(&game_words)?),
         _ => None,
     };
+    let next = match command {
+        Command::NextVersion => Some(next_version::parse_next(&next_words)?),
+        _ => None,
+    };
+    let data_backup = match command {
+        Command::DataBackup => Some(next_version::parse_backup(&next_words)?),
+        _ => None,
+    };
     let keymap = match command {
         Command::KeyMap => Some(game_controls::parse_keymap(&game_words)?),
         _ => None,
@@ -2287,6 +2333,8 @@ pub fn parse(args: &[String]) -> Result<Invocation, String> {
         games,
         gamepads,
         keymap,
+        next,
+        data_backup,
         key,
         json,
         progress,
@@ -7430,6 +7478,17 @@ pub fn run_with_starter(
             });
         }
         Command::ResetData => return reset_data(invocation, &mut client),
+        Command::NextVersion => {
+            let action = invocation.next.as_ref().ok_or(next_version::NEXT_USAGE)?;
+            return next_version::next_version(action, invocation.json, &mut client);
+        }
+        Command::DataBackup => {
+            let action = invocation
+                .data_backup
+                .as_ref()
+                .ok_or(next_version::BACKUP_USAGE)?;
+            return next_version::data_backup(action, invocation.yes, invocation.json, &mut client);
+        }
         Command::BackupStatus
         | Command::BackupOn
         | Command::BackupOff
